@@ -148,6 +148,9 @@ practice); later edits to a tracked file are not limited.
 - When behavior evolves, mutate the existing `docs/designs/0X-*.md` spec in place rather than adding a new one, and
   strip one-time implementation checklists once the work is merged. Unlike `EGM.md` files, changes to `docs/designs/`
   need approval beforehand.
+- Write ephemeral EGM scratch (briefs, plans, checklists, reports) to `tmp/egm/`, which is git-ignored.
+- Raw team intake goes in `tmp/intake/`, which is git-ignored. Extract its durable constraints into `docs/designs/` when
+  asked, and never link `tmp/intake/` from tracked files.
 
 ## JAX and Equinox Conventions
 

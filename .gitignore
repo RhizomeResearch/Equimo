@@ -214,6 +214,10 @@ scripts/
 _tests/
 tmp/
 
+# EGM scratch and raw team intake (see AGENTS.md)
+/tmp/egm/
+/tmp/intake/
+
 .devenv
 # Devenv
 .devenv*
