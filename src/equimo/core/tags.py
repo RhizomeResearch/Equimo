@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from typing import Any, TypeAlias
+from typing import Any, Literal, TypeAlias
 
 import jax
 import jax.tree_util as jtu
@@ -186,6 +186,33 @@ def infer_block_depth(path: Path) -> int | None:
     return _last_indexed_depth(parts, {"blocks", "block"})
 
 
+def infer_depth_from_tags(
+    tags: Iterable[str],
+    *,
+    axis: Literal["block", "stage"] = "block",
+) -> int | None:
+    """Return the index that ``<axis>.<N>`` tags, such as ``block.3``, give.
+
+    Taggers of models whose paths carry no indices, such as graphs imported
+    with flat layer names, describe depth this way.
+
+    Raises:
+        ValueError: If *axis* is unknown or the tags name several indices.
+    """
+
+    if axis not in ("block", "stage"):
+        raise ValueError(f"Depth axis must be 'block' or 'stage', got {axis!r}.")
+    prefix = f"{axis}."
+    depths = {
+        int(tag[len(prefix) :])
+        for tag in tags
+        if tag.startswith(prefix) and tag[len(prefix) :].isdecimal()
+    }
+    if len(depths) > 1:
+        raise ValueError(f"Tags name several {axis} indices: {sorted(depths)}.")
+    return next(iter(depths), None)
+
+
 def key_path_to_path(key_path: tuple[Any, ...]) -> Path:
     """Convert a JAX key path into Equimo's stable path representation."""
 
@@ -358,5 +385,6 @@ __all__ = (
     "canonical_tags_for_path",
     "infer_block_depth",
     "infer_depth",
+    "infer_depth_from_tags",
     "key_path_to_path",
 )

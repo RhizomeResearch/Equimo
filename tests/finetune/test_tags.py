@@ -12,7 +12,7 @@ from equimo.finetune.audio import selectors as audio_selectors
 from equimo.finetune.language import selectors as language_selectors
 from equimo.vision.models.vit import dinov2_vits14, dinov2_vits14_reg
 
-from fixtures import TinyVisionTransformer
+from fixtures import TinyVisionTransformer, flat_graph_tagger
 
 
 def _infos_by_path(model):
@@ -220,3 +220,43 @@ def test_conv_stage_tags_for_convnext_like(tiny_convnext_like):
         "stages.0.blocks.0.dwconv.weight"
     ].tags
     assert {"conv", "conv.pointwise"} <= infos["stages.0.blocks.0.pwconv1.weight"].tags
+
+
+@pytest.mark.parametrize(
+    ("tags", "axis", "expected"),
+    (
+        ((), "block", None),
+        (("block", "block.3"), "block", 3),
+        (("block.3", "stage.1"), "stage", 1),
+        (("block.qkv", "stage"), "block", None),
+    ),
+)
+def test_infer_depth_from_tags_reads_indexed_tags(tags, axis, expected):
+    assert eqft.infer_depth_from_tags(tags, axis=axis) == expected
+
+
+def test_infer_depth_from_tags_rejects_several_indices():
+    with pytest.raises(ValueError, match="several block indices"):
+        eqft.infer_depth_from_tags(("block.1", "block.2"))
+
+
+def test_param_info_depth_comes_from_tagger_when_paths_have_no_index(
+    flat_graph_model,
+):
+    infos = {
+        info.path: info
+        for info in eqft.iter_param_infos(flat_graph_model, tagger=flat_graph_tagger)
+    }
+
+    assert infos[("modules", "blocks.0.mlp.fc1", "weight")].depth == 0
+    assert infos[("modules", "blocks.1.attn.proj", "bias")].depth == 1
+    assert infos[("modules", "head.fc", "weight")].depth is None
+    assert all(info.depth is None for info in eqft.iter_param_infos(flat_graph_model))
+
+
+def test_param_info_depth_falls_back_to_stage_tags():
+    (info,) = eqft.iter_param_infos(
+        {"layer": jnp.ones(2)}, tagger=lambda path, leaf: {"stage", "stage.2"}
+    )
+
+    assert info.depth == 2

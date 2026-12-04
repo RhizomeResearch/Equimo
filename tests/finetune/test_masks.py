@@ -5,10 +5,16 @@ from __future__ import annotations
 import equinox as eqx
 import jax
 import jax.numpy as jnp
+import pytest
 
 import equimo.finetune as eqft
 
-from fixtures import assert_no_trainable_with_tag, assert_only_trainable_tags
+from fixtures import (
+    FLAT_GRAPH_BUFFERS,
+    assert_no_trainable_with_tag,
+    assert_only_trainable_tags,
+    flat_graph_tagger,
+)
 
 
 def test_head_only_mask(tiny_vision_transformer):
@@ -201,3 +207,27 @@ def test_surgical_input_feature_output_regions(tiny_vision_transformer):
     assert output_plan.trainable.blocks[0].attn.qkv.weight is None
     assert output_plan.trainable.blocks[1].attn.qkv.weight is not None
     assert output_plan.trainable.head.weight is not None
+
+
+@pytest.mark.parametrize(
+    "spec",
+    (
+        eqft.TrainableSpec(mode="partial", depth_range=(1, 2), train_head=False),
+        eqft.TrainableSpec(mode="surgical", train_head=False),
+        eqft.TrainableSpec(
+            mode="peft", target=eqft.TargetSpec(min_depth=1), train_head=False
+        ),
+    ),
+    ids=("partial", "surgical", "min_depth"),
+)
+def test_depth_modes_use_tagger_depths(flat_graph_model, spec):
+    paths = eqft.masks.resolve_trainable_paths(
+        flat_graph_model, spec, tagger=flat_graph_tagger
+    )
+
+    expected = {
+        path
+        for path, _ in eqft.iter_param_leaves(flat_graph_model)
+        if str(path[1]).startswith("blocks.1.")
+    }
+    assert paths == expected - FLAT_GRAPH_BUFFERS

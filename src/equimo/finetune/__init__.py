@@ -290,6 +290,7 @@ from .tags import (
     CANONICAL_TAGS,
     canonical_tags_for_path,
     infer_depth,
+    infer_depth_from_tags,
     iter_param_infos,
     make_tag_tree,
 )
@@ -473,6 +474,7 @@ __all__ = (
     "head_plus_norm",
     "greedy_soup",
     "infer_depth",
+    "infer_depth_from_tags",
     "inspect_plan",
     "inspect_trainables",
     "is_linear",

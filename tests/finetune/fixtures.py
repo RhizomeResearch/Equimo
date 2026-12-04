@@ -11,7 +11,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import jax.tree_util as jtu
 
-from equimo.finetune import ParamInfo
+from equimo.core.parameters import buffer
+from equimo.finetune import ParamInfo, canonical_tags_for_path
 
 
 def _key_or_default(key: jax.Array | None) -> jax.Array:
@@ -366,6 +367,84 @@ class TinyLinearMLP(eqx.Module):
         return self.fc2(jax.nn.gelu(self.fc1(x)))
 
 
+class FlatGraphModel(eqx.Module):
+    """Imported-graph layout: layers in one dict keyed by dotted names.
+
+    Paths such as ``("modules", "blocks.0.attn.qkv", "weight")`` carry no
+    structure for the canonical tagger; :func:`flat_graph_tagger` describes
+    the model instead. Every layer output is cast back to the input dtype, so
+    float32 parameters run with float16 activations.
+    """
+
+    modules: dict[str, eqx.Module]
+    shared_params: dict[str, jax.Array]
+    buffers: dict[str, jax.Array] = buffer()
+    depth: int = eqx.field(static=True)
+
+    def __init__(
+        self,
+        *,
+        dim: int = 4,
+        depth: int = 2,
+        num_classes: int = 3,
+        key: jax.Array | None = None,
+    ):
+        keys = iter(jr.split(_key_or_default(key), 4 * depth + 1))
+        modules: dict[str, eqx.Module] = {}
+        for index in range(depth):
+            prefix = f"blocks.{index}"
+            modules[f"{prefix}.norm1"] = eqx.nn.LayerNorm(dim)
+            modules[f"{prefix}.attn.qkv"] = eqx.nn.Linear(dim, 3 * dim, key=next(keys))
+            modules[f"{prefix}.attn.proj"] = eqx.nn.Linear(dim, dim, key=next(keys))
+            modules[f"{prefix}.mlp.fc1"] = eqx.nn.Linear(dim, 2 * dim, key=next(keys))
+            modules[f"{prefix}.mlp.fc2"] = eqx.nn.Linear(2 * dim, dim, key=next(keys))
+        modules["norm"] = eqx.nn.LayerNorm(dim)
+        modules["head.fc"] = eqx.nn.Linear(dim, num_classes, key=next(keys))
+        self.modules = modules
+        self.shared_params = {"gain": jnp.ones((dim,))}
+        self.buffers = {"offset": jnp.full((dim,), 0.1)}
+        self.depth = depth
+
+    def __call__(self, x: jax.Array) -> jax.Array:
+        def call(name: str, h: jax.Array) -> jax.Array:
+            return self.modules[name](h).astype(x.dtype)
+
+        h = x
+        for index in range(self.depth):
+            prefix = f"blocks.{index}"
+            q, k, v = jnp.split(
+                call(f"{prefix}.attn.qkv", call(f"{prefix}.norm1", h)), 3
+            )
+            h = h + call(f"{prefix}.attn.proj", q * jax.nn.sigmoid(k) * v)
+            h = h + call(f"{prefix}.mlp.fc2", jax.nn.gelu(call(f"{prefix}.mlp.fc1", h)))
+        offset = jax.lax.stop_gradient(self.buffers["offset"])
+        h = (h * self.shared_params["gain"] + offset).astype(x.dtype)
+        return call("head.fc", call("norm", h))
+
+
+FLAT_GRAPH_BUFFERS = frozenset(
+    {
+        ("modules", "blocks.1.attn.qkv", "weight"),
+        ("modules", "blocks.0.mlp.fc2", "bias"),
+    }
+)
+"""Leaves of :class:`FlatGraphModel` that its tagger marks as never trained."""
+
+
+def flat_graph_tagger(path: tuple[str | int, ...], leaf: Any) -> frozenset[str]:
+    """Tag a :class:`FlatGraphModel` leaf like the equivalent nested model."""
+
+    nested = tuple(
+        int(piece) if piece.isdecimal() else piece
+        for part in path
+        for piece in (part.split(".") if isinstance(part, str) else (part,))
+    )
+    tags = set(canonical_tags_for_path(nested, leaf))
+    if path in FLAT_GRAPH_BUFFERS:
+        tags.add("buffer")
+    return frozenset(tags)
+
+
 EXPECTED_PARAM_COUNTS = {
     "tiny_ast_like_encoder": 247,
     "tiny_convnext_like": 194,
@@ -466,6 +545,8 @@ def assert_only_trainable_tags(tree: Any, tags: Iterable[str]) -> None:
 
 __all__ = (
     "EXPECTED_PARAM_COUNTS",
+    "FLAT_GRAPH_BUFFERS",
+    "FlatGraphModel",
     "TinyASTLikeEncoder",
     "TinyConvNeXtLike",
     "TinyLinearMLP",
@@ -476,4 +557,5 @@ __all__ = (
     "assert_tree_allclose",
     "count_params",
     "extract_paths",
+    "flat_graph_tagger",
 )

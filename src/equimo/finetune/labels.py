@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from collections.abc import Iterable
 from typing import Any
 
 import equinox as eqx
 import jax.tree_util as jtu
 
-from equimo.core.tags import infer_block_depth
+from equimo.core.tags import infer_block_depth, infer_depth, infer_depth_from_tags
 
 from ._typing import Path, PyTree
 from ._blocks import model_block_depth, vision_block_depths
@@ -51,17 +52,19 @@ def make_labeled_param_info_tree(
     config = LLRDConfig(decay=1.0) if llrd_config is None else llrd_config
     block_depths = vision_block_depths(model)
     param_info = _model_param_info(model, tagger)
+    infos: dict[Path, ParamInfo] = {}
+    for path, leaf in iter_param_leaves(model):
+        info = param_info(path, leaf)
+        infos[path] = replace(info, depth=_llrd_depth(info, config, block_depths))
     selected_paths = (
-        frozenset(
-            path
-            for path, leaf in iter_param_leaves(model)
-            if "buffer" not in param_info(path, leaf).tags
-        )
+        frozenset(path for path, info in infos.items() if "buffer" not in info.tags)
         if trainable_paths is None
         else trainable_paths
     )
-    all_depths = _depths(model, config, block_depths)
-    selected_depths = _depths(model, config, block_depths, selected_paths)
+    all_depths = _sorted_depths(infos.values())
+    selected_depths = _sorted_depths(
+        info for path, info in infos.items() if path in selected_paths
+    )
     filtered = eqx.filter(model, eqx.is_inexact_array)
     group_specs: dict[str, GroupSpec] = {}
 
@@ -70,8 +73,7 @@ def make_labeled_param_info_tree(
             return None
 
         path = key_path_to_path(key_path)
-        base = param_info(path, leaf)
-        base = replace(base, depth=_depth_for_path(path, config, block_depths))
+        base = infos[path]
         trainable = path in selected_paths
         weight_decay = trainable and _uses_weight_decay(base, config)
         lr_multiplier = (
@@ -258,38 +260,35 @@ def _lr_multiplier(
     return 1.0
 
 
-def _depths(
-    model: PyTree,
-    config: LLRDConfig,
-    block_depths: dict[Path, int],
-    paths: frozenset[Path] | None = None,
-) -> tuple[int, ...]:
-    """Sorted depths of parameter leaves, optionally restricted to *paths*."""
-
-    depths: set[int] = set()
-    for path, _ in iter_param_leaves(model):
-        if paths is not None and path not in paths:
-            continue
-        depth = _depth_for_path(path, config, block_depths)
-        if depth is not None:
-            depths.add(depth)
-    return tuple(sorted(depths))
+def _sorted_depths(infos: Iterable[ParamInfo]) -> tuple[int, ...]:
+    return tuple(sorted({info.depth for info in infos if info.depth is not None}))
 
 
-def _depth_for_path(
-    path: Path, config: LLRDConfig, block_depths: dict[Path, int]
+def _llrd_depth(
+    info: ParamInfo, config: LLRDConfig, block_depths: dict[Path, int]
 ) -> int | None:
+    """Depth of *info* along ``config.depth_axis``.
+
+    Tags give the depth only when the path has no block or stage index:
+    the canonical tagger writes ``block.<N>`` with a stage index for
+    stage-only paths, which is not a block depth.
+    """
+
+    path = info.path
     parts = tuple(str(part) for part in path)
     if config.depth_axis == "block":
-        actual = model_block_depth(path, block_depths)
-        if actual is not None:
-            return actual
-        return infer_block_depth(path)
-    if config.depth_axis == "stage":
-        return _indexed_depth(parts, {"stages", "stage"})
-    if config.depth_axis == "module":
+        depth = model_block_depth(path, block_depths)
+        if depth is None:
+            depth = infer_block_depth(path)
+    elif config.depth_axis == "stage":
+        depth = _indexed_depth(parts, {"stages", "stage"})
+    elif config.depth_axis == "module":
         return _first_numeric_part(parts)
-    raise ValueError("LLRDConfig.depth_axis must be 'block', 'stage', or 'module'.")
+    else:
+        raise ValueError("LLRDConfig.depth_axis must be 'block', 'stage', or 'module'.")
+    if depth is None and infer_depth(path) is None:
+        depth = infer_depth_from_tags(info.tags, axis=config.depth_axis)
+    return depth
 
 
 def _indexed_depth(parts: tuple[str, ...], names: set[str]) -> int | None:

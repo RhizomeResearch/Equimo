@@ -31,10 +31,11 @@ its submodule.
   emits names outside it, such as `block.N`, `backbone`, `bias`, `weight`, and those from `[tags.py:_add_peft_tags]`
   (`lora`, `adapter`). `[tags.py:Path]` is the `tuple[str | int, ...]` path type and `[tags.py:Tagger]` the
   `(path, leaf) -> Iterable[str]` type. `[tags.py:infer_block_depth]` returns the innermost index under `blocks` or
-  `block`, `[tags.py:infer_depth]` returns that index or falls back to the index that follows `stages`, and
-  `[tags.py:key_path_to_path]` converts a JAX key path to the path form. `equimo.finetune` re-exports
-  `canonical_tags_for_path`, `CANONICAL_TAGS`, and `infer_depth`; `key_path_to_path` is available from
-  `equimo.finetune.paths`.
+  `block`, `[tags.py:infer_depth]` returns that index or falls back to the index that follows `stages`,
+  `[tags.py:infer_depth_from_tags]` returns the `N` of `block.N` (or `stage.N` with `axis="stage"`) tags and raises
+  `ValueError` when they name several indices, and `[tags.py:key_path_to_path]` converts a JAX key path to the path
+  form. `equimo.finetune` re-exports `canonical_tags_for_path`, `CANONICAL_TAGS`, `infer_depth`, and
+  `infer_depth_from_tags`; `key_path_to_path` is available from `equimo.finetune.paths`.
 - `[parameters.py:tagged]`: `tagged(*tags, when=None, **field_kwargs)` declares an Equinox field whose leaves carry
   `tags`, optionally only when `when(module)` is true, and raises `ValueError` without tags. `[parameters.py:buffer]` is
   `tagged("buffer", ...)`: an array the module stores but never trains.

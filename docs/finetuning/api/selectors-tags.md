@@ -12,6 +12,7 @@ Utilities for locating, describing, labeling, and filtering PyTree leaves.
 - [`canonical_tags_for_path`](#equimo-finetune-canonical-tags-for-path)
 - [`extract_param_paths`](#equimo-finetune-extract-param-paths)
 - [`infer_depth`](#equimo-finetune-infer-depth)
+- [`infer_depth_from_tags`](#equimo-finetune-infer-depth-from-tags)
 - [`is_linear`](#equimo-finetune-is-linear)
 - [`iter_param_infos`](#equimo-finetune-iter-param-infos)
 - [`iter_param_leaves`](#equimo-finetune-iter-param-leaves)
@@ -79,6 +80,25 @@ equimo.finetune.infer_depth(path: 'Path') -> 'int | None'
 Defined in `equimo.core.tags`.
 
 > Infer semantic block depth from common Equimo path shapes.
+
+<!-- equimo.finetune:infer_depth_from_tags -->
+
+<a id="equimo-finetune-infer-depth-from-tags"></a>
+
+## `infer_depth_from_tags`
+
+```python
+equimo.finetune.infer_depth_from_tags(tags: 'Iterable[str]', *, axis: "Literal['block', 'stage']" = 'block') -> 'int | None'
+```
+
+Defined in `equimo.core.tags`.
+
+> Return the index that `<axis>.<N>` tags, such as `block.3`, give.
+>
+> Taggers of models whose paths carry no indices, such as graphs imported with flat layer names, describe depth this
+> way.
+>
+> Raises: ValueError: If *axis* is unknown or the tags name several indices.
 
 <!-- equimo.finetune:is_linear -->
 

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
+import equinox as eqx
 import jax.random as jr
+import pytest
 
 import equimo.finetune as eqft
 from equimo.vision.models.vit import VisionTransformer
 
-from fixtures import TinyConvNeXtLike, TinyVisionTransformer
+from fixtures import TinyConvNeXtLike, TinyVisionTransformer, flat_graph_tagger
 
 
 def test_llrd_multipliers_12_blocks():
@@ -97,3 +98,37 @@ def test_llrd_rejects_invalid_depth_axis(tiny_vision_transformer):
             trainable=eqft.TrainableSpec(mode="full"),
             labels=eqft.LLRDConfig(depth_axis="layer"),  # type: ignore[arg-type]
         )
+
+
+def test_llrd_reads_block_depth_from_tagger_tags(flat_graph_model):
+    plan = eqft.prepare_finetune(
+        flat_graph_model,
+        trainable=eqft.TrainableSpec(mode="full"),
+        labels=eqft.LLRDConfig(decay=0.5),
+        tagger=flat_graph_tagger,
+    )
+    info = plan.param_info.modules
+
+    assert info["blocks.1.attn.proj"].weight.label == "block_01_decay"
+    assert info["blocks.1.attn.proj"].weight.lr_multiplier == pytest.approx(1.0)
+    assert info["blocks.0.attn.proj"].weight.lr_multiplier == pytest.approx(0.5)
+    assert info["head.fc"].weight.label == "head_decay"
+    assert info["blocks.1.attn.qkv"].weight.trainable is False
+
+
+@pytest.mark.parametrize(("depth_axis", "expected"), (("block", None), ("stage", 1)))
+def test_llrd_reads_tags_only_for_paths_without_index(depth_axis, expected):
+    # The canonical tagger writes ``block.1`` here from the stage index.
+    model = _StageOnly(
+        stages=(eqx.nn.Linear(2, 2, key=jr.PRNGKey(0)),) * 2,
+    )
+    info_tree, _ = eqft.labels.make_labeled_param_info_tree(
+        model, eqft.LLRDConfig(depth_axis=depth_axis)
+    )
+
+    assert "block.1" in info_tree.stages[1].weight.tags
+    assert info_tree.stages[1].weight.depth == expected
+
+
+class _StageOnly(eqx.Module):
+    stages: tuple[eqx.nn.Linear, ...]

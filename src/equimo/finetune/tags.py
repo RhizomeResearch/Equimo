@@ -15,6 +15,7 @@ from equimo.core.tags import (
     Tagger,
     canonical_tags_for_path,
     infer_depth,
+    infer_depth_from_tags,
 )
 
 from ._typing import Path, PyTree
@@ -62,6 +63,10 @@ def make_param_info(
     *module_tags* holds the tags that the modules of the model give each path
     (see :func:`equimo.core.parameters.module_tags`), such as ``buffer``, which
     every trainability mode excludes.
+
+    The depth comes from the model's blocks, else from the path
+    (:func:`infer_depth`), else from ``block.<N>`` then ``stage.<N>`` tags
+    (:func:`infer_depth_from_tags`).
     """
 
     tags = set(tagger(path, leaf))
@@ -77,13 +82,18 @@ def make_param_info(
             {tag for tag in tags if tag.startswith("block.") and tag[6:].isdecimal()}
         )
         tags.update(("block", f"block.{actual_depth}"))
+    depth = actual_depth if actual_depth is not None else infer_depth(path)
+    if depth is None:
+        depth = infer_depth_from_tags(tags, axis="block")
+    if depth is None:
+        depth = infer_depth_from_tags(tags, axis="stage")
     path_string = path_to_str(path)
     return ParamInfo(
         path=path,
         logical_id=path_string,
         tags=frozenset(tags),
         role=infer_role(tags),
-        depth=actual_depth if actual_depth is not None else infer_depth(path),
+        depth=depth,
         is_array=eqx.is_array(leaf),
         is_inexact_array=eqx.is_inexact_array(leaf),
     )
@@ -174,6 +184,7 @@ __all__ = (
     "Tagger",
     "canonical_tags_for_path",
     "infer_depth",
+    "infer_depth_from_tags",
     "infer_role",
     "iter_param_infos",
     "make_param_info",

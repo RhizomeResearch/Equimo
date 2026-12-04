@@ -162,6 +162,13 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   `partial_unfreeze`; `model_block_depth` maps a parameter path to the depth of the block containing it
   [../core/tags.py:canonical_tags_for_path] [tags.py:make_param_info] [\_blocks.py:vision_block_depths]
   [\_blocks.py:model_block_depth] [continued_ssl.py:continued_ssl_trainable_spec] [recipes.py:partial_unfreeze]
+- `ParamInfo.depth` is the model's block depth, else the path depth (`infer_depth`), else the index of the tagger's
+  `block.N` tags, else of its `stage.N` tags, so models whose paths carry no index (flat dotted layer names) get depths
+  from their tagger; tags naming two indices raise `ValueError`. LLRD depth follows `LLRDConfig.depth_axis`: `block`
+  uses the model's block depth or the path's innermost block index, `stage` the first stage index, and both fall back to
+  the matching tag index only when the path has neither a block nor a stage index, because the canonical tagger writes
+  `block.N` from a stage index for stage-only paths; `module` has no tag form [tags.py:make_param_info]
+  [labels.py:\_llrd_depth]
 - Labels are `<base>_decay` or `<base>_no_decay`, and leaves sharing a label must agree on multiplier and weight decay.
   PEFT leaves use the method as base (`lora_A`, `vera`, ...); unless every multiplier below is 1.0, the base also names
   the location, as other leaves are labeled (`lora_A_block_03`, `lora_B_head`), so each label keeps one rate. LLRD
