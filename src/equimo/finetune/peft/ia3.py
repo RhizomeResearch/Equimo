@@ -77,8 +77,15 @@ class IA3Linear(eqx.Module):
             offset += width
         return scale
 
-    def __call__(self, x: jax.Array) -> jax.Array:
-        return self.base(x) * self.scale_vector()
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
+        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
+        return _common.as_activation(self.base(x) * self.scale_vector(), x)
 
 
 def _ia3_dim(

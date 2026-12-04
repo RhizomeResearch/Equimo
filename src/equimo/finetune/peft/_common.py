@@ -27,6 +27,16 @@ def dropout(x: jax.Array, rate: float, key: jax.Array | None) -> jax.Array:
     return jnp.where(mask, x / keep_prob, 0)
 
 
+def as_activation(y: jax.Array, x: jax.Array) -> jax.Array:
+    """Return a wrapper output *y* in the dtype of its floating input *x*.
+
+    Parameters may be stored wider than the activations (float32 master
+    weights under float16 activations); the wrapped layer must still hand the
+    next layer the activation dtype.
+    """
+    return y.astype(x.dtype) if jnp.issubdtype(x.dtype, jnp.floating) else y
+
+
 def apply_last_axis(
     module: Callable[[jax.Array], jax.Array], x: jax.Array
 ) -> jax.Array:

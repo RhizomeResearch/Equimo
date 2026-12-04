@@ -121,12 +121,19 @@ class VeRALinear(eqx.Module):
             else vera_output_scale
         )
 
-    def __call__(self, x: jax.Array) -> jax.Array:
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
+        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
         vera_A = jax.lax.stop_gradient(self.vera_A)
         vera_B = jax.lax.stop_gradient(self.vera_B)
         hidden = (vera_A @ x) * self.vera_input_scale
         update = (vera_B @ hidden) * self.vera_output_scale
-        return self.base(x) + update
+        return _common.as_activation(self.base(x) + update, x)
 
     def delta_weight(self) -> jax.Array:
         """Return the dense VeRA delta in base weight layout."""

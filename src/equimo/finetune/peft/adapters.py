@@ -521,7 +521,17 @@ class OrthogonalLinear(eqx.Module):
         self.unmerged_weight = unmerged_weight
         self.merged = merged
 
-    def __call__(self, x: jax.Array) -> jax.Array:
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
+        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
+        return _common.as_activation(self._forward(x), x)
+
+    def _forward(self, x: jax.Array) -> jax.Array:
         if self.merged:
             return _call_module(self.base, x)
         if self.parameterization == "butterfly_cayley":
@@ -547,7 +557,7 @@ class OrthogonalLinear(eqx.Module):
         """Return the dense effective weight."""
 
         weight = _linear_weight(self.base)
-        R = self.orthogonal_matrix().astype(weight.dtype)
+        R = self.orthogonal_matrix()
         if self.side == "input":
             return weight @ R
         return R @ weight
@@ -1434,9 +1444,10 @@ def _apply_boft_factor_to_last_axis(
 
 def _cayley(skew_param: jax.Array, *, eps: float) -> jax.Array:
     del eps
-    skew = skew_param - skew_param.T
-    dim = skew.shape[0]
-    eye = jnp.eye(dim, dtype=skew.dtype)
+    # LU solves reject bfloat16 and lose orthogonality in float16.
+    dtype = jnp.promote_types(skew_param.dtype, jnp.float32)
+    skew = (skew_param - skew_param.T).astype(dtype)
+    eye = jnp.eye(skew.shape[0], dtype=dtype)
     return jnp.linalg.solve(eye + skew, eye - skew)
 
 

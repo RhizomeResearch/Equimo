@@ -406,3 +406,128 @@ def test_merged_qkv_wrapper_is_chosen_from_tags_and_from_paths(
 
     assert type(flat.modules["blocks.0.attn.qkv"]) is eqft.LoRAMergedLinear
     assert type(nested.blocks[0].attn.qkv) is eqft.LoRAMergedLinear
+
+
+def _proj_model(dtype=jnp.float32):
+    linear = eqx.nn.Linear(4, 6, key=jr.PRNGKey(1))
+    return {"attn": {"proj": jtu.tree_map(lambda a: a.astype(dtype), linear)}}
+
+
+_LINEAR_WRAPPERS = {
+    "lora": lambda m: eqft.apply_lora(
+        m, eqft.LoRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    ),
+    "lora_fa_frozen_A": lambda m: eqft.apply_lora_fa(
+        m,
+        eqft.LoRAFAConfig(rank=2, gradient_mode="frozen_A", target=_PROJ),
+        key=jr.PRNGKey(0),
+    ),
+    "lora_fa_corrected": lambda m: eqft.apply_lora_fa(
+        m, eqft.LoRAFAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    ),
+    "randlora": lambda m: eqft.apply_randlora(
+        m, eqft.RandLoRAConfig(target=_PROJ), key=jr.PRNGKey(0)
+    ),
+    "fourierft": lambda m: eqft.apply_fourierft(
+        m, eqft.FourierFTConfig(num_coefficients=4, seed=0, target=_PROJ)
+    ),
+    "adalora": lambda m: eqft.apply_adalora(
+        m, eqft.AdaLoRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    ),
+    "dora_dense": lambda m: eqft.apply_dora(
+        m, eqft.DoRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    ),
+    "dora_factored": lambda m: eqft.apply_dora(
+        m,
+        eqft.DoRAConfig(rank=2, norm_impl="factored", target=_PROJ),
+        key=jr.PRNGKey(0),
+    ),
+    "ia3": lambda m: eqft.apply_ia3(m, eqft.IA3Config(target=_PROJ)),
+    "vera": lambda m: eqft.apply_vera(
+        m, eqft.VeRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    ),
+    "orthogonal": lambda m: eqft.apply_orthogonal_adapters(
+        m, eqft.OrthogonalAdapterConfig(target=_PROJ)
+    ),
+    "boft": lambda m: eqft.apply_orthogonal_adapters(
+        m,
+        eqft.OrthogonalAdapterConfig(
+            parameterization="butterfly_cayley", block_size=2, target=_PROJ
+        ),
+    ),
+}
+
+
+def _perturbed(wrapper):
+    # Initial adapters are identities; move every array so updates are nonzero.
+    leaves, treedef = jtu.tree_flatten(wrapper)
+    keys = iter(jr.split(jr.PRNGKey(2), len(leaves)))
+    return jtu.tree_unflatten(
+        treedef,
+        [
+            leaf + 0.1 * jr.normal(next(keys), leaf.shape, leaf.dtype)
+            if eqx.is_inexact_array(leaf)
+            else leaf
+            for leaf in leaves
+        ],
+    )
+
+
+@pytest.mark.parametrize("name", sorted(_LINEAR_WRAPPERS))
+def test_linear_wrappers_keep_activation_dtype_and_call_signature(name):
+    wrapper = _perturbed(_LINEAR_WRAPPERS[name](_proj_model())["attn"]["proj"])
+    x = jnp.linspace(-1.0, 1.0, 4)
+
+    y32 = wrapper(x)
+    y16 = wrapper(x.astype(jnp.float16), key=jr.PRNGKey(3), inference=True)
+    params, static = eqx.partition(
+        (wrapper, x.astype(jnp.float16)), eqx.is_inexact_array
+    )
+    grads = jax.grad(
+        lambda p: jnp.sum(eqx.combine(p, static)[0](eqx.combine(p, static)[1])).astype(
+            jnp.float32
+        )
+    )(params)
+
+    assert y32.dtype == jnp.float32
+    assert y16.dtype == jnp.float16
+    assert jnp.allclose(y16.astype(jnp.float32), y32, atol=2e-2, rtol=2e-2)
+    assert grads[1].dtype == jnp.float16
+    assert all(jnp.all(jnp.isfinite(g)) for g in jtu.tree_leaves(grads))
+
+
+@pytest.mark.parametrize("name", ("dora_dense", "orthogonal", "boft"))
+def test_bfloat16_wrappers_are_identities_at_init(name):
+    model = _proj_model(jnp.bfloat16)
+    wrapper = _LINEAR_WRAPPERS[name](model)["attn"]["proj"]
+    x = jnp.linspace(-1.0, 1.0, 4, dtype=jnp.bfloat16)
+
+    y = wrapper(x)
+
+    assert y.dtype == jnp.bfloat16
+    assert jnp.allclose(
+        y.astype(jnp.float32),
+        model["attn"]["proj"](x).astype(jnp.float32),
+        rtol=1e-2,
+        atol=1e-2,
+    )
+
+
+def test_dora_factored_norm_stays_finite_for_float16_bases():
+    # Each row's sum of squares (4 * 300**2) overflows float16; its root does not.
+    linear = eqx.nn.Linear(4, 6, key=jr.PRNGKey(1))
+    model = {
+        "attn": {
+            "proj": eqx.tree_at(
+                lambda m: (m.weight, m.bias),
+                linear,
+                (jnp.full((6, 4), 300.0, jnp.float16), jnp.zeros(6, jnp.float16)),
+            )
+        }
+    }
+    wrapper = _LINEAR_WRAPPERS["dora_factored"](model)["attn"]["proj"]
+
+    y = wrapper(jnp.full((4,), 1e-3, jnp.float16))
+
+    assert y.dtype == jnp.float16
+    assert jnp.allclose(y.astype(jnp.float32), 1.2, rtol=1e-2)

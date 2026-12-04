@@ -129,7 +129,7 @@ class DoRALinear(eqx.Module):
             y = projected * self.magnitude / jnp.maximum(direction_norm, self.eps)
         if self.base.bias is not None:
             y = y + self.base.bias
-        return y
+        return _common.as_activation(y, x)
 
     def _delta_weight(self) -> jax.Array:
         return (self.lora_B @ self.lora_A) * self.scaling
@@ -138,29 +138,27 @@ class DoRALinear(eqx.Module):
         return (self.lora_B @ (self.lora_A @ x)) * self.scaling
 
     def _direction_norm(self) -> jax.Array:
+        """Row norms of the adapted weight, in the dtype of ``magnitude``.
+
+        Sums of squares overflow float16 and lose bits in bfloat16, so they are
+        computed in at least float32; at initialization the result then equals
+        ``magnitude`` exactly (see ``_init_magnitude``).
+        """
+
+        dtype = jnp.promote_types(self.base.weight.dtype, jnp.float32)
+        weight = self.base.weight.astype(dtype)
+        lora_A = self.lora_A.astype(dtype)
+        lora_B = self.lora_B.astype(dtype)
         if self.norm_impl == "dense":
             direction_norm = jnp.linalg.norm(
-                self.base.weight + self._delta_weight(),
-                axis=1,
+                weight + (lora_B @ lora_A) * self.scaling, axis=1
             )
         else:
-            direction_norm = self._factored_direction_norm()
+            direction_norm = _factored_norm(weight, lora_A, lora_B, self.scaling)
+        direction_norm = direction_norm.astype(self.magnitude.dtype)
         if self.norm_gradient == "detached":
             direction_norm = jax.lax.stop_gradient(direction_norm)
         return direction_norm
-
-    def _factored_direction_norm(self) -> jax.Array:
-        base_sq = jnp.sum(jnp.square(self.base.weight), axis=1)
-        base_cross = self.base.weight @ self.lora_A.T
-        gram = self.lora_A @ self.lora_A.T
-        cross = 2.0 * self.scaling * jnp.sum(self.lora_B * base_cross, axis=1)
-        delta_sq = (self.scaling**2) * jnp.einsum(
-            "or,rs,os->o",
-            self.lora_B,
-            gram,
-            self.lora_B,
-        )
-        return jnp.sqrt(jnp.maximum(base_sq + cross + delta_sq, 0.0))
 
     def _dropout_weight_projection(self, x: jax.Array, key: jax.Array) -> jax.Array:
         direction_norm = self._direction_norm()
@@ -274,9 +272,24 @@ def _init_lora(
     return lora_A, lora_B
 
 
+def _factored_norm(
+    weight: jax.Array, lora_A: jax.Array, lora_B: jax.Array, scaling: float
+) -> jax.Array:
+    """Row norms of ``weight + scaling * lora_B @ lora_A`` without forming it."""
+
+    base_sq = jnp.sum(jnp.square(weight), axis=1)
+    base_cross = weight @ lora_A.T
+    gram = lora_A @ lora_A.T
+    cross = 2.0 * scaling * jnp.sum(lora_B * base_cross, axis=1)
+    delta_sq = (scaling**2) * jnp.einsum("or,rs,os->o", lora_B, gram, lora_B)
+    return jnp.sqrt(jnp.maximum(base_sq + cross + delta_sq, 0.0))
+
+
 def _init_magnitude(base: eqx.nn.Linear, magnitude_init: str) -> jax.Array:
     if magnitude_init == "base_weight_norm":
-        return jnp.linalg.norm(base.weight, axis=1).astype(base.weight.dtype)
+        dtype = jnp.promote_types(base.weight.dtype, jnp.float32)
+        norm = jnp.linalg.norm(base.weight.astype(dtype), axis=1)
+        return norm.astype(base.weight.dtype)
     raise ValueError(
         "Unsupported DoRA magnitude_init "
         f"{magnitude_init!r}; expected 'base_weight_norm'."

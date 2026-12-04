@@ -212,10 +212,7 @@ def test_fourierft_deduplicates_conjugate_frequencies(tiny_vision_transformer):
 
     assert module.frequency_indices.shape == (1,)
     assert module.frequency_selection == "explicit"
-    assert (
-        module.delta_weight().dtype
-        == tiny_vision_transformer.blocks[0].attn.proj.weight.dtype
-    )
+    assert module.delta_weight().dtype == module.coefficients_real.dtype
 
 
 def test_eva_initializes_lora_A_from_activation_artifacts(tiny_vision_transformer):

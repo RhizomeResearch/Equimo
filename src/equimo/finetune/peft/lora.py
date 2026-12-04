@@ -275,7 +275,7 @@ class LoRALinear(eqx.Module):
     ) -> jax.Array:
         y = self.base(x)
         if self.merged:
-            return y
+            return _common.as_activation(y, x)
         x_drop = (
             _common.dropout(x, self.dropout, key)
             if self.dropout > 0.0 and not inference
@@ -286,9 +286,9 @@ class LoRALinear(eqx.Module):
             lora_B = lora_B * self.rank_mask[None, :]
         lora_B = _mask_projection_segments(lora_B, self.projection_segments)
         if self.fan_in_fan_out:
-            return y + x_drop @ self.delta_weight()
+            return _common.as_activation(y + x_drop @ self.delta_weight(), x)
         update = lora_B @ (self.lora_A @ x_drop)
-        return y + update * self.scaling
+        return _common.as_activation(y + update * self.scaling, x)
 
     def delta_weight(self) -> jax.Array:
         """Return the dense LoRA delta in base weight layout."""
@@ -421,29 +421,35 @@ class LoRAFALinear(eqx.Module):
     def scaling(self) -> float:
         return _scaling(self.scaling_mode, self.alpha, self.rank)
 
-    def __call__(self, x: jax.Array) -> jax.Array:
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
+        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
         y = self.base(x)
         if self.merged:
-            return y
+            return _common.as_activation(y, x)
         if not self.custom_vjp:
             frozen_A = jax.lax.stop_gradient(self.frozen_A)
-            return y + (self.lora_fa_B @ (frozen_A @ x)) * self.scaling
+            update = (self.lora_fa_B @ (frozen_A @ x)) * self.scaling
+            return _common.as_activation(y + update, x)
+        # The hand-written cotangents take the dtype of their inputs, so every
+        # input shares one dtype; at least float32 also keeps the corrected
+        # gradient's division by ``scaling**2`` finite in float16.
+        dtype = jnp.result_type(self.lora_fa_B.dtype, jnp.float32, x.dtype)
+        A = self.frozen_A.astype(dtype)
+        B = self.lora_fa_B.astype(dtype)
+        x_compute = x.astype(dtype)
+        scaling = jnp.asarray(self.scaling, dtype=dtype)
         if self.gradient_mode == "corrected_v3":
-            update = _lora_fa_update_corrected(
-                self.frozen_A,
-                self.lora_fa_B,
-                x,
-                jnp.asarray(self.scaling, dtype=x.dtype),
-                self.correction_matrix,
-            )
+            correction = self.correction_matrix.astype(dtype)
+            update = _lora_fa_update_corrected(A, B, x_compute, scaling, correction)
         else:
-            update = _lora_fa_update_frozen(
-                self.frozen_A,
-                self.lora_fa_B,
-                x,
-                jnp.asarray(self.scaling, dtype=x.dtype),
-            )
-        return y + update
+            update = _lora_fa_update_frozen(A, B, x_compute, scaling)
+        return _common.as_activation(y + update, x)
 
     def delta_weight(self) -> jax.Array:
         """Return the dense LoRA-FA delta in base weight layout."""
@@ -577,13 +583,20 @@ class RandLoRALinear(eqx.Module):
     def scaling(self) -> float:
         return _scaling(self.scaling_mode, self.alpha, self.rank)
 
-    def __call__(self, x: jax.Array) -> jax.Array:
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
+        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
         y = self.base(x)
         if self.merged:
-            return y
+            return _common.as_activation(y, x)
         if x.ndim == 1:
-            return y + self.delta_weight() @ x
-        return y + x @ self.delta_weight().T
+            return _common.as_activation(y + self.delta_weight() @ x, x)
+        return _common.as_activation(y + x @ self.delta_weight().T, x)
 
     def delta_weight(self) -> jax.Array:
         """Return the dense update composed from all random bases."""
@@ -594,10 +607,7 @@ class RandLoRALinear(eqx.Module):
             jax.lax.stop_gradient(self.random_B),
             jax.lax.stop_gradient(self.random_A),
         )
-        delta = _mask_projection_segments(
-            delta * self.scaling, self.projection_segments
-        )
-        return delta.astype(_linear_weight(self.base).dtype)
+        return _mask_projection_segments(delta * self.scaling, self.projection_segments)
 
     def merge(self):
         """Return a module with the RandLoRA delta folded into ``base.weight``."""
@@ -693,11 +703,18 @@ class FourierFTLinear(eqx.Module):
             else coefficients_imag
         )
 
-    def __call__(self, x: jax.Array) -> jax.Array:
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
+        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
         y = self.base(x)
         if self.merged:
-            return y
-        return y + self.delta_weight() @ x
+            return _common.as_activation(y, x)
+        return _common.as_activation(y + self.delta_weight() @ x, x)
 
     def delta_weight(self) -> jax.Array:
         """Reconstruct the real dense update by inverse DFT."""
@@ -722,7 +739,7 @@ class FourierFTLinear(eqx.Module):
                 f"Unsupported FourierFT reconstruction {self.reconstruction!r}."
             )
         delta = jnp.fft.ifft(spectrum, n=size).real.reshape(self.weight_shape)
-        return (delta * self.scale).astype(_linear_weight(self.base).dtype)
+        return delta * self.scale
 
     def merge(self):
         """Return a module with the FourierFT delta folded into ``base.weight``."""
@@ -808,9 +825,18 @@ class AdaLoRAModule(eqx.Module):
         self.mergeable = mergeable
         self.merged = merged
 
-    def __call__(self, x: jax.Array) -> jax.Array:
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
+        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
         y = self.base(x)
-        return y if self.merged else y + self.delta_weight() @ x
+        if not self.merged:
+            y = y + self.delta_weight() @ x
+        return _common.as_activation(y, x)
 
     def delta_weight(self) -> jax.Array:
         singular = self.singular

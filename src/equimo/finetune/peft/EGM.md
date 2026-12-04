@@ -159,6 +159,11 @@ VPT, P-Tuning v2), and BitFit.
   there is no `merged` flag and no unmerge. They raise `ValueError` for `mergeable=False`; `merge_scale_shift` supports
   only `eqx.nn.Linear` and `eqx.nn.LayerNorm` bases and requires a bias when the shift is nonzero [dora.py:merge_dora]
   [ia3.py:merge_ia3] [vera.py:merge_vera] [scale_shift.py:\_merge_scale_shift_linear]
+- Every linear wrapper (`LoRALinear`, `LoRAFALinear`, `RandLoRALinear`, `FourierFTLinear`, `AdaLoRAModule`,
+  `DoRALinear`, `IA3Linear`, `VeRALinear`, `OrthogonalLinear`) is called as `wrapper(x, *, key=None, inference=...)`;
+  those without dropout ignore both. Each returns `x.dtype` for a floating `x`, merged or not, so float32 parameters run
+  under float16 activations [\_common.py:as_activation]. `ScaleShiftWrapper` returns its base's output dtype
+  [scale_shift.py:ScaleShiftWrapper]
 - Dropout runs only when `dropout > 0` and `not inference`, and then requires a PRNG key (`ValueError` otherwise). Most
   wrappers default to `inference=True`; adapter block wrappers and `PrefixAttention` default to `inference=None`, which
   counts as training. `ScaleShiftWrapper` also defaults to `inference=None` but has no dropout, and passes `key` and
@@ -168,7 +173,13 @@ VPT, P-Tuning v2), and BitFit.
 - Precision: AdapterFusion and prefix-attention logits are computed in at least float32 and the probabilities cast back
   to the activation dtype; LoRA-FA correction matrices, AdaLoRA orthogonality loss, and OFT orthogonality error are
   computed in float32 [adapters.py:AdapterFusion] [prefix.py:PrefixAttention] [lora.py:LoRAFALinear]
-  [lora.py:AdaLoRAModule] [adapters.py:OrthogonalLinear]
+  [lora.py:AdaLoRAModule] [adapters.py:OrthogonalLinear]. The LoRA-FA custom-VJP update casts A, B, `x`, the scaling,
+  and the correction matrix to at least float32 (the hand-written cotangents need one dtype, and the corrected gradient
+  divides by `scaling**2`), DoRA row norms and the initial magnitude are computed in at least float32 and returned in
+  the magnitude dtype (so a wrapper is its base at initialization in bfloat16), and the OFT Cayley solve runs in at
+  least float32. `RandLoRALinear.delta_weight`, `FourierFTLinear.delta_weight`, and `OrthogonalLinear.effective_weight`
+  keep the adapter's dtype; merges cast to the base weight dtype [lora.py:LoRAFALinear] [dora.py:DoRALinear]
+  [dora.py:\_init_magnitude] [adapters.py:\_cayley]
 - When the base attention has `implementation == "cudnn"`, `PrefixAttention` calls `_fused_attention` instead of the
   float32-logit softmax path and rejects active attention dropout [prefix.py:PrefixAttention]
 - Adapter linears, bottleneck `residual_scale`, AdaptFormer `scale`, and `ScaleShift` scale and shift are float32
