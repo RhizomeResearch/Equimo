@@ -74,7 +74,11 @@ a full check cannot be run, report exactly what was and was not verified.
 
 `tests/test_distribution.py` compares existing `dist/` archives with current source. After adding modules, stale
 archives can fail that inventory check; verify fresh build outputs before changing package inclusion rules. Confirmed
-with `uv build --no-sources --out-dir <staging-directory>` and the existing distribution assertions.
+with `uv build --no-sources --out-dir <staging-directory>` and the existing distribution assertions. Archives of an
+older version than `pyproject.toml` make all three tests error. `test_wheel_imports_from_clean_environment` installs the
+wheel's dependencies from PyPI, so in a sandbox it needs network access to `pypi.org` and `files.pythonhosted.org` and,
+when `~/.cache` is read-only, `UV_CACHE_DIR` set to a writable directory for both the build and the test (run in
+practice).
 
 A license snapshot in Markdown must keep its section numbers: `mdformat` renumbers `4.` to `1.` and so alters the text
 unless they are escaped as `4\.` (run in practice; compare the words with the upstream file after formatting).
