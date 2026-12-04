@@ -102,6 +102,7 @@ from .peft.prompts import (
 from .peft.scale_shift import ScaleShift, ScaleShiftWrapper
 from .peft.scale_shift import ScaleShiftConfig
 from .peft.vera import VeRAConfig, VeRALinear, strip_vera
+from .tags import Tagger, canonical_tags_for_path
 
 _FORMAT = "equimo.finetune.bundle"
 _FORMAT_VERSION = 1
@@ -156,13 +157,15 @@ def save_delta(
     model_state: Any | None = None,
     recalibration_required: bool | None = None,
     feature_spec: FeatureSpec | None = None,
+    tagger: Tagger = canonical_tags_for_path,
 ) -> FineTuneBundle:
     """Save a method delta bundle and return the saved bundle.
 
     ``base_model`` and ``spec`` are metadata inputs; optimizers remain
     external. ``model_state`` must be a bundle-serializable snapshot when
     supplied; otherwise use ``recalibration_required=True`` for exports whose
-    state must be recalibrated before evaluation.
+    state must be recalibrated before evaluation. *spec* is resolved with
+    *tagger*; pass the tagger the plan was prepared with.
     """
 
     if not isinstance(path, (str, Path)):
@@ -179,6 +182,7 @@ def save_delta(
             resolved_base_model,
             resolved_spec,
             codec=codec,
+            tagger=tagger,
         )
     else:
         _require_base_for_unrepresented_trainables(model, resolved_spec)
@@ -192,6 +196,7 @@ def save_delta(
         user_metadata=metadata,
         model_state=model_state,
         recalibration_required=recalibration_required,
+        tagger=tagger,
     )
     save_finetune_bundle(path, bundle)
     return bundle
@@ -1234,6 +1239,7 @@ def _enrich_bundle(
     user_metadata: dict[str, Any] | None,
     model_state: Any | None = None,
     recalibration_required: bool | None = None,
+    tagger: Tagger,
 ) -> FineTuneBundle:
     metadata_model = (
         base_model
@@ -1314,7 +1320,7 @@ def _enrich_bundle(
         lineage=lineage,
         trainable_labels=bundle.trainable_labels
         if bundle.trainable_labels is not None
-        else _trainable_labels(model, bundle.method, spec),
+        else _trainable_labels(model, bundle.method, spec, tagger=tagger),
         model_state=model_state_snapshot,
         metadata={**stats, **dict(bundle.metadata)},
     )
@@ -1584,6 +1590,9 @@ def _target_spec_to_dict(target: TargetSpec) -> dict[str, Any]:
         "predicate": None
         if target.predicate is None
         else getattr(target.predicate, "__name__", "<callable>"),
+        "info_predicate": None
+        if target.info_predicate is None
+        else getattr(target.info_predicate, "__name__", "<callable>"),
     }
 
 
@@ -1611,12 +1620,13 @@ def _prefix_config_from_dict(config: dict[str, Any]) -> PrefixConfig:
     return PrefixConfig(**config)
 
 
-def _trainable_labels(model: PyTree, method: str, spec: Any | None):
+def _trainable_labels(model: PyTree, method: str, spec: Any | None, *, tagger: Tagger):
     from .surgery import prepare_finetune
 
     plan = prepare_finetune(
         model,
         trainable=_trainable_spec(spec, method),
+        tagger=tagger,
     )
     return plan.labels
 
@@ -1640,10 +1650,11 @@ def _capture_trainable_delta(
     spec: Any | None,
     *,
     codec: DeltaCodec,
+    tagger: Tagger,
 ) -> FineTuneBundle:
     reference = codec.load(base_model, bundle)
     trainable_paths = resolve_trainable_paths(
-        model, _trainable_spec(spec, bundle.method)
+        model, _trainable_spec(spec, bundle.method), tagger=tagger
     )
     entries: list[dict[str, Any]] = []
     for path in sorted(trainable_paths, key=path_to_str):

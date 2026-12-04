@@ -70,7 +70,7 @@ Defined in `equimo.finetune.recipes`.
 ## `continued_ssl_adaptation`
 
 ```python
-equimo.finetune.continued_ssl_adaptation(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, key: 'jax.Array') -> 'ContinuedSSLPlan'
+equimo.finetune.continued_ssl_adaptation(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'ContinuedSSLPlan'
 ```
 
 Defined in `equimo.finetune.continued_ssl`.
@@ -84,12 +84,14 @@ Defined in `equimo.finetune.continued_ssl`.
 ## `continued_ssl_trainable_spec`
 
 ```python
-equimo.finetune.continued_ssl_trainable_spec(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None) -> 'TrainableSpec'
+equimo.finetune.continued_ssl_trainable_spec(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'TrainableSpec'
 ```
 
 Defined in `equimo.finetune.continued_ssl`.
 
 > Build the trainability mask for continued SSL adaptation.
+>
+> *tagger* gives the block depths of *model*; resolve the returned spec with the same tagger.
 
 <!-- equimo.finetune:ContinuedSSLAdaptationConfig -->
 
@@ -336,7 +338,7 @@ Defined in `equimo.finetune.recipes`.
 ## `supervised_after_ssl`
 
 ```python
-equimo.finetune.supervised_after_ssl(model: 'PyTree', config: 'SupervisedAfterSSLConfig | None' = None, *, key: 'jax.Array | None' = None) -> 'ContinuedSSLPlan'
+equimo.finetune.supervised_after_ssl(model: 'PyTree', config: 'SupervisedAfterSSLConfig | None' = None, *, key: 'jax.Array | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'ContinuedSSLPlan'
 ```
 
 Defined in `equimo.finetune.continued_ssl`.

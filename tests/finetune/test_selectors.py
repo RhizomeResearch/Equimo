@@ -9,6 +9,8 @@ import jax.random as jr
 
 import equimo.finetune as eqft
 
+from fixtures import flat_graph_tagger
+
 
 def test_predicate_order_root_and_nested_prefixes():
     linear = eqx.nn.Linear(2, 2, key=jr.PRNGKey(0))
@@ -132,3 +134,26 @@ def test_depth_resolution_for_blocks(tiny_vision_transformer):
     assert paths
     assert all(path.startswith("blocks.1.") for path in paths)
     assert not any(path.startswith("blocks.0.") for path in paths)
+
+
+def test_info_predicate_sees_tagger_depth_and_module_tags(flat_graph_model):
+    target = eqft.TargetSpec(
+        info_predicate=lambda info: info.depth == 0 and "norm" in info.tags
+    )
+
+    paths = eqft.resolve_target_paths(
+        flat_graph_model, target, tagger=flat_graph_tagger
+    )
+
+    assert paths == (
+        r"modules.blocks\.0\.norm1.weight",
+        r"modules.blocks\.0\.norm1.bias",
+    )
+
+
+def test_empty_info_predicate_selection_names_the_predicate(tiny_linear_mlp):
+    def never(info):
+        return False
+
+    with pytest.raises(ValueError, match="info_predicate=never"):
+        eqft.resolve_target(tiny_linear_mlp, eqft.TargetSpec(info_predicate=never))

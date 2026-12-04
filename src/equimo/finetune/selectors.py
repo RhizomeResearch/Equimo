@@ -36,7 +36,11 @@ def resolve_target(
 
     allow_empty = allow_empty or target.allow_empty
     has_positive_selector = bool(
-        target.tags_all or target.tags_any or target.include or target.predicate
+        target.tags_all
+        or target.tags_any
+        or target.include
+        or target.predicate
+        or target.info_predicate
     )
     if not has_positive_selector:
         selected_paths.update(by_path)
@@ -60,6 +64,11 @@ def resolve_target(
 
     if target.predicate is not None:
         selected_paths.update(_resolve_predicate_paths(model, infos, target.predicate))
+
+    if target.info_predicate is not None:
+        selected_paths.update(
+            info.path for info in infos if target.info_predicate(info)
+        )
 
     selected_paths = {
         path
@@ -191,6 +200,8 @@ def _empty_selector_message(target: TargetSpec) -> str:
         details.append(f"exclude={target.exclude!r}")
     if target.predicate is not None:
         details.append(f"predicate={_predicate_name(target.predicate)}")
+    if target.info_predicate is not None:
+        details.append(f"info_predicate={_predicate_name(target.info_predicate)}")
     if target.min_depth is not None:
         details.append(f"min_depth={target.min_depth!r}")
     if target.max_depth is not None:
@@ -204,7 +215,7 @@ def _empty_selector_message(target: TargetSpec) -> str:
     )
 
 
-def _predicate_name(predicate: SelectorPredicate) -> str:
+def _predicate_name(predicate: Callable[..., bool]) -> str:
     return getattr(predicate, "__name__", predicate.__class__.__name__)
 
 

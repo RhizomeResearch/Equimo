@@ -80,7 +80,7 @@ Defined in `equimo.finetune.serialization`.
 ## `save_delta`
 
 ```python
-equimo.finetune.save_delta(model: 'PyTree', path: 'str | Path', *, base_model: 'PyTree | None' = None, spec: 'Any | None' = None, method: 'str' = 'lora', metadata: 'dict[str, Any] | None' = None, model_state: 'Any | None' = None, recalibration_required: 'bool | None' = None, feature_spec: 'FeatureSpec | None' = None) -> 'FineTuneBundle'
+equimo.finetune.save_delta(model: 'PyTree', path: 'str | Path', *, base_model: 'PyTree | None' = None, spec: 'Any | None' = None, method: 'str' = 'lora', metadata: 'dict[str, Any] | None' = None, model_state: 'Any | None' = None, recalibration_required: 'bool | None' = None, feature_spec: 'FeatureSpec | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'FineTuneBundle'
 ```
 
 Defined in `equimo.finetune.serialization`.
@@ -89,7 +89,7 @@ Defined in `equimo.finetune.serialization`.
 >
 > `base_model` and `spec` are metadata inputs; optimizers remain external. `model_state` must be a bundle-serializable
 > snapshot when supplied; otherwise use `recalibration_required=True` for exports whose state must be recalibrated
-> before evaluation.
+> before evaluation. *spec* is resolved with *tagger*; pass the tagger the plan was prepared with.
 
 <!-- equimo.finetune:save_finetune_bundle -->
 

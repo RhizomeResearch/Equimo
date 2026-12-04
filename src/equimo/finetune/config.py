@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, Mapping
 
@@ -31,7 +32,12 @@ IdentityStability = Literal["model_owned", "path_derived"]
 
 @dataclass(frozen=True)
 class TargetSpec:
-    """Describe model leaves selected by paths, semantic tags, or predicates."""
+    """Describe model leaves selected by paths, semantic tags, or predicates.
+
+    ``predicate`` sees each leaf's path and value (and whole Equinox layers);
+    ``info_predicate`` sees each leaf's resolved ``ParamInfo``: the tagger's
+    tags, the tags its modules declare, and its depth.
+    """
 
     tags_all: tuple[str, ...] = ()
     tags_any: tuple[str, ...] = ()
@@ -43,6 +49,7 @@ class TargetSpec:
     target_kind: TargetKind = "leaf"
     allow_empty: bool = False
     expected_logical_ids: tuple[str, ...] | None = None
+    info_predicate: Callable[[ParamInfo], bool] | None = None
 
 
 @dataclass(frozen=True)

@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Literal
 
-import equinox as eqx
 import jax
 
-from ._typing import Path, PyTree
-from ._blocks import model_block_depth, vision_block_depths
-from .config import FineTunePlan, LLRDConfig, TargetSpec, TrainableSpec
+from ._typing import PyTree
+from .config import FineTunePlan, LLRDConfig, ParamInfo, TargetSpec, TrainableSpec
 from .peft.adapters import (
     AdaptFormerConfig,
     AdapterConfig,
@@ -29,7 +27,7 @@ from .surgery import (
     prepare_finetune,
     transfer_head,
 )
-from .tags import Tagger, canonical_tags_for_path, infer_depth, iter_param_infos
+from .tags import Tagger, canonical_tags_for_path, iter_param_infos
 
 
 @dataclass(frozen=True)
@@ -46,12 +44,12 @@ class HeadPlusNormConfig:
     include_embeddings: bool = False
     include_positional_parameters: bool = False
 
-    def trainable_spec(
-        self,
-        *,
-        tagger: Tagger = canonical_tags_for_path,
-    ) -> TrainableSpec:
-        """Return a trainability mask matching this head-plus-norm preset."""
+    def trainable_spec(self) -> TrainableSpec:
+        """Return a trainability mask matching this head-plus-norm preset.
+
+        The mask reads each leaf's resolved tags, so the tagger given to
+        ``prepare_finetune`` decides which leaves are heads and norms.
+        """
 
         if not any(
             (
@@ -64,11 +62,9 @@ class HeadPlusNormConfig:
         ):
             return TrainableSpec(mode="frozen")
 
-        def predicate(path: Path, leaf: Any) -> bool:
-            if not eqx.is_inexact_array(leaf):
-                return False
-            tags = frozenset(tagger(path, leaf))
-            leaf_name = str(path[-1]) if path else ""
+        def selects(info: ParamInfo) -> bool:
+            tags = info.tags
+            leaf_name = str(info.path[-1]) if info.path else ""
             if self.train_head and "head" in tags:
                 return True
             if self.train_norm and "norm" in tags:
@@ -90,7 +86,7 @@ class HeadPlusNormConfig:
 
         return TrainableSpec(
             mode="surgical",
-            target=TargetSpec(predicate=predicate),
+            target=TargetSpec(info_predicate=selects),
             train_head=False,
             train_norm=False,
             train_bias=False,
@@ -275,7 +271,7 @@ def head_plus_norm(
     config = HeadPlusNormConfig() if config is None else config
     return prepare_finetune(
         model,
-        trainable=config.trainable_spec(tagger=tagger),
+        trainable=config.trainable_spec(),
         labels=labels,
         tagger=tagger,
     )
@@ -364,24 +360,19 @@ def partial_unfreeze(
     selected_depths = frozenset(
         _last_fraction_depths(depths, config.fraction, config.min_blocks)
     )
-    block_depths = vision_block_depths(model)
 
-    def predicate(path: Path, leaf: Any) -> bool:
-        tags = frozenset(tagger(path, leaf))
-        depth = model_block_depth(path, block_depths)
-        if depth is None:
-            depth = infer_depth(path)
-        if depth in selected_depths:
+    def selects(info: ParamInfo) -> bool:
+        if info.depth in selected_depths:
             return True
-        if config.train_embeddings and "embedding.patch" in tags:
+        if config.train_embeddings and "embedding.patch" in info.tags:
             return True
-        return config.train_positional_parameters and "embedding.position" in tags
+        return config.train_positional_parameters and "embedding.position" in info.tags
 
     return prepare_finetune(
         model,
         trainable=TrainableSpec(
             mode="surgical",
-            target=TargetSpec(predicate=predicate),
+            target=TargetSpec(info_predicate=selects),
             train_head=config.train_head,
             train_norm=config.train_norm,
         ),

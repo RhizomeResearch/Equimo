@@ -7,11 +7,21 @@ eqft.TargetSpec(tags_any=("attention.qkv", "attention.proj"))
 eqft.TargetSpec(include=("*.blocks.*.attn.qkv",))
 eqft.TargetSpec(exclude=("*.pos_embed", "*.cls_token"))
 eqft.TargetSpec(predicate=eqft.is_linear)
+eqft.TargetSpec(info_predicate=lambda info: info.depth == 0 and "bias" in info.tags)
 eqft.TargetSpec(tags_any=("block",), min_depth=8, max_depth=11)
 ```
 
 Common tags include `embedding.patch`, `embedding.position`, `embedding.class_token`, `embedding.register_token`,
 `block`, `attention.qkv`, `attention.proj`, `mlp.fc1`, `mlp.fc2`, `norm`, and `head`.
+
+`predicate` receives a path and a leaf (or a whole Equinox layer). `info_predicate` receives the leaf's resolved
+`ParamInfo`: the tags of the tagger the spec is resolved with, the tags its modules declare (such as `norm` for a
+registered normalization layer, or `buffer`), and its depth. Prefer it when the choice depends on tags or depth: the
+spec then follows whichever tagger `prepare_finetune` receives.
+
+Models whose layers sit in one dictionary under dotted names (`modules["blocks.0.attn.qkv"]`) carry no structure in
+their paths. Describe them with a tagger (`prepare_finetune(..., tagger=...)`) emitting the canonical tags, including
+`block.N` for depth and `buffer` for leaves that must never change.
 
 Empty selectors raise by default. Use explicit tags and inspect the result:
 

@@ -10,7 +10,7 @@ import pytest
 import equimo.finetune as eqft
 from equimo.core.layers.dropout import DropPathAdd
 
-from fixtures import assert_tree_allclose
+from fixtures import FLAT_GRAPH_BUFFERS, assert_tree_allclose, flat_graph_tagger
 
 
 class _StochasticBlock(eqx.Module):
@@ -327,3 +327,87 @@ def test_recommended_recipe_aliases_work(tiny_vision_transformer):
     assert lora_all.head.lora_A.shape[0] == 2
     assert prompted.prompts[0].shape == (2, 4)
     assert bank.blocks[0].mlp.adapter_names == ("task_a", "task_b")
+
+
+class _LooselyNamedNorm(eqx.Module):
+    ln_final: eqx.nn.LayerNorm
+    head: eqx.nn.Linear
+
+
+def test_norm_recipes_select_registered_norm_layers_by_module_tag():
+    # ``ln_final`` is not a norm name for the path tagger; its layer type is.
+    model = _LooselyNamedNorm(
+        eqx.nn.LayerNorm(2), eqx.nn.Linear(2, 2, key=jr.PRNGKey(0))
+    )
+
+    head_plus_norm = eqft.head_plus_norm(
+        model, eqft.HeadPlusNormConfig(train_head=False)
+    )
+    bitfit = eqft.prepare_finetune(
+        model,
+        trainable=eqft.bitfit_trainable_spec(
+            eqft.BitFitConfig(train_head=False, include_linear_bias=False)
+        ),
+    )
+
+    assert set(head_plus_norm.report.target_paths) == {
+        "ln_final.weight",
+        "ln_final.bias",
+    }
+    assert bitfit.report.target_paths == ("ln_final.bias",)
+
+
+@pytest.mark.parametrize(
+    ("make_plan", "selects"),
+    (
+        (
+            lambda model: eqft.head_plus_norm(model, tagger=flat_graph_tagger),
+            lambda name, leaf: name == "head.fc" or name.endswith(("norm", "norm1")),
+        ),
+        (
+            lambda model: eqft.partial_unfreeze(
+                model,
+                eqft.PartialUnfreezeConfig(
+                    fraction=0.5, train_head=False, train_norm=False
+                ),
+                tagger=flat_graph_tagger,
+            ),
+            lambda name, leaf: name.startswith("blocks.1."),
+        ),
+        (
+            lambda model: eqft.prepare_finetune(
+                model,
+                trainable=eqft.bitfit_trainable_spec(
+                    eqft.BitFitConfig(train_head=False)
+                ),
+                tagger=flat_graph_tagger,
+            ),
+            lambda name, leaf: leaf == "bias",
+        ),
+        (
+            lambda model: (
+                eqft.continued_ssl_adaptation(
+                    model,
+                    eqft.ContinuedSSLAdaptationConfig(peft=None, train_norm=False),
+                    key=jr.PRNGKey(0),
+                    tagger=flat_graph_tagger,
+                ).plan
+            ),
+            lambda name, leaf: name.startswith("blocks.1."),
+        ),
+    ),
+    ids=("head_plus_norm", "partial_unfreeze", "bitfit", "continued_ssl"),
+)
+def test_recipes_use_the_plan_tagger_on_flat_graphs(
+    flat_graph_model, make_plan, selects
+):
+    plan = make_plan(flat_graph_model)
+
+    expected = {
+        eqft.path_to_str(path)
+        for path, _ in eqft.iter_param_leaves(flat_graph_model)
+        if path[0] == "modules"
+        and selects(path[1], path[2])
+        and path not in FLAT_GRAPH_BUFFERS
+    }
+    assert set(plan.report.target_paths) == expected

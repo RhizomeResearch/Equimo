@@ -357,12 +357,15 @@ Defined in `equimo.finetune.config`.
 ## `TargetSpec`
 
 ```python
-class equimo.finetune.TargetSpec(tags_all: 'tuple[str, ...]' = (), tags_any: 'tuple[str, ...]' = (), include: 'tuple[str, ...]' = (), exclude: 'tuple[str, ...]' = (), predicate: 'LeafPredicate | None' = None, min_depth: 'int | None' = None, max_depth: 'int | None' = None, target_kind: 'TargetKind' = 'leaf', allow_empty: 'bool' = False, expected_logical_ids: 'tuple[str, ...] | None' = None) -> None
+class equimo.finetune.TargetSpec(tags_all: 'tuple[str, ...]' = (), tags_any: 'tuple[str, ...]' = (), include: 'tuple[str, ...]' = (), exclude: 'tuple[str, ...]' = (), predicate: 'LeafPredicate | None' = None, min_depth: 'int | None' = None, max_depth: 'int | None' = None, target_kind: 'TargetKind' = 'leaf', allow_empty: 'bool' = False, expected_logical_ids: 'tuple[str, ...] | None' = None, info_predicate: 'Callable[[ParamInfo], bool] | None' = None) -> None
 ```
 
 Defined in `equimo.finetune.config`.
 
 > Describe model leaves selected by paths, semantic tags, or predicates.
+>
+> `predicate` sees each leaf's path and value (and whole Equinox layers); `info_predicate` sees each leaf's resolved
+> `ParamInfo`: the tagger's tags, the tags its modules declare, and its depth.
 
 <!-- equimo.finetune:TrainableReport -->
 

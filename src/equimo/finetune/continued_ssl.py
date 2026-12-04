@@ -7,12 +7,11 @@ from typing import Any, Literal, Mapping
 
 import jax
 
-from ._blocks import model_block_depth, vision_block_depths
-from ._typing import Path, PyTree
-from .config import FineTunePlan, TargetSpec, TrainableSpec
+from ._typing import PyTree
+from .config import FineTunePlan, ParamInfo, TargetSpec, TrainableSpec
 from .peft.lora import LoRAConfig, apply_lora, lora_config_to_dict
 from .surgery import prepare_finetune
-from .tags import canonical_tags_for_path, infer_depth, iter_param_infos
+from .tags import Tagger, canonical_tags_for_path, iter_param_infos
 
 
 UnfreezePolicy = Literal["first", "last"]
@@ -60,33 +59,34 @@ class ContinuedSSLPlan:
 def continued_ssl_trainable_spec(
     model: PyTree,
     config: ContinuedSSLAdaptationConfig | None = None,
+    *,
+    tagger: Tagger = canonical_tags_for_path,
 ) -> TrainableSpec:
-    """Build the trainability mask for continued SSL adaptation."""
+    """Build the trainability mask for continued SSL adaptation.
+
+    *tagger* gives the block depths of *model*; resolve the returned spec
+    with the same tagger.
+    """
 
     config = ContinuedSSLAdaptationConfig() if config is None else config
     if config.peft is None and config.unfreeze_blocks <= 0 and not config.train_norm:
         return TrainableSpec(mode="head" if config.train_head else "frozen")
 
     active_depths = _selected_depths(
-        model, config.unfreeze_blocks, config.unfreeze_policy
+        model, config.unfreeze_blocks, config.unfreeze_policy, tagger=tagger
     )
     peft_tag = _peft_tag(config.peft)
-    block_depths = vision_block_depths(model)
 
-    def predicate(path: Path, leaf: Any) -> bool:
-        tags = canonical_tags_for_path(path, leaf)
-        if peft_tag is not None and peft_tag in tags:
+    def selects(info: ParamInfo) -> bool:
+        if peft_tag is not None and peft_tag in info.tags:
             return True
-        if config.train_norm and "norm" in tags:
+        if config.train_norm and "norm" in info.tags:
             return True
-        depth = model_block_depth(path, block_depths)
-        if depth is None:
-            depth = infer_depth(path)
-        return depth in active_depths and "block" in tags
+        return info.depth in active_depths and "block" in info.tags
 
     return TrainableSpec(
         mode="surgical",
-        target=TargetSpec(predicate=predicate),
+        target=TargetSpec(info_predicate=selects),
         train_head=config.train_head,
     )
 
@@ -112,14 +112,16 @@ def continued_ssl_adaptation(
     config: ContinuedSSLAdaptationConfig | None = None,
     *,
     key: jax.Array,
+    tagger: Tagger = canonical_tags_for_path,
 ) -> ContinuedSSLPlan:
     """Apply PEFT wrappers and prepare a continued-SSL trainability plan."""
 
     config = ContinuedSSLAdaptationConfig() if config is None else config
-    adapted = _apply_peft(model, config.peft, key=key)
+    adapted = _apply_peft(model, config.peft, key=key, tagger=tagger)
     plan = prepare_finetune(
         adapted,
-        trainable=continued_ssl_trainable_spec(adapted, config),
+        trainable=continued_ssl_trainable_spec(adapted, config, tagger=tagger),
+        tagger=tagger,
     )
     return ContinuedSSLPlan(
         plan=plan,
@@ -133,6 +135,7 @@ def supervised_after_ssl(
     config: SupervisedAfterSSLConfig | None = None,
     *,
     key: jax.Array | None = None,
+    tagger: Tagger = canonical_tags_for_path,
 ) -> ContinuedSSLPlan:
     """Prepare the supervised stage after a continued-SSL delta."""
 
@@ -142,10 +145,11 @@ def supervised_after_ssl(
     else:
         if key is None:
             raise ValueError("A PRNG key is required when reuse_ssl_delta=False.")
-        adapted = _apply_peft(model, config.peft, key=key)
+        adapted = _apply_peft(model, config.peft, key=key, tagger=tagger)
     plan = prepare_finetune(
         adapted,
         trainable=supervised_after_ssl_trainable_spec(config),
+        tagger=tagger,
     )
     return ContinuedSSLPlan(
         plan=plan,
@@ -154,11 +158,13 @@ def supervised_after_ssl(
     )
 
 
-def _apply_peft(model: PyTree, peft: LoRAConfig | None, *, key: jax.Array) -> PyTree:
+def _apply_peft(
+    model: PyTree, peft: LoRAConfig | None, *, key: jax.Array, tagger: Tagger
+) -> PyTree:
     if peft is None:
         return model
     if isinstance(peft, LoRAConfig):
-        return apply_lora(model, peft, key=key)
+        return apply_lora(model, peft, key=key, tagger=tagger)
     raise ValueError(f"Unsupported continued SSL PEFT config {type(peft).__name__}.")
 
 
@@ -166,11 +172,17 @@ def _selected_depths(
     model: PyTree,
     count: int,
     policy: UnfreezePolicy,
+    *,
+    tagger: Tagger,
 ) -> frozenset[int]:
     if count <= 0:
         return frozenset()
     depths = sorted(
-        {info.depth for info in iter_param_infos(model) if info.depth is not None}
+        {
+            info.depth
+            for info in iter_param_infos(model, tagger=tagger)
+            if info.depth is not None
+        }
     )
     if not depths:
         return frozenset()

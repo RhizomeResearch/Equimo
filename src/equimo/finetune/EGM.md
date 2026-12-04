@@ -138,19 +138,23 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - `ParamInfo` records built from a model (`iter_param_infos`, `make_tag_tree`, selectors, masks, labels) combine path
   tags with the tags modules give a leaf (`equimo.core.parameters.module_tags`): `norm` for leaves of registered
   normalization layers, `block.layer_scale` and `ssm` from field declarations, and `buffer`. `make_param_info` adds
-  module tags only through its `module_tags` argument [tags.py:\_model_param_info] [tags.py:make_param_info]. The
-  predicates built by `HeadPlusNormConfig.trainable_spec`, `continued_ssl_trainable_spec`, and `bitfit_trainable_spec`
-  call their tagger on the path and leaf and so see path tags only: a `head_plus_norm()` recipe and
-  `TrainableSpec(mode="head_plus_norm")` can select different `norm` leaves [recipes.py:HeadPlusNormConfig]
-  [continued_ssl.py:continued_ssl_trainable_spec] [peft/bitfit.py:\_bitfit_predicate]
+  module tags only through its `module_tags` argument [tags.py:\_model_param_info] [tags.py:make_param_info]. The masks
+  built by `HeadPlusNormConfig.trainable_spec`, `partial_unfreeze`, `continued_ssl_trainable_spec`, and
+  `bitfit_trainable_spec` select through `TargetSpec.info_predicate`, so they read these records (module tags and depth
+  included) under the tagger the spec is resolved with, and `head_plus_norm()` and
+  `TrainableSpec(mode="head_plus_norm")` select the same `norm` leaves. BitFit tells conv biases by the `conv` tag
+  [recipes.py:HeadPlusNormConfig] [recipes.py:partial_unfreeze] [continued_ssl.py:continued_ssl_trainable_spec]
+  [peft/bitfit.py:\_bitfit_predicate]. `continued_ssl_trainable_spec`, `continued_ssl_adaptation`,
+  `supervised_after_ssl`, and `save_delta` take a `tagger` for the specs they resolve
+  [continued_ssl.py:continued_ssl_adaptation] [serialization.py:save_delta]
 - `LLRDConfig.no_weight_decay_tags` defaults to `equimo.core.parameters.DEFAULT_NO_DECAY_TAGS`, the same policy as
   `equimo.core.parameters.weight_decay_mask` for the leaves a plan trains. `make_param_labels` without `trainable_paths`
   treats every floating leaf except buffers as trainable and gives buffers the label `None` [config.py:LLRDConfig]
   [labels.py:make_labeled_param_info_tree]
-- `TargetSpec` resolution is the union of `tags_all`, `tags_any`, `include`, and `predicate` (all inexact leaves when
-  none is set), filtered by depth bounds and `exclude`. `predicate` is also called on whole `eqx.nn` `Linear`,
-  `LayerNorm`, `Embedding`, and `Conv1d`/`Conv2d`/`Conv3d` modules, and a matching module selects every leaf under it.
-  An empty result raises `ValueError` unless `allow_empty`; `expected_logical_ids` must match exactly
+- `TargetSpec` resolution is the union of `tags_all`, `tags_any`, `include`, `predicate`, and `info_predicate` (all
+  inexact leaves when none is set), filtered by depth bounds and `exclude`. `predicate` is also called on whole `eqx.nn`
+  `Linear`, `LayerNorm`, `Embedding`, and `Conv1d`/`Conv2d`/`Conv3d` modules, and a matching module selects every leaf
+  under it. An empty result raises `ValueError` unless `allow_empty`; `expected_logical_ids` must match exactly
   [selectors.py:resolve_target] [selectors.py:\_resolve_predicate_paths] [selectors.py:\_check_expected_ids]
 - `path_to_str` escapes `\` and `.` and prefixes integer-looking string parts with `\s`, so `str_to_path` round-trips
   paths unambiguously [paths.py:\_format_path_part] [paths.py:\_decode_path_part]
@@ -158,7 +162,7 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   `block.N`, `bias` for `bias` and `*_bias` leaves, `weight`) are derived from path parts, and `vector` from the leaf:
   any array with at most one axis, so PEFT vectors (DoRA magnitudes, AdaLoRA singular values, VeRA and RandLoRA scales,
   IA3 vectors, FourierFT coefficients, scale/shift, adapter scales) get `*_no_decay` labels by default. Equimo ViT block
-  depth uses execution order across chunks, including in the predicates of `continued_ssl_trainable_spec` and
+  depth uses execution order across chunks, including in the masks of `continued_ssl_trainable_spec` and
   `partial_unfreeze`; `model_block_depth` maps a parameter path to the depth of the block containing it
   [../core/tags.py:canonical_tags_for_path] [tags.py:make_param_info] [\_blocks.py:vision_block_depths]
   [\_blocks.py:model_block_depth] [continued_ssl.py:continued_ssl_trainable_spec] [recipes.py:partial_unfreeze]

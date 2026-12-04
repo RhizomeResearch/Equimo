@@ -2482,6 +2482,9 @@ def lora_config_to_dict(config: LoRAConfig) -> dict[str, Any]:
         "predicate": None
         if target.predicate is None
         else getattr(target.predicate, "__name__", "<callable>"),
+        "info_predicate": None
+        if target.info_predicate is None
+        else getattr(target.info_predicate, "__name__", "<callable>"),
     }
     return data
 
