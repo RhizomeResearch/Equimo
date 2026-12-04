@@ -49,7 +49,7 @@ reference needs NumPy below 2 and a CUDA GPU; `tests/data/README.md` has the set
 fixture hosted beside the converted archives and pinned by digest in `tests/cases/sam31_video_fixture.py`, because its
 48 frames do not belong in the repository, and the prefetch script downloads it for the scheduled job. Its bfloat16
 check requires float32's decisions and bounds each frame's median object rather than its worst one, a tradeoff recorded
-in `docs/designs/sam3.md`.
+in `docs/designs/01-sam3.md`.
 
 The direct T0-vs-upstream API check is intentionally manual because the gated upstream snapshot is not redistributable.
 Set `T0_ALPHA_CHECKPOINT` and run `uv run pytest -m live_reference_parity tests/test_models.py`.

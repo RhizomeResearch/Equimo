@@ -1,6 +1,6 @@
 # SAM 3.1 behavior provenance
 
-Equimo's SAM 3.1 port was first drafted from `docs/designs/sam3.md`, Equimo, the SAM 3 paper and the SAM 3.1 release
+Equimo's SAM 3.1 port was first drafted from `docs/designs/01-sam3.md`, Equimo, the SAM 3 paper and the SAM 3.1 release
 post, without reading the reference source. The tiny component tests then compare it against the reference at
 `f1647e8d0c1d280991f4d1b7d974c2704537fe66`. Each row records a behavior that differed, the test that caught it, and the
 revision that fixed it. The code stays under `MIT AND Apache-2.0`; this note is the record of what changed after reading
@@ -49,8 +49,8 @@ the reference, and it is not legal advice.
 
 ## Sources
 
-The first draft was written, without reading the reference, from `docs/designs/sam3.md`, Equimo, the SAM 3 paper (arXiv
-2511.16719) and the SAM 3.1 release post. The reference was read only after it, at
+The first draft was written, without reading the reference, from `docs/designs/01-sam3.md`, Equimo, the SAM 3 paper
+(arXiv 2511.16719) and the SAM 3.1 release post. The reference was read only after it, at
 `f1647e8d0c1d280991f4d1b7d974c2704537fe66`, to find the differences logged above and to write the fixture harness, which
 generates fixtures through it. The tokenizer and its vocabulary come from OpenAI's MIT-licensed CLIP release; the
 vocabulary file is byte-identical to the one the reference ships.
