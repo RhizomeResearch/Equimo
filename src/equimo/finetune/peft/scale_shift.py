@@ -12,10 +12,17 @@ import jax.random as jr
 
 from .._typing import Path, PyTree
 from ..config import TargetSpec
-from ..paths import path_to_str
 from ..tags import Tagger, canonical_tags_for_path
 from . import _common
-from .base import get_path, iter_wrappers
+from equimo.core.layers.norm import (
+    DyT,
+    LayerNorm2d,
+    RMSNorm2d,
+    SimpleNorm,
+    SimpleNorm2d,
+)
+
+from .base import get_path, iter_wrappers, map_wrappers
 
 
 @dataclass(frozen=True)
@@ -217,34 +224,96 @@ def apply_scale_shift(
 
 
 def merge_scale_shift(model: PyTree) -> PyTree:
-    """Fold scale/shift wrappers into linear modules where algebraically safe."""
+    """Fold scale/shift wrappers into their affine-output base modules.
 
-    updated = model
-    for path, wrapper in iter_scale_shift_wrappers(updated):
-        if not wrapper.mergeable:
-            raise ValueError("This scale/shift module is not mergeable.")
-        base = wrapper.base
-        if isinstance(base, eqx.nn.Linear):
-            updated = eqx.tree_at(
-                lambda tree, p=path: get_path(tree, p),
-                updated,
-                _merge_scale_shift_linear(base, wrapper),
-            )
-            continue
-        if isinstance(base, eqx.nn.LayerNorm):
-            updated = eqx.tree_at(
-                lambda tree, p=path: get_path(tree, p),
-                updated,
-                _merge_scale_shift_layer_norm(base, wrapper, path),
-            )
-            continue
-        else:
-            raise ValueError(
-                "Scale/shift merge is only algebraically safe for eqx.nn.Linear "
-                "and eqx.nn.LayerNorm "
-                f"wrappers; got {type(base).__name__} at {path_to_str(path)}."
-            )
-    return updated
+    A base folds when its type was declared with :func:`register_affine_output`;
+    any other base raises ``ValueError``.
+    """
+
+    return map_wrappers(model, ScaleShiftWrapper, _fold_scale_shift)
+
+
+AffineAxis = Literal["feature", "channel"] | None
+
+_AFFINE_OUTPUTS: dict[type, AffineAxis] = {}
+
+
+def register_affine_output(module_type: type, *, axis: AffineAxis) -> type:
+    """Declare that *module_type* ends with ``out * weight + bias``.
+
+    ``weight`` and the optional ``bias`` hold one entry per output channel
+    along their first axis, as in linear and conv layers and affine norms, so
+    :func:`merge_scale_shift` folds a ``ScaleShift`` into them. *axis* is the
+    ``ScaleShift`` axis of those channels: ``"feature"`` for channels-last
+    outputs, ``"channel"`` for channels-first outputs (convs, 2-D norms), and
+    ``None`` for vector outputs, where the two coincide. Returns *module_type*,
+    so the function can decorate a class.
+
+    Norms such as ``GRN`` (which adds its input back) or ``LayerScale`` (a
+    weight without the layer it scales) do not qualify.
+    """
+
+    _AFFINE_OUTPUTS[module_type] = axis
+    return module_type
+
+
+for _module_type, _axis in (
+    (eqx.nn.Linear, None),
+    (eqx.nn.LayerNorm, None),
+    (eqx.nn.RMSNorm, None),
+    (eqx.nn.Conv, "channel"),
+    (eqx.nn.GroupNorm, "channel"),
+    (DyT, "feature"),
+    (SimpleNorm, "feature"),
+    (LayerNorm2d, "channel"),
+    (RMSNorm2d, "channel"),
+    (SimpleNorm2d, "channel"),
+):
+    register_affine_output(_module_type, axis=_axis)
+
+
+def _fold_scale_shift(wrapper: ScaleShiftWrapper) -> eqx.Module:
+    """Return the base of *wrapper* with its scale and shift folded in."""
+
+    if not wrapper.mergeable:
+        raise ValueError("This scale/shift module is not mergeable.")
+    base = wrapper.base
+    name = type(base).__name__
+    registered = [cls for cls in type(base).__mro__ if cls in _AFFINE_OUTPUTS]
+    if not registered:
+        raise ValueError(
+            f"Cannot merge scale/shift into {name}: register its type with "
+            "register_affine_output if it ends with out * weight + bias."
+        )
+    axis = _AFFINE_OUTPUTS[registered[0]]
+    if axis is not None and wrapper.scale_shift.axis != axis:
+        raise ValueError(
+            f"Cannot merge a {wrapper.scale_shift.axis!r}-axis scale/shift into "
+            f"{name}, whose output channels lie on the {axis!r} axis."
+        )
+    weight = getattr(base, "weight", None)
+    if weight is None:
+        raise ValueError(f"Cannot merge scale/shift into a weightless {name}.")
+    # A vector-output layer other than a linear has one weight entry per
+    # output; a multi-axis norm weight has no single channel axis to scale.
+    if axis is None and weight.ndim != 1 and not isinstance(base, eqx.nn.Linear):
+        raise ValueError(f"Cannot merge scale/shift into a multi-axis {name}.")
+    scale = wrapper.scale_shift.scale.astype(weight.dtype)
+    shift = wrapper.scale_shift.shift.astype(weight.dtype)
+    merged = eqx.tree_at(
+        lambda module: module.weight, base, weight * _channels_first(scale, weight)
+    )
+    bias = getattr(base, "bias", None)
+    if bias is not None:
+        bias = bias * _channels_first(scale, bias) + _channels_first(shift, bias)
+        return eqx.tree_at(lambda module: module.bias, merged, bias)
+    if bool(jnp.any(shift != 0)):
+        raise ValueError(f"Cannot merge a nonzero shift into a bias-free {name}.")
+    return merged
+
+
+def _channels_first(values: jax.Array, like: jax.Array) -> jax.Array:
+    return values.reshape((-1,) + (1,) * (like.ndim - 1))
 
 
 def _scale_shift_keys(
@@ -294,54 +363,6 @@ def _init_parameter(
     raise ValueError("ScaleShift init must be 'identity' or 'normal'.")
 
 
-def _merge_scale_shift_linear(
-    base: eqx.nn.Linear,
-    wrapper: ScaleShiftWrapper,
-) -> eqx.nn.Linear:
-    weight = base.weight
-    if weight is None:
-        raise ValueError("Cannot merge scale/shift into a weightless linear module.")
-    scale = wrapper.scale_shift.scale.astype(weight.dtype)
-    shift = wrapper.scale_shift.shift.astype(weight.dtype)
-    merged = eqx.tree_at(
-        lambda linear: linear.weight,
-        base,
-        weight * scale[:, None],
-    )
-    if merged.bias is not None:
-        bias = merged.bias * scale + shift
-        return eqx.tree_at(lambda linear: linear.bias, merged, bias)
-    if bool(jnp.any(shift != 0)):
-        raise ValueError("Cannot merge nonzero shift into a bias-free linear module.")
-    return merged
-
-
-def _merge_scale_shift_layer_norm(
-    base: eqx.nn.LayerNorm,
-    wrapper: ScaleShiftWrapper,
-    path: Path,
-) -> eqx.nn.LayerNorm:
-    weight = base.weight
-    if weight is None:
-        raise ValueError("Cannot merge scale/shift into a weightless LayerNorm module.")
-    scale = wrapper.scale_shift.scale.astype(weight.dtype)
-    shift = wrapper.scale_shift.shift.astype(weight.dtype)
-    merged = eqx.tree_at(
-        lambda layer_norm: layer_norm.weight,
-        base,
-        weight * scale,
-    )
-    if merged.bias is not None:
-        bias = merged.bias * scale + shift
-        return eqx.tree_at(lambda layer_norm: layer_norm.bias, merged, bias)
-    if bool(jnp.any(shift != 0)):
-        raise ValueError(
-            "Cannot merge nonzero shift into a bias-free LayerNorm module at "
-            f"{path_to_str(path)}."
-        )
-    return merged
-
-
 def iter_scale_shift_wrappers(
     model: PyTree,
 ) -> tuple[tuple[Path, ScaleShiftWrapper], ...]:
@@ -373,6 +394,9 @@ def _infer_output_dim(module: eqx.Module) -> int:
     weight = getattr(module, "weight", None)
     if weight is not None and eqx.is_array(weight) and weight.ndim > 0:
         return weight.shape[0]
+    scale = getattr(module, "scale", None)
+    if scale is not None and eqx.is_array(scale) and scale.ndim > 0:
+        return scale.shape[0]
     raise ValueError(
         f"Could not infer scale/shift dimension for {type(module).__name__}."
     )
@@ -401,4 +425,5 @@ __all__ = (
     "apply_scale_shift",
     "iter_scale_shift_wrappers",
     "merge_scale_shift",
+    "register_affine_output",
 )

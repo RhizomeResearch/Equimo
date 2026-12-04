@@ -107,7 +107,9 @@ from .scale_shift import (
     apply_scale_shift,
     iter_scale_shift_wrappers,
     merge_scale_shift,
+    register_affine_output,
 )
+from .merge import MERGEABLE_PEFT_WRAPPERS, merge_peft
 from .vera import (
     VeRAConfig,
     VeRALinear,
@@ -153,6 +155,7 @@ __all__ = (
     "FourierFTConfig",
     "FourierFTLinear",
     "LoRAConfig",
+    "MERGEABLE_PEFT_WRAPPERS",
     "LoRAFAConfig",
     "LoRAFALinear",
     "LoRALinear",
@@ -227,9 +230,11 @@ __all__ = (
     "merge_lora",
     "merge_lora_fa",
     "merge_orthogonal_adapters",
+    "merge_peft",
     "merge_randlora",
     "merge_scale_shift",
     "merge_vera",
+    "register_affine_output",
     "set_active_adapter",
     "strip_lora",
     "strip_adapters",

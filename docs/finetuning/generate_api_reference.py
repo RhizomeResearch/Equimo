@@ -110,6 +110,7 @@ GROUP_OVERRIDES = {
     "CANONICAL_TAGS": "selectors-tags",
     "FilterSpec": "configs-plans",
     "LeafPredicate": "configs-plans",
+    "MERGEABLE_PEFT_WRAPPERS": "peft",
     "Path": "configs-plans",
     "PEFTConfig": "peft",
     "PyTree": "configs-plans",

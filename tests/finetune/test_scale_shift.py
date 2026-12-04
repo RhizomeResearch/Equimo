@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
 import equimo.finetune as eqft
+from equimo.core.layers.norm import (
+    GRN,
+    DyT,
+    LayerNorm2d,
+    RMSNorm2d,
+    SimpleNorm,
+    SimpleNorm2d,
+)
 
 
 def test_scale_shift_identity(tiny_vision_transformer):
@@ -81,16 +90,101 @@ def test_merge_scale_shift_preserves_linear_outputs_and_removes_wrapper(
     assert jnp.allclose(tuned(x), merged(x), atol=1e-6)
 
 
-def test_merge_scale_shift_rejects_non_linear_wrappers(tiny_convnext_like):
+def test_merge_scale_shift_refuses_a_feature_axis_on_conv_outputs(tiny_convnext_like):
     tuned = eqft.apply_scale_shift(
         tiny_convnext_like,
-        eqft.ScaleShiftConfig(
-            target=eqft.TargetSpec(tags_any=("conv",)),
+        eqft.ScaleShiftConfig(target=eqft.TargetSpec(tags_any=("conv",))),
+    )
+
+    with pytest.raises(ValueError, match="lie on the 'channel' axis"):
+        eqft.merge_scale_shift(tuned)
+
+
+def _affine_cases():
+    key = jr.PRNGKey(0)
+    vector = jnp.linspace(-1.0, 1.0, 4)
+    image = jnp.linspace(-1.0, 1.0, 4 * 3 * 3).reshape(4, 3, 3)
+    return (
+        (eqx.nn.Linear(4, 4, key=key), "feature", vector),
+        (eqx.nn.LayerNorm(4), "feature", vector),
+        (eqx.nn.RMSNorm(4), "channel", vector),
+        (DyT(4), "feature", vector),
+        (SimpleNorm(4), "feature", vector),
+        (eqx.nn.Conv2d(4, 4, 3, padding=1, key=key), "channel", image),
+        (eqx.nn.GroupNorm(2, 4), "channel", image),
+        (LayerNorm2d(4), "channel", image),
+        (RMSNorm2d(4), "channel", image),
+        (SimpleNorm2d(4), "channel", image),
+    )
+
+
+@pytest.mark.parametrize(
+    ("base", "axis", "x"),
+    _affine_cases(),
+    ids=lambda value: type(value).__name__ if isinstance(value, eqx.Module) else "",
+)
+def test_merge_scale_shift_folds_affine_output_layers(base, axis, x):
+    has_bias = getattr(base, "bias", None) is not None
+    wrapper = eqft.ScaleShiftWrapper(
+        base,
+        eqft.ScaleShift(
+            4,
+            axis=axis,
+            scale=jnp.asarray([0.5, 1.0, 1.5, 2.0]),
+            shift=jnp.asarray([0.1, -0.2, 0.3, 0.0]) * has_bias,
         ),
     )
 
-    with pytest.raises(ValueError, match="only algebraically safe"):
-        eqft.merge_scale_shift(tuned)
+    merged = eqft.merge_scale_shift({"layer": wrapper})["layer"]
+
+    assert type(merged) is type(base)
+    assert jnp.allclose(merged(x), wrapper(x), atol=1e-5)
+
+
+class _Affine(eqx.Module):
+    weight: jax.Array
+    bias: jax.Array
+
+    def __call__(self, x):
+        return jnp.tanh(x) * self.weight + self.bias
+
+
+@pytest.mark.parametrize(
+    ("base", "axis", "shift", "match"),
+    (
+        (GRN(4), "channel", 0.0, "register its type"),
+        (_Affine(jnp.ones(4), jnp.zeros(4)), "feature", 0.0, "register its type"),
+        (eqx.nn.Conv2d(4, 4, 1, key=jr.PRNGKey(0)), "feature", 0.0, "'channel' axis"),
+        (RMSNorm2d(4), "channel", 1.0, "nonzero shift"),
+        (RMSNorm2d(4, affine=False), "channel", 0.0, "weightless"),
+        (eqx.nn.LayerNorm((2, 4)), "feature", 0.0, "multi-axis"),
+    ),
+)
+def test_merge_scale_shift_refuses_layers_it_cannot_fold(base, axis, shift, match):
+    wrapper = eqft.ScaleShiftWrapper(
+        base,
+        eqft.ScaleShift(4, axis=axis, shift=jnp.full((4,), shift)),
+    )
+
+    with pytest.raises(ValueError, match=match):
+        eqft.merge_scale_shift(wrapper)
+
+
+def test_merge_scale_shift_folds_registered_affine_types():
+    class _RegisteredAffine(_Affine):
+        pass
+
+    eqft.register_affine_output(_RegisteredAffine, axis="feature")
+    base = _RegisteredAffine(jnp.full((4,), 2.0), jnp.ones(4))
+    wrapper = eqft.ScaleShiftWrapper(
+        base, eqft.ScaleShift(4, scale=jnp.full((4,), 3.0), shift=jnp.ones(4))
+    )
+    x = jnp.linspace(-1.0, 1.0, 4)
+
+    merged = eqft.merge_scale_shift({"layer": wrapper})["layer"]
+
+    assert jnp.allclose(merged.weight, 6.0)
+    assert jnp.allclose(merged(x), wrapper(x), atol=1e-6)
 
 
 def test_merge_scale_shift_preserves_layer_norm_outputs(tiny_vision_transformer):

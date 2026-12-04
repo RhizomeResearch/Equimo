@@ -2,7 +2,7 @@
 
 # `equimo.finetune` API reference
 
-This reference covers all 273 names exported by `equimo.finetune.__all__`. Signatures and defaults are generated from
+This reference covers all 276 names exported by `equimo.finetune.__all__`. Signatures and defaults are generated from
 the installed source objects. See the [fine-tuning overview](../index.md) for task-oriented guides.
 
 ## [Configs and plans](configs-plans.md)
@@ -19,7 +19,7 @@ Task heads, pooling modules, probes, and feature-extraction helpers. (31 symbols
 
 ## [Parameter-efficient fine-tuning](peft.md)
 
-Public adapters, LoRA-family methods, prompts, prefixes, and related surgery. (108 symbols)
+Public adapters, LoRA-family methods, prompts, prefixes, and related surgery. (111 symbols)
 
 ## [Recipes and profiles](recipes-profiles.md)
 

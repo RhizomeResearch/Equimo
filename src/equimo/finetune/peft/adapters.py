@@ -30,7 +30,7 @@ from ._compat import (
     linear_state as _linear_state,
     linear_weight as _linear_weight,
 )
-from .base import get_path, iter_wrappers
+from .base import get_path, iter_wrappers, map_wrappers
 from .lora import architecture_hash, matches_architecture_hash
 from . import _common
 
@@ -955,15 +955,15 @@ def apply_orthogonal_adapters(
     return updated
 
 
-def merge_orthogonal_adapters(model: PyTree) -> PyTree:
-    """Merge every orthogonal adapter in ``model``."""
+def merge_orthogonal_adapters(model: PyTree, *, unwrap: bool = False) -> PyTree:
+    """Merge every orthogonal adapter in ``model``.
 
-    updated = model
-    for path, module in iter_orthogonal_adapters(updated):
-        updated = eqx.tree_at(
-            lambda tree, p=path: get_path(tree, p), updated, module.merge()
-        )
-    return updated
+    With *unwrap*, every adapter is replaced by its base module carrying the
+    merged weight (already merged adapters included), without the stored
+    unmerged weight.
+    """
+
+    return map_wrappers(model, OrthogonalLinear, _common.merge_or_unwrap(unwrap))
 
 
 def unmerge_orthogonal_adapters(model: PyTree) -> PyTree:

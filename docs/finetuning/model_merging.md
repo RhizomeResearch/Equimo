@@ -23,6 +23,12 @@ merged_scale_shift = eqft.merge_scale_shift(scale_shift_model)
 merged_vera = eqft.merge_vera(vera_model)
 ```
 
+`eqft.merge_peft(model)` folds every wrapper in `eqft.MERGEABLE_PEFT_WRAPPERS`, of any method and in any nesting, into
+the module it wraps, and raises on adapter blocks, prompts, and prefixes, which do not fold into weights.
+`merge_scale_shift` folds into linears, convs, and affine norms; declare another layer type that ends with
+`out * weight + bias` with `eqft.register_affine_output(LayerType, axis="feature")` (or `"channel"` for channels-first
+outputs).
+
 Feature distillation accepts externally captured feature arrays directly, or tap dictionaries/sequences selected by
 `FeatureDistillationConfig.layers`:
 

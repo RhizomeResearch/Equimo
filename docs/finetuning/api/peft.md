@@ -77,9 +77,11 @@ Public adapters, LoRA-family methods, prompts, prefixes, and related surgery.
 - [`merge_lora`](#equimo-finetune-merge-lora)
 - [`merge_lora_fa`](#equimo-finetune-merge-lora-fa)
 - [`merge_orthogonal_adapters`](#equimo-finetune-merge-orthogonal-adapters)
+- [`merge_peft`](#equimo-finetune-merge-peft)
 - [`merge_randlora`](#equimo-finetune-merge-randlora)
 - [`merge_scale_shift`](#equimo-finetune-merge-scale-shift)
 - [`merge_vera`](#equimo-finetune-merge-vera)
+- [`MERGEABLE_PEFT_WRAPPERS`](#equimo-finetune-mergeable-peft-wrappers)
 - [`OrthogonalAdapterConfig`](#equimo-finetune-orthogonaladapterconfig)
 - [`OrthogonalLinear`](#equimo-finetune-orthogonallinear)
 - [`OutputAdapterModule`](#equimo-finetune-outputadaptermodule)
@@ -96,6 +98,7 @@ Public adapters, LoRA-family methods, prompts, prefixes, and related surgery.
 - [`PTuningV2Config`](#equimo-finetune-ptuningv2config)
 - [`RandLoRAConfig`](#equimo-finetune-randloraconfig)
 - [`RandLoRALinear`](#equimo-finetune-randloralinear)
+- [`register_affine_output`](#equimo-finetune-register-affine-output)
 - [`RsLoRAConfig`](#equimo-finetune-rsloraconfig)
 - [`ScaleShift`](#equimo-finetune-scaleshift)
 - [`ScaleShiftConfig`](#equimo-finetune-scaleshiftconfig)
@@ -1026,12 +1029,15 @@ Defined in `equimo.finetune.peft.dora`.
 ## `merge_fourierft`
 
 ```python
-equimo.finetune.merge_fourierft(model: 'PyTree') -> 'PyTree'
+equimo.finetune.merge_fourierft(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.lora`.
 
 > Merge every FourierFT module in `model`.
+>
+> With *unwrap*, every wrapper is replaced by its base module carrying the merged weight (already merged wrappers
+> included), so the model holds no PEFT wrapper of these types.
 
 <!-- equimo.finetune:merge_ia3 -->
 
@@ -1054,12 +1060,17 @@ Defined in `equimo.finetune.peft.ia3`.
 ## `merge_lora`
 
 ```python
-equimo.finetune.merge_lora(model: 'PyTree') -> 'PyTree'
+equimo.finetune.merge_lora(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.lora`.
 
 > Merge every supported LoRA-family module in `model`.
+>
+> With *unwrap*, every wrapper is replaced by its base module carrying the merged weight (already merged wrappers
+> included), so the model holds no PEFT wrapper of these types.
+>
+> PiSSA wrappers unwrap to the residual base plus the trained update.
 
 <!-- equimo.finetune:merge_lora_fa -->
 
@@ -1068,12 +1079,15 @@ Defined in `equimo.finetune.peft.lora`.
 ## `merge_lora_fa`
 
 ```python
-equimo.finetune.merge_lora_fa(model: 'PyTree') -> 'PyTree'
+equimo.finetune.merge_lora_fa(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.lora`.
 
 > Merge every LoRA-FA module in `model`.
+>
+> With *unwrap*, every wrapper is replaced by its base module carrying the merged weight (already merged wrappers
+> included), so the model holds no PEFT wrapper of these types.
 
 <!-- equimo.finetune:merge_orthogonal_adapters -->
 
@@ -1082,12 +1096,36 @@ Defined in `equimo.finetune.peft.lora`.
 ## `merge_orthogonal_adapters`
 
 ```python
-equimo.finetune.merge_orthogonal_adapters(model: 'PyTree') -> 'PyTree'
+equimo.finetune.merge_orthogonal_adapters(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.adapters`.
 
 > Merge every orthogonal adapter in `model`.
+>
+> With *unwrap*, every adapter is replaced by its base module carrying the merged weight (already merged adapters
+> included), without the stored unmerged weight.
+
+<!-- equimo.finetune:merge_peft -->
+
+<a id="equimo-finetune-merge-peft"></a>
+
+## `merge_peft`
+
+```python
+equimo.finetune.merge_peft(model: 'PyTree') -> 'PyTree'
+```
+
+Defined in `equimo.finetune.peft.merge`.
+
+> Return *model* with every PEFT wrapper folded into its base module.
+>
+> Each wrapper in :data:`MERGEABLE_PEFT_WRAPPERS` is replaced by its base module with the update folded into its
+> weights, so the result has the tree structure of the model before PEFT was applied. Stacked wrappers fold innermost
+> first, whatever methods they come from.
+>
+> Raises: ValueError: If the model holds a wrapper whose computation does not fold into weights (adapter blocks,
+> prompts, prefixes), or a wrapper created with `mergeable=False`.
 
 <!-- equimo.finetune:merge_randlora -->
 
@@ -1096,12 +1134,15 @@ Defined in `equimo.finetune.peft.adapters`.
 ## `merge_randlora`
 
 ```python
-equimo.finetune.merge_randlora(model: 'PyTree') -> 'PyTree'
+equimo.finetune.merge_randlora(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.lora`.
 
 > Merge every RandLoRA module in `model`.
+>
+> With *unwrap*, every wrapper is replaced by its base module carrying the merged weight (already merged wrappers
+> included), so the model holds no PEFT wrapper of these types.
 
 <!-- equimo.finetune:merge_scale_shift -->
 
@@ -1115,7 +1156,9 @@ equimo.finetune.merge_scale_shift(model: 'PyTree') -> 'PyTree'
 
 Defined in `equimo.finetune.peft.scale_shift`.
 
-> Fold scale/shift wrappers into linear modules where algebraically safe.
+> Fold scale/shift wrappers into their affine-output base modules.
+>
+> A base folds when its type was declared with :func:`register_affine_output`; any other base raises `ValueError`.
 
 <!-- equimo.finetune:merge_vera -->
 
@@ -1130,6 +1173,16 @@ equimo.finetune.merge_vera(model: 'PyTree') -> 'PyTree'
 Defined in `equimo.finetune.peft.vera`.
 
 > Fold every mergeable VeRA wrapper into its base linear module.
+
+<!-- equimo.finetune:MERGEABLE_PEFT_WRAPPERS -->
+
+<a id="equimo-finetune-mergeable-peft-wrappers"></a>
+
+## `MERGEABLE_PEFT_WRAPPERS`
+
+```python
+equimo.finetune.MERGEABLE_PEFT_WRAPPERS = (<class 'LoRALinear'>, <class 'LoRAFALinear'>, <class 'RandLoRALinear'>, <class 'FourierFTLinear'>, <class 'AdaLoRAModule'>, <class 'OrthogonalLinear'>, <class 'DoRALinear'>, <class 'IA3Linear'>, <class 'VeRALinear'>, <class 'ScaleShiftWrapper'>)
+```
 
 <!-- equimo.finetune:OrthogonalAdapterConfig -->
 
@@ -1350,6 +1403,27 @@ class equimo.finetune.RandLoRALinear(base: 'eqx.Module', *, rank: 'int', basis_c
 Defined in `equimo.finetune.peft.lora`.
 
 > RandLoRA wrapper with frozen random bases and trainable composition scales.
+
+<!-- equimo.finetune:register_affine_output -->
+
+<a id="equimo-finetune-register-affine-output"></a>
+
+## `register_affine_output`
+
+```python
+equimo.finetune.register_affine_output(module_type: 'type', *, axis: 'AffineAxis') -> 'type'
+```
+
+Defined in `equimo.finetune.peft.scale_shift`.
+
+> Declare that *module_type* ends with `out * weight + bias`.
+>
+> `weight` and the optional `bias` hold one entry per output channel along their first axis, as in linear and conv
+> layers and affine norms, so :func:`merge_scale_shift` folds a `ScaleShift` into them. *axis* is the `ScaleShift` axis
+> of those channels: `"feature"` for channels-last outputs, `"channel"` for channels-first outputs (convs, 2-D norms),
+> and `None` for vector outputs, where the two coincide. Returns *module_type*, so the function can decorate a class.
+>
+> Norms such as `GRN` (which adds its input back) or `LayerScale` (a weight without the layer it scales) do not qualify.
 
 <!-- equimo.finetune:RsLoRAConfig -->
 

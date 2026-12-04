@@ -13,7 +13,7 @@ from .._typing import Path, PyTree
 from ..config import ProjectionSegment, TargetSpec
 from ..paths import path_to_str
 from ..tags import Tagger, canonical_tags_for_path
-from .base import get_path, iter_wrappers
+from .base import get_path, iter_wrappers, map_wrappers
 from . import _common
 
 
@@ -156,24 +156,21 @@ def apply_ia3(
 def merge_ia3(model: PyTree) -> PyTree:
     """Fold IA3 output scales into wrapped linear weights and biases."""
 
-    updated = model
-    for path, wrapper in iter_ia3_modules(updated):
-        if not wrapper.mergeable:
-            raise ValueError("This IA3 module is not mergeable.")
-        scale = wrapper.scale_vector().astype(wrapper.base.weight.dtype)
-        base = eqx.tree_at(
-            lambda linear: linear.weight,
-            wrapper.base,
-            wrapper.base.weight * scale[:, None],
-        )
-        if base.bias is not None:
-            base = eqx.tree_at(
-                lambda linear: linear.bias,
-                base,
-                base.bias * scale,
-            )
-        updated = eqx.tree_at(lambda tree, p=path: get_path(tree, p), updated, base)
-    return updated
+    return map_wrappers(model, IA3Linear, _fold_ia3)
+
+
+def _fold_ia3(wrapper: IA3Linear) -> eqx.Module:
+    if not wrapper.mergeable:
+        raise ValueError("This IA3 module is not mergeable.")
+    scale = wrapper.scale_vector().astype(wrapper.base.weight.dtype)
+    base = eqx.tree_at(
+        lambda linear: linear.weight,
+        wrapper.base,
+        wrapper.base.weight * scale[:, None],
+    )
+    if base.bias is None:
+        return base
+    return eqx.tree_at(lambda linear: linear.bias, base, base.bias * scale)
 
 
 def iter_ia3_modules(model: PyTree) -> tuple[tuple[Path, IA3Linear], ...]:

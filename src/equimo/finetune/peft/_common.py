@@ -74,6 +74,16 @@ def split_optional_key(
     return split_for_mode(key, count, inference=inference)
 
 
+def unwrap_merged(wrapper):
+    """Return the base of a reversible wrapper with its update folded in."""
+    return (wrapper if wrapper.merged else wrapper.merge()).base
+
+
+def merge_or_unwrap(unwrap: bool):
+    """Return the per-wrapper function of a reversible ``merge_*(model, unwrap=...)``."""
+    return unwrap_merged if unwrap else (lambda wrapper: wrapper.merge())
+
+
 def inside_wrapper(model: PyTree, path: Path, wrapper: type) -> bool:
     """Return whether ``path`` names a ``wrapper`` module or lies inside one.
 

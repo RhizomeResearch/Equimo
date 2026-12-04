@@ -17,8 +17,8 @@ VPT, P-Tuning v2), and BitFit.
   `LoRAConfig | DoRAConfig | AdapterConfig | OrthogonalAdapterConfig | FourierFTConfig | PromptConfig | PrefixConfig | ScaleShiftConfig | IA3Config | VeRAConfig`
   (excludes `BitFitConfig`, `AdaptFormerConfig`, `AdapterBankConfig`, `AdapterFusionConfig`, `EVAInitializerConfig`,
   `LoRAPlusLabelConfig`, and `CalibrationSpec`) [\_\_init\_\_.py:PEFTConfig]
-- Package exports: public names of `adapters`, `bitfit`, `dora`, `ia3`, `lora`, `prefix`, `prompts`, `scale_shift`, and
-  `vera`. `architecture_hash`, `lora_config_to_dict`, `iter_dora_modules`, `strip_prefixes`, and
+- Package exports: public names of `adapters`, `bitfit`, `dora`, `ia3`, `lora`, `merge`, `prefix`, `prompts`,
+  `scale_shift`, and `vera`. `architecture_hash`, `lora_config_to_dict`, `iter_dora_modules`, `strip_prefixes`, and
   `iter_prefix_attentions` are only in their module `__all__`; `base`, `_common`, and `_compat` are not re-exported
   [\_\_init\_\_.py:\_\_all\_\_]
 - Private helpers in `_common.py`, besides `inside_wrapper` and `dropout`: `apply_last_axis` applies a vector module
@@ -155,10 +155,23 @@ VPT, P-Tuning v2), and BitFit.
 - Merge contract: `merge` raises `ValueError` if the wrapper is not mergeable or already merged, adds the delta cast to
   the base weight dtype, and sets `merged=True`; `unmerge` of an unmerged wrapper returns it unchanged; a merged wrapper
   returns `base(x)` [lora.py:AdaLoRAModule] [lora.py:\_merge_additive_lora] [adapters.py:OrthogonalLinear]
+- `merge_lora`, `merge_lora_fa`, `merge_randlora`, `merge_fourierft`, and `merge_orthogonal_adapters` take
+  `unwrap=False`; with `unwrap=True` each wrapper, merged already or not, becomes its base with the merged weight
+  (PiSSA: residual plus trained update; OFT drops `unmerged_weight`) [\_common.py:unwrap_merged]
 - `merge_dora`, `merge_ia3`, `merge_vera`, and `merge_scale_shift` replace each wrapper with its folded base module:
-  there is no `merged` flag and no unmerge. They raise `ValueError` for `mergeable=False`; `merge_scale_shift` supports
-  only `eqx.nn.Linear` and `eqx.nn.LayerNorm` bases and requires a bias when the shift is nonzero [dora.py:merge_dora]
-  [ia3.py:merge_ia3] [vera.py:merge_vera] [scale_shift.py:\_merge_scale_shift_linear]
+  there is no `merged` flag and no unmerge. They raise `ValueError` for `mergeable=False` [dora.py:\_fold_dora]
+  [ia3.py:\_fold_ia3] [vera.py:\_fold_vera]. `merge_scale_shift` folds into types declared with
+  `register_affine_output(type, axis=...)`: `eqx.nn.Linear`, `LayerNorm`, `RMSNorm` (vector outputs, `axis=None`, either
+  wrapper axis), `DyT` and `SimpleNorm` (`"feature"`), `eqx.nn.Conv`, `GroupNorm`, `LayerNorm2d`, `RMSNorm2d`, and
+  `SimpleNorm2d` (`"channel"`), scaling `weight` and `bias` along their first axis. It raises `ValueError` for an
+  unregistered type (`GRN`, `LayerScale`), a wrapper axis other than the registered one, a missing weight, a multi-axis
+  norm weight, or a nonzero shift without bias [scale_shift.py:\_fold_scale_shift]
+  [scale_shift.py:register_affine_output]
+- `merge_peft(model)` raises `ValueError` on `SerialAdapterBlock`, `OutputAdapterModule`, `ParallelAdapterBlock`,
+  `AdaptFormerBlock`, `PromptedModel`, `PrefixTunedModel`, or `PrefixAttention`, then replaces every wrapper in
+  `MERGEABLE_PEFT_WRAPPERS` (the ten types with a `base`) by its folded base, folding a wrapper's base first, so stacks
+  of any methods unwrap to the pre-PEFT tree structure. DoRA and OFT read `base.weight`, so a method applied after them
+  to the same layer (which wraps their base) breaks their forward pass [merge.py:merge_peft] [merge.py:\_fold]
 - Every linear wrapper (`LoRALinear`, `LoRAFALinear`, `RandLoRALinear`, `FourierFTLinear`, `AdaLoRAModule`,
   `DoRALinear`, `IA3Linear`, `VeRALinear`, `OrthogonalLinear`) is called as `wrapper(x, *, key=None, inference=...)`;
   those without dropout ignore both. Each returns `x.dtype` for a floating `x`, merged or not, so float32 parameters run
@@ -244,7 +257,7 @@ VPT, P-Tuning v2), and BitFit.
 - Host transfers that are not jit-traceable: EVA rank allocation (`float(s[i] ** 2)`), VeRA key data stored in static
   fields, `merge_scale_shift` checking `bool(jnp.any(shift != 0))`, and value hashing via `np.asarray` in
   `_compat.hash_inexact_pytree` [lora.py:\_eva_rank_allocation] [vera.py:\_key_data_tuple]
-  [scale_shift.py:\_merge_scale_shift_linear] [\_compat.py:hash_inexact_pytree]
+  [scale_shift.py:\_fold_scale_shift] [\_compat.py:hash_inexact_pytree]
 - PiSSA and EVA catch any `Exception` from SVD initialization and fall back without a warning. PiSSA falls back only
   when `fallback_init == "kaiming_A_zero_B"` (otherwise it re-raises) and records the fallback in metadata
   [lora.py:\_pissa_prepare] [lora.py:\_eva_lora_A]

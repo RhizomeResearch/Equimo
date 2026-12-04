@@ -14,7 +14,7 @@ from .._typing import Path, PyTree
 from ..config import TargetSpec
 from ..paths import path_to_str
 from ..tags import Tagger, canonical_tags_for_path
-from .base import get_path, iter_wrappers
+from .base import get_path, iter_wrappers, map_wrappers
 from .lora import ScalingMode
 from . import _common
 
@@ -231,17 +231,17 @@ def apply_dora(
 def merge_dora(model: PyTree) -> PyTree:
     """Fold every DoRA wrapper into its base ``eqx.nn.Linear`` module."""
 
-    updated = model
-    for path, module in iter_dora_modules(updated):
-        if not module.mergeable:
-            raise ValueError("This DoRA module is not mergeable.")
-        base = eqx.tree_at(
-            lambda linear: linear.weight,
-            module.base,
-            module.weight().astype(module.base.weight.dtype),
-        )
-        updated = eqx.tree_at(lambda tree, p=path: get_path(tree, p), updated, base)
-    return updated
+    return map_wrappers(model, DoRALinear, _fold_dora)
+
+
+def _fold_dora(module: DoRALinear) -> eqx.Module:
+    if not module.mergeable:
+        raise ValueError("This DoRA module is not mergeable.")
+    return eqx.tree_at(
+        lambda linear: linear.weight,
+        module.base,
+        module.weight().astype(module.base.weight.dtype),
+    )
 
 
 def iter_dora_modules(model: PyTree) -> tuple[tuple[Path, DoRALinear], ...]:

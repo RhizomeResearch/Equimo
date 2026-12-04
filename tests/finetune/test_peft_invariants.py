@@ -531,3 +531,111 @@ def test_dora_factored_norm_stays_finite_for_float16_bases():
 
     assert y.dtype == jnp.float16
     assert jnp.allclose(y.astype(jnp.float32), 1.2, rtol=1e-2)
+
+
+_MERGE_CASES = {
+    **_LINEAR_WRAPPERS,
+    "scale_shift": lambda m: eqft.apply_scale_shift(
+        m, eqft.ScaleShiftConfig(target=_PROJ)
+    ),
+    "pissa": lambda m: eqft.apply_lora(
+        m, eqft.PiSSAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    ),
+}
+
+
+def _trained(apply, model):
+    wrapped = apply(model)
+    return {"attn": {"proj": _perturbed(wrapped["attn"]["proj"])}}
+
+
+@pytest.mark.parametrize("name", sorted(_MERGE_CASES))
+def test_merge_peft_returns_the_original_structure_with_trained_outputs(name):
+    model = _proj_model()
+    trained = _trained(_MERGE_CASES[name], model)
+    x = jnp.linspace(-1.0, 1.0, 4)
+
+    merged = eqft.merge_peft(trained)
+
+    assert jtu.tree_structure(merged) == jtu.tree_structure(model)
+    assert jnp.allclose(
+        merged["attn"]["proj"](x), trained["attn"]["proj"](x), atol=1e-5
+    )
+
+
+@pytest.mark.parametrize(
+    "order", (("lora", "ia3"), ("ia3", "lora"), ("scale_shift", "lora", "dora_dense"))
+)
+def test_merge_peft_folds_stacked_wrappers_innermost_first(order):
+    model = _proj_model()
+    trained = model
+    for name in order:
+        trained = _trained(_MERGE_CASES[name], trained)
+    x = jnp.linspace(-1.0, 1.0, 4)
+
+    merged = eqft.merge_peft(trained)
+
+    assert jtu.tree_structure(merged) == jtu.tree_structure(model)
+    assert jnp.allclose(
+        merged["attn"]["proj"](x), trained["attn"]["proj"](x), atol=1e-5
+    )
+
+
+@pytest.mark.parametrize(
+    "apply",
+    (
+        partial(
+            eqft.apply_adapters,
+            config=eqft.AdapterConfig(bottleneck=2),
+            key=jr.PRNGKey(0),
+        ),
+        partial(
+            eqft.apply_prompts,
+            config=eqft.PromptConfig(num_tokens=2),
+            key=jr.PRNGKey(0),
+        ),
+        partial(
+            eqft.apply_prefixes,
+            config=eqft.PrefixConfig(num_prefix_tokens=2),
+            key=jr.PRNGKey(0),
+        ),
+    ),
+    ids=("adapters", "prompts", "prefixes"),
+)
+def test_merge_peft_refuses_wrappers_that_do_not_fold(apply, tiny_vision_transformer):
+    with pytest.raises(ValueError, match="does not fold into weights"):
+        eqft.merge_peft(apply(tiny_vision_transformer))
+
+
+def test_merge_peft_refuses_unmergeable_wrappers():
+    model = eqft.apply_ia3(_proj_model(), eqft.IA3Config(target=_PROJ, mergeable=False))
+
+    with pytest.raises(ValueError, match="not mergeable"):
+        eqft.merge_peft(model)
+
+
+@pytest.mark.parametrize(
+    ("name", "merge"),
+    (
+        ("lora", eqft.merge_lora),
+        ("pissa", eqft.merge_lora),
+        ("adalora", eqft.merge_lora),
+        ("lora_fa_corrected", eqft.merge_lora_fa),
+        ("randlora", eqft.merge_randlora),
+        ("fourierft", eqft.merge_fourierft),
+        ("orthogonal", eqft.merge_orthogonal_adapters),
+    ),
+)
+@pytest.mark.parametrize("already_merged", (False, True))
+def test_family_merges_unwrap_to_bare_modules(name, merge, already_merged):
+    model = _proj_model()
+    trained = _trained(_MERGE_CASES[name], model)
+    x = jnp.linspace(-1.0, 1.0, 4)
+    source = merge(trained) if already_merged else trained
+
+    unwrapped = merge(source, unwrap=True)
+
+    assert jtu.tree_structure(unwrapped) == jtu.tree_structure(model)
+    assert jnp.allclose(
+        unwrapped["attn"]["proj"](x), trained["attn"]["proj"](x), atol=1e-5
+    )

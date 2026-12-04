@@ -1235,10 +1235,15 @@ def apply_fourierft(
     return updated
 
 
-def merge_fourierft(model: PyTree) -> PyTree:
-    """Merge every FourierFT module in ``model``."""
+def merge_fourierft(model: PyTree, *, unwrap: bool = False) -> PyTree:
+    """Merge every FourierFT module in ``model``.
 
-    return _map_fourierft_modules(model, lambda module: module.merge())
+    With *unwrap*, every wrapper is replaced by its base module carrying the
+    merged weight (already merged wrappers included), so the model holds no
+    PEFT wrapper of these types.
+    """
+
+    return _map_fourierft_modules(model, _common.merge_or_unwrap(unwrap))
 
 
 def unmerge_fourierft(model: PyTree) -> PyTree:
@@ -1247,26 +1252,44 @@ def unmerge_fourierft(model: PyTree) -> PyTree:
     return _map_fourierft_modules(model, lambda module: module.unmerge())
 
 
-def merge_lora(model: PyTree) -> PyTree:
-    """Merge every supported LoRA-family module in ``model``."""
+def merge_lora(model: PyTree, *, unwrap: bool = False) -> PyTree:
+    """Merge every supported LoRA-family module in ``model``.
 
-    merged = _map_lora_modules(model, lambda module: module.merge())
-    merged = _map_lora_fa_modules(merged, lambda module: module.merge())
-    merged = _map_randlora_modules(merged, lambda module: module.merge())
-    merged = _map_fourierft_modules(merged, lambda module: module.merge())
-    return _map_adalora_modules(merged, lambda module: module.merge())
+    With *unwrap*, every wrapper is replaced by its base module carrying the
+    merged weight (already merged wrappers included), so the model holds no
+    PEFT wrapper of these types.
+
+    PiSSA wrappers unwrap to the residual base plus the trained update.
+    """
+
+    fn = _common.merge_or_unwrap(unwrap)
+    merged = _map_lora_modules(model, fn)
+    merged = _map_lora_fa_modules(merged, fn)
+    merged = _map_randlora_modules(merged, fn)
+    merged = _map_fourierft_modules(merged, fn)
+    return _map_adalora_modules(merged, fn)
 
 
-def merge_lora_fa(model: PyTree) -> PyTree:
-    """Merge every LoRA-FA module in ``model``."""
+def merge_lora_fa(model: PyTree, *, unwrap: bool = False) -> PyTree:
+    """Merge every LoRA-FA module in ``model``.
 
-    return _map_lora_fa_modules(model, lambda module: module.merge())
+    With *unwrap*, every wrapper is replaced by its base module carrying the
+    merged weight (already merged wrappers included), so the model holds no
+    PEFT wrapper of these types.
+    """
+
+    return _map_lora_fa_modules(model, _common.merge_or_unwrap(unwrap))
 
 
-def merge_randlora(model: PyTree) -> PyTree:
-    """Merge every RandLoRA module in ``model``."""
+def merge_randlora(model: PyTree, *, unwrap: bool = False) -> PyTree:
+    """Merge every RandLoRA module in ``model``.
 
-    return _map_randlora_modules(model, lambda module: module.merge())
+    With *unwrap*, every wrapper is replaced by its base module carrying the
+    merged weight (already merged wrappers included), so the model holds no
+    PEFT wrapper of these types.
+    """
+
+    return _map_randlora_modules(model, _common.merge_or_unwrap(unwrap))
 
 
 def unmerge_lora_fa(model: PyTree) -> PyTree:
