@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, Protocol, cast
 
 import equinox as eqx
@@ -23,7 +23,6 @@ from ..config import (
     WeightLayout,
 )
 from ..paths import path_to_str, str_to_path
-from ..selectors import resolve_target
 from ..tags import Tagger, canonical_tags_for_path
 from ._compat import (
     bundle_get_path as _bundle_get_path,
@@ -882,11 +881,11 @@ def apply_lora(
     """Apply LoRA wrappers to selected linear modules."""
 
     config = LoRAConfig() if config is None else config
-    module_paths = _target_linear_module_paths(model, config.target, tagger=tagger)
-    keys = jr.split(key, len(module_paths))
+    targets = _lora_targets(model, config.target, tagger=tagger)
+    keys = jr.split(key, len(targets.paths))
     updated = model
 
-    for module_path, subkey in zip(module_paths, keys, strict=True):
+    for module_path, subkey in zip(targets.paths, keys, strict=True):
         module = get_path(updated, module_path)
         if _common.inside_wrapper(updated, module_path, LoRALinear):
             continue
@@ -897,7 +896,7 @@ def apply_lora(
             )
         linear_module = cast(_LinearLike, module)
         wrapper_type = (
-            LoRAMergedLinear if _is_fused_qkv_path(module_path) else LoRALinear
+            LoRAMergedLinear if _is_fused_qkv(module_path, targets) else LoRALinear
         )
         lora_A = lora_B = None
         base_weight_delta = None
@@ -1800,28 +1799,28 @@ def _target_linear_module_paths(
     *,
     tagger: Tagger,
 ) -> tuple[Path, ...]:
-    paths = set()
-    resolved = resolve_target(
+    return _lora_targets(model, target, tagger=tagger).paths
+
+
+def _lora_targets(
+    model: PyTree,
+    target: TargetSpec,
+    *,
+    tagger: Tagger,
+) -> _common.ModuleTargets:
+    targets = _common.resolve_module_targets(
         model,
         target,
-        allow_empty=target.target_kind == "projection_segment",
         tagger=tagger,
+        rewrites=("weight",),
+        allow_empty=target.target_kind == "projection_segment",
     )
-    paths.update(_common.linear_module_path(info.path) for info in resolved)
+    paths = set(targets.paths)
     if _common.target_mentions_qkv_segment(target):
-        fused = resolve_target(
-            model,
-            TargetSpec(
-                tags_any=("attention.qkv", "block.attention.qkv"),
-                allow_empty=True,
-            ),
-            allow_empty=True,
-            tagger=tagger,
-        )
-        paths.update(_common.linear_module_path(info.path) for info in fused)
+        paths.update(targets.fused_qkv)
     if not paths and not target.allow_empty:
         raise ValueError("TargetSpec resolved no LoRA linear modules.")
-    return tuple(sorted(paths, key=path_to_str))
+    return replace(targets, paths=tuple(sorted(paths, key=path_to_str)))
 
 
 def _entry_metadata(entry: Mapping[str, Any]) -> dict[str, str]:
@@ -1831,8 +1830,8 @@ def _entry_metadata(entry: Mapping[str, Any]) -> dict[str, str]:
     return {str(key): str(value) for key, value in tuple(metadata)}
 
 
-def _is_fused_qkv_path(path: Path) -> bool:
-    return "qkv" in {str(part) for part in path}
+def _is_fused_qkv(path: Path, targets: _common.ModuleTargets) -> bool:
+    return path in targets.fused_qkv or "qkv" in {str(part) for part in path}
 
 
 def _projection_segments_for_target(

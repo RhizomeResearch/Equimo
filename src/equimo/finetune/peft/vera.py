@@ -148,7 +148,9 @@ def apply_vera(
     """Apply VeRA wrappers to selected linear modules."""
 
     config = VeRAConfig() if config is None else config
-    module_paths = _common.target_linear_paths(model, config.target, tagger=tagger)
+    module_paths = _common.resolve_module_targets(
+        model, config.target, tagger=tagger, rewrites=("weight",)
+    ).paths
     keys = jr.split(key, len(module_paths))
     shared_bases: dict[
         tuple[int, int, int, str, str, str],

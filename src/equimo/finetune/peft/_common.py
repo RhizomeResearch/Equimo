@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
@@ -11,10 +12,10 @@ import jax.random as jr
 from equimo.core._prng import split_for_mode
 
 from .._typing import Path, PyTree
-from ..config import TargetSpec
+from ..config import ParamInfo, TargetSpec
 from ..paths import path_to_str
-from ..selectors import resolve_target
-from ..tags import Tagger
+from ..selectors import _select_target
+from ..tags import Tagger, iter_param_infos
 from .base import get_path
 
 
@@ -63,13 +64,6 @@ def split_optional_key(
     return split_for_mode(key, count, inference=inference)
 
 
-def linear_module_path(path: Path) -> Path:
-    """Strip a trailing ``weight``/``bias`` element from a leaf path."""
-    if path[-1:] in (("weight",), ("bias",)):
-        return path[:-1]
-    return path
-
-
 def inside_wrapper(model: PyTree, path: Path, wrapper: type) -> bool:
     """Return whether ``path`` names a ``wrapper`` module or lies inside one.
 
@@ -82,16 +76,65 @@ def inside_wrapper(model: PyTree, path: Path, wrapper: type) -> bool:
     )
 
 
-def target_linear_paths(
-    model: PyTree, target: TargetSpec, *, tagger: Tagger
-) -> tuple[Path, ...]:
-    """Resolve a target to the module paths owning matched weight/bias leaves."""
-    paths = {
-        info.path[:-1]
-        for info in resolve_target(model, target, tagger=tagger)
-        if info.path[-1:] in (("weight",), ("bias",))
-    }
-    return tuple(sorted(paths, key=path_to_str))
+FUSED_QKV_TARGET = TargetSpec(
+    tags_any=("attention.qkv", "block.attention.qkv"), allow_empty=True
+)
+
+
+@dataclass(frozen=True)
+class ModuleTargets:
+    """Modules a PEFT method may wrap, sorted by path."""
+
+    paths: tuple[Path, ...]
+    fused_qkv: tuple[Path, ...]
+    """Wrappable modules tagged ``attention.qkv``, selected by the target or not."""
+
+
+def resolve_module_targets(
+    model: PyTree,
+    target: TargetSpec,
+    *,
+    tagger: Tagger,
+    rewrites: tuple[str, ...],
+    owners: tuple[str, ...] = ("weight", "bias"),
+    allow_empty: bool = False,
+) -> ModuleTargets:
+    """Resolve *target* to the modules owning its selected *owners* leaves.
+
+    A module with a buffer among its *rewrites* leaves, those the method's
+    merge changes, is skipped: merging would change a leaf that must never
+    change. Raises ``ValueError`` when *target* selects only such modules,
+    unless empty targets are allowed.
+    """
+
+    infos = iter_param_infos(model, tagger=tagger)
+    buffers = {info.path for info in infos if "buffer" in info.tags}
+
+    def owning_modules(selected: Iterable[ParamInfo]) -> set[Path]:
+        return {
+            info.path[:-1] for info in selected if info.path and info.path[-1] in owners
+        }
+
+    def writable(path: Path) -> bool:
+        return not any((*path, name) in buffers for name in rewrites)
+
+    selected = owning_modules(
+        _select_target(model, infos, target, allow_empty=allow_empty)
+    )
+    paths = {path for path in selected if writable(path)}
+    if selected and not paths and not (allow_empty or target.allow_empty):
+        raise ValueError(
+            "TargetSpec selected only modules whose "
+            f"{'/'.join(rewrites)} leaves are buffers: "
+            f"{sorted(path_to_str(path) for path in selected)}."
+        )
+    fused_qkv = owning_modules(
+        _select_target(model, infos, FUSED_QKV_TARGET, allow_empty=True)
+    )
+    return ModuleTargets(
+        paths=tuple(sorted(paths, key=path_to_str)),
+        fused_qkv=tuple(sorted(filter(writable, fused_qkv), key=path_to_str)),
+    )
 
 
 def target_mentions_qkv_segment(target: TargetSpec) -> bool:

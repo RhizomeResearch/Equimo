@@ -5,7 +5,13 @@ import jax.random as jr
 import pytest
 
 from equimo.core.layers.norm import LayerScale
-from equimo.core.parameters import buffer, tagged, trainable_mask, weight_decay_mask
+from equimo.core.parameters import (
+    buffer,
+    buffer_mask,
+    tagged,
+    trainable_mask,
+    weight_decay_mask,
+)
 
 
 class _Block(eqx.Module):
@@ -76,3 +82,27 @@ def test_weight_decay_mask_never_decays_buffers():
     assert decay.ls.gamma is True
     assert decay.basis is False
     assert decay.gate is False
+
+
+def test_masks_treat_tagger_buffers_as_buffers():
+    tree = {"weight": jnp.ones((2, 2)), "constant": jnp.ones((2, 2)), "count": 3}
+
+    def tagger(path, leaf):
+        return {"buffer"} if path == ("constant",) else set()
+
+    assert buffer_mask(tree) == {"weight": False, "constant": False, "count": False}
+    assert buffer_mask(tree, tagger=tagger) == {
+        "weight": False,
+        "constant": True,
+        "count": False,
+    }
+    assert trainable_mask(tree, tagger=tagger) == {
+        "weight": True,
+        "constant": False,
+        "count": False,
+    }
+    assert weight_decay_mask(tree, tagger=tagger) == {
+        "weight": True,
+        "constant": False,
+        "count": False,
+    }

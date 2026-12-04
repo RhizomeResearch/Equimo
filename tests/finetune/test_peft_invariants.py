@@ -14,6 +14,8 @@ import pytest
 import equimo.finetune as eqft
 from equimo.core.parameters import buffer_mask
 
+from fixtures import flat_graph_tagger
+
 
 @pytest.mark.parametrize(
     "apply",
@@ -279,3 +281,128 @@ def test_peft_buffers_get_no_gradient_and_are_never_trained(
     assert not [
         jtu.keystr(path) for path, leak in jtu.tree_leaves_with_path(leaked) if leak
     ]
+
+
+_QKV = eqft.TargetSpec(tags_any=("attention.qkv",))
+_FC2 = eqft.TargetSpec(tags_any=("mlp.fc2",))
+# blocks.1.attn.qkv holds a buffer weight and blocks.0.mlp.fc2 a buffer bias.
+_QKV_LAYERS = ("blocks.0.attn.qkv", "blocks.1.attn.qkv")
+# IA3 and scale/shift rewrite biases too, so they skip blocks.0.mlp.fc2.
+_FC2_LAYERS = ("blocks.1.mlp.fc2", "blocks.0.mlp.fc2")
+
+
+@pytest.mark.parametrize(
+    ("apply", "target", "wrapper"),
+    [
+        pytest.param(
+            lambda model, target, tagger: eqft.apply_lora(
+                model,
+                eqft.LoRAConfig(rank=2, target=target),
+                key=jr.PRNGKey(0),
+                tagger=tagger,
+            ),
+            _QKV,
+            eqft.LoRAMergedLinear,
+            id="lora",
+        ),
+        pytest.param(
+            lambda model, target, tagger: eqft.apply_dora(
+                model,
+                eqft.DoRAConfig(rank=2, target=target),
+                key=jr.PRNGKey(0),
+                tagger=tagger,
+            ),
+            _QKV,
+            eqft.DoRAMergedLinear,
+            id="dora",
+        ),
+        pytest.param(
+            lambda model, target, tagger: eqft.apply_vera(
+                model,
+                eqft.VeRAConfig(rank=2, target=target),
+                key=jr.PRNGKey(0),
+                tagger=tagger,
+            ),
+            _QKV,
+            eqft.VeRALinear,
+            id="vera",
+        ),
+        pytest.param(
+            lambda model, target, tagger: eqft.apply_orthogonal_adapters(
+                model, eqft.OrthogonalAdapterConfig(target=target), tagger=tagger
+            ),
+            _QKV,
+            eqft.OrthogonalLinear,
+            id="orthogonal",
+        ),
+        pytest.param(
+            lambda model, target, tagger: eqft.apply_ia3(
+                model, eqft.IA3Config(target=target), tagger=tagger
+            ),
+            _FC2,
+            eqft.IA3Linear,
+            id="ia3",
+        ),
+        pytest.param(
+            lambda model, target, tagger: eqft.apply_scale_shift(
+                model, eqft.ScaleShiftConfig(target=target), tagger=tagger
+            ),
+            _FC2,
+            eqft.ScaleShiftWrapper,
+            id="scale_shift",
+        ),
+    ],
+)
+def test_peft_methods_never_wrap_modules_with_tagger_buffers(
+    apply, target, wrapper, flat_graph_model
+):
+    model = apply(flat_graph_model, target, flat_graph_tagger)
+    wrapped, kept = _QKV_LAYERS if target is _QKV else _FC2_LAYERS
+
+    assert type(model.modules[wrapped]) is wrapper
+    assert type(model.modules[kept]) is eqx.nn.Linear
+
+
+def test_peft_target_of_only_buffer_modules_raises(flat_graph_model):
+    target = eqft.TargetSpec(tags_all=("attention.qkv", "block.1"))
+
+    with pytest.raises(ValueError, match="weight leaves are buffers"):
+        eqft.apply_lora(
+            flat_graph_model,
+            eqft.LoRAConfig(target=target),
+            key=jr.PRNGKey(0),
+            tagger=flat_graph_tagger,
+        )
+
+
+def test_peft_targets_skip_loose_arrays_carrying_layer_tags(flat_graph_model):
+    def tagger(path, leaf):
+        extra = {"attention.proj"} if path[0] == "shared_params" else set()
+        return flat_graph_tagger(path, leaf) | extra
+
+    for apply in (
+        partial(eqft.apply_lora, key=jr.PRNGKey(0)),
+        eqft.apply_orthogonal_adapters,
+    ):
+        model = apply(flat_graph_model, tagger=tagger)
+
+        assert model.shared_params["gain"] is flat_graph_model.shared_params["gain"]
+
+
+def test_merged_qkv_wrapper_is_chosen_from_tags_and_from_paths(
+    flat_graph_model, tiny_vision_transformer
+):
+    flat = eqft.apply_lora(
+        flat_graph_model,
+        eqft.LoRAConfig(rank=2, target=_QKV),
+        key=jr.PRNGKey(0),
+        tagger=flat_graph_tagger,
+    )
+    nested = eqft.apply_lora(
+        tiny_vision_transformer,
+        eqft.LoRAConfig(rank=2, target=_QKV),
+        key=jr.PRNGKey(0),
+    )
+
+    assert type(flat.modules["blocks.0.attn.qkv"]) is eqft.LoRAMergedLinear
+    assert type(nested.blocks[0].attn.qkv) is eqft.LoRAMergedLinear

@@ -1306,13 +1306,12 @@ def _target_linear_module_paths(
     *,
     tagger: Tagger,
 ) -> tuple[Path, ...]:
-    paths = {
-        _common.linear_module_path(info.path)
-        for info in resolve_target(model, target, tagger=tagger)
-    }
+    paths = _common.resolve_module_targets(
+        model, target, tagger=tagger, rewrites=("weight",)
+    ).paths
     if not paths and not target.allow_empty:
         raise ValueError("TargetSpec resolved no linear modules.")
-    return tuple(sorted(paths, key=path_to_str))
+    return paths
 
 
 def _linear_call(weight: jax.Array, bias: jax.Array | None, x: jax.Array) -> jax.Array:

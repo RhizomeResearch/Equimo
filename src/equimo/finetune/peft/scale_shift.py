@@ -13,7 +13,6 @@ import jax.random as jr
 from .._typing import Path, PyTree
 from ..config import TargetSpec
 from ..paths import path_to_str
-from ..selectors import resolve_target
 from ..tags import Tagger, canonical_tags_for_path
 from . import _common
 from .base import get_path, iter_wrappers
@@ -354,12 +353,13 @@ def iter_scale_shift_wrappers(
 def _target_module_paths(
     model: PyTree, target: TargetSpec, *, tagger: Tagger
 ) -> tuple[Path, ...]:
-    paths = {
-        info.path[:-1]
-        for info in resolve_target(model, target, tagger=tagger)
-        if info.path[-1:] in (("weight",), ("bias",), ("scale",))
-    }
-    return tuple(sorted(paths, key=path_to_str))
+    return _common.resolve_module_targets(
+        model,
+        target,
+        tagger=tagger,
+        rewrites=("weight", "bias"),
+        owners=("weight", "bias", "scale"),
+    ).paths
 
 
 def _infer_output_dim(module: eqx.Module) -> int:

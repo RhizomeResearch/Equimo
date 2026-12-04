@@ -41,7 +41,9 @@ its submodule.
   `tagged("buffer", ...)`: an array the module stores but never trains.
 - `[parameters.py:module_tags]`, `[parameters.py:buffer_mask]`, `[parameters.py:trainable_mask]`: return the tree with
   each leaf replaced by its module-given tags, by whether it is a buffer, and by whether it is an inexact (floating or
-  complex) array outside buffers. `trainable_mask` is an Equinox filter specification.
+  complex) array outside buffers. `buffer_mask` and `trainable_mask` take an optional `tagger`: a floating leaf it tags
+  `buffer` is a buffer too, for models that cannot declare fields with `buffer()`. `trainable_mask` is an Equinox filter
+  specification [parameters.py:\_leaf_tags]
 - `[parameters.py:weight_decay_mask]`:
   `weight_decay_mask(tree, *, no_decay_tags=DEFAULT_NO_DECAY_TAGS, tagger=canonical_tags_for_path)` returns whether each
   leaf decays. It can be passed directly as an optax `mask`. `[parameters.py:DEFAULT_NO_DECAY_TAGS]` lists biases,
@@ -84,8 +86,9 @@ Subdirectories:
 - `[emamodel.py:update_ema_model]`: it averages only trainable leaves (`trainable_mask`). Other array leaves, such as
   integer indices and buffers, take the current value, and non-array leaves are kept. `current_params` must have the
   same tree structure as the filtered EMA parameters. It returns a new module and mutates nothing.
-- `[parameters.py:weight_decay_mask]`: a leaf decays only when it is trainable and none of its tags (path tags plus
-  `module_tags`) is in `no_decay_tags`. Buffers never decay, even with `no_decay_tags=()`.
+- `[parameters.py:weight_decay_mask]`: a leaf decays only when it is trainable and none of its tags (tagger tags plus
+  `module_tags`) is in `no_decay_tags`. Buffers, declared or tagged `buffer` by the tagger, never decay, even with
+  `no_decay_tags=()`.
 - `[parameters.py:module_tags]`: a leaf held directly by a class in `_NORM_REGISTRY` gets `norm` unless its own field
   declares tags, so norms nested in containers such as `eqx.nn.Sequential` are found whatever their field name. A
   `tagged` field gives its tags to every leaf below it.

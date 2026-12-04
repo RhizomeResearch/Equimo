@@ -30,7 +30,23 @@ def resolve_target(
 ) -> tuple[ParamInfo, ...]:
     """Resolve a ``TargetSpec`` to tagged parameter leaf metadata."""
 
-    infos = iter_param_infos(model, tagger=tagger)
+    return _select_target(
+        model,
+        iter_param_infos(model, tagger=tagger),
+        target,
+        allow_empty=allow_empty,
+    )
+
+
+def _select_target(
+    model: PyTree,
+    infos: tuple[ParamInfo, ...],
+    target: TargetSpec,
+    *,
+    allow_empty: bool = False,
+) -> tuple[ParamInfo, ...]:
+    """Resolve a ``TargetSpec`` against the already tagged leaves of *model*."""
+
     by_path = {info.path: info for info in infos}
     selected_paths: set[Path] = set()
 

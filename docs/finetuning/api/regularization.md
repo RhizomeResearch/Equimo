@@ -62,12 +62,14 @@ Defined in `equimo.finetune.regularization`.
 ## `adapter_norm_loss`
 
 ```python
-equimo.finetune.adapter_norm_loss(model: 'PyTree', *, tags: 'tuple[str, ...]' = ('adapter', 'lora', 'dora', 'prompt', 'prefix', 'ia3', 'scale_shift', 'vera'), reduction: "Literal['mean', 'sum']" = 'mean', coefficient: 'float | None' = None) -> 'jax.Array'
+equimo.finetune.adapter_norm_loss(model: 'PyTree', *, tags: 'tuple[str, ...]' = ('adapter', 'lora', 'dora', 'prompt', 'prefix', 'ia3', 'scale_shift', 'vera'), reduction: "Literal['mean', 'sum']" = 'mean', coefficient: 'float | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'jax.Array'
 ```
 
 Defined in `equimo.finetune.regularization`.
 
 > Return an optionally scaled norm penalty over adapter/PEFT leaves.
+>
+> *tagger* decides which leaves carry *tags* and which are buffers.
 
 <!-- equimo.finetune:delta_attention_aux_loss_spec -->
 
@@ -193,12 +195,14 @@ Defined in `equimo.finetune.regularization`.
 ## `l2_sp_loss`
 
 ```python
-equimo.finetune.l2_sp_loss(model: 'PyTree', reference: 'PyTree', *, config: 'L2SPConfig | None' = None, coefficient: 'float | None' = None, reduction: "Literal['sum', 'mean_per_parameter'] | None" = None) -> 'jax.Array'
+equimo.finetune.l2_sp_loss(model: 'PyTree', reference: 'PyTree', *, config: 'L2SPConfig | None' = None, coefficient: 'float | None' = None, reduction: "Literal['sum', 'mean_per_parameter'] | None" = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'jax.Array'
 ```
 
 Defined in `equimo.finetune.regularization`.
 
 > Return an optionally scaled L2-SP penalty between compatible leaves.
+>
+> *tagger* decides which leaves are heads, PEFT leaves, and buffers.
 
 <!-- equimo.finetune:L2SPConfig -->
 

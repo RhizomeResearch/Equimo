@@ -322,3 +322,39 @@ def test_select_feature_taps_errors_are_clear():
         eqft.select_feature_taps({"early": jnp.array([1.0])}, ("0%",))
     with pytest.raises(ValueError, match="not found"):
         eqft.select_feature_taps({"early": jnp.array([1.0])}, ("late",))
+
+
+def test_regularizers_read_heads_adapters_and_buffers_from_the_tagger():
+    model = {
+        "backbone": jnp.array([2.0]),
+        "out": jnp.array([3.0, 4.0]),
+        "constant": jnp.array([7.0]),
+    }
+    reference = {
+        "backbone": jnp.array([1.0]),
+        "out": jnp.array([0.0, 0.0]),
+        "constant": jnp.array([0.0]),
+    }
+
+    def tagger_adding(extra):
+        def tagger(path, leaf):
+            return eqft.canonical_tags_for_path(path, leaf) | extra.get(path[0], set())
+
+        return tagger
+
+    loss = eqft.l2_sp_loss(
+        model,
+        reference,
+        config=eqft.L2SPConfig(alpha=0.2, beta=0.4),
+        tagger=tagger_adding({"out": {"head"}, "constant": {"buffer"}}),
+    )
+    adapter_loss = eqft.adapter_norm_loss(
+        model,
+        reduction="sum",
+        tagger=tagger_adding({"backbone": {"lora"}, "constant": {"buffer", "lora"}}),
+    )
+
+    # alpha / 2 * 1**2 for the backbone plus beta / 2 * 5**2 for the new head.
+    assert jnp.allclose(loss, jnp.asarray(5.1))
+    # The buffer carries the adapter tag too but is never trained.
+    assert jnp.allclose(adapter_loss, jnp.asarray(4.0))

@@ -13,9 +13,11 @@ A *buffer* is an array a module stores but never trains, such as a frozen
 random basis or a copy kept to undo a merge. Declare it with :func:`buffer`;
 :func:`trainable_mask` and :func:`weight_decay_mask` then keep it away from
 optimizers, which would otherwise change it through weight decay even though
-``jax.lax.stop_gradient`` gives it zero gradients. Values that follow from a
-module's static configuration are computed where they are used instead of
-being stored.
+``jax.lax.stop_gradient`` gives it zero gradients. A model whose classes
+cannot declare buffers, such as one imported from another format, names them
+with a tagger that emits ``buffer``; pass that tagger to the masks. Values
+that follow from a module's static configuration are computed where they are
+used instead of being stored.
 """
 
 from __future__ import annotations
@@ -99,24 +101,33 @@ def module_tags(tree: PyTree) -> PyTree:
     return jtu.tree_map_with_path(lambda path, _: _module_tags(tree, path), tree)
 
 
-def buffer_mask(tree: PyTree) -> PyTree:
-    """Return *tree* with every leaf replaced by whether it is a buffer."""
+def buffer_mask(tree: PyTree, *, tagger: Tagger | None = None) -> PyTree:
+    """Return *tree* with every leaf replaced by whether it is a buffer.
 
-    return jtu.tree_map(lambda tags: "buffer" in tags, module_tags(tree))
+    A leaf is a buffer when a field declared with :func:`buffer` holds it, or
+    when *tagger* gives the floating-point leaf the ``buffer`` tag, as
+    taggers of imported models do for their constants.
+    """
+
+    return jtu.tree_map_with_path(
+        lambda key_path, leaf: "buffer" in _leaf_tags(tree, key_path, leaf, tagger),
+        tree,
+    )
 
 
-def trainable_mask(tree: PyTree) -> PyTree:
+def trainable_mask(tree: PyTree, *, tagger: Tagger | None = None) -> PyTree:
     """Return *tree* with every leaf replaced by whether optimizers may update it.
 
-    Trainable leaves are the floating-point arrays that are not buffers. The
-    result is an Equinox filter specification, for example
+    Trainable leaves are the floating-point arrays that are not buffers (see
+    :func:`buffer_mask` for *tagger*). The result is an Equinox filter
+    specification, for example
     ``params, static = eqx.partition(model, trainable_mask(model))``.
     """
 
     return jtu.tree_map(
         lambda leaf, is_buffer: eqx.is_inexact_array(leaf) and not is_buffer,
         tree,
-        buffer_mask(tree),
+        buffer_mask(tree, tagger=tagger),
     )
 
 
@@ -128,22 +139,35 @@ def weight_decay_mask(
 ) -> PyTree:
     """Return *tree* with every leaf replaced by whether weight decay applies.
 
-    A leaf decays when it is trainable and none of its tags is in
-    *no_decay_tags*. Evaluate the mask on the tree the optimizer receives; the
-    function itself can be passed as a callable mask, as in
+    A leaf decays when it is trainable and none of its tags, those of its
+    modules and those *tagger* gives it, is ``buffer`` or in *no_decay_tags*.
+    Evaluate the mask on the tree the optimizer receives; the function itself
+    can be passed as a callable mask, as in
     ``optax.adamw(learning_rate, mask=weight_decay_mask)``.
     """
 
     excluded = frozenset(no_decay_tags)
 
     def decays(key_path: tuple[Any, ...], leaf: Any) -> bool:
-        tags = _module_tags(tree, key_path)
-        if not eqx.is_inexact_array(leaf) or "buffer" in tags:
+        if not eqx.is_inexact_array(leaf):
             return False
-        tags = tags.union(tagger(key_path_to_path(key_path), leaf))
-        return excluded.isdisjoint(tags)
+        tags = _leaf_tags(tree, key_path, leaf, tagger)
+        return "buffer" not in tags and excluded.isdisjoint(tags)
 
     return jtu.tree_map_with_path(decays, tree)
+
+
+def _leaf_tags(
+    root: PyTree,
+    key_path: tuple[Any, ...],
+    leaf: Any,
+    tagger: Tagger | None,
+) -> frozenset[str]:
+    tags = _module_tags(root, key_path)
+    # Taggers describe parameters; other leaves, such as callables, have no tags.
+    if tagger is None or not eqx.is_inexact_array(leaf):
+        return tags
+    return tags.union(tagger(key_path_to_path(key_path), leaf))
 
 
 def _module_tags(root: PyTree, key_path: tuple[Any, ...]) -> frozenset[str]:

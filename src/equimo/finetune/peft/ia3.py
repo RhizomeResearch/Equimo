@@ -12,7 +12,6 @@ import jax.numpy as jnp
 from .._typing import Path, PyTree
 from ..config import ProjectionSegment, TargetSpec
 from ..paths import path_to_str
-from ..selectors import resolve_target
 from ..tags import Tagger, canonical_tags_for_path
 from .base import get_path, iter_wrappers
 from . import _common
@@ -182,31 +181,20 @@ def _target_linear_specs(
     *,
     tagger: Tagger,
 ) -> tuple[tuple[Path, tuple[ProjectionSegment, ...]], ...]:
-    specs: dict[Path, tuple[ProjectionSegment, ...]] = {}
-    resolved = resolve_target(
+    mentions_segment = _common.target_mentions_qkv_segment(target)
+    targets = _common.resolve_module_targets(
         model,
         target,
-        allow_empty=_common.target_mentions_qkv_segment(target),
         tagger=tagger,
+        rewrites=("weight", "bias"),
+        allow_empty=mentions_segment,
     )
-    for info in resolved:
-        if info.path[-1:] in (("weight",), ("bias",)):
-            specs[info.path[:-1]] = ()
+    specs: dict[Path, tuple[ProjectionSegment, ...]] = {
+        path: () for path in targets.paths
+    }
 
-    if _common.target_mentions_qkv_segment(target):
-        fused = resolve_target(
-            model,
-            TargetSpec(
-                tags_any=("attention.qkv", "block.attention.qkv"),
-                allow_empty=True,
-            ),
-            allow_empty=True,
-            tagger=tagger,
-        )
-        for info in fused:
-            if info.path[-1:] not in (("weight",), ("bias",)):
-                continue
-            module_path = info.path[:-1]
+    if mentions_segment:
+        for module_path in targets.fused_qkv:
             if module_path in specs and not specs[module_path]:
                 continue
             module = get_path(model, module_path)

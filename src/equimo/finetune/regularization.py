@@ -18,7 +18,7 @@ from equimo.core.parameters import trainable_mask
 from ._typing import Path, PyTree
 from .config import AuxLossSpec
 from .paths import key_path_to_path, path_to_str
-from .tags import canonical_tags_for_path
+from .tags import Tagger, canonical_tags_for_path
 
 
 @dataclass(frozen=True)
@@ -100,21 +100,25 @@ def l2_sp_loss(
     config: L2SPConfig | None = None,
     coefficient: float | None = None,
     reduction: Literal["sum", "mean_per_parameter"] | None = None,
+    tagger: Tagger = canonical_tags_for_path,
 ) -> jax.Array:
-    """Return an optionally scaled L2-SP penalty between compatible leaves."""
+    """Return an optionally scaled L2-SP penalty between compatible leaves.
+
+    *tagger* decides which leaves are heads, PEFT leaves, and buffers.
+    """
 
     resolved_config = L2SPConfig() if config is None else config
     resolved_reduction = resolved_config.reduction if reduction is None else reduction
-    entries = _matched_l2_entries(model, reference)
+    entries = _matched_l2_entries(model, reference, tagger=tagger)
     shared_pairs = tuple(
         _l2_leaf(leaf, ref)
         for path, leaf, ref in entries
-        if _include_l2_path(path, leaf, resolved_config)
+        if _include_l2_path(path, leaf, resolved_config, tagger=tagger)
     )
     new_pairs = tuple(
         _norm_leaf(leaf)
         for path, leaf, _ in entries
-        if _include_l2_new_path(path, leaf, resolved_config)
+        if _include_l2_new_path(path, leaf, resolved_config, tagger=tagger)
     )
     if not shared_pairs and not new_pairs:
         return jnp.asarray(0.0)
@@ -142,14 +146,18 @@ def adapter_norm_loss(
     ),
     reduction: Literal["mean", "sum"] = "mean",
     coefficient: float | None = None,
+    tagger: Tagger = canonical_tags_for_path,
 ) -> jax.Array:
-    """Return an optionally scaled norm penalty over adapter/PEFT leaves."""
+    """Return an optionally scaled norm penalty over adapter/PEFT leaves.
+
+    *tagger* decides which leaves carry *tags* and which are buffers.
+    """
 
     tag_set = frozenset(tags)
     pairs = tuple(
         _norm_leaf(leaf)
-        for path, leaf in _trainable_entries(model)
-        if not canonical_tags_for_path(path, leaf).isdisjoint(tag_set)
+        for path, leaf in _trainable_entries(model, tagger=tagger)
+        if tag_set.intersection(tagger(path, leaf))
     )
     if not pairs:
         return jnp.asarray(0.0)
@@ -556,9 +564,11 @@ def _delta_spatial_axes(features_channel_last: jax.Array) -> tuple[int, ...]:
 def _matched_l2_entries(
     model: PyTree,
     reference: PyTree,
+    *,
+    tagger: Tagger,
 ) -> tuple[tuple[Path, jax.Array, jax.Array], ...]:
-    model_entries = _trainable_entries(model)
-    reference_entries = _trainable_entries(reference)
+    model_entries = _trainable_entries(model, tagger=tagger)
+    reference_entries = _trainable_entries(reference, tagger=tagger)
     if len(model_entries) != len(reference_entries):
         raise ValueError(
             "l2_sp_loss requires compatible inexact-array tree structures."
@@ -577,7 +587,9 @@ def _matched_l2_entries(
     return tuple(matched)
 
 
-def _include_l2_path(path: Path, leaf: jax.Array, config: L2SPConfig) -> bool:
+def _include_l2_path(
+    path: Path, leaf: jax.Array, config: L2SPConfig, *, tagger: Tagger
+) -> bool:
     if config.shared_mask not in {"all", "backbone", "transferred_trainable"}:
         raise ValueError(
             "L2SPConfig.shared_mask must be 'all', 'backbone', or "
@@ -585,7 +597,7 @@ def _include_l2_path(path: Path, leaf: jax.Array, config: L2SPConfig) -> bool:
         )
     if config.shared_mask == "all":
         return True
-    tags = canonical_tags_for_path(path, leaf)
+    tags = frozenset(tagger(path, leaf))
     excluded = {
         "head",
         "lora",
@@ -599,7 +611,9 @@ def _include_l2_path(path: Path, leaf: jax.Array, config: L2SPConfig) -> bool:
     return tags.isdisjoint(excluded)
 
 
-def _include_l2_new_path(path: Path, leaf: jax.Array, config: L2SPConfig) -> bool:
+def _include_l2_new_path(
+    path: Path, leaf: jax.Array, config: L2SPConfig, *, tagger: Tagger
+) -> bool:
     if config.beta == 0.0:
         return False
     if config.new_mask not in {"none", "head", "newly_initialized", "all"}:
@@ -610,19 +624,21 @@ def _include_l2_new_path(path: Path, leaf: jax.Array, config: L2SPConfig) -> boo
         return False
     if config.new_mask == "all":
         return True
-    tags = canonical_tags_for_path(path, leaf)
+    tags = frozenset(tagger(path, leaf))
     path_parts = {str(part).strip("[]'\"") for part in path}
     return "head" in tags or "head" in path_parts or "head" in path_to_str(path)
 
 
-def _trainable_entries(tree: PyTree) -> tuple[tuple[Path, jax.Array], ...]:
+def _trainable_entries(
+    tree: PyTree, *, tagger: Tagger | None = None
+) -> tuple[tuple[Path, jax.Array], ...]:
     # Buffers are excluded: a penalty on their values would change them
     # through its gradient even though the forward pass stops theirs.
     return tuple(
         (key_path_to_path(key_path), leaf)
         for (key_path, leaf), trainable in zip(
             jtu.tree_leaves_with_path(tree),
-            jtu.tree_leaves(trainable_mask(tree)),
+            jtu.tree_leaves(trainable_mask(tree, tagger=tagger)),
             strict=True,
         )
         if trainable

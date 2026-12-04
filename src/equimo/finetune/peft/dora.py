@@ -185,10 +185,12 @@ def apply_dora(
     """Apply DoRA wrappers to selected linears."""
 
     config = DoRAConfig() if config is None else config
-    module_paths = _common.target_linear_paths(model, config.target, tagger=tagger)
-    keys = jr.split(key, len(module_paths))
+    targets = _common.resolve_module_targets(
+        model, config.target, tagger=tagger, rewrites=("weight",)
+    )
+    keys = jr.split(key, len(targets.paths))
     updated = model
-    for module_path, subkey in zip(module_paths, keys, strict=True):
+    for module_path, subkey in zip(targets.paths, keys, strict=True):
         module = get_path(updated, module_path)
         if _common.inside_wrapper(updated, module_path, DoRALinear):
             continue
@@ -199,7 +201,8 @@ def apply_dora(
             )
         wrapper_type = (
             DoRAMergedLinear
-            if "qkv" in {str(part) for part in module_path}
+            if module_path in targets.fused_qkv
+            or "qkv" in {str(part) for part in module_path}
             else DoRALinear
         )
         if config.init != "kaiming_A_zero_B":
