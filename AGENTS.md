@@ -140,6 +140,15 @@ practice); later edits to a tracked file are not limited.
 - Update public exports, docstrings, examples, and user documentation when a public API or documented behavior changes.
 - Do not commit, push, publish, create releases, or regenerate large reference artifacts unless explicitly requested.
 
+## Specs and Contracts
+
+- Authoritative specs live under `docs/designs/` and are indexed in `docs/designs/SITEMAP.md`.
+- At the end of an implementation, after the checks above (`ruff`, `ty`, `pytest`, ...), update every per-directory
+  `EGM.md` the change affects, following the style and format already in it. This needs no prior approval.
+- When behavior evolves, mutate the existing `docs/designs/0X-*.md` spec in place rather than adding a new one, and
+  strip one-time implementation checklists once the work is merged. Unlike `EGM.md` files, changes to `docs/designs/`
+  need approval beforehand.
+
 ## JAX and Equinox Conventions
 
 - Keep computation JAX-native and compatible with transformations such as `jax.jit`, `jax.vmap`, and automatic
