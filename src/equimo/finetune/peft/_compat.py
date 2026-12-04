@@ -17,6 +17,7 @@ from equimo._legacy_layouts import computed_value_settings, legacy_leaves_with_p
 from .._typing import Path, PyTree
 from ..config import FineTuneBundleError
 from ..paths import key_path_to_path, path_to_str
+from ..tags import Tagger
 from .base import get_path
 
 
@@ -99,8 +100,12 @@ def hash_inexact_pytree(
     logical_ids_only: bool,
     prefix: str,
     legacy_layout: bool = False,
+    tagger: Tagger | None = None,
 ) -> str:
     """Hash inexact leaves using explicit persisted-format policies.
+
+    Without *include_head*, leaves that :func:`is_head_leaf` gives to the head
+    under *tagger* are left out.
 
     With *include_values*, the hash also covers the settings of modules that
     compute values from their configuration, such as RoPE periods. With
@@ -119,7 +124,7 @@ def hash_inexact_pytree(
         if not eqx.is_inexact_array(leaf):
             continue
         path = key_path_to_path(key_path)
-        if not include_head and is_head_path(path):
+        if not include_head and is_head_leaf(path, leaf, tagger):
             continue
         digest.update(path_to_str(path).encode())
         if logical_ids_only:
@@ -141,6 +146,18 @@ def is_head_path(path: Path) -> bool:
     """Return whether a logical path belongs to a classifier head."""
 
     return any(str(part) in {"head", "classifier"} for part in path)
+
+
+def is_head_leaf(path: Path, leaf: Any, tagger: Tagger | None = None) -> bool:
+    """Return whether a leaf belongs to the head.
+
+    Without *tagger* the path decides (:func:`is_head_path`), as in hashes
+    stored by earlier versions; with one, its ``head`` tag does.
+    """
+
+    if tagger is None:
+        return is_head_path(path)
+    return "head" in tagger(path, leaf)
 
 
 def validate_logical_parameter_schema(

@@ -483,3 +483,31 @@ def test_attention_pool_probe_uses_intermediate_features_and_trains_head_only():
     assert y.shape == (3,)
     assert plan.trainable.head.input_proj.weight is not None
     assert plan.trainable.backbone.cls_token is None
+
+
+class _ConvHeadModel(eqx.Module):
+    head: eqx.nn.Conv2d
+
+
+@pytest.mark.parametrize(
+    ("in_channels", "sample", "match"),
+    (
+        (5, None, "input-feature mismatch"),
+        (4, jnp.ones((5, 2, 2)), "sample feature dimension mismatch"),
+    ),
+)
+def test_replace_head_checks_conv_channels(in_channels, sample, match):
+    model = _ConvHeadModel(eqx.nn.Conv2d(4, 3, 1, key=jr.PRNGKey(0)))
+    head = eqx.nn.Conv2d(in_channels, 6, 1, key=jr.PRNGKey(1))
+
+    with pytest.raises(ValueError, match=match):
+        eqft.replace_head(model, head, sample_features=sample)
+
+
+def test_replace_head_accepts_channels_first_samples_for_conv_heads():
+    model = _ConvHeadModel(eqx.nn.Conv2d(4, 3, 1, key=jr.PRNGKey(0)))
+    head = eqx.nn.Conv2d(4, 6, 1, key=jr.PRNGKey(1))
+
+    replaced = eqft.replace_head(model, head, sample_features=jnp.ones((4, 2, 2)))
+
+    assert jnp.array_equal(replaced.head.weight, head.weight)

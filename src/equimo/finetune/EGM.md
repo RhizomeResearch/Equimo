@@ -119,12 +119,12 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - Trainable paths are resolved from the mode, then `train_head`/`train_norm`/`train_bias`, then wrapper bases with
   `train_base=True` in `peft` mode, minus `freeze` targets and leaves tagged `peft.metadata` or `buffer` (fields
   declared with `equimo.core.parameters.buffer`, such as VeRA bases or a fixed AdaptFormer `scale`), in every mode. A
-  `freeze` target that matches nothing raises `ValueError` unless it sets `allow_empty`. That includes the
-  `embedding.patch` freeze that `full_ft_llrd` and `partial_ft_last_k_blocks` apply by default
-  (`freeze_patch_embed=True`), so those recipes raise on a model with no `patch_embed` path. An empty selection raises
-  `ValueError` unless the mode is `frozen`; `TrainableSpec.expected_logical_ids` must match the selection exactly
-  [masks.py:resolve_trainable_paths] [masks.py:\_base_trainable_paths] [masks.py:\_target_paths]
-  [recipes.py:full_ft_llrd] [recipes.py:partial_ft_last_k_blocks]
+  `freeze` target that matches nothing raises `ValueError` unless it sets `allow_empty`, as the `embedding.patch` freeze
+  that `full_ft_llrd` and `partial_ft_last_k_blocks` apply by default (`freeze_patch_embed=True`) does, so those recipes
+  run on models without a patch embedding. An empty selection raises `ValueError` unless the mode is `frozen`;
+  `TrainableSpec.expected_logical_ids` must match the selection exactly [masks.py:resolve_trainable_paths]
+  [masks.py:\_base_trainable_paths] [masks.py:\_target_paths] [recipes.py:full_ft_llrd]
+  [recipes.py:partial_ft_last_k_blocks]
 - `TrainableSpec.method_name` matters only without a `target`. In `peft` mode it adds `method_name` and
   `peft.<method_name>` to the selected tags (`peft`, `lora`, `dora`, `adapter`, `randlora`, `prompt`, `prefix`, `ia3`,
   `scale_shift`, `vera`). In `surgical` mode it names the shift, default `output`: `input` selects the first block depth
@@ -153,9 +153,11 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [labels.py:make_labeled_param_info_tree]
 - `TargetSpec` resolution is the union of `tags_all`, `tags_any`, `include`, `predicate`, and `info_predicate` (all
   inexact leaves when none is set), filtered by depth bounds and `exclude`. `predicate` is also called on whole `eqx.nn`
-  `Linear`, `LayerNorm`, `Embedding`, and `Conv1d`/`Conv2d`/`Conv3d` modules, and a matching module selects every leaf
-  under it. An empty result raises `ValueError` unless `allow_empty`; `expected_logical_ids` must match exactly
-  [selectors.py:resolve_target] [selectors.py:\_resolve_predicate_paths] [selectors.py:\_check_expected_ids]
+  `Linear`, `LayerNorm`, `Embedding`, and `Conv` (any spatial rank) modules, and a matching module selects every leaf
+  under it. `include` and `exclude` globs match the escaped path and the plain dot-joined path, so `*blocks.0.*` also
+  matches a dictionary key `"blocks.0.attn"` [selectors.py:\_matches_pattern]. An empty result raises `ValueError`
+  unless `allow_empty`; `expected_logical_ids` must match exactly [selectors.py:resolve_target]
+  [selectors.py:\_resolve_predicate_paths] [selectors.py:\_check_expected_ids]
 - `path_to_str` escapes `\` and `.` and prefixes integer-looking string parts with `\s`, so `str_to_path` round-trips
   paths unambiguously [paths.py:\_format_path_part] [paths.py:\_decode_path_part]
 - Canonical tags (`attention.qkv`, `attention.proj`, `attention.q/k/v`, `mlp.fc1`, `mlp.fc2`, `mlp.hidden`, `head`,
@@ -186,12 +188,10 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - `validate_plan` recomputes the report from `plan.combine()` and raises `ValueError` on any mismatch in fingerprint,
   partitions, labels, identities, mask, or group specs. Fingerprints are `sha256:` hashes of sorted compact JSON
   [inspection.py:validate_plan] [inspection.py:\_hash_json]
-- `TrainableReport.adapter_params` counts only leaves tagged `adapter`, `lora`, `prompt`, `prefix`, `ia3`,
-  `scale_shift`, or `adalora`, so it omits DoRA magnitudes, VeRA scales, and LoRA-FA, RandLoRA, FourierFT, and OFT
-  leaves. `TrainableReport.mergeable` is true only when a trainable leaf is tagged `lora`, `dora`, `ia3`, `vera`, or
-  `adalora` and none is tagged `adapter`, `prompt`, or `prefix`, so it is false for plans that train only LoRA-FA,
-  RandLoRA, FourierFT, OFT, or scale/shift leaves, although those methods have merge functions
-  [inspection.py:\_is_adapter_leaf] [inspection.py:\_is_mergeable_plan]
+- `TrainableReport.adapter_params` counts trainable leaves tagged with a PEFT method: `lora`, `lora_fa`, `randlora`,
+  `fourierft`, `adalora`, `orthogonal`, `dora`, `ia3`, `vera`, `scale_shift` (methods whose wrappers `merge_peft`
+  folds), or `adapter`, `prompt`, `prefix`. `TrainableReport.mergeable` is true when a trainable leaf carries one of the
+  first set and none carries one of the second [inspection.py:\_is_adapter_leaf] [inspection.py:\_is_mergeable_plan]
 - All config and spec dataclasses are frozen. `FeatureSpec.__post_init__` validates layout, token selection, pooling,
   mask field, layer aggregation, and endpoint options; `TrainableSpec` and `LLRDConfig` values are not validated at
   construction [config.py:FeatureSpec] [config.py:TrainableSpec] [config.py:LLRDConfig]
@@ -230,6 +230,14 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - `extract_subtree` returns the `trainable` partition of a `peft`-mode plan with `train_head=False`: the leaves `target`
   selects, minus buffers and `peft.metadata` leaves, plus the bases of wrappers with `train_base=True`
   [surgery.py:extract_subtree] [masks.py:\_trainable_peft_base_paths]
+- `set_dropout_rate`, `disable_dropout`, `set_stochastic_depth_rate`, and `disable_stochastic_depth` return the model
+  unchanged, without resolving `exclude`, when it has no module of the types they change. `replace_head` reads input and
+  output widths from the head's first and last `eqx.nn.Linear` or `eqx.nn.Conv` layer, and checks `sample_features` on
+  axis 0 for a conv head and on the last axis otherwise [surgery.py:\_set_module_probability] [surgery.py:\_head_layer]
+  [surgery.py:\_validate_head_replacement]
+- `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`, `lora_transformer_all_linear`,
+  `task_adapter_bank`, and `inspect_trainables` take a `tagger` like the other recipes; `vpt_deep` does not, as
+  `apply_prompts` uses none [recipes.py:lora_transformer] [inspection.py:inspect_trainables]
 - Merging touches only inexact leaves. `interpolate_models`, `uniform_soup`, and `task_vector` skip head leaves unless
   `include_head` (`True` by default for `uniform_soup`) or, for `interpolate_models` with a config, `head_policy` says
   otherwise; `fisher_merge` and `regmean_merge` have no such option and merge head leaves. `apply_task_vector` checks
@@ -238,6 +246,11 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   only when a config enables it, and `fisher_merge` never does. DARE requires exactly one PRNG source
   [merging.py:\_mergeable] [merging.py:\_soup_leaf] [merging.py:fisher_merge] [merging.py:regmean_merge]
   [merging.py:\_check_task_vector_base] [merging.py:\_check_vector_compatibility] [merging.py:dare_task_vector]
+- Head leaves for merging are those on a `head` or `classifier` path part, or, when `interpolate_models`,
+  `uniform_soup`, `task_vector`, or `apply_task_vector` receive a `tagger`, those it tags `head`. The architecture,
+  checkpoint, and logical-ID hashes skip head leaves by the same rule, so a vector extracted with a tagger fails the
+  hash check unless applied with it; without a tagger, hashes match earlier versions [peft/\_compat.py:is_head_leaf]
+  [peft/\_compat.py:hash_inexact_pytree]
 - Accepted but currently unused: `WiSEFTConfig.mask`, `UniformSoupConfig.mask`, `TaskVectorConfig.mask`,
   `BreadcrumbsConfig.require_same_base_hash`, `FisherMergeConfig.require_statistics`,
   `RegMeanConfig.require_input_covariances`, `HeadPlusNormConfig.norm_types`, and `HeadPlusNormConfig.bn_stats_policy`.

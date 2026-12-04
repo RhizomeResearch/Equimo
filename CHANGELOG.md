@@ -2,6 +2,56 @@
 
 All notable changes to Equimo are documented here. Equimo follows Semantic Versioning from version 2.0.0 onward.
 
+## [Unreleased]
+
+### Added
+
+- `equimo.finetune.merge_peft(model)` folds every mergeable PEFT wrapper (LoRA, LoRA-FA, RandLoRA, FourierFT, AdaLoRA,
+  OFT/BOFT, DoRA, IA3, VeRA, scale/shift) into its base module, innermost first when wrappers of several methods are
+  stacked, and returns the model's pre-PEFT tree structure. `MERGEABLE_PEFT_WRAPPERS` lists those wrapper types.
+  `merge_lora`, `merge_lora_fa`, `merge_randlora`, `merge_fourierft`, and `merge_orthogonal_adapters` take `unwrap=True`
+  to return bare base modules.
+- `merge_scale_shift` folds into convs, `GroupNorm`, `RMSNorm`, `DyT`, `SimpleNorm`, `LayerNorm2d`, `RMSNorm2d`, and
+  `SimpleNorm2d`, besides linears and `LayerNorm`; `register_affine_output` declares other layer types that end with
+  `out * weight + bias`.
+- `TargetSpec.info_predicate` selects leaves from their resolved `ParamInfo` (tagger and module tags, depth).
+- `infer_depth_from_tags` reads `block.N` or `stage.N` tags. Models whose paths carry no block index, such as imported
+  graphs with flat dotted layer names, get their depth from their tagger in `ParamInfo.depth`, LLRD, depth ranges,
+  surgical mode, and `TargetSpec` depth bounds.
+- A `tagger` argument on `buffer_mask`, `trainable_mask`, `l2_sp_loss`, `adapter_norm_loss`,
+  `continued_ssl_trainable_spec`, `continued_ssl_adaptation`, `supervised_after_ssl`, `save_delta`,
+  `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`, `lora_transformer_all_linear`,
+  `task_adapter_bank`, `inspect_trainables`, `interpolate_models`, `uniform_soup`, `task_vector`, and
+  `apply_task_vector`. In the merging functions it decides which leaves are heads (by their `head` tag).
+
+### Changed
+
+- Leaves a tagger tags `buffer` are buffers: masks exclude them, `weight_decay_mask` never decays them, and PEFT methods
+  do not wrap a layer whose rewritten weight (or bias, for IA3 and scale/shift) is one. A target selecting only such
+  layers raises `ValueError`.
+- `HeadPlusNormConfig.trainable_spec`, `partial_unfreeze`, `bitfit_trainable_spec`, and `continued_ssl_trainable_spec`
+  read the leaves' resolved tags, so they now also select norm leaves known only from their layer type (such as
+  `ln_final`), and their plans can differ from earlier versions. `HeadPlusNormConfig.trainable_spec` no longer takes a
+  `tagger`: the one given to `prepare_finetune` applies.
+- PEFT linear wrappers return the dtype of their input and accept `key` and `inference` keywords. LoRA-FA updates, DoRA
+  row norms, and the OFT Cayley solve are computed in at least float32. `RandLoRALinear.delta_weight`,
+  `FourierFTLinear.delta_weight`, and `OrthogonalLinear.effective_weight` return the adapter's dtype instead of the base
+  weight's.
+- `TrainableReport.adapter_params` and `TrainableReport.mergeable` cover LoRA-FA, RandLoRA, FourierFT, OFT, DoRA, VeRA,
+  and scale/shift leaves.
+
+### Fixed
+
+- `apply_lora` and `apply_dora` use the fused-QKV wrappers for layers tagged `attention.qkv`, not only for paths with a
+  `qkv` part, and PEFT targets skip loose arrays instead of raising `TypeError`.
+- `full_ft_llrd` and `partial_ft_last_k_blocks` run on models without a patch embedding.
+- `set_dropout_rate` and `set_stochastic_depth_rate` no longer resolve `exclude` on models without the modules they
+  change.
+- `replace_head` checks conv heads' channels, with `sample_features` read channels-first.
+- Selector predicates see any `eqx.nn.Conv`, and `include`/`exclude` globs also match dotted dictionary keys.
+- LoRA-FA gradients with respect to float16 inputs no longer fail on mixed dtypes, DoRA factored norms of float16
+  weights no longer overflow, and OFT runs in bfloat16.
+
 ## [2.8.1] - 2026-11-11
 
 ### Fixed

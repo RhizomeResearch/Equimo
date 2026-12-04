@@ -42,7 +42,7 @@ Fine-tuning recipes, staged workflows, and declared fidelity profiles.
 ## `adapter_transformer`
 
 ```python
-equimo.finetune.adapter_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int | None' = None, placement: 'AdapterPlacement' = 'after_mlp') -> 'PyTree'
+equimo.finetune.adapter_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int | None' = None, placement: 'AdapterPlacement' = 'after_mlp', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -56,7 +56,7 @@ Defined in `equimo.finetune.recipes`.
 ## `adaptformer_transformer`
 
 ```python
-equimo.finetune.adaptformer_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int' = 64) -> 'PyTree'
+equimo.finetune.adaptformer_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int' = 64, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -184,7 +184,7 @@ Defined in `equimo.finetune.recipes`.
 ## `lora_transformer`
 
 ```python
-equimo.finetune.lora_transformer(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, target: 'tuple[str, ...]' = ('attention.qkv', 'attention.proj')) -> 'PyTree'
+equimo.finetune.lora_transformer(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, target: 'tuple[str, ...]' = ('attention.qkv', 'attention.proj'), tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -198,7 +198,7 @@ Defined in `equimo.finetune.recipes`.
 ## `lora_transformer_all_linear`
 
 ```python
-equimo.finetune.lora_transformer_all_linear(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0) -> 'PyTree'
+equimo.finetune.lora_transformer_all_linear(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -380,7 +380,7 @@ Defined in `equimo.finetune.continued_ssl`.
 ## `task_adapter_bank`
 
 ```python
-equimo.finetune.task_adapter_bank(model: 'PyTree', *, key: 'jax.Array', names: 'tuple[str, ...]' = ('default',), bottleneck: 'int' = 64, placement: 'AdapterPlacement' = 'after_mlp') -> 'PyTree'
+equimo.finetune.task_adapter_bank(model: 'PyTree', *, key: 'jax.Array', names: 'tuple[str, ...]' = ('default',), bottleneck: 'int' = 64, placement: 'AdapterPlacement' = 'after_mlp', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.

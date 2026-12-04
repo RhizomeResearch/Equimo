@@ -5,11 +5,12 @@ from __future__ import annotations
 import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
+import jax.tree_util as jtu
 import pytest
 
 import equimo.finetune as eqft
 
-from fixtures import assert_tree_allclose
+from fixtures import assert_tree_allclose, flat_graph_tagger
 
 
 def _shift_head(model, value: float):
@@ -259,3 +260,50 @@ def test_ties_merge_rejects_different_base_checkpoints(tiny_vision_transformer):
 
     with pytest.raises(ValueError, match="same base checkpoint"):
         eqft.ties_merge([vector_a, vector_b])
+
+
+def _shifted(model, value):
+    return jtu.tree_map(
+        lambda leaf: leaf + value if eqx.is_inexact_array(leaf) else leaf, model
+    )
+
+
+def test_merges_read_heads_from_the_tagger(flat_graph_model):
+    tuned = _shifted(flat_graph_model, 1.0)
+
+    mixed = eqft.interpolate_models(
+        flat_graph_model, tuned, alpha=0.5, tagger=flat_graph_tagger
+    )
+    soup = eqft.uniform_soup(
+        [flat_graph_model, tuned], include_head=False, tagger=flat_graph_tagger
+    )
+    by_path = eqft.interpolate_models(flat_graph_model, tuned, alpha=0.5)
+
+    for merged in (mixed, soup):
+        assert jnp.array_equal(
+            merged.modules["head.fc"].weight, flat_graph_model.modules["head.fc"].weight
+        )
+        assert jnp.allclose(
+            merged.modules["norm"].weight, flat_graph_model.modules["norm"].weight + 0.5
+        )
+    # The path ``head.fc`` is one key, which the path rule does not read as a head.
+    assert jnp.allclose(
+        by_path.modules["head.fc"].weight,
+        flat_graph_model.modules["head.fc"].weight + 0.5,
+    )
+
+
+def test_task_vectors_apply_only_with_the_tagger_they_were_extracted_with(
+    flat_graph_model,
+):
+    tuned = _shifted(flat_graph_model, 1.0)
+    vector = eqft.task_vector(flat_graph_model, tuned, tagger=flat_graph_tagger)
+
+    applied = eqft.apply_task_vector(flat_graph_model, vector, tagger=flat_graph_tagger)
+
+    assert jnp.allclose(applied.modules["norm"].bias, tuned.modules["norm"].bias)
+    assert jnp.array_equal(
+        applied.modules["head.fc"].bias, flat_graph_model.modules["head.fc"].bias
+    )
+    with pytest.raises(ValueError, match="architecture mismatch"):
+        eqft.apply_task_vector(flat_graph_model, vector)

@@ -39,12 +39,14 @@ Model soups, task vectors, and modern model-merging methods.
 ## `apply_task_vector`
 
 ```python
-equimo.finetune.apply_task_vector(base_model: 'PyTree', vector: 'TaskVector', *, scale: 'float' = 1.0, config: 'TaskVectorConfig | None' = None) -> 'PyTree'
+equimo.finetune.apply_task_vector(base_model: 'PyTree', vector: 'TaskVector', *, scale: 'float' = 1.0, config: 'TaskVectorConfig | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.merging`.
 
 > Apply a task vector to a compatible base model.
+>
+> Pass the *tagger* the vector was extracted with.
 
 <!-- equimo.finetune:breadcrumbs_task_vector -->
 
@@ -165,12 +167,14 @@ Defined in `equimo.finetune.merging`.
 ## `interpolate_models`
 
 ```python
-equimo.finetune.interpolate_models(base_model: 'PyTree', tuned_model: 'PyTree', *, alpha: 'float' = 0.5, include_head: 'bool' = False, config: 'WiSEFTConfig | None' = None) -> 'PyTree'
+equimo.finetune.interpolate_models(base_model: 'PyTree', tuned_model: 'PyTree', *, alpha: 'float' = 0.5, include_head: 'bool' = False, config: 'WiSEFTConfig | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.merging`.
 
 > Interpolate compatible model leaves.
+>
+> *tagger*, when given, decides head leaves by their `head` tag instead of by path, as for flat models with custom tags.
 
 <!-- equimo.finetune:knots_task_vector -->
 
@@ -235,12 +239,16 @@ Defined in `equimo.finetune.merging`.
 ## `task_vector`
 
 ```python
-equimo.finetune.task_vector(base_model: 'PyTree', tuned_model: 'PyTree', *, include_head: 'bool' = False, config: 'TaskVectorConfig | None' = None) -> 'TaskVector'
+equimo.finetune.task_vector(base_model: 'PyTree', tuned_model: 'PyTree', *, include_head: 'bool' = False, config: 'TaskVectorConfig | None' = None, tagger: 'Tagger | None' = None) -> 'TaskVector'
 ```
 
 Defined in `equimo.finetune.merging`.
 
 > Extract a task vector from compatible model leaves.
+>
+> *tagger*, when given, decides head leaves by their `head` tag instead of by path, as for flat models with custom tags.
+>
+> Apply the vector with the same tagger: its base hashes depend on it.
 
 <!-- equimo.finetune:task_vector_bundle -->
 
@@ -321,12 +329,14 @@ Defined in `equimo.finetune.merging`.
 ## `uniform_soup`
 
 ```python
-equimo.finetune.uniform_soup(models: 'Sequence[PyTree]', *, weights: 'Sequence[float] | str' = 'equal', include_head: 'bool' = True, config: 'UniformSoupConfig | None' = None) -> 'PyTree'
+equimo.finetune.uniform_soup(models: 'Sequence[PyTree]', *, weights: 'Sequence[float] | str' = 'equal', include_head: 'bool' = True, config: 'UniformSoupConfig | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.merging`.
 
 > Return the weighted arithmetic mean of compatible model leaves.
+>
+> *tagger*, when given, decides head leaves by their `head` tag instead of by path, as for flat models with custom tags.
 
 <!-- equimo.finetune:UniformSoupConfig -->
 

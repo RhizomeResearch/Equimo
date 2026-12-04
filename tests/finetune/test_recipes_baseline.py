@@ -411,3 +411,40 @@ def test_recipes_use_the_plan_tagger_on_flat_graphs(
         and path not in FLAT_GRAPH_BUFFERS
     }
     assert set(plan.report.target_paths) == expected
+
+
+def test_llrd_recipes_run_on_models_without_a_patch_embedding(flat_graph_model):
+    full = eqft.full_ft_llrd(flat_graph_model, decay=0.5, tagger=flat_graph_tagger)
+    partial = eqft.partial_ft_last_k_blocks(
+        flat_graph_model, k=1, train_norm=False, tagger=flat_graph_tagger
+    )
+
+    assert full.param_info.modules["blocks.0.mlp.fc1"].weight.lr_multiplier == 0.5
+    assert {path for path in partial.report.target_paths if "blocks" in path} == {
+        eqft.path_to_str(path)
+        for path, _ in eqft.iter_param_leaves(flat_graph_model)
+        if str(path[1]).startswith("blocks.1.") and path not in FLAT_GRAPH_BUFFERS
+    }
+
+
+@pytest.mark.parametrize(
+    "recipe",
+    (
+        eqft.lora_transformer,
+        eqft.lora_transformer_all_linear,
+    ),
+)
+def test_lora_recipes_skip_tagger_buffers(recipe, flat_graph_model):
+    model = recipe(flat_graph_model, key=jr.PRNGKey(0), tagger=flat_graph_tagger)
+
+    assert isinstance(model.modules["blocks.0.attn.qkv"], eqft.LoRAMergedLinear)
+    assert type(model.modules["blocks.1.attn.qkv"]) is eqx.nn.Linear
+
+
+def test_dropout_exclusion_is_ignored_without_dropout_modules(flat_graph_model):
+    # ``norm`` names several modules, which an exclusion otherwise rejects.
+    model = eqft.set_dropout_rate(
+        flat_graph_model, 0.1, exclude="norm", tagger=flat_graph_tagger
+    )
+
+    assert model is flat_graph_model

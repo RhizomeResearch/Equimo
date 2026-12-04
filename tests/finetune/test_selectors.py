@@ -157,3 +157,28 @@ def test_empty_info_predicate_selection_names_the_predicate(tiny_linear_mlp):
 
     with pytest.raises(ValueError, match="info_predicate=never"):
         eqft.resolve_target(tiny_linear_mlp, eqft.TargetSpec(info_predicate=never))
+
+
+def test_globs_match_dotted_keys_unescaped(flat_graph_model):
+    paths = eqft.resolve_target_paths(
+        flat_graph_model, eqft.TargetSpec(include=("*blocks.0.mlp.*",))
+    )
+
+    assert set(paths) == {
+        r"modules.blocks\.0\.mlp\.fc1.weight",
+        r"modules.blocks\.0\.mlp\.fc1.bias",
+        r"modules.blocks\.0\.mlp\.fc2.weight",
+        r"modules.blocks\.0\.mlp\.fc2.bias",
+    }
+
+
+def test_predicates_see_any_equinox_conv_module():
+    conv = eqx.nn.Conv(2, 2, 2, 3, key=jr.PRNGKey(0))
+    model = {"conv": conv, "scale": jnp.ones(2)}
+
+    paths = eqft.resolve_target_paths(
+        model,
+        eqft.TargetSpec(predicate=lambda path, leaf: type(leaf) is eqx.nn.Conv),
+    )
+
+    assert set(paths) == {"conv.weight", "conv.bias"}

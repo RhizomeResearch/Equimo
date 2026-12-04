@@ -19,11 +19,14 @@ from .config import (
     TrainableSpec,
 )
 from .paths import iter_param_leaves, key_path_to_path, path_to_str
+from .tags import Tagger, canonical_tags_for_path
 
 
 def inspect_trainables(
     model: PyTree | FineTunePlan,
     trainable: TrainableSpec | None = None,
+    *,
+    tagger: Tagger = canonical_tags_for_path,
 ) -> TrainableReport:
     """Return a trainability report for a model or existing plan."""
 
@@ -33,7 +36,7 @@ def inspect_trainables(
     from .surgery import prepare_finetune
 
     spec = TrainableSpec(mode="full") if trainable is None else trainable
-    return prepare_finetune(model, trainable=spec).report
+    return prepare_finetune(model, trainable=spec, tagger=tagger).report
 
 
 def inspect_plan(plan: FineTunePlan) -> TrainableReport:
@@ -222,32 +225,33 @@ def _frozen_label(info: ParamInfo) -> str:
     return "frozen"
 
 
+# Method tags of PEFT leaves whose wrappers fold into weights (``merge_peft``)
+# and of those that add computation no weight can absorb.
+_MERGEABLE_PEFT_TAGS = frozenset(
+    {
+        "lora",
+        "lora_fa",
+        "randlora",
+        "fourierft",
+        "adalora",
+        "orthogonal",
+        "dora",
+        "ia3",
+        "vera",
+        "scale_shift",
+    }
+)
+_UNMERGEABLE_PEFT_TAGS = frozenset({"adapter", "prompt", "prefix"})
+
+
 def _is_adapter_leaf(info: ParamInfo) -> bool:
-    tags = info.tags
-    return any(
-        tag in tags
-        for tag in (
-            "adapter",
-            "lora",
-            "prompt",
-            "prefix",
-            "ia3",
-            "scale_shift",
-            "adalora",
-        )
-    )
+    return not info.tags.isdisjoint(_MERGEABLE_PEFT_TAGS | _UNMERGEABLE_PEFT_TAGS)
 
 
 def _is_mergeable_plan(infos: list[ParamInfo]) -> bool:
-    mergeable_tags = {"lora", "dora", "ia3", "vera", "adalora"}
-    nonmergeable_tags = {"adapter", "prompt", "prefix"}
-    has_mergeable_leaf = False
-    for info in infos:
-        if not info.tags.isdisjoint(nonmergeable_tags):
-            return False
-        if not info.tags.isdisjoint(mergeable_tags):
-            has_mergeable_leaf = True
-    return has_mergeable_leaf
+    if any(not info.tags.isdisjoint(_UNMERGEABLE_PEFT_TAGS) for info in infos):
+        return False
+    return any(not info.tags.isdisjoint(_MERGEABLE_PEFT_TAGS) for info in infos)
 
 
 __all__ = (

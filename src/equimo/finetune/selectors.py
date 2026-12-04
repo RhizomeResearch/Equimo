@@ -181,17 +181,19 @@ def _matches_any_pattern(path: Path, patterns: Iterable[str]) -> bool:
 
 
 def _matches_pattern(path: Path, pattern: str) -> bool:
-    path_str = path_to_str(path)
+    # The escaped form keeps dotted keys distinct from nested parts; the plain
+    # form lets ``*blocks.0.*`` also match a key such as ``"blocks.0.attn"``.
+    path_strings = (path_to_str(path), ".".join(str(part) for part in path))
     candidates = [pattern]
     if pattern.startswith("*."):
         candidates.append(pattern[2:])
 
-    for candidate in candidates:
-        if fnmatch.fnmatchcase(path_str, candidate):
-            return True
-        if fnmatch.fnmatchcase(path_str, f"{candidate}.*"):
-            return True
-    return False
+    return any(
+        fnmatch.fnmatchcase(path_str, candidate)
+        or fnmatch.fnmatchcase(path_str, f"{candidate}.*")
+        for path_str in path_strings
+        for candidate in candidates
+    )
 
 
 def _depth_matches(info: ParamInfo, target: TargetSpec) -> bool:
@@ -250,16 +252,12 @@ def _is_selector_module(node: Any) -> bool:
     return isinstance(node, _SELECTOR_MODULE_TYPES)
 
 
-def _selector_module_types() -> tuple[type[Any], ...]:
-    names = ("Linear", "LayerNorm", "Embedding", "Conv1d", "Conv2d", "Conv3d")
-    return tuple(
-        module_type
-        for name in names
-        if isinstance((module_type := getattr(eqx.nn, name, None)), type)
-    )
-
-
-_SELECTOR_MODULE_TYPES = _selector_module_types()
+_SELECTOR_MODULE_TYPES = (
+    eqx.nn.Linear,
+    eqx.nn.LayerNorm,
+    eqx.nn.Embedding,
+    eqx.nn.Conv,
+)
 
 
 __all__ = (

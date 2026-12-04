@@ -13,8 +13,9 @@ import pytest
 
 import equimo.finetune as eqft
 from equimo.core.parameters import buffer_mask
+from equimo.finetune.peft.base import get_path
 
-from fixtures import flat_graph_tagger
+from fixtures import FLAT_GRAPH_BUFFERS, flat_graph_tagger
 
 
 @pytest.mark.parametrize(
@@ -638,4 +639,42 @@ def test_family_merges_unwrap_to_bare_modules(name, merge, already_merged):
     assert jtu.tree_structure(unwrapped) == jtu.tree_structure(model)
     assert jnp.allclose(
         unwrapped["attn"]["proj"](x), trained["attn"]["proj"](x), atol=1e-5
+    )
+
+
+def test_flat_graph_lora_round_trip_trains_and_merges_back(flat_graph_model):
+    lora = eqft.apply_lora(
+        flat_graph_model,
+        eqft.LoRAConfig(rank=2),
+        key=jr.PRNGKey(0),
+        tagger=flat_graph_tagger,
+    )
+    plan = eqft.prepare_finetune(
+        lora,
+        trainable=eqft.TrainableSpec(mode="peft", method_name="lora"),
+        tagger=flat_graph_tagger,
+    )
+    eqft.validate_plan(plan)
+    x = jnp.linspace(-1.0, 1.0, 4, dtype=jnp.float16)
+
+    def loss(trainable):
+        y = eqx.combine(trainable, plan.frozen)(x)
+        return jnp.sum(jnp.square(y.astype(jnp.float32)))
+
+    grads = eqx.filter_grad(loss)(plan.trainable)
+    step = jtu.tree_map(lambda p, g: p - 0.1 * g, plan.trainable, grads)
+    trained = eqx.combine(step, plan.frozen)
+    merged = eqft.merge_peft(trained)
+
+    assert all(jnp.all(jnp.isfinite(g)) for g in jtu.tree_leaves(grads))
+    assert jtu.tree_structure(merged) == jtu.tree_structure(flat_graph_model)
+    for path in FLAT_GRAPH_BUFFERS:
+        assert jnp.array_equal(
+            get_path(merged, path),
+            get_path(flat_graph_model, path),
+        )
+    assert jnp.array_equal(merged.buffers["offset"], flat_graph_model.buffers["offset"])
+    assert merged(x).dtype == jnp.float16
+    assert jnp.allclose(
+        merged(x).astype(jnp.float32), trained(x).astype(jnp.float32), atol=1e-2
     )

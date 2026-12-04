@@ -408,6 +408,7 @@ def adapter_transformer(
     key: jax.Array,
     bottleneck: int | None = None,
     placement: AdapterPlacement = "after_mlp",
+    tagger: Tagger = canonical_tags_for_path,
 ) -> PyTree:
     """Apply a baseline transformer adapter configuration."""
 
@@ -415,6 +416,7 @@ def adapter_transformer(
         model,
         AdapterConfig(bottleneck=bottleneck, placement=placement),
         key=key,
+        tagger=tagger,
     )
 
 
@@ -423,6 +425,7 @@ def adaptformer_transformer(
     *,
     key: jax.Array,
     bottleneck: int = 64,
+    tagger: Tagger = canonical_tags_for_path,
 ) -> PyTree:
     """Apply AdaptFormer-style adapters."""
 
@@ -430,6 +433,7 @@ def adaptformer_transformer(
         model,
         AdaptFormerConfig(bottleneck=bottleneck),
         key=key,
+        tagger=tagger,
     )
 
 
@@ -440,6 +444,7 @@ def lora_transformer(
     rank: int = 8,
     alpha: float = 16.0,
     target: tuple[str, ...] = ("attention.qkv", "attention.proj"),
+    tagger: Tagger = canonical_tags_for_path,
 ) -> PyTree:
     """Apply the default transformer LoRA recipe."""
 
@@ -447,6 +452,7 @@ def lora_transformer(
         model,
         LoRAConfig(rank=rank, alpha=alpha, target=TargetSpec(tags_any=target)),
         key=key,
+        tagger=tagger,
     )
 
 
@@ -456,6 +462,7 @@ def lora_transformer_all_linear(
     key: jax.Array,
     rank: int = 8,
     alpha: float = 16.0,
+    tagger: Tagger = canonical_tags_for_path,
 ) -> PyTree:
     """Apply LoRA to every linear module selected by the generic predicate."""
 
@@ -463,6 +470,7 @@ def lora_transformer_all_linear(
         model,
         LoRAConfig(rank=rank, alpha=alpha, target=TargetSpec(predicate=is_linear)),
         key=key,
+        tagger=tagger,
     )
 
 
@@ -488,6 +496,7 @@ def task_adapter_bank(
     names: tuple[str, ...] = ("default",),
     bottleneck: int = 64,
     placement: AdapterPlacement = "after_mlp",
+    tagger: Tagger = canonical_tags_for_path,
 ) -> PyTree:
     """Add a named adapter bank for one or more tasks."""
 
@@ -500,12 +509,16 @@ def task_adapter_bank(
             name=name,
             config=AdapterConfig(bottleneck=bottleneck, placement=placement),
             key=adapter_key,
+            tagger=tagger,
         )
     return updated
 
 
 def _patch_freeze(enabled: bool) -> TargetSpec | None:
-    return TargetSpec(tags_any=("embedding.patch",)) if enabled else None
+    # Models without a patch embedding (text, flat imported graphs) have nothing to freeze.
+    return (
+        TargetSpec(tags_any=("embedding.patch",), allow_empty=True) if enabled else None
+    )
 
 
 def _resolve_last_k(k: int | str, depth_count: int) -> int:

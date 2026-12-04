@@ -196,9 +196,13 @@ def _set_module_probability(
     exclude: str | TargetSpec | Path | None,
     tagger: Tagger,
 ) -> PyTree:
+    modules = iter_wrappers(model, module_types)
+    if not modules:
+        # Nothing to change, so an exclusion naming no module is not an error.
+        return model
     exclude_path = _resolve_exclude_path(model, exclude, tagger=tagger)
     updated = model
-    for path, module in iter_wrappers(model, module_types):
+    for path, module in modules:
         if exclude_path is not None and is_path_prefix(exclude_path, path):
             continue
         replacement = eqx.tree_at(lambda item: item.p, module, float(rate))
@@ -273,7 +277,12 @@ def _validate_head_replacement(
         return
     if sample_features.ndim == 0:
         raise ValueError("replace_head sample_features must have a feature axis.")
-    feature_dim = int(sample_features.shape[-1])
+    # A conv head reads channels-first features.
+    first_layer = _head_layer(new_head, first=True)
+    if first_layer is None:
+        first_layer = _head_layer(old_head, first=True)
+    feature_axis = 0 if isinstance(first_layer, eqx.nn.Conv) else -1
+    feature_dim = int(sample_features.shape[feature_axis])
     expected = new_in if new_in is not None else old_in
     if expected is not None and feature_dim != expected:
         raise ValueError(
@@ -300,48 +309,43 @@ def _validate_head_call(head: Any, sample_features: jax.Array) -> None:
         )
 
 
-def _head_in_features(head: Any) -> int | None:
-    if isinstance(head, eqx.nn.Linear):
-        return int(head.in_features)
-    linear = getattr(head, "linear", None)
-    if isinstance(linear, eqx.nn.Linear):
-        return int(linear.in_features)
-    projection = getattr(head, "projection", None)
-    if isinstance(projection, eqx.nn.Linear):
-        return int(projection.in_features)
+_HEAD_LAYERS = (eqx.nn.Linear, eqx.nn.Conv)
+
+
+def _head_layer(head: Any, *, first: bool) -> eqx.nn.Linear | eqx.nn.Conv | None:
+    """Return the first (or last) linear or conv layer of a head, if inspectable."""
+
+    if isinstance(head, _HEAD_LAYERS):
+        return head
+    for name in ("linear", "projection"):
+        layer = getattr(head, name, None)
+        if isinstance(layer, _HEAD_LAYERS):
+            return layer
     nested_head = getattr(head, "head", None)
     if nested_head is not None and nested_head is not head:
-        nested = _head_in_features(nested_head)
-        if nested is not None:
-            return nested
+        layer = _head_layer(nested_head, first=first)
+        if layer is not None:
+            return layer
     layers = getattr(head, "layers", None)
     if layers:
-        first = layers[0]
-        if isinstance(first, eqx.nn.Linear):
-            return int(first.in_features)
+        edge = layers[0] if first else layers[-1]
+        if isinstance(edge, _HEAD_LAYERS):
+            return edge
     return None
+
+
+def _head_in_features(head: Any) -> int | None:
+    layer = _head_layer(head, first=True)
+    if isinstance(layer, eqx.nn.Linear):
+        return int(layer.in_features)
+    return None if layer is None else int(layer.in_channels)
 
 
 def _head_out_features(head: Any) -> int | None:
-    if isinstance(head, eqx.nn.Linear):
-        return int(head.out_features)
-    linear = getattr(head, "linear", None)
-    if isinstance(linear, eqx.nn.Linear):
-        return int(linear.out_features)
-    projection = getattr(head, "projection", None)
-    if isinstance(projection, eqx.nn.Linear):
-        return int(projection.out_features)
-    nested_head = getattr(head, "head", None)
-    if nested_head is not None and nested_head is not head:
-        nested = _head_out_features(nested_head)
-        if nested is not None:
-            return nested
-    layers = getattr(head, "layers", None)
-    if layers:
-        last = layers[-1]
-        if isinstance(last, eqx.nn.Linear):
-            return int(last.out_features)
-    return None
+    layer = _head_layer(head, first=False)
+    if isinstance(layer, eqx.nn.Linear):
+        return int(layer.out_features)
+    return None if layer is None else int(layer.out_channels)
 
 
 def _validate_declared_head_dimensions(

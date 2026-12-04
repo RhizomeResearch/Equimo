@@ -83,7 +83,7 @@ Defined in `equimo.finetune.inspection`.
 ## `inspect_trainables`
 
 ```python
-equimo.finetune.inspect_trainables(model: 'PyTree | FineTunePlan', trainable: 'TrainableSpec | None' = None) -> 'TrainableReport'
+equimo.finetune.inspect_trainables(model: 'PyTree | FineTunePlan', trainable: 'TrainableSpec | None' = None, *, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'TrainableReport'
 ```
 
 Defined in `equimo.finetune.inspection`.

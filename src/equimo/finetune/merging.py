@@ -15,7 +15,8 @@ from ._typing import PyTree
 from .calibration import input_covariance_from_artifact
 from .config import CalibrationArtifact, FineTuneBundle, ModelLineage
 from .paths import key_path_to_path
-from .peft._compat import hash_inexact_pytree, is_head_path as _is_head_path
+from .peft._compat import hash_inexact_pytree, is_head_leaf
+from .tags import Tagger
 
 
 @dataclass(frozen=True)
@@ -147,8 +148,13 @@ def interpolate_models(
     alpha: float = 0.5,
     include_head: bool = False,
     config: WiSEFTConfig | None = None,
+    tagger: Tagger | None = None,
 ) -> PyTree:
-    """Interpolate compatible model leaves."""
+    """Interpolate compatible model leaves.
+
+    *tagger*, when given, decides head leaves by their ``head`` tag instead
+    of by path, as for flat models with custom tags.
+    """
 
     strict_shapes = True
     head_policy = "interpolate_compatible" if include_head else "exclude"
@@ -168,6 +174,7 @@ def interpolate_models(
             _check_same_architecture(
                 (base_model, tuned_model),
                 include_head=head_policy == "interpolate_compatible" and include_head,
+                tagger=tagger,
             )
 
     return jtu.tree_map_with_path(
@@ -179,6 +186,7 @@ def interpolate_models(
             include_head=include_head,
             head_policy=head_policy,
             strict_shapes=strict_shapes,
+            tagger=tagger,
         ),
         base_model,
         tuned_model,
@@ -191,8 +199,13 @@ def uniform_soup(
     weights: Sequence[float] | str = "equal",
     include_head: bool = True,
     config: UniformSoupConfig | None = None,
+    tagger: Tagger | None = None,
 ) -> PyTree:
-    """Return the weighted arithmetic mean of compatible model leaves."""
+    """Return the weighted arithmetic mean of compatible model leaves.
+
+    *tagger*, when given, decides head leaves by their ``head`` tag instead
+    of by path, as for flat models with custom tags.
+    """
 
     if not models:
         raise ValueError("uniform_soup requires at least one model.")
@@ -205,7 +218,7 @@ def uniform_soup(
             require_same_base_hash=config.require_same_base_hash,
         )
         if config.strict_shapes:
-            _check_same_architecture(models, include_head=include_head)
+            _check_same_architecture(models, include_head=include_head, tagger=tagger)
     resolved_weights = _resolve_weights(len(models), weights)
     first, *rest = models
     return jtu.tree_map_with_path(
@@ -215,6 +228,7 @@ def uniform_soup(
             resolved_weights,
             include_head=include_head,
             strict_shapes=strict_shapes,
+            tagger=tagger,
         ),
         first,
         *rest,
@@ -282,8 +296,15 @@ def task_vector(
     *,
     include_head: bool = False,
     config: TaskVectorConfig | None = None,
+    tagger: Tagger | None = None,
 ) -> TaskVector:
-    """Extract a task vector from compatible model leaves."""
+    """Extract a task vector from compatible model leaves.
+
+    *tagger*, when given, decides head leaves by their ``head`` tag instead
+    of by path, as for flat models with custom tags.
+
+    Apply the vector with the same tagger: its base hashes depend on it.
+    """
 
     if config is not None:
         include_head = config.include_head
@@ -291,6 +312,7 @@ def task_vector(
             _check_same_architecture(
                 (base_model, tuned_model),
                 include_head=include_head,
+                tagger=tagger,
             )
 
     delta = jtu.tree_map_with_path(
@@ -299,6 +321,7 @@ def task_vector(
             base,
             tuned,
             include_head=include_head,
+            tagger=tagger,
         ),
         base_model,
         tuned_model,
@@ -307,12 +330,13 @@ def task_vector(
         delta=delta,
         include_head=include_head,
         base_architecture_hash=_architecture_hash(
-            base_model, include_head=include_head
+            base_model, include_head=include_head, tagger=tagger
         ),
-        base_checkpoint_hash=_checkpoint_hash(base_model, include_head=include_head),
+        base_checkpoint_hash=_checkpoint_hash(
+            base_model, include_head=include_head, tagger=tagger
+        ),
         logical_id_table_hash=_logical_id_table_hash(
-            base_model,
-            include_head=include_head,
+            base_model, include_head=include_head, tagger=tagger
         ),
     )
 
@@ -323,12 +347,16 @@ def apply_task_vector(
     *,
     scale: float = 1.0,
     config: TaskVectorConfig | None = None,
+    tagger: Tagger | None = None,
 ) -> PyTree:
-    """Apply a task vector to a compatible base model."""
+    """Apply a task vector to a compatible base model.
+
+    Pass the *tagger* the vector was extracted with.
+    """
 
     if config is not None:
         scale = config.scale
-    _check_task_vector_base(base_model, vector)
+    _check_task_vector_base(base_model, vector, tagger=tagger)
     return jtu.tree_map(
         lambda base, delta: (
             base + delta * scale
@@ -802,8 +830,9 @@ def _interpolate_leaf(
     include_head: bool,
     head_policy: str,
     strict_shapes: bool,
+    tagger: Tagger | None,
 ):
-    if _is_head_path(path):
+    if is_head_leaf(path, base, tagger):
         if head_policy in {"exclude", "use_zero_shot"}:
             return base
         if head_policy == "use_finetuned":
@@ -814,16 +843,25 @@ def _interpolate_leaf(
         tuned,
         include_head=include_head,
         strict_shapes=strict_shapes,
+        tagger=tagger,
     ):
         return base
     return (1.0 - alpha) * base + alpha * tuned
 
 
 def _soup_leaf(
-    path, leaves, weights, *, include_head: bool, strict_shapes: bool = True
+    path,
+    leaves,
+    weights,
+    *,
+    include_head: bool,
+    strict_shapes: bool = True,
+    tagger: Tagger | None = None,
 ):
     first = leaves[0]
-    if not eqx.is_inexact_array(first) or (not include_head and _is_head_path(path)):
+    if not eqx.is_inexact_array(first) or (
+        not include_head and is_head_leaf(path, first, tagger)
+    ):
         return first
     total = jnp.zeros_like(first)
     for leaf, weight in zip(leaves, weights, strict=True):
@@ -835,18 +873,24 @@ def _soup_leaf(
     return total
 
 
-def _delta_leaf(path, base, tuned, *, include_head: bool):
-    if not _mergeable(path, base, tuned, include_head=include_head):
+def _delta_leaf(path, base, tuned, *, include_head: bool, tagger: Tagger | None):
+    if not _mergeable(path, base, tuned, include_head=include_head, tagger=tagger):
         return jnp.zeros_like(base) if eqx.is_inexact_array(base) else base
     return tuned - base
 
 
 def _mergeable(
-    path, base, tuned, *, include_head: bool, strict_shapes: bool = True
+    path,
+    base,
+    tuned,
+    *,
+    include_head: bool,
+    strict_shapes: bool = True,
+    tagger: Tagger | None = None,
 ) -> bool:
     if not eqx.is_inexact_array(base) or not eqx.is_inexact_array(tuned):
         return False
-    if not include_head and _is_head_path(path):
+    if not include_head and is_head_leaf(path, base, tagger):
         return False
     if base.shape != tuned.shape:
         if not strict_shapes:
@@ -1093,9 +1137,11 @@ def _check_same_architecture(
     models: Sequence[PyTree],
     *,
     include_head: bool,
+    tagger: Tagger | None = None,
 ) -> None:
     hashes = tuple(
-        _architecture_hash(model, include_head=include_head) for model in models
+        _architecture_hash(model, include_head=include_head, tagger=tagger)
+        for model in models
     )
     if len(set(hashes)) > 1:
         raise ValueError(
@@ -1122,11 +1168,12 @@ def _check_same_base_metadata(
         raise ValueError("Models must declare the same base checkpoint hash.")
 
 
-def _check_task_vector_base(base_model: PyTree, vector: TaskVector) -> None:
+def _check_task_vector_base(
+    base_model: PyTree, vector: TaskVector, *, tagger: Tagger | None
+) -> None:
     if vector.base_architecture_hash:
         actual_architecture = _architecture_hash(
-            base_model,
-            include_head=vector.include_head,
+            base_model, include_head=vector.include_head, tagger=tagger
         )
         if actual_architecture != vector.base_architecture_hash:
             raise ValueError(
@@ -1135,7 +1182,7 @@ def _check_task_vector_base(base_model: PyTree, vector: TaskVector) -> None:
             )
     if vector.base_checkpoint_hash:
         actual_checkpoint = _checkpoint_hash(
-            base_model, include_head=vector.include_head
+            base_model, include_head=vector.include_head, tagger=tagger
         )
         if actual_checkpoint != vector.base_checkpoint_hash:
             raise ValueError(
@@ -1144,8 +1191,7 @@ def _check_task_vector_base(base_model: PyTree, vector: TaskVector) -> None:
             )
     if vector.logical_id_table_hash:
         actual_logical_ids = _logical_id_table_hash(
-            base_model,
-            include_head=vector.include_head,
+            base_model, include_head=vector.include_head, tagger=tagger
         )
         if actual_logical_ids != vector.logical_id_table_hash:
             raise ValueError(
@@ -1187,30 +1233,39 @@ def _check_vector_compatibility(
         raise ValueError("Task vectors must share the same base checkpoint.")
 
 
-def _architecture_hash(model: PyTree, *, include_head: bool) -> str:
+def _architecture_hash(
+    model: PyTree, *, include_head: bool, tagger: Tagger | None = None
+) -> str:
     return hash_inexact_pytree(
         model,
         include_head=include_head,
+        tagger=tagger,
         include_values=False,
         logical_ids_only=False,
         prefix="",
     )
 
 
-def _logical_id_table_hash(model: PyTree, *, include_head: bool) -> str:
+def _logical_id_table_hash(
+    model: PyTree, *, include_head: bool, tagger: Tagger | None = None
+) -> str:
     return hash_inexact_pytree(
         model,
         include_head=include_head,
+        tagger=tagger,
         include_values=False,
         logical_ids_only=True,
         prefix="",
     )
 
 
-def _checkpoint_hash(model: PyTree, *, include_head: bool) -> str:
+def _checkpoint_hash(
+    model: PyTree, *, include_head: bool, tagger: Tagger | None = None
+) -> str:
     return hash_inexact_pytree(
         model,
         include_head=include_head,
+        tagger=tagger,
         include_values=True,
         logical_ids_only=False,
         prefix="",

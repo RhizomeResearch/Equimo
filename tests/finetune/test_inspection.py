@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import equimo.finetune as eqft
 import jax.random as jr
+import pytest
 
 
 def test_report_counts(tiny_vision_transformer):
@@ -43,3 +44,65 @@ def test_report_marks_lora_plan_mergeable(tiny_vision_transformer):
     )
 
     assert plan.report.mergeable
+
+
+@pytest.mark.parametrize(
+    ("apply", "tag", "mergeable"),
+    (
+        (
+            lambda m: eqft.apply_lora_fa(
+                m, eqft.LoRAFAConfig(rank=2), key=jr.PRNGKey(0)
+            ),
+            "lora_fa",
+            True,
+        ),
+        (
+            lambda m: eqft.apply_randlora(m, eqft.RandLoRAConfig(), key=jr.PRNGKey(0)),
+            "randlora",
+            True,
+        ),
+        (
+            lambda m: eqft.apply_fourierft(
+                m,
+                eqft.FourierFTConfig(
+                    num_coefficients=4,
+                    target=eqft.TargetSpec(tags_any=("attention.proj",)),
+                ),
+            ),
+            "fourierft",
+            True,
+        ),
+        (lambda m: eqft.apply_orthogonal_adapters(m), "orthogonal", True),
+        (
+            lambda m: eqft.apply_dora(m, eqft.DoRAConfig(rank=2), key=jr.PRNGKey(0)),
+            "dora",
+            True,
+        ),
+        (
+            lambda m: eqft.apply_vera(m, eqft.VeRAConfig(rank=2), key=jr.PRNGKey(0)),
+            "vera",
+            True,
+        ),
+        (lambda m: eqft.apply_scale_shift(m), "scale_shift", True),
+        (
+            lambda m: eqft.apply_adapters(
+                m, eqft.AdapterConfig(bottleneck=2), key=jr.PRNGKey(0)
+            ),
+            "adapter",
+            False,
+        ),
+    ),
+    ids=lambda value: value if isinstance(value, str) else None,
+)
+def test_report_counts_every_peft_method_and_its_mergeability(
+    apply, tag, mergeable, tiny_vision_transformer
+):
+    plan = eqft.prepare_finetune(
+        apply(tiny_vision_transformer),
+        trainable=eqft.TrainableSpec(
+            mode="peft", target=eqft.TargetSpec(tags_any=(tag,)), train_head=False
+        ),
+    )
+
+    assert plan.report.adapter_params == plan.report.trainable_params > 0
+    assert plan.report.mergeable is mergeable
