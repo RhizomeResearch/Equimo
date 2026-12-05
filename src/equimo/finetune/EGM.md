@@ -278,12 +278,12 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [serialization.py:\_encode_value] [serialization.py:\_check_schema] [serialization.py:\_check_hash]
   [serialization.py:\_check_base_checkpoint] [serialization.py:\_check_bundle_lineage_consistency]
   [serialization.py:\_apply_trainable_delta] [peft/lora.py:matches_architecture_hash]
-- `l2_sp_loss`, `adapter_norm_loss`, and `task_vector_norm_loss` cover trainable leaves only
-  (`equimo.core.parameters.trainable_mask`), so buffers are never penalized; `l2_sp_loss` and `adapter_norm_loss` take a
-  `tagger` that decides head, PEFT, and buffer leaves; `ewc_loss` covers every inexact leaf, buffers included. The
-  default `tags` of `adapter_norm_loss` omit `adalora`, `lora_fa`, `randlora`, `fourierft`, and `orthogonal`, so those
-  leaves are not penalized by default [regularization.py:\_trainable_entries] [regularization.py:ewc_loss]
-  [regularization.py:adapter_norm_loss]
+- `l2_sp_loss`, `adapter_norm_loss`, `task_vector_norm_loss`, and `ewc_loss` read each leaf's `ParamInfo` tags (the
+  tagger's, else the declared tagger's, plus module tags) and leave buffers out, so buffers are never penalized.
+  `l2_sp_loss` describes *reference* with the tags of *model*; `ewc_loss` still pairs every inexact leaf of the model,
+  anchor, and Fisher trees, skipping the model's buffers. The default `tags` of `adapter_norm_loss` omit `adalora`,
+  `lora_fa`, `randlora`, `fourierft`, and `orthogonal`, so those leaves are not penalized by default
+  [regularization.py:\_trainable_entries] [regularization.py:ewc_loss] [regularization.py:adapter_norm_loss]
 - Calibration archives use the same two members, size limits, and arrays SHA-256 check, with format
   `equimo.finetune.calibration` version 1 and the encoded artifacts under the manifest's `artifacts` key.
   `load_calibration_artifacts` raises `FineTuneBundleError` on another format or version and validates the loaded

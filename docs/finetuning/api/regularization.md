@@ -69,7 +69,8 @@ Defined in `equimo.finetune.regularization`.
 
 > Return an optionally scaled norm penalty over adapter/PEFT leaves.
 >
-> *tagger* decides which leaves carry *tags* and which are buffers.
+> Leaves are described by *tagger*, else the tagger *model* declares, plus the tags their modules give them: those
+> decide which leaves carry *tags* and which are buffers.
 
 <!-- equimo.finetune:delta_attention_aux_loss_spec -->
 
@@ -123,12 +124,14 @@ Defined in `equimo.finetune.regularization`.
 ## `ewc_loss`
 
 ```python
-equimo.finetune.ewc_loss(model: 'PyTree', anchor: 'PyTree', fisher: 'PyTree', *, config: 'EWCConfig | None' = None, coefficient: 'float | None' = None, reduction: "Literal['sum', 'mean'] | None" = None) -> 'jax.Array'
+equimo.finetune.ewc_loss(model: 'PyTree', anchor: 'PyTree', fisher: 'PyTree', *, config: 'EWCConfig | None' = None, coefficient: 'float | None' = None, reduction: "Literal['sum', 'mean'] | None" = None, tagger: 'Tagger | None' = None) -> 'jax.Array'
 ```
 
 Defined in `equimo.finetune.regularization`.
 
 > Return an optionally scaled EWC penalty using supplied Fisher diagonals.
+>
+> Buffers of *model*, under *tagger* else the tagger *model* declares, are left out.
 
 <!-- equimo.finetune:EWCConfig -->
 
@@ -202,7 +205,8 @@ Defined in `equimo.finetune.regularization`.
 
 > Return an optionally scaled L2-SP penalty between compatible leaves.
 >
-> *tagger* decides which leaves are heads, PEFT leaves, and buffers.
+> Leaves are described by *tagger*, else the tagger *model* declares, plus the tags their modules give them: those
+> decide head, PEFT, and buffer leaves, for *reference* too.
 
 <!-- equimo.finetune:L2SPConfig -->
 

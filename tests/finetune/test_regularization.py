@@ -358,3 +358,33 @@ def test_regularizers_read_heads_adapters_and_buffers_from_the_tagger():
     assert jnp.allclose(loss, jnp.asarray(5.1))
     # The buffer carries the adapter tag too but is never trained.
     assert jnp.allclose(adapter_loss, jnp.asarray(4.0))
+
+
+class _DeclaresTags(eqx.Module):
+    backbone: jax.Array
+    out: jax.Array
+    constant: jax.Array
+
+    def parameter_tags(self, path, leaf):
+        extra = {"backbone": {"lora"}, "out": {"head"}, "constant": {"buffer"}}
+        return eqft.canonical_tags_for_path(path, leaf) | extra[path[0]]
+
+
+def test_regularizers_use_the_tagger_a_model_declares_and_skip_its_buffers():
+    model = _DeclaresTags(jnp.array([2.0]), jnp.array([3.0, 4.0]), jnp.array([7.0]))
+    reference = _DeclaresTags(jnp.array([1.0]), jnp.zeros(2), jnp.zeros(1))
+    fisher = _DeclaresTags(jnp.array([2.0]), jnp.ones(2), jnp.ones(1))
+
+    l2_sp = eqft.l2_sp_loss(
+        model, reference, config=eqft.L2SPConfig(alpha=0.2, beta=0.4)
+    )
+    adapter = eqft.adapter_norm_loss(model, reduction="sum")
+    ewc = eqft.ewc_loss(model, reference, fisher)
+
+    # Only the head is penalized, as new: beta / 2 * 5**2.
+    assert jnp.allclose(l2_sp, jnp.asarray(5.0))
+    # The LoRA-tagged backbone: 2**2.
+    assert jnp.allclose(adapter, jnp.asarray(4.0))
+    # 2 * 1**2 for the backbone plus 3**2 + 4**2 for the head; the buffer, which
+    # would add 7**2, is left out.
+    assert jnp.allclose(ewc, jnp.asarray(27.0))

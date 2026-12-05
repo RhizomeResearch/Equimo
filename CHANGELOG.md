@@ -58,6 +58,9 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
   weights no longer overflow, and OFT runs in bfloat16.
 - Applying a PEFT method to a layer already wrapped by DoRA or OFT raises `ValueError` when it is applied, instead of an
   `AttributeError` or `TypeError` in the forward pass. Apply DoRA and OFT after the other methods.
+- `ewc_loss` leaves out buffers, as the other regularizers do, which changes its value (and its `mean` reduction) on
+  models with buffers. It takes a `tagger`. `l2_sp_loss` and `adapter_norm_loss` also read the tags modules give leaves,
+  such as `buffer`.
 
 ## [2.8.1] - 2026-11-11
 
