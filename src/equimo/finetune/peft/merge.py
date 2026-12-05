@@ -31,31 +31,37 @@ from .prompts import PromptedModel
 from .scale_shift import ScaleShiftWrapper, _fold_scale_shift
 from .vera import VeRALinear, _fold_vera
 
-_FOLDS: dict[type, Callable[[eqx.Module], eqx.Module]] = {
-    LoRALinear: _common.unwrap_merged,
-    LoRAFALinear: _common.unwrap_merged,
-    RandLoRALinear: _common.unwrap_merged,
-    FourierFTLinear: _common.unwrap_merged,
-    AdaLoRAModule: _common.unwrap_merged,
-    OrthogonalLinear: _common.unwrap_merged,
-    DoRALinear: _fold_dora,
-    IA3Linear: _fold_ia3,
-    VeRALinear: _fold_vera,
-    ScaleShiftWrapper: _fold_scale_shift,
-}
+# Each PEFT wrapper, the tag its trainable leaves carry, and how it folds into
+# the module it wraps. Inspection reads the tags to tell whether a plan merges.
+_MERGEABLE: tuple[tuple[type, str, Callable[[eqx.Module], eqx.Module]], ...] = (
+    (LoRALinear, "lora", _common.unwrap_merged),
+    (LoRAFALinear, "lora_fa", _common.unwrap_merged),
+    (RandLoRALinear, "randlora", _common.unwrap_merged),
+    (FourierFTLinear, "fourierft", _common.unwrap_merged),
+    (AdaLoRAModule, "adalora", _common.unwrap_merged),
+    (OrthogonalLinear, "orthogonal", _common.unwrap_merged),
+    (DoRALinear, "dora", _fold_dora),
+    (IA3Linear, "ia3", _fold_ia3),
+    (VeRALinear, "vera", _fold_vera),
+    (ScaleShiftWrapper, "scale_shift", _fold_scale_shift),
+)
+# Wrappers that add computation no weight can absorb.
+_UNMERGEABLE: tuple[tuple[type, str], ...] = (
+    (SerialAdapterBlock, "adapter"),
+    (OutputAdapterModule, "adapter"),
+    (ParallelAdapterBlock, "adapter"),
+    (AdaptFormerBlock, "adapter"),
+    (PromptedModel, "prompt"),
+    (PrefixTunedModel, "prefix"),
+    (PrefixAttention, "prefix"),
+)
 
+_FOLDS = {wrapper: fold for wrapper, _, fold in _MERGEABLE}
 MERGEABLE_PEFT_WRAPPERS: tuple[type, ...] = tuple(_FOLDS)
 """Wrapper types whose update folds into the module they wrap (``.base``)."""
-
-_UNMERGEABLE_PEFT_WRAPPERS: tuple[type, ...] = (
-    SerialAdapterBlock,
-    OutputAdapterModule,
-    ParallelAdapterBlock,
-    AdaptFormerBlock,
-    PromptedModel,
-    PrefixTunedModel,
-    PrefixAttention,
-)
+_MERGEABLE_PEFT_TAGS = frozenset(tag for _, tag, _ in _MERGEABLE)
+_UNMERGEABLE_PEFT_TAGS = frozenset(tag for _, tag in _UNMERGEABLE)
+_UNMERGEABLE_PEFT_WRAPPERS = tuple(wrapper for wrapper, _ in _UNMERGEABLE)
 
 
 def merge_peft(model: PyTree) -> PyTree:

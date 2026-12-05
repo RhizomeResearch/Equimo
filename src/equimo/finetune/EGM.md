@@ -191,7 +191,9 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - `TrainableReport.adapter_params` counts trainable leaves tagged with a PEFT method: `lora`, `lora_fa`, `randlora`,
   `fourierft`, `adalora`, `orthogonal`, `dora`, `ia3`, `vera`, `scale_shift` (methods whose wrappers `merge_peft`
   folds), or `adapter`, `prompt`, `prefix`. `TrainableReport.mergeable` is true when a trainable leaf carries one of the
-  first set and none carries one of the second [inspection.py:\_is_adapter_leaf] [inspection.py:\_is_mergeable_plan]
+  first set and none carries one of the second. Both sets come from the wrapper table in `peft/merge.py`, which pairs
+  each wrapper type with its method tag [inspection.py:\_is_adapter_leaf] [inspection.py:\_is_mergeable_plan]
+  [peft/merge.py:\_MERGEABLE] [peft/merge.py:\_UNMERGEABLE]
 - All config and spec dataclasses are frozen. `FeatureSpec.__post_init__` validates layout, token selection, pooling,
   mask field, layer aggregation, and endpoint options; `TrainableSpec` and `LLRDConfig` values are not validated at
   construction [config.py:FeatureSpec] [config.py:TrainableSpec] [config.py:LLRDConfig]

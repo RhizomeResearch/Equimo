@@ -172,7 +172,9 @@ VPT, P-Tuning v2), and BitFit.
   `AdaptFormerBlock`, `PromptedModel`, `PrefixTunedModel`, or `PrefixAttention`, then replaces every wrapper in
   `MERGEABLE_PEFT_WRAPPERS` (the ten types with a `base`) by its folded base, folding a wrapper's base first, so stacks
   of any methods unwrap to the pre-PEFT tree structure. DoRA and OFT read `base.weight`, so a method applied after them
-  to the same layer (which wraps their base) breaks their forward pass [merge.py:merge_peft] [merge.py:\_fold]
+  to the same layer (which wraps their base) breaks their forward pass. One table lists each wrapper type with its
+  method tag and fold, and with the adapter, prompt and prefix wrappers that do not fold [merge.py:merge_peft]
+  [merge.py:\_fold] [merge.py:\_MERGEABLE] [merge.py:\_UNMERGEABLE]
 - Every linear wrapper (`LoRALinear`, `LoRAFALinear`, `RandLoRALinear`, `FourierFTLinear`, `AdaLoRAModule`,
   `DoRALinear`, `IA3Linear`, `VeRALinear`, `OrthogonalLinear`) is called as `wrapper(x, *, key=None, inference=...)`;
   those without dropout ignore both. Each returns `x.dtype` for a floating `x`, merged or not, so float32 parameters run

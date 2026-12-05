@@ -19,6 +19,7 @@ from .config import (
     TrainableSpec,
 )
 from .paths import iter_param_leaves, key_path_to_path, path_to_str
+from .peft.merge import _MERGEABLE_PEFT_TAGS, _UNMERGEABLE_PEFT_TAGS
 from .tags import Tagger, canonical_tags_for_path
 
 
@@ -223,25 +224,6 @@ def _frozen_label(info: ParamInfo) -> str:
     if info.depth is not None:
         return "block"
     return "frozen"
-
-
-# Method tags of PEFT leaves whose wrappers fold into weights (``merge_peft``)
-# and of those that add computation no weight can absorb.
-_MERGEABLE_PEFT_TAGS = frozenset(
-    {
-        "lora",
-        "lora_fa",
-        "randlora",
-        "fourierft",
-        "adalora",
-        "orthogonal",
-        "dora",
-        "ia3",
-        "vera",
-        "scale_shift",
-    }
-)
-_UNMERGEABLE_PEFT_TAGS = frozenset({"adapter", "prompt", "prefix"})
 
 
 def _is_adapter_leaf(info: ParamInfo) -> bool:
