@@ -390,23 +390,32 @@ def test_peft_targets_skip_loose_arrays_carrying_layer_tags(flat_graph_model):
         assert model.shared_params["gain"] is flat_graph_model.shared_params["gain"]
 
 
+@pytest.mark.parametrize(
+    ("apply", "merged_type"),
+    (
+        (
+            lambda model, **kwargs: eqft.apply_lora(
+                model, eqft.LoRAConfig(rank=2, target=_QKV), **kwargs
+            ),
+            eqft.LoRAMergedLinear,
+        ),
+        (
+            lambda model, **kwargs: eqft.apply_dora(
+                model, eqft.DoRAConfig(rank=2, target=_QKV), **kwargs
+            ),
+            eqft.DoRAMergedLinear,
+        ),
+    ),
+    ids=("lora", "dora"),
+)
 def test_merged_qkv_wrapper_is_chosen_from_tags_and_from_paths(
-    flat_graph_model, tiny_vision_transformer
+    apply, merged_type, flat_graph_model, tiny_vision_transformer
 ):
-    flat = eqft.apply_lora(
-        flat_graph_model,
-        eqft.LoRAConfig(rank=2, target=_QKV),
-        key=jr.PRNGKey(0),
-        tagger=flat_graph_tagger,
-    )
-    nested = eqft.apply_lora(
-        tiny_vision_transformer,
-        eqft.LoRAConfig(rank=2, target=_QKV),
-        key=jr.PRNGKey(0),
-    )
+    flat = apply(flat_graph_model, key=jr.PRNGKey(0), tagger=flat_graph_tagger)
+    nested = apply(tiny_vision_transformer, key=jr.PRNGKey(0))
 
-    assert type(flat.modules["blocks.0.attn.qkv"]) is eqft.LoRAMergedLinear
-    assert type(nested.blocks[0].attn.qkv) is eqft.LoRAMergedLinear
+    assert type(flat.modules["blocks.0.attn.qkv"]) is merged_type
+    assert type(nested.blocks[0].attn.qkv) is merged_type
 
 
 def _proj_model(dtype=jnp.float32):

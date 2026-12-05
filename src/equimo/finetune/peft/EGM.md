@@ -23,10 +23,11 @@ VPT, P-Tuning v2), and BitFit.
   [\_\_init\_\_.py:\_\_all\_\_]
 - Private helpers in `_common.py`, besides `inside_wrapper` and `dropout`: `apply_last_axis` applies a vector module
   over the last axis, `split_optional_key` passes an absent key through, `resolve_module_targets` resolves a target to
-  the modules owning matched leaves (`ModuleTargets.paths`) and lists the modules tagged `attention.qkv` (`fused_qkv`),
-  and `target_mentions_qkv_segment` and `selected_qkv_segment_names` read Q, K and V segments from a target's tags
-  [\_common.py:apply_last_axis] [\_common.py:split_optional_key] [\_common.py:resolve_module_targets]
-  [\_common.py:target_mentions_qkv_segment] [\_common.py:selected_qkv_segment_names]
+  the modules owning matched leaves (`ModuleTargets.paths`) and lists the modules tagged `attention.qkv` (`fused_qkv`;
+  `ModuleTargets.is_fused_qkv` also accepts a `qkv` path part), and `target_mentions_qkv_segment` and
+  `selected_qkv_segment_names` read Q, K and V segments from a target's tags [\_common.py:apply_last_axis]
+  [\_common.py:split_optional_key] [\_common.py:resolve_module_targets] [\_common.py:target_mentions_qkv_segment]
+  [\_common.py:selected_qkv_segment_names]
 - Private helpers in `_compat.py`, besides `hash_inexact_pytree`: `bundle_get_path` resolves a delta path with the
   stable bundle error, `is_head_path` recognizes classifier-head paths, `is_linear_like`, `linear_weight` and
   `linear_bias` validate linear-like modules, `linear_state` and `linear_from_state` encode and decode the stable
@@ -145,12 +146,12 @@ VPT, P-Tuning v2), and BitFit.
   [scale_shift.py:apply_scale_shift] [adapters.py:apply_adapters] [adapters.py:apply_adaptformer]
   [adapters.py:add_adapter] [adapters.py:\_add_output_adapter_at_path]
 - In `apply_lora` and `apply_dora`, a path containing `qkv` or a module whose leaves are tagged `attention.qkv` selects
-  `LoRAMergedLinear` / `DoRAMergedLinear`; `apply_eva_lora` always builds `LoRALinear`. QKV projection segments require
-  the output dim to be divisible by 3 and axis 0. `LoRALinear` and `RandLoRALinear` zero delta rows outside the selected
-  q/k/v segments, only with `target_kind="projection_segment"`. IA3 ignores `target_kind`: it builds segments whenever
-  the target names q, k, or v, and leaves the other rows at scale 1. LoRA-FA, AdaLoRA, FourierFT, and EVA change every
-  row [lora.py:apply_lora] [lora.py:apply_eva_lora] [lora.py:LoRALinear] [lora.py:RandLoRALinear]
-  [lora.py:\_projection_segments_for_target] [lora.py:\_mask_projection_segments]
+  `LoRAMergedLinear` / `DoRAMergedLinear` [\_common.py:ModuleTargets]; `apply_eva_lora` always builds `LoRALinear`. QKV
+  projection segments require the output dim to be divisible by 3 and axis 0. `LoRALinear` and `RandLoRALinear` zero
+  delta rows outside the selected q/k/v segments, only with `target_kind="projection_segment"`. IA3 ignores
+  `target_kind`: it builds segments whenever the target names q, k, or v, and leaves the other rows at scale 1. LoRA-FA,
+  AdaLoRA, FourierFT, and EVA change every row [lora.py:apply_lora] [lora.py:apply_eva_lora] [lora.py:LoRALinear]
+  [lora.py:RandLoRALinear] [lora.py:\_projection_segments_for_target] [lora.py:\_mask_projection_segments]
   [ia3.py:\_projection_segments_for_target] [ia3.py:IA3Linear] [dora.py:apply_dora]
 - Merge contract: `merge` raises `ValueError` if the wrapper is not mergeable or already merged, adds the delta cast to
   the base weight dtype, and sets `merged=True`; `unmerge` of an unmerged wrapper returns it unchanged; a merged wrapper

@@ -198,10 +198,7 @@ def apply_dora(
                 f"{type(module).__name__}, expected eqx.nn.Linear."
             )
         wrapper_type = (
-            DoRAMergedLinear
-            if module_path in targets.fused_qkv
-            or "qkv" in {str(part) for part in module_path}
-            else DoRALinear
+            DoRAMergedLinear if targets.is_fused_qkv(module_path) else DoRALinear
         )
         if config.init != "kaiming_A_zero_B":
             raise ValueError(

@@ -922,7 +922,7 @@ def apply_lora(
             )
         linear_module = cast(_LinearLike, module)
         wrapper_type = (
-            LoRAMergedLinear if _is_fused_qkv(module_path, targets) else LoRALinear
+            LoRAMergedLinear if targets.is_fused_qkv(module_path) else LoRALinear
         )
         lora_A = lora_B = None
         base_weight_delta = None
@@ -1877,10 +1877,6 @@ def _entry_metadata(entry: Mapping[str, Any]) -> dict[str, str]:
     if isinstance(metadata, Mapping):
         return {str(key): str(value) for key, value in metadata.items()}
     return {str(key): str(value) for key, value in tuple(metadata)}
-
-
-def _is_fused_qkv(path: Path, targets: _common.ModuleTargets) -> bool:
-    return path in targets.fused_qkv or "qkv" in {str(part) for part in path}
 
 
 def _projection_segments_for_target(

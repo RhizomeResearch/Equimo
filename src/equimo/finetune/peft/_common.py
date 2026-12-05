@@ -109,6 +109,14 @@ class ModuleTargets:
     fused_qkv: tuple[Path, ...]
     """Wrappable modules tagged ``attention.qkv``, selected by the target or not."""
 
+    def is_fused_qkv(self, path: Path) -> bool:
+        """Return whether the module at *path* projects queries, keys and values at once.
+
+        Its tags say so, or, for models described only by their paths, a
+        ``qkv`` path part does.
+        """
+        return path in self.fused_qkv or "qkv" in {str(part) for part in path}
+
 
 def resolve_module_targets(
     model: PyTree,
