@@ -10,12 +10,14 @@ from equimo.core.layers import (
     CrossAttention,
     with_attention_implementation,
 )
+from equimo.core.layers._apply import _apply_linear, _apply_module_last_dim
 from equimo.core.layers.attention import AttentionBlock, _fused_attention
 from equimo.core.layers.rotary import RotaryFactors
 from equimo.serialization import _model_signature
 from equimo.tabular.layers.attention import InContextAttention
 from equimo.tabular.models import TabPFN
 from equimo.vision.models import VisionTransformer
+from _jaxpr_utils import assert_prng_free_jaxpr
 
 
 KEY = jr.PRNGKey(0)
@@ -521,3 +523,62 @@ def test_cudnn_in_context_attention_matches_xla_attention():
     actual = jax.jit(lambda x: fused(x, 20))(x).astype(jnp.float32)
 
     assert jnp.linalg.norm(actual - expected) <= 0.02 * jnp.linalg.norm(expected)
+
+
+class _NoiseLayer(eqx.Module):
+    """A vector layer that asks its host for a key and adds noise drawn from it."""
+
+    _needs_key = True
+
+    def __call__(self, x, *, key=None, inference=None):
+        if inference is True:
+            return x
+        if key is None:
+            raise ValueError("no key")
+        return x + jr.normal(key, x.shape)
+
+
+@pytest.mark.parametrize("apply", (_apply_linear, _apply_module_last_dim))
+def test_layers_that_need_a_key_get_one_per_vector_from_their_call_site(apply):
+    x = jr.normal(jr.PRNGKey(0), (2, 3, 4))
+    key = jr.PRNGKey(1)
+
+    output = apply(_NoiseLayer(), x, key=key, inference=False, site=2)
+
+    # One key per vector, split from the key folded with 2**30 + site.
+    vector_keys = jr.split(jr.fold_in(key, 2**30 + 2), 6)
+    noise = jax.vmap(lambda k: jr.normal(k, (4,)))(vector_keys).reshape(x.shape)
+    assert jnp.array_equal(output, x + noise)
+    assert not jnp.array_equal(
+        output, apply(_NoiseLayer(), x, key=key, inference=False, site=3)
+    )
+    assert jnp.array_equal(apply(_NoiseLayer(), x, key=None, inference=True), x)
+    assert_prng_free_jaxpr(
+        lambda v, k: apply(_NoiseLayer(), v, key=k, inference=True), x, key
+    )
+    with pytest.raises(ValueError, match="no key"):
+        apply(_NoiseLayer(), x, key=None, inference=False)
+
+
+def test_attention_hands_its_key_to_projections_that_need_one():
+    attention = Attention(4, 2, key=jr.PRNGKey(0))
+    noisy = eqx.tree_at(lambda m: m.qkv, attention, _KeyedLinear(attention.qkv))
+    x = jr.normal(jr.PRNGKey(1), (5, 4))
+
+    first = noisy(x, key=jr.PRNGKey(2), inference=False)
+    second = noisy(x, key=jr.PRNGKey(3), inference=False)
+
+    assert not jnp.allclose(first, second)
+    assert jnp.array_equal(first, noisy(x, key=jr.PRNGKey(2), inference=False))
+    assert jnp.array_equal(
+        noisy(x, key=None, inference=True), attention(x, key=None, inference=True)
+    )
+
+
+class _KeyedLinear(eqx.Module):
+    linear: eqx.nn.Linear
+    _needs_key = True
+
+    def __call__(self, x, *, key=None, inference=None):
+        y = self.linear(x)
+        return y if inference is True else y + jr.normal(key, y.shape)

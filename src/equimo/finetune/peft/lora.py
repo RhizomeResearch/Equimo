@@ -266,18 +266,23 @@ class LoRALinear(eqx.Module):
             return float(self.alpha / jnp.sqrt(self.rank))
         raise ValueError(f"Unsupported LoRA scaling mode {self.scaling_mode!r}.")
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return self.dropout > 0.0 and not self.merged
+
     def __call__(
         self,
         x: jax.Array,
         *,
         key: jax.Array | None = None,
-        inference: bool | None = True,
+        inference: bool | None = None,
     ) -> jax.Array:
         y = self.base(x)
         if self.merged:
             return _common.as_activation(y, x)
         x_drop = (
-            _common.dropout(x, self.dropout, key)
+            _common.wrapper_dropout(x, self.dropout, key)
             if self.dropout > 0.0 and not inference
             else x
         )

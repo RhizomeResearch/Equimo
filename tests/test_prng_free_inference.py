@@ -1,11 +1,14 @@
 """Regression coverage for PRNG-free deterministic inference."""
 
+from dataclasses import replace
+
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.core._prng import fold_in_for_mode, split_for_mode
+import equimo.finetune as eqft
+from equimo.core._prng import fold_in_for_mode, site_key, split_for_mode
 from equimo.vision.models import (
     VisionParcae,
     dinov3_vits16_pretrain_lvd1689m,
@@ -190,3 +193,40 @@ def test_vision_parcae_random_state_modes_remain_explicitly_stochastic(state_ini
     initialize = lambda runtime_key: model._initialize_state(embedded, key=runtime_key)
     assert prng_primitive_names(jax.make_jaxpr(initialize)(key1))
     assert not jnp.array_equal(initialize(key1), initialize(key2))
+
+
+def test_site_keys_differ_from_the_keys_a_method_splits_and_folds():
+    key = jr.PRNGKey(3)
+    others = {
+        tuple(jr.key_data(child).tolist())
+        for n in range(1, 17)
+        for child in jr.split(key, n)
+    } | {tuple(jr.key_data(jr.fold_in(key, data)).tolist()) for data in range(64)}
+
+    sites = {
+        tuple(jr.key_data(site_key(key, s, inference=False)).tolist()) for s in range(8)
+    }
+
+    assert len(sites) == 8
+    assert sites.isdisjoint(others)
+    assert site_key(key, 0, inference=True) is key
+
+
+def test_lora_dropout_keeps_static_inference_prng_free():
+    invocation = next(
+        case for case in MODEL_CASES if case.registry_name == "vit"
+    ).build(jr.PRNGKey(5))
+    adapted = replace(
+        invocation,
+        model=eqft.apply_lora(
+            invocation.model,
+            eqft.LoRAConfig(rank=2, dropout=0.5),
+            key=jr.PRNGKey(6),
+        ),
+    )
+
+    assert_prng_free_jaxpr(
+        lambda *args: extract_features(adapted, *args[:-1], key=args[-1]),
+        *adapted.args,
+        adapted.key,
+    )

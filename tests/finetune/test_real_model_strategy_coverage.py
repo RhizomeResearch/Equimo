@@ -15,7 +15,8 @@ from cases.finetune_cases import (
     PEFT_CASES,
     build_model_invocation,
 )
-from cases.model_cases import extract_features
+from cases.model_cases import MODEL_CASES, extract_features
+from equimo.finetune.peft.base import get_path
 from equimo.finetune.config import TrainableMode
 
 
@@ -100,3 +101,71 @@ def test_peft_config_applies_to_and_partitions_a_real_vit(case):
     )
     assert plan.report.trainable_params > 0
     assert plan.report.trainable_params < plan.report.total_params
+
+
+def _with_linear_head(model, invocation):
+    """Swap an identity classification head for a linear one, so it is covered."""
+    for name in ("head", "classifier"):
+        if isinstance(getattr(model, name, None), eqx.nn.Identity):
+            output = model(*invocation.args, inference=True, **invocation.kwargs)
+            # DEQ also returns its solver diagnostics.
+            pooled = jax.tree.leaves(output)[0]
+            linear = eqx.nn.Linear(pooled.shape[-1], 3, key=jr.PRNGKey(75))
+            return eqx.tree_at(lambda m, n=name: getattr(m, n), model, linear)
+    return model
+
+
+def _with_lora_dropout_on_every_linear(model, key):
+    def is_linear_weight(path, leaf):
+        del leaf
+        # eqx.nn.Sequential calls its layers without the mode, so linears in
+        # one (PartialFormer's qa_proj, Swin's cpb_mlp) cannot carry dropout.
+        in_sequential = len(path) >= 4 and isinstance(
+            get_path(model, path[:-3]), eqx.nn.Sequential
+        )
+        return (
+            path[-1] == "weight"
+            and isinstance(get_path(model, path[:-1]), eqx.nn.Linear)
+            and not in_sequential
+        )
+
+    adapted = eqft.apply_lora(
+        model,
+        eqft.LoRAConfig(
+            rank=2, dropout=0.5, target=eqft.TargetSpec(predicate=is_linear_weight)
+        ),
+        key=key,
+    )
+    # Nonzero updates, so dropout on the low-rank input changes outputs.
+    return jax.tree.map(
+        lambda node: (
+            eqx.tree_at(lambda m: m.lora_B, node, jnp.full_like(node.lora_B, 0.1))
+            if isinstance(node, eqft.LoRALinear)
+            else node
+        ),
+        adapted,
+        is_leaf=lambda node: isinstance(node, eqft.LoRALinear),
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [case for case in MODEL_CASES if case.registry_name != "sam3"],
+    ids=lambda case: case.registry_name,
+)
+def test_lora_dropout_reaches_every_linear_a_model_calls_in_training(case):
+    invocation = case.build(jr.PRNGKey(73))
+    model = _with_lora_dropout_on_every_linear(
+        _with_linear_head(invocation.model, invocation), jr.PRNGKey(74)
+    )
+
+    def train(key):
+        # A wrapper its host calls without a key raises here.
+        output = model(*invocation.args, key=key, inference=False, **invocation.kwargs)
+        leaves = jax.tree.leaves(eqx.filter(output, eqx.is_inexact_array))
+        return jnp.concatenate([jnp.ravel(leaf) for leaf in leaves])
+
+    first = train(jr.PRNGKey(1))
+
+    assert not jnp.allclose(first, train(jr.PRNGKey(2)))
+    assert jnp.array_equal(first, train(jr.PRNGKey(1)))

@@ -113,16 +113,19 @@ class DoRALinear(eqx.Module):
         direction = direction / jnp.maximum(direction_norm, self.eps)
         return direction * self.magnitude[:, None]
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return self.dropout > 0.0
+
     def __call__(
         self,
         x: jax.Array,
         *,
         key: jax.Array | None = None,
-        inference: bool | None = True,
+        inference: bool | None = None,
     ) -> jax.Array:
         if self.dropout > 0.0 and not inference:
-            if key is None:
-                raise ValueError("A PRNG key is required when DoRA dropout is active.")
             y = self._dropout_weight_projection(x, key)
         else:
             direction_norm = self._direction_norm()
@@ -161,9 +164,11 @@ class DoRALinear(eqx.Module):
             direction_norm = jax.lax.stop_gradient(direction_norm)
         return direction_norm
 
-    def _dropout_weight_projection(self, x: jax.Array, key: jax.Array) -> jax.Array:
+    def _dropout_weight_projection(
+        self, x: jax.Array, key: jax.Array | None
+    ) -> jax.Array:
         direction_norm = self._direction_norm()
-        x_drop = _common.dropout(x, self.dropout, key)
+        x_drop = _common.wrapper_dropout(x, self.dropout, key)
         projected = (
             self.base.weight @ x + (self.lora_B @ (self.lora_A @ x_drop)) * self.scaling
         )

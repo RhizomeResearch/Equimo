@@ -705,3 +705,39 @@ def test_peft_targets_skip_buffers_the_model_declares(declared_flat_graph_model)
 
     assert isinstance(model.modules["blocks.0.attn.qkv"], eqft.LoRAMergedLinear)
     assert type(model.modules["blocks.1.attn.qkv"]) is eqx.nn.Linear
+
+
+@pytest.mark.parametrize(
+    "apply",
+    (
+        lambda m, **kw: eqft.apply_lora(
+            m, eqft.LoRAConfig(rank=2, **kw), key=jr.PRNGKey(0)
+        ),
+        lambda m, **kw: eqft.apply_dora(
+            m, eqft.DoRAConfig(rank=2, **kw), key=jr.PRNGKey(0)
+        ),
+    ),
+    ids=("lora", "dora"),
+)
+def test_wrapper_dropout_needs_the_mode_and_a_key_from_its_caller(
+    apply, tiny_vision_transformer
+):
+    target = eqft.TargetSpec(tags_any=("attention.proj",))
+    module = apply(tiny_vision_transformer, dropout=0.5, target=target)
+    module = module.blocks[0].attn.proj
+    module = eqx.tree_at(lambda m: m.lora_B, module, jnp.full_like(module.lora_B, 0.1))
+    x = jnp.ones((4,))
+
+    assert module._needs_key
+    assert (
+        not apply(tiny_vision_transformer, target=target).blocks[0].attn.proj._needs_key
+    )
+    # Neither a direct call nor a host that drops the mode may silently skip it.
+    with pytest.raises(ValueError, match="did not forward key"):
+        module(x)
+    with pytest.raises(ValueError, match="did not forward key"):
+        eqx.nn.Sequential([module])(x)
+    assert jnp.array_equal(
+        module(x, inference=True), module(x, key=jr.PRNGKey(1), inference=True)
+    )
+    assert not jnp.allclose(module(x, key=jr.PRNGKey(1)), module(x, key=jr.PRNGKey(2)))

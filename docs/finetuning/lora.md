@@ -34,6 +34,21 @@ plain = eqft.merge_peft(lora_model)
 Wrappers return the dtype of their input, so float32 parameters can run under float16 or bfloat16 activations. They
 accept `key` and `inference` keywords whether or not they use dropout.
 
+`LoRAConfig(dropout=...)` and `DoRAConfig(dropout=...)` drop inputs of the low-rank branch in training. Built-in models
+hand each such wrapper its own key and their `inference` flag, so a forward pass needs only its usual `key`:
+
+```python
+model = eqft.apply_lora(model, eqft.LoRAConfig(rank=8, dropout=0.1), key=key)
+logits = model(image, key=step_key, inference=False)  # dropout active
+logits = model(image, inference=True)  # no key needed
+```
+
+A wrapper with active dropout raises `ValueError` when it is called outside `inference=True` without a key. This happens
+when its caller does not forward `key` and `inference`: a custom model calling the layer as `layer(x)`, a layer inside
+`eqx.nn.Sequential`, SAM 3, a wrapper nested under another PEFT wrapper, or evaluation that relies on
+`eqx.nn.inference_mode` alone. Pass `inference=True`, forward the key and mode in the host (see
+`equimo.core.layers._apply`), or set `dropout=0` for that target.
+
 Save and load a delta:
 
 ```python

@@ -52,6 +52,11 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
 
 ### Fixed
 
+- `LoRAConfig(dropout=...)` and `DoRAConfig(dropout=...)` apply dropout in training inside built-in models, which call
+  the wrapped layers without a key; before, it was silently skipped. A LoRA or DoRA wrapper with active dropout now
+  defaults to `inference=None` and raises `ValueError` when called outside `inference=True` without a key, including
+  under hosts that do not forward the mode (SAM 3, `eqx.nn.Sequential`, custom models, an outer PEFT wrapper) and
+  evaluation that relies on `eqx.nn.inference_mode` alone: pass `inference=True` or set `dropout=0` there.
 - `apply_lora` and `apply_dora` use the fused-QKV wrappers for layers tagged `attention.qkv`, not only for paths with a
   `qkv` part, and PEFT targets skip loose arrays instead of raising `TypeError`.
 - `full_ft_llrd` and `partial_ft_last_k_blocks` run on models without a patch embedding.

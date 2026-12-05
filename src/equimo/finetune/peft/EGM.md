@@ -182,11 +182,16 @@ VPT, P-Tuning v2), and BitFit.
   those without dropout ignore both. Each returns `x.dtype` for a floating `x`, merged or not, so float32 parameters run
   under float16 activations [\_common.py:as_activation]. `ScaleShiftWrapper` returns its base's output dtype
   [scale_shift.py:ScaleShiftWrapper]
-- Dropout runs only when `dropout > 0` and `not inference`, and then requires a PRNG key (`ValueError` otherwise). Most
-  wrappers default to `inference=True`; adapter block wrappers and `PrefixAttention` default to `inference=None`, which
-  counts as training. `ScaleShiftWrapper` also defaults to `inference=None` but has no dropout, and passes `key` and
-  `inference` to its base only when they are not `None` [lora.py:LoRALinear] [\_common.py:dropout]
-  [adapters.py:BottleneckAdapter] [adapters.py:SerialAdapterBlock] [prefix.py:PrefixAttention]
+- Dropout runs only when `dropout > 0` and `not inference`, and then requires a PRNG key (`ValueError` otherwise). The
+  linear wrappers, adapter block wrappers and `PrefixAttention` default to `inference=None`, which counts as training;
+  the other adapter modules default to `inference=True`.
+- `LoRALinear` (unmerged) and `DoRALinear` with `dropout > 0` set `_needs_key`, so the model layers calling them through
+  `equimo.core.layers._apply` hand them one key per input vector and their `inference` flag. Called outside
+  `inference=True` without a key, as by a host that does not forward them (`eqx.nn.Sequential`, SAM 3, an outer PEFT
+  wrapper), they raise a `ValueError` naming the missing forwarding [lora.py:LoRALinear.\_needs_key]
+  [dora.py:DoRALinear.\_needs_key] [\_common.py:wrapper_dropout]. `ScaleShiftWrapper` also defaults to `inference=None`
+  but has no dropout, and passes `key` and `inference` to its base only when they are not `None` [lora.py:LoRALinear]
+  [\_common.py:dropout] [adapters.py:BottleneckAdapter] [adapters.py:SerialAdapterBlock] [prefix.py:PrefixAttention]
   [scale_shift.py:ScaleShiftWrapper] [scale_shift.py:\_call_base]
 - Precision: AdapterFusion and prefix-attention logits are computed in at least float32 and the probabilities cast back
   to the activation dtype; LoRA-FA correction matrices, AdaLoRA orthogonality loss, and OFT orthogonality error are

@@ -28,6 +28,18 @@ def dropout(x: jax.Array, rate: float, key: jax.Array | None) -> jax.Array:
     return jnp.where(mask, x / keep_prob, 0)
 
 
+def wrapper_dropout(x: jax.Array, rate: float, key: jax.Array | None) -> jax.Array:
+    """Apply a PEFT wrapper's active input dropout outside static inference."""
+    if key is None:
+        raise ValueError(
+            "A PEFT wrapper with active dropout was called without a PRNG key "
+            "outside inference: the layer or wrapper calling it did not forward "
+            "key and inference. Pass inference=True to evaluate, or set "
+            "dropout=0 for this target."
+        )
+    return dropout(x, rate, key)
+
+
 def as_activation(y: jax.Array, x: jax.Array) -> jax.Array:
     """Return a wrapper output *y* in the dtype of its floating input *x*.
 
