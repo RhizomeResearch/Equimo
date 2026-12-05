@@ -102,7 +102,7 @@ from .peft.prompts import (
 from .peft.scale_shift import ScaleShift, ScaleShiftWrapper
 from .peft.scale_shift import ScaleShiftConfig
 from .peft.vera import VeRAConfig, VeRALinear, strip_vera
-from .tags import Tagger, canonical_tags_for_path
+from .tags import Tagger
 
 _FORMAT = "equimo.finetune.bundle"
 _FORMAT_VERSION = 1
@@ -157,7 +157,7 @@ def save_delta(
     model_state: Any | None = None,
     recalibration_required: bool | None = None,
     feature_spec: FeatureSpec | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> FineTuneBundle:
     """Save a method delta bundle and return the saved bundle.
 
@@ -1239,7 +1239,7 @@ def _enrich_bundle(
     user_metadata: dict[str, Any] | None,
     model_state: Any | None = None,
     recalibration_required: bool | None = None,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> FineTuneBundle:
     metadata_model = (
         base_model
@@ -1620,7 +1620,9 @@ def _prefix_config_from_dict(config: dict[str, Any]) -> PrefixConfig:
     return PrefixConfig(**config)
 
 
-def _trainable_labels(model: PyTree, method: str, spec: Any | None, *, tagger: Tagger):
+def _trainable_labels(
+    model: PyTree, method: str, spec: Any | None, *, tagger: Tagger | None
+):
     from .surgery import prepare_finetune
 
     plan = prepare_finetune(
@@ -1650,7 +1652,7 @@ def _capture_trainable_delta(
     spec: Any | None,
     *,
     codec: DeltaCodec,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> FineTuneBundle:
     reference = codec.load(base_model, bundle)
     trainable_paths = resolve_trainable_paths(

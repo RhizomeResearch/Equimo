@@ -696,3 +696,12 @@ def test_flat_graph_lora_round_trip_trains_and_merges_back(flat_graph_model):
     assert jnp.allclose(
         merged(x).astype(jnp.float32), trained(x).astype(jnp.float32), atol=1e-2
     )
+
+
+def test_peft_targets_skip_buffers_the_model_declares(declared_flat_graph_model):
+    model = eqft.apply_lora(
+        declared_flat_graph_model, eqft.LoRAConfig(rank=2), key=jr.PRNGKey(0)
+    )
+
+    assert isinstance(model.modules["blocks.0.attn.qkv"], eqft.LoRAMergedLinear)
+    assert type(model.modules["blocks.1.attn.qkv"]) is eqx.nn.Linear

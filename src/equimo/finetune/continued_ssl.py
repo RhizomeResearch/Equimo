@@ -11,7 +11,7 @@ from ._typing import PyTree
 from .config import FineTunePlan, ParamInfo, TargetSpec, TrainableSpec
 from .peft.lora import LoRAConfig, apply_lora, lora_config_to_dict
 from .surgery import prepare_finetune
-from .tags import Tagger, canonical_tags_for_path, iter_param_infos
+from .tags import Tagger, iter_param_infos
 
 
 UnfreezePolicy = Literal["first", "last"]
@@ -60,7 +60,7 @@ def continued_ssl_trainable_spec(
     model: PyTree,
     config: ContinuedSSLAdaptationConfig | None = None,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> TrainableSpec:
     """Build the trainability mask for continued SSL adaptation.
 
@@ -112,7 +112,7 @@ def continued_ssl_adaptation(
     config: ContinuedSSLAdaptationConfig | None = None,
     *,
     key: jax.Array,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> ContinuedSSLPlan:
     """Apply PEFT wrappers and prepare a continued-SSL trainability plan."""
 
@@ -135,7 +135,7 @@ def supervised_after_ssl(
     config: SupervisedAfterSSLConfig | None = None,
     *,
     key: jax.Array | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> ContinuedSSLPlan:
     """Prepare the supervised stage after a continued-SSL delta."""
 
@@ -159,7 +159,7 @@ def supervised_after_ssl(
 
 
 def _apply_peft(
-    model: PyTree, peft: LoRAConfig | None, *, key: jax.Array, tagger: Tagger
+    model: PyTree, peft: LoRAConfig | None, *, key: jax.Array, tagger: Tagger | None
 ) -> PyTree:
     if peft is None:
         return model
@@ -173,7 +173,7 @@ def _selected_depths(
     count: int,
     policy: UnfreezePolicy,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> frozenset[int]:
     if count <= 0:
         return frozenset()

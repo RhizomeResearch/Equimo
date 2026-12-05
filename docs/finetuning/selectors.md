@@ -20,8 +20,20 @@ registered normalization layer, or `buffer`), and its depth. Prefer it when the 
 spec then follows whichever tagger `prepare_finetune` receives.
 
 Models whose layers sit in one dictionary under dotted names (`modules["blocks.0.attn.qkv"]`) carry no structure in
-their paths. Describe them with a tagger (`prepare_finetune(..., tagger=...)`) emitting the canonical tags, including
-`block.N` for depth and `buffer` for leaves that must never change.
+their paths. Describe them with a tagger emitting the canonical tags, including `block.N` for depth and `buffer` for
+leaves that must never change. Declare it once on the model as a `parameter_tags` method, and every function that takes
+a `tagger` uses it:
+
+```python
+class ImportedGraph(eqx.Module):
+    modules: dict[str, eqx.Module]
+
+    def parameter_tags(self, path, leaf):
+        return graph_tagger(path, leaf)
+```
+
+A `tagger=` argument still takes precedence. Only the model object itself is read: a prompt or prefix wrapper around it,
+or a tuple of models, falls back to the canonical tagger unless one is passed.
 
 Empty selectors raise by default. Use explicit tags and inspect the result:
 

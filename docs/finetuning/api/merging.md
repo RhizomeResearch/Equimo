@@ -46,7 +46,7 @@ Defined in `equimo.finetune.merging`.
 
 > Apply a task vector to a compatible base model.
 >
-> Pass the *tagger* the vector was extracted with.
+> Pass the *tagger* the vector was extracted with, or none when the base model declares it.
 
 <!-- equimo.finetune:breadcrumbs_task_vector -->
 
@@ -174,7 +174,8 @@ Defined in `equimo.finetune.merging`.
 
 > Interpolate compatible model leaves.
 >
-> *tagger*, when given, decides head leaves by their `head` tag instead of by path, as for flat models with custom tags.
+> Head leaves are those *tagger*, else the tagger the base model declares, tags `head`; without either, those on a
+> `head` or `classifier` path.
 
 <!-- equimo.finetune:knots_task_vector -->
 
@@ -246,7 +247,8 @@ Defined in `equimo.finetune.merging`.
 
 > Extract a task vector from compatible model leaves.
 >
-> *tagger*, when given, decides head leaves by their `head` tag instead of by path, as for flat models with custom tags.
+> Head leaves are those *tagger*, else the tagger the base model declares, tags `head`; without either, those on a
+> `head` or `classifier` path.
 >
 > Apply the vector with the same tagger: its base hashes depend on it.
 
@@ -336,7 +338,8 @@ Defined in `equimo.finetune.merging`.
 
 > Return the weighted arithmetic mean of compatible model leaves.
 >
-> *tagger*, when given, decides head leaves by their `head` tag instead of by path, as for flat models with custom tags.
+> Head leaves are those *tagger*, else the tagger the base model declares, tags `head`; without either, those on a
+> `head` or `classifier` path.
 
 <!-- equimo.finetune:UniformSoupConfig -->
 

@@ -80,7 +80,7 @@ Defined in `equimo.finetune.serialization`.
 ## `save_delta`
 
 ```python
-equimo.finetune.save_delta(model: 'PyTree', path: 'str | Path', *, base_model: 'PyTree | None' = None, spec: 'Any | None' = None, method: 'str' = 'lora', metadata: 'dict[str, Any] | None' = None, model_state: 'Any | None' = None, recalibration_required: 'bool | None' = None, feature_spec: 'FeatureSpec | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'FineTuneBundle'
+equimo.finetune.save_delta(model: 'PyTree', path: 'str | Path', *, base_model: 'PyTree | None' = None, spec: 'Any | None' = None, method: 'str' = 'lora', metadata: 'dict[str, Any] | None' = None, model_state: 'Any | None' = None, recalibration_required: 'bool | None' = None, feature_spec: 'FeatureSpec | None' = None, tagger: 'Tagger | None' = None) -> 'FineTuneBundle'
 ```
 
 Defined in `equimo.finetune.serialization`.

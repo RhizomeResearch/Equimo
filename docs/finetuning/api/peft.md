@@ -281,7 +281,7 @@ Defined in `equimo.finetune.peft.adapters`.
 ## `add_adapter`
 
 ```python
-equimo.finetune.add_adapter(model: 'PyTree', *, name: 'str', config: 'AdapterConfig | None' = None, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.add_adapter(model: 'PyTree', *, name: 'str', config: 'AdapterConfig | None' = None, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.adapters`.
@@ -295,7 +295,7 @@ Defined in `equimo.finetune.peft.adapters`.
 ## `apply_adalora`
 
 ```python
-equimo.finetune.apply_adalora(model: 'PyTree', config: 'AdaLoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_adalora(model: 'PyTree', config: 'AdaLoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.lora`.
@@ -323,7 +323,7 @@ Defined in `equimo.finetune.peft.adapters`.
 ## `apply_adapters`
 
 ```python
-equimo.finetune.apply_adapters(model: 'PyTree', config: 'AdapterConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_adapters(model: 'PyTree', config: 'AdapterConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.adapters`.
@@ -337,7 +337,7 @@ Defined in `equimo.finetune.peft.adapters`.
 ## `apply_adaptformer`
 
 ```python
-equimo.finetune.apply_adaptformer(model: 'PyTree', config: 'AdaptFormerConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_adaptformer(model: 'PyTree', config: 'AdaptFormerConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.adapters`.
@@ -351,7 +351,7 @@ Defined in `equimo.finetune.peft.adapters`.
 ## `apply_dora`
 
 ```python
-equimo.finetune.apply_dora(model: 'PyTree', config: 'DoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_dora(model: 'PyTree', config: 'DoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.dora`.
@@ -365,7 +365,7 @@ Defined in `equimo.finetune.peft.dora`.
 ## `apply_eva_lora`
 
 ```python
-equimo.finetune.apply_eva_lora(model: 'PyTree', config: 'EVAInitializerConfig', *, activation_artifacts: 'Mapping[str, jax.Array | CalibrationArtifact]', key: 'jax.Array', target: 'TargetSpec | None' = None, lora_alpha: 'float' = 16.0, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_eva_lora(model: 'PyTree', config: 'EVAInitializerConfig', *, activation_artifacts: 'Mapping[str, jax.Array | CalibrationArtifact]', key: 'jax.Array', target: 'TargetSpec | None' = None, lora_alpha: 'float' = 16.0, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.lora`.
@@ -379,7 +379,7 @@ Defined in `equimo.finetune.peft.lora`.
 ## `apply_fourierft`
 
 ```python
-equimo.finetune.apply_fourierft(model: 'PyTree', config: 'FourierFTConfig', *, key: 'jax.Array | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_fourierft(model: 'PyTree', config: 'FourierFTConfig', *, key: 'jax.Array | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.lora`.
@@ -393,7 +393,7 @@ Defined in `equimo.finetune.peft.lora`.
 ## `apply_ia3`
 
 ```python
-equimo.finetune.apply_ia3(model: 'PyTree', config: 'IA3Config | None' = None, *, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_ia3(model: 'PyTree', config: 'IA3Config | None' = None, *, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.ia3`.
@@ -407,7 +407,7 @@ Defined in `equimo.finetune.peft.ia3`.
 ## `apply_lora`
 
 ```python
-equimo.finetune.apply_lora(model: 'PyTree', config: 'LoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_lora(model: 'PyTree', config: 'LoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.lora`.
@@ -421,7 +421,7 @@ Defined in `equimo.finetune.peft.lora`.
 ## `apply_lora_fa`
 
 ```python
-equimo.finetune.apply_lora_fa(model: 'PyTree', config: 'LoRAFAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_lora_fa(model: 'PyTree', config: 'LoRAFAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.lora`.
@@ -452,7 +452,7 @@ Defined in `equimo.finetune.peft.lora`.
 ## `apply_orthogonal_adapters`
 
 ```python
-equimo.finetune.apply_orthogonal_adapters(model: 'PyTree', config: 'OrthogonalAdapterConfig | None' = None, *, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_orthogonal_adapters(model: 'PyTree', config: 'OrthogonalAdapterConfig | None' = None, *, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.adapters`.
@@ -494,7 +494,7 @@ Defined in `equimo.finetune.peft.prompts`.
 ## `apply_randlora`
 
 ```python
-equimo.finetune.apply_randlora(model: 'PyTree', config: 'RandLoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_randlora(model: 'PyTree', config: 'RandLoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.lora`.
@@ -508,7 +508,7 @@ Defined in `equimo.finetune.peft.lora`.
 ## `apply_scale_shift`
 
 ```python
-equimo.finetune.apply_scale_shift(model: 'PyTree', config: 'ScaleShiftConfig | None' = None, *, tagger: 'Tagger' = <function canonical_tags_for_path>, key: 'jax.Array | None' = None) -> 'PyTree'
+equimo.finetune.apply_scale_shift(model: 'PyTree', config: 'ScaleShiftConfig | None' = None, *, tagger: 'Tagger | None' = None, key: 'jax.Array | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.scale_shift`.
@@ -522,7 +522,7 @@ Defined in `equimo.finetune.peft.scale_shift`.
 ## `apply_vera`
 
 ```python
-equimo.finetune.apply_vera(model: 'PyTree', config: 'VeRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.apply_vera(model: 'PyTree', config: 'VeRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.peft.vera`.

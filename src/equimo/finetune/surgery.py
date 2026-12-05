@@ -27,7 +27,7 @@ from .masks import make_trainable_filter, resolve_trainable_paths
 from .paths import is_path_prefix
 from .peft.base import get_path, iter_wrappers
 from .selectors import resolve_target
-from .tags import Tagger, canonical_tags_for_path
+from .tags import Tagger
 
 
 def prepare_finetune(
@@ -40,7 +40,7 @@ def prepare_finetune(
     feature_spec: FeatureSpec | None = None,
     aux_losses: tuple[AuxLossSpec, ...] = (),
     lineage: ModelLineage | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> FineTunePlan:
     """Partition a model and attach labels/reports for external optimizers."""
 
@@ -80,7 +80,7 @@ def replace_head(
     *,
     selector: str | TargetSpec = "head",
     sample_features: jax.Array | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return ``model`` with one selected head module replaced."""
 
@@ -97,7 +97,7 @@ def transfer_head(
     source_model: PyTree,
     *,
     selector: str | TargetSpec = "head",
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return ``target_model`` with the selected head copied from ``source_model``."""
 
@@ -119,7 +119,7 @@ def set_stochastic_depth_rate(
     rate: float,
     *,
     exclude: str | TargetSpec | Path | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return ``model`` with Equimo stochastic-depth module rates set to ``rate``."""
 
@@ -136,7 +136,7 @@ def disable_stochastic_depth(
     model: PyTree,
     *,
     exclude: str | TargetSpec | Path | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return ``model`` with Equimo stochastic depth disabled."""
 
@@ -148,7 +148,7 @@ def set_dropout_rate(
     rate: float,
     *,
     exclude: str | TargetSpec | Path | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return ``model`` with Equinox dropout module rates set to ``rate``."""
 
@@ -165,7 +165,7 @@ def disable_dropout(
     model: PyTree,
     *,
     exclude: str | TargetSpec | Path | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return ``model`` with Equinox dropout modules disabled."""
 
@@ -176,7 +176,7 @@ def extract_subtree(
     model: PyTree,
     target: TargetSpec,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return a tree containing only leaves selected by ``target``."""
 
@@ -194,7 +194,7 @@ def _set_module_probability(
     *,
     module_types: tuple[type[Any], ...],
     exclude: str | TargetSpec | Path | None,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> PyTree:
     modules = iter_wrappers(model, module_types)
     if not modules:
@@ -218,7 +218,7 @@ def _resolve_exclude_path(
     model: PyTree,
     exclude: str | TargetSpec | Path | None,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> Path | None:
     if exclude is None:
         return None
@@ -233,7 +233,7 @@ def _resolve_module_selector_path(
     model: PyTree,
     selector: str | TargetSpec,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> Path:
     if isinstance(selector, str):
         if hasattr(model, selector):
@@ -246,7 +246,7 @@ def _resolve_single_module_path(
     model: PyTree,
     selector: TargetSpec,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> tuple[str | int, ...]:
     paths = {
         info.path[:-1]

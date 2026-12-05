@@ -23,7 +23,7 @@ from ..config import (
     WeightLayout,
 )
 from ..paths import path_to_str, str_to_path
-from ..tags import Tagger, canonical_tags_for_path
+from ..tags import Tagger
 from ._compat import (
     bundle_get_path as _bundle_get_path,
     hash_inexact_pytree,
@@ -902,7 +902,7 @@ def apply_lora(
     config: LoRAConfig | None = None,
     *,
     key: jax.Array,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply LoRA wrappers to selected linear modules."""
 
@@ -970,7 +970,7 @@ def apply_adalora(
     config: AdaLoRAConfig | None = None,
     *,
     key: jax.Array,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply paper-form AdaLoRA SVD-triplet wrappers to selected linears."""
 
@@ -1013,7 +1013,7 @@ def apply_lora_fa(
     config: LoRAFAConfig | None = None,
     *,
     key: jax.Array,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply LoRA-FA wrappers with frozen A and trainable B."""
 
@@ -1059,7 +1059,7 @@ def apply_randlora(
     config: RandLoRAConfig | None = None,
     *,
     key: jax.Array,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply RandLoRA wrappers with frozen random low-rank bases."""
 
@@ -1117,7 +1117,7 @@ def apply_eva_lora(
     key: jax.Array,
     target: TargetSpec | None = None,
     lora_alpha: float = 16.0,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Initialize LoRA A factors from EVA activation right-singular directions."""
 
@@ -1191,7 +1191,7 @@ def apply_fourierft(
     config: FourierFTConfig,
     *,
     key: jax.Array | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply FourierFT sparse spectral wrappers to selected linears."""
 
@@ -1846,7 +1846,7 @@ def _target_linear_module_paths(
     model: PyTree,
     target: TargetSpec,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> tuple[Path, ...]:
     return _lora_targets(model, target, tagger=tagger).paths
 
@@ -1855,7 +1855,7 @@ def _lora_targets(
     model: PyTree,
     target: TargetSpec,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> _common.ModuleTargets:
     targets = _common.resolve_module_targets(
         model,

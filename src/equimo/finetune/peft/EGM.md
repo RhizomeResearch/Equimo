@@ -129,12 +129,12 @@ VPT, P-Tuning v2), and BitFit.
   `apply_lora_fa` and `apply_randlora` with `fan_in_fan_out=True`, and `apply_prompts` with
   `PTuningV2Config(reparameterizer="mlp")` [lora.py:apply_lora] [lora.py:apply_lora_fa] [lora.py:apply_randlora]
   [prompts.py:\_validate_prompt_config]
-- Every `apply_*` resolves its target with the tagger it receives, to the modules owning a selected `weight` or `bias`
-  leaf (or `scale` for scale/shift), so a selected loose array is skipped. A module holding a leaf tagged `buffer` among
-  those its merge rewrites (`weight`; `weight` and `bias` for IA3 and scale/shift) is never wrapped, and a target
-  selecting only such modules raises `ValueError` unless `allow_empty`. `DoRALinear` and `OrthogonalLinear` compute with
-  their base's weight array (`_reads_base_weight`), so a target selecting a module inside one raises `ValueError` when
-  another method is applied, and is skipped when DoRA or OFT itself is applied again
+- Every `apply_*` resolves its target with the tagger it receives, else the one the model declares, to the modules
+  owning a selected `weight` or `bias` leaf (or `scale` for scale/shift), so a selected loose array is skipped. A module
+  holding a leaf tagged `buffer` among those its merge rewrites (`weight`; `weight` and `bias` for IA3 and scale/shift)
+  is never wrapped, and a target selecting only such modules raises `ValueError` unless `allow_empty`. `DoRALinear` and
+  `OrthogonalLinear` compute with their base's weight array (`_reads_base_weight`), so a target selecting a module
+  inside one raises `ValueError` when another method is applied, and is skipped when DoRA or OFT itself is applied again
   [\_common.py:resolve_module_targets] [\_common.py:\_check_base_is_free]
 - Target resolution raises `ValueError` when nothing resolves unless `target.allow_empty`; non-linear targets raise
   `TypeError`, except in `apply_scale_shift`, which wraps any module with a `weight`, `bias`, or `scale` leaf. Paths are

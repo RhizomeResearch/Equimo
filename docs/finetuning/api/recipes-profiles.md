@@ -42,7 +42,7 @@ Fine-tuning recipes, staged workflows, and declared fidelity profiles.
 ## `adapter_transformer`
 
 ```python
-equimo.finetune.adapter_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int | None' = None, placement: 'AdapterPlacement' = 'after_mlp', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.adapter_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int | None' = None, placement: 'AdapterPlacement' = 'after_mlp', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -56,7 +56,7 @@ Defined in `equimo.finetune.recipes`.
 ## `adaptformer_transformer`
 
 ```python
-equimo.finetune.adaptformer_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int' = 64, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.adaptformer_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int' = 64, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -70,7 +70,7 @@ Defined in `equimo.finetune.recipes`.
 ## `continued_ssl_adaptation`
 
 ```python
-equimo.finetune.continued_ssl_adaptation(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'ContinuedSSLPlan'
+equimo.finetune.continued_ssl_adaptation(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'ContinuedSSLPlan'
 ```
 
 Defined in `equimo.finetune.continued_ssl`.
@@ -84,7 +84,7 @@ Defined in `equimo.finetune.continued_ssl`.
 ## `continued_ssl_trainable_spec`
 
 ```python
-equimo.finetune.continued_ssl_trainable_spec(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'TrainableSpec'
+equimo.finetune.continued_ssl_trainable_spec(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, tagger: 'Tagger | None' = None) -> 'TrainableSpec'
 ```
 
 Defined in `equimo.finetune.continued_ssl`.
@@ -142,7 +142,7 @@ Defined in `equimo.finetune.recipes`.
 ## `full_ft_llrd`
 
 ```python
-equimo.finetune.full_ft_llrd(model: 'PyTree', *, decay: 'float' = 0.75, freeze_patch_embed: 'bool' = True, labels: 'LLRDConfig | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'FineTunePlan'
+equimo.finetune.full_ft_llrd(model: 'PyTree', *, decay: 'float' = 0.75, freeze_patch_embed: 'bool' = True, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -156,7 +156,7 @@ Defined in `equimo.finetune.recipes`.
 ## `head_plus_norm`
 
 ```python
-equimo.finetune.head_plus_norm(model: 'PyTree', config: 'HeadPlusNormConfig | None' = None, *, labels: 'LLRDConfig | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'FineTunePlan'
+equimo.finetune.head_plus_norm(model: 'PyTree', config: 'HeadPlusNormConfig | None' = None, *, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -184,7 +184,7 @@ Defined in `equimo.finetune.recipes`.
 ## `lora_transformer`
 
 ```python
-equimo.finetune.lora_transformer(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, target: 'tuple[str, ...]' = ('attention.qkv', 'attention.proj'), tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.lora_transformer(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, target: 'tuple[str, ...]' = ('attention.qkv', 'attention.proj'), tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -198,7 +198,7 @@ Defined in `equimo.finetune.recipes`.
 ## `lora_transformer_all_linear`
 
 ```python
-equimo.finetune.lora_transformer_all_linear(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.lora_transformer_all_linear(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -240,7 +240,7 @@ Defined in `equimo.finetune.recipes`.
 ## `partial_ft_last_k_blocks`
 
 ```python
-equimo.finetune.partial_ft_last_k_blocks(model: 'PyTree', *, k: 'int | str' = 'one_third', decay: 'float' = 0.75, train_head: 'bool' = True, train_norm: 'bool' = True, freeze_patch_embed: 'bool' = True, labels: 'LLRDConfig | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'FineTunePlan'
+equimo.finetune.partial_ft_last_k_blocks(model: 'PyTree', *, k: 'int | str' = 'one_third', decay: 'float' = 0.75, train_head: 'bool' = True, train_norm: 'bool' = True, freeze_patch_embed: 'bool' = True, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -254,7 +254,7 @@ Defined in `equimo.finetune.recipes`.
 ## `partial_unfreeze`
 
 ```python
-equimo.finetune.partial_unfreeze(model: 'PyTree', config: 'PartialUnfreezeConfig | None' = None, *, labels: 'LLRDConfig | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'FineTunePlan'
+equimo.finetune.partial_unfreeze(model: 'PyTree', config: 'PartialUnfreezeConfig | None' = None, *, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -282,7 +282,7 @@ Defined in `equimo.finetune.recipes`.
 ## `prepare_lpft_stage1_model`
 
 ```python
-equimo.finetune.prepare_lpft_stage1_model(model: 'PyTree', *, policy: 'StagePolicy | None' = None, head_selector: 'str | TargetSpec' = 'head', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.prepare_lpft_stage1_model(model: 'PyTree', *, policy: 'StagePolicy | None' = None, head_selector: 'str | TargetSpec' = 'head', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -296,7 +296,7 @@ Defined in `equimo.finetune.recipes`.
 ## `prepare_lpft_stage2_model`
 
 ```python
-equimo.finetune.prepare_lpft_stage2_model(base_model: 'PyTree', trained_stage1_model: 'PyTree', *, head_selector: 'str | TargetSpec' = 'head', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.prepare_lpft_stage2_model(base_model: 'PyTree', trained_stage1_model: 'PyTree', *, head_selector: 'str | TargetSpec' = 'head', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.
@@ -338,7 +338,7 @@ Defined in `equimo.finetune.recipes`.
 ## `supervised_after_ssl`
 
 ```python
-equimo.finetune.supervised_after_ssl(model: 'PyTree', config: 'SupervisedAfterSSLConfig | None' = None, *, key: 'jax.Array | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'ContinuedSSLPlan'
+equimo.finetune.supervised_after_ssl(model: 'PyTree', config: 'SupervisedAfterSSLConfig | None' = None, *, key: 'jax.Array | None' = None, tagger: 'Tagger | None' = None) -> 'ContinuedSSLPlan'
 ```
 
 Defined in `equimo.finetune.continued_ssl`.
@@ -380,7 +380,7 @@ Defined in `equimo.finetune.continued_ssl`.
 ## `task_adapter_bank`
 
 ```python
-equimo.finetune.task_adapter_bank(model: 'PyTree', *, key: 'jax.Array', names: 'tuple[str, ...]' = ('default',), bottleneck: 'int' = 64, placement: 'AdapterPlacement' = 'after_mlp', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.task_adapter_bank(model: 'PyTree', *, key: 'jax.Array', names: 'tuple[str, ...]' = ('default',), bottleneck: 'int' = 64, placement: 'AdapterPlacement' = 'after_mlp', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.recipes`.

@@ -260,3 +260,21 @@ def test_param_info_depth_falls_back_to_stage_tags():
     )
 
     assert info.depth == 2
+
+
+def _described(infos):
+    return [(info.path, info.tags, info.depth) for info in infos]
+
+
+def test_param_infos_use_the_tagger_a_model_declares_unless_given_one(
+    flat_graph_model, declared_flat_graph_model
+):
+    declared = eqft.iter_param_infos(declared_flat_graph_model)
+    overridden = eqft.iter_param_infos(
+        declared_flat_graph_model, tagger=eqft.canonical_tags_for_path
+    )
+
+    assert _described(declared) == _described(
+        eqft.iter_param_infos(flat_graph_model, tagger=flat_graph_tagger)
+    )
+    assert _described(overridden) == _described(eqft.iter_param_infos(flat_graph_model))

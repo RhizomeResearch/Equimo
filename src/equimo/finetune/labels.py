@@ -15,7 +15,7 @@ from ._typing import Path, PyTree
 from ._blocks import model_block_depth, vision_block_depths
 from .config import GroupSpec, LLRDConfig, ParamInfo
 from .paths import iter_param_leaves, key_path_to_path
-from .tags import Tagger, _model_param_info, canonical_tags_for_path
+from .tags import Tagger, _model_param_info
 
 
 def make_param_labels(
@@ -23,7 +23,7 @@ def make_param_labels(
     llrd_config: LLRDConfig | None = None,
     *,
     trainable_paths: frozenset[Path] | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return a PyTree of optimizer-group labels for parameter leaves.
 
@@ -45,7 +45,7 @@ def make_labeled_param_info_tree(
     llrd_config: LLRDConfig | None = None,
     *,
     trainable_paths: frozenset[Path] | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> tuple[PyTree, dict[str, GroupSpec]]:
     """Build a ``ParamInfo`` tree with trainability, labels, and group specs."""
 

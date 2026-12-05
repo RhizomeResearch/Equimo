@@ -123,7 +123,7 @@ def resolve_module_targets(
     model: PyTree,
     target: TargetSpec,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
     rewrites: tuple[str, ...],
     owners: tuple[str, ...] = ("weight", "bias"),
     allow_empty: bool = False,

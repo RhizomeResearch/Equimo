@@ -27,7 +27,7 @@ Plan inspection and general model-surgery utilities.
 ## `disable_dropout`
 
 ```python
-equimo.finetune.disable_dropout(model: 'PyTree', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.disable_dropout(model: 'PyTree', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.surgery`.
@@ -41,7 +41,7 @@ Defined in `equimo.finetune.surgery`.
 ## `disable_stochastic_depth`
 
 ```python
-equimo.finetune.disable_stochastic_depth(model: 'PyTree', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.disable_stochastic_depth(model: 'PyTree', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.surgery`.
@@ -55,7 +55,7 @@ Defined in `equimo.finetune.surgery`.
 ## `extract_subtree`
 
 ```python
-equimo.finetune.extract_subtree(model: 'PyTree', target: 'TargetSpec', *, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.extract_subtree(model: 'PyTree', target: 'TargetSpec', *, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.surgery`.
@@ -83,7 +83,7 @@ Defined in `equimo.finetune.inspection`.
 ## `inspect_trainables`
 
 ```python
-equimo.finetune.inspect_trainables(model: 'PyTree | FineTunePlan', trainable: 'TrainableSpec | None' = None, *, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'TrainableReport'
+equimo.finetune.inspect_trainables(model: 'PyTree | FineTunePlan', trainable: 'TrainableSpec | None' = None, *, tagger: 'Tagger | None' = None) -> 'TrainableReport'
 ```
 
 Defined in `equimo.finetune.inspection`.
@@ -97,7 +97,7 @@ Defined in `equimo.finetune.inspection`.
 ## `prepare_finetune`
 
 ```python
-equimo.finetune.prepare_finetune(model: 'PyTree', *, trainable: 'TrainableSpec', labels: 'LLRDConfig | None' = None, model_state: 'eqx.nn.State | None' = None, state_policy: 'StatePolicy | None' = None, feature_spec: 'FeatureSpec | None' = None, aux_losses: 'tuple[AuxLossSpec, ...]' = (), lineage: 'ModelLineage | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'FineTunePlan'
+equimo.finetune.prepare_finetune(model: 'PyTree', *, trainable: 'TrainableSpec', labels: 'LLRDConfig | None' = None, model_state: 'eqx.nn.State | None' = None, state_policy: 'StatePolicy | None' = None, feature_spec: 'FeatureSpec | None' = None, aux_losses: 'tuple[AuxLossSpec, ...]' = (), lineage: 'ModelLineage | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
 ```
 
 Defined in `equimo.finetune.surgery`.
@@ -111,7 +111,7 @@ Defined in `equimo.finetune.surgery`.
 ## `replace_head`
 
 ```python
-equimo.finetune.replace_head(model: 'PyTree', head: 'eqx.Module', *, selector: 'str | TargetSpec' = 'head', sample_features: 'jax.Array | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.replace_head(model: 'PyTree', head: 'eqx.Module', *, selector: 'str | TargetSpec' = 'head', sample_features: 'jax.Array | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.surgery`.
@@ -125,7 +125,7 @@ Defined in `equimo.finetune.surgery`.
 ## `set_dropout_rate`
 
 ```python
-equimo.finetune.set_dropout_rate(model: 'PyTree', rate: 'float', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.set_dropout_rate(model: 'PyTree', rate: 'float', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.surgery`.
@@ -139,7 +139,7 @@ Defined in `equimo.finetune.surgery`.
 ## `set_stochastic_depth_rate`
 
 ```python
-equimo.finetune.set_stochastic_depth_rate(model: 'PyTree', rate: 'float', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.set_stochastic_depth_rate(model: 'PyTree', rate: 'float', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.surgery`.
@@ -153,7 +153,7 @@ Defined in `equimo.finetune.surgery`.
 ## `transfer_head`
 
 ```python
-equimo.finetune.transfer_head(target_model: 'PyTree', source_model: 'PyTree', *, selector: 'str | TargetSpec' = 'head', tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.transfer_head(target_model: 'PyTree', source_model: 'PyTree', *, selector: 'str | TargetSpec' = 'head', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.surgery`.

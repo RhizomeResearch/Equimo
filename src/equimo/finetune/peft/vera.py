@@ -14,7 +14,7 @@ from equimo.core.parameters import buffer
 from .._typing import Path, PyTree
 from ..config import TargetSpec
 from ..paths import path_to_str
-from ..tags import Tagger, canonical_tags_for_path
+from ..tags import Tagger
 from .base import get_path, iter_wrappers, map_wrappers
 from . import _common
 
@@ -150,7 +150,7 @@ def apply_vera(
     config: VeRAConfig | None = None,
     *,
     key: jax.Array,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply VeRA wrappers to selected linear modules."""
 

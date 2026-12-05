@@ -307,3 +307,23 @@ def test_task_vectors_apply_only_with_the_tagger_they_were_extracted_with(
     )
     with pytest.raises(ValueError, match="architecture mismatch"):
         eqft.apply_task_vector(flat_graph_model, vector)
+
+
+def test_task_vectors_read_heads_from_the_tagger_a_model_declares(
+    flat_graph_model, declared_flat_graph_model
+):
+    declared = eqft.task_vector(
+        declared_flat_graph_model, _shifted(declared_flat_graph_model, 1.0)
+    )
+    explicit = eqft.task_vector(
+        flat_graph_model, _shifted(flat_graph_model, 1.0), tagger=flat_graph_tagger
+    )
+
+    applied = eqft.apply_task_vector(declared_flat_graph_model, declared)
+
+    assert declared.base_architecture_hash == explicit.base_architecture_hash
+    assert declared.base_checkpoint_hash == explicit.base_checkpoint_hash
+    assert jnp.array_equal(
+        applied.modules["head.fc"].weight,
+        declared_flat_graph_model.modules["head.fc"].weight,
+    )

@@ -6,6 +6,7 @@ import jax.random as jr
 import pytest
 
 from fixtures import (
+    DeclaredFlatGraphModel,
     FlatGraphModel,
     TinyASTLikeEncoder,
     TinyConvNeXtLike,
@@ -23,6 +24,11 @@ def finetune_key():
 @pytest.fixture
 def flat_graph_model(finetune_key):
     return FlatGraphModel(key=finetune_key)
+
+
+@pytest.fixture
+def declared_flat_graph_model(finetune_key):
+    return DeclaredFlatGraphModel(key=finetune_key)
 
 
 @pytest.fixture

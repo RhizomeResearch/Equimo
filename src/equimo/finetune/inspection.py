@@ -20,14 +20,14 @@ from .config import (
 )
 from .paths import iter_param_leaves, key_path_to_path, path_to_str
 from .peft.merge import _MERGEABLE_PEFT_TAGS, _UNMERGEABLE_PEFT_TAGS
-from .tags import Tagger, canonical_tags_for_path
+from .tags import Tagger
 
 
 def inspect_trainables(
     model: PyTree | FineTunePlan,
     trainable: TrainableSpec | None = None,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> TrainableReport:
     """Return a trainability report for a model or existing plan."""
 

@@ -11,14 +11,14 @@ from ._typing import Path, PyTree
 from .config import ParamInfo, TargetSpec, TrainableSpec
 from .paths import key_path_to_path
 from .selectors import _check_expected_ids, resolve_target
-from .tags import Tagger, canonical_tags_for_path, iter_param_infos
+from .tags import Tagger, iter_param_infos
 
 
 def make_trainable_filter(
     model: PyTree,
     spec: TrainableSpec,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Build an Equinox filter PyTree for the requested trainability policy."""
 
@@ -36,7 +36,7 @@ def resolve_trainable_paths(
     model: PyTree,
     spec: TrainableSpec,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> frozenset[Path]:
     """Resolve a ``TrainableSpec`` to stable parameter paths."""
 
@@ -69,7 +69,7 @@ def _base_trainable_paths(
     infos: tuple[ParamInfo, ...],
     spec: TrainableSpec,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> set[Path]:
     mode = spec.mode
 
@@ -143,7 +143,9 @@ def _flag_trainable_paths(
     return selected
 
 
-def _target_paths(model: PyTree, target: TargetSpec, *, tagger: Tagger) -> set[Path]:
+def _target_paths(
+    model: PyTree, target: TargetSpec, *, tagger: Tagger | None
+) -> set[Path]:
     return {
         info.path
         for info in resolve_target(model, target, allow_empty=False, tagger=tagger)

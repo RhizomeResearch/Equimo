@@ -445,6 +445,13 @@ def flat_graph_tagger(path: tuple[str | int, ...], leaf: Any) -> frozenset[str]:
     return frozenset(tags)
 
 
+class DeclaredFlatGraphModel(FlatGraphModel):
+    """:class:`FlatGraphModel` declaring :func:`flat_graph_tagger` as its tagger."""
+
+    def parameter_tags(self, path, leaf):
+        return flat_graph_tagger(path, leaf)
+
+
 EXPECTED_PARAM_COUNTS = {
     "tiny_ast_like_encoder": 247,
     "tiny_convnext_like": 194,

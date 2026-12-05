@@ -16,7 +16,7 @@ from .paths import (
     key_path_to_path,
     path_to_str,
 )
-from .tags import Tagger, canonical_tags_for_path, iter_param_infos
+from .tags import Tagger, iter_param_infos
 
 SelectorPredicate = Callable[[Path, Any], bool]
 
@@ -26,7 +26,7 @@ def resolve_target(
     target: TargetSpec,
     *,
     allow_empty: bool = False,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> tuple[ParamInfo, ...]:
     """Resolve a ``TargetSpec`` to tagged parameter leaf metadata."""
 
@@ -125,7 +125,7 @@ def resolve_target_paths(
     target: TargetSpec,
     *,
     allow_empty: bool = False,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> tuple[str, ...]:
     """Resolve a ``TargetSpec`` to stable dot-formatted parameter paths."""
 

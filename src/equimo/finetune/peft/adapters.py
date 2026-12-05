@@ -21,7 +21,7 @@ from ..config import FineTuneBundle, FineTuneBundleError, TargetSpec, TrainableS
 from ..heads import ActivationName
 from ..paths import path_to_str, str_to_path
 from ..selectors import resolve_target
-from ..tags import Tagger, canonical_tags_for_path
+from ..tags import Tagger
 from ._compat import (
     bundle_get_path as _bundle_get_path,
     is_linear_like as _is_linear_like,
@@ -641,7 +641,7 @@ def apply_adapters(
     config: AdapterConfig | None = None,
     *,
     key: jax.Array,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Insert bottleneck adapters into selected blocks."""
 
@@ -705,7 +705,7 @@ def add_adapter(
     name: str,
     config: AdapterConfig | None = None,
     key: jax.Array,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Add a named serial adapter bank entry and keep the current active entry."""
 
@@ -885,7 +885,7 @@ def apply_adaptformer(
     config: AdaptFormerConfig | None = None,
     *,
     key: jax.Array,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Insert AdaptFormer-style adapters into selected blocks."""
 
@@ -923,7 +923,7 @@ def apply_orthogonal_adapters(
     model: PyTree,
     config: OrthogonalAdapterConfig | None = None,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply OFT/BOFT-style orthogonal wrappers to selected linears."""
 
@@ -1315,7 +1315,7 @@ def _target_linear_module_paths(
     model: PyTree,
     target: TargetSpec,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> tuple[Path, ...]:
     paths = _common.resolve_module_targets(
         model, target, tagger=tagger, rewrites=("weight",), own=OrthogonalLinear
@@ -1481,7 +1481,7 @@ def _target_block_paths(
     model: PyTree,
     target: TargetSpec,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> tuple[Path, ...]:
     block_paths = {
         _block_path(info.path) for info in resolve_target(model, target, tagger=tagger)

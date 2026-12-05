@@ -13,7 +13,7 @@ import jax.random as jr
 from .._typing import Path, PyTree
 from ..config import TargetSpec
 from ..paths import path_to_str
-from ..tags import Tagger, canonical_tags_for_path
+from ..tags import Tagger
 from .base import get_path, iter_wrappers, map_wrappers
 from .lora import ScalingMode
 from . import _common
@@ -179,7 +179,7 @@ def apply_dora(
     config: DoRAConfig | None = None,
     *,
     key: jax.Array,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply DoRA wrappers to selected linears."""
 

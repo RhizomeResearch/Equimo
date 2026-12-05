@@ -16,6 +16,7 @@ from equimo.core.tags import (
     canonical_tags_for_path,
     infer_depth,
     infer_depth_from_tags,
+    resolve_tagger,
 )
 
 from ._typing import Path, PyTree
@@ -27,7 +28,7 @@ from ._blocks import model_block_depth, vision_block_depths
 def make_tag_tree(
     tree: PyTree,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Replace parameter-like leaves with tagged ``ParamInfo`` records."""
 
@@ -41,7 +42,7 @@ def make_tag_tree(
 def iter_param_infos(
     tree: PyTree,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> tuple[ParamInfo, ...]:
     """Return tagged ``ParamInfo`` records for inexact array leaves."""
 
@@ -53,7 +54,7 @@ def make_param_info(
     path: Path,
     leaf: Any,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
     block_depths: dict[Path, int] | None = None,
     adalora_roles: dict[Path, str] | None = None,
     module_tags: dict[Path, frozenset[str]] | None = None,
@@ -64,12 +65,13 @@ def make_param_info(
     (see :func:`equimo.core.parameters.module_tags`), such as ``buffer``, which
     every trainability mode excludes.
 
-    The depth comes from the model's blocks, else from the path
+    *tagger* defaults to :func:`canonical_tags_for_path`. The depth comes from
+    the model's blocks, else from the path
     (:func:`infer_depth`), else from ``block.<N>`` then ``stage.<N>`` tags
     (:func:`infer_depth_from_tags`).
     """
 
-    tags = set(tagger(path, leaf))
+    tags = set((tagger or canonical_tags_for_path)(path, leaf))
     if adalora_roles is not None and path in adalora_roles:
         tags.update(("peft", "adalora", f"adalora.{adalora_roles[path]}"))
     if module_tags is not None:
@@ -99,12 +101,19 @@ def make_param_info(
     )
 
 
-def _model_param_info(tree: PyTree, tagger: Tagger) -> Callable[[Path, Any], ParamInfo]:
-    """Bind ``make_param_info`` to the block depths, AdaLoRA roles, and modules."""
+def _model_param_info(
+    tree: PyTree, tagger: Tagger | None
+) -> Callable[[Path, Any], ParamInfo]:
+    """Bind ``make_param_info`` to the tree's tagger, block depths, AdaLoRA roles,
+    and modules.
+
+    Without *tagger*, the tagger the tree declares applies
+    (:func:`equimo.core.tags.resolve_tagger`), else the canonical one.
+    """
 
     return partial(
         make_param_info,
-        tagger=tagger,
+        tagger=resolve_tagger(tree, tagger) or canonical_tags_for_path,
         block_depths=vision_block_depths(tree),
         adalora_roles=_adalora_roles(tree),
         module_tags=_module_tags_by_path(tree),
@@ -190,4 +199,5 @@ __all__ = (
     "make_param_info",
     "make_tag_tree",
     "merge_taggers",
+    "resolve_tagger",
 )

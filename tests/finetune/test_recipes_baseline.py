@@ -448,3 +448,17 @@ def test_dropout_exclusion_is_ignored_without_dropout_modules(flat_graph_model):
     )
 
     assert model is flat_graph_model
+
+
+def test_recipes_use_the_tagger_a_model_declares(
+    flat_graph_model, declared_flat_graph_model
+):
+    declared = eqft.partial_ft_last_k_blocks(
+        declared_flat_graph_model, k=1, train_norm=False
+    )
+    explicit = eqft.partial_ft_last_k_blocks(
+        flat_graph_model, k=1, train_norm=False, tagger=flat_graph_tagger
+    )
+
+    assert declared.report.target_paths == explicit.report.target_paths
+    assert declared.report.trainable_by_label == explicit.report.trainable_by_label

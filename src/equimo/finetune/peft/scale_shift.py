@@ -12,7 +12,7 @@ import jax.random as jr
 
 from .._typing import Path, PyTree
 from ..config import TargetSpec
-from ..tags import Tagger, canonical_tags_for_path
+from ..tags import Tagger
 from . import _common
 from equimo.core.layers.norm import (
     DyT,
@@ -188,7 +188,7 @@ def apply_scale_shift(
     model: PyTree,
     config: ScaleShiftConfig | None = None,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
     key: jax.Array | None = None,
 ) -> PyTree:
     """Apply scale/shift wrappers to selected modules."""
@@ -372,7 +372,7 @@ def iter_scale_shift_wrappers(
 
 
 def _target_module_paths(
-    model: PyTree, target: TargetSpec, *, tagger: Tagger
+    model: PyTree, target: TargetSpec, *, tagger: Tagger | None
 ) -> tuple[Path, ...]:
     return _common.resolve_module_targets(
         model,

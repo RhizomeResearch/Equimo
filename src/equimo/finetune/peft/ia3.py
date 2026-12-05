@@ -12,7 +12,7 @@ import jax.numpy as jnp
 from .._typing import Path, PyTree
 from ..config import ProjectionSegment, TargetSpec
 from ..paths import path_to_str
-from ..tags import Tagger, canonical_tags_for_path
+from ..tags import Tagger
 from .base import get_path, iter_wrappers, map_wrappers
 from . import _common
 
@@ -122,7 +122,7 @@ def apply_ia3(
     model: PyTree,
     config: IA3Config | None = None,
     *,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply IA3 wrappers to selected linear modules."""
 
@@ -183,7 +183,7 @@ def _target_linear_specs(
     model: PyTree,
     target: TargetSpec,
     *,
-    tagger: Tagger,
+    tagger: Tagger | None,
 ) -> tuple[tuple[Path, tuple[ProjectionSegment, ...]], ...]:
     mentions_segment = _common.target_mentions_qkv_segment(target)
     targets = _common.resolve_module_targets(

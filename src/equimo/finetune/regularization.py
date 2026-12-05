@@ -18,7 +18,7 @@ from equimo.core.parameters import trainable_mask
 from ._typing import Path, PyTree
 from .config import AuxLossSpec
 from .paths import key_path_to_path, path_to_str
-from .tags import Tagger, canonical_tags_for_path
+from .tags import Tagger, canonical_tags_for_path, resolve_tagger
 
 
 @dataclass(frozen=True)
@@ -100,13 +100,14 @@ def l2_sp_loss(
     config: L2SPConfig | None = None,
     coefficient: float | None = None,
     reduction: Literal["sum", "mean_per_parameter"] | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> jax.Array:
     """Return an optionally scaled L2-SP penalty between compatible leaves.
 
     *tagger* decides which leaves are heads, PEFT leaves, and buffers.
     """
 
+    tagger = resolve_tagger(model, tagger) or canonical_tags_for_path
     resolved_config = L2SPConfig() if config is None else config
     resolved_reduction = resolved_config.reduction if reduction is None else reduction
     entries = _matched_l2_entries(model, reference, tagger=tagger)
@@ -146,13 +147,14 @@ def adapter_norm_loss(
     ),
     reduction: Literal["mean", "sum"] = "mean",
     coefficient: float | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> jax.Array:
     """Return an optionally scaled norm penalty over adapter/PEFT leaves.
 
     *tagger* decides which leaves carry *tags* and which are buffers.
     """
 
+    tagger = resolve_tagger(model, tagger) or canonical_tags_for_path
     tag_set = frozenset(tags)
     pairs = tuple(
         _norm_leaf(leaf)

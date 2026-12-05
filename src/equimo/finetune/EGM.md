@@ -28,9 +28,9 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - Paths: `key_path_to_path`, `path_to_str`, `str_to_path`, `is_path_prefix`, `iter_param_leaves`, `iter_param_paths`,
   `extract_param_paths`, `make_path_tree`, `make_param_info_tree` [paths.py:path_to_str] [paths.py:str_to_path]
 - Tags: `CANONICAL_TAGS`, `Tagger`, `canonical_tags_for_path`, `infer_depth` (re-exported from `equimo.core.tags`),
-  `make_tag_tree`, `iter_param_infos`, `make_param_info`, `infer_role`, `merge_taggers`
+  `make_tag_tree`, `iter_param_infos`, `make_param_info`, `infer_role`, `merge_taggers`, `resolve_tagger`
   [../core/tags.py:canonical_tags_for_path] [tags.py:make_param_info]
-- Selection: `resolve_target(model, target, *, allow_empty=False, tagger)`, `resolve_target_paths`, `is_linear`
+- Selection: `resolve_target(model, target, *, allow_empty=False, tagger=None)`, `resolve_target_paths`, `is_linear`
   [selectors.py:resolve_target]
 - Masks and labels: `make_trainable_filter`, `resolve_trainable_paths`, `make_param_labels`,
   `make_labeled_param_info_tree` [masks.py:make_trainable_filter] [masks.py:resolve_trainable_paths]
@@ -147,6 +147,11 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [peft/bitfit.py:\_bitfit_predicate]. `continued_ssl_trainable_spec`, `continued_ssl_adaptation`,
   `supervised_after_ssl`, and `save_delta` take a `tagger` for the specs they resolve
   [continued_ssl.py:continued_ssl_adaptation] [serialization.py:save_delta]
+- Every public `tagger` parameter defaults to `None`: the tagger the model declares with a `parameter_tags(path, leaf)`
+  method, else `canonical_tags_for_path`. Only the object passed is read, so a `PromptedModel` or `PrefixTunedModel`
+  root, or a tuple of models, uses the canonical tagger unless one is passed. `_model_param_info`, which builds every
+  `ParamInfo`, resolves it, so selectors, masks, labels, recipes, PEFT targets, and surgery agree
+  [tags.py:\_model_param_info] [../core/tags.py:resolve_tagger]
 - `LLRDConfig.no_weight_decay_tags` defaults to `equimo.core.parameters.DEFAULT_NO_DECAY_TAGS`, the same policy as
   `equimo.core.parameters.weight_decay_mask` for the leaves a plan trains. `make_param_labels` without `trainable_paths`
   treats every floating leaf except buffers as trainable and gives buffers the label `None` [config.py:LLRDConfig]
@@ -249,10 +254,10 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [merging.py:\_mergeable] [merging.py:\_soup_leaf] [merging.py:fisher_merge] [merging.py:regmean_merge]
   [merging.py:\_check_task_vector_base] [merging.py:\_check_vector_compatibility] [merging.py:dare_task_vector]
 - Head leaves for merging are those on a `head` or `classifier` path part, or, when `interpolate_models`,
-  `uniform_soup`, `task_vector`, or `apply_task_vector` receive a `tagger`, those it tags `head`. The architecture,
-  checkpoint, and logical-ID hashes skip head leaves by the same rule, so a vector extracted with a tagger fails the
-  hash check unless applied with it; without a tagger, hashes match earlier versions [peft/\_compat.py:is_head_leaf]
-  [peft/\_compat.py:hash_inexact_pytree]
+  `uniform_soup`, `task_vector`, or `apply_task_vector` receive a `tagger` or the (first) base model declares one, those
+  it tags `head`. The architecture, checkpoint, and logical-ID hashes skip head leaves by the same rule, so a vector
+  extracted with a tagger fails the hash check unless applied with it; without a tagger, hashes match earlier versions
+  [merging.py:interpolate_models] [peft/\_compat.py:is_head_leaf] [peft/\_compat.py:hash_inexact_pytree]
 - Accepted but currently unused: `WiSEFTConfig.mask`, `UniformSoupConfig.mask`, `TaskVectorConfig.mask`,
   `BreadcrumbsConfig.require_same_base_hash`, `FisherMergeConfig.require_statistics`,
   `RegMeanConfig.require_input_covariances`, `HeadPlusNormConfig.norm_types`, and `HeadPlusNormConfig.bn_stats_policy`.

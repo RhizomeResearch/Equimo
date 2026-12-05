@@ -9,8 +9,9 @@ vector = eqft.task_vector(base, tuned)
 reconstructed = eqft.apply_task_vector(base, vector)
 ```
 
-These functions leave head leaves out by path (`head`, `classifier`). For a model whose head has another name, pass the
-tagger that tags it `head`, to both `task_vector` and `apply_task_vector`: the vector's base hashes depend on it.
+These functions leave head leaves out by path (`head`, `classifier`). For a model whose head has another name, declare
+or pass the tagger that tags it `head` (see [selectors](selectors.md)); pass it to both `task_vector` and
+`apply_task_vector`, since the vector's base hashes depend on it.
 
 Advanced primitives include TIES, DARE, Model Breadcrumbs, Fisher merge, and RegMean. Fisher merging requires external
 statistics. RegMean accepts external covariance PyTrees or validated `input_covariance` artifacts produced by the

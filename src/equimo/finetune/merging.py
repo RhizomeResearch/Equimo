@@ -16,7 +16,7 @@ from .calibration import input_covariance_from_artifact
 from .config import CalibrationArtifact, FineTuneBundle, ModelLineage
 from .paths import key_path_to_path
 from .peft._compat import hash_inexact_pytree, is_head_leaf
-from .tags import Tagger
+from .tags import Tagger, resolve_tagger
 
 
 @dataclass(frozen=True)
@@ -152,10 +152,11 @@ def interpolate_models(
 ) -> PyTree:
     """Interpolate compatible model leaves.
 
-    *tagger*, when given, decides head leaves by their ``head`` tag instead
-    of by path, as for flat models with custom tags.
+    Head leaves are those *tagger*, else the tagger the base model declares,
+    tags ``head``; without either, those on a ``head`` or ``classifier`` path.
     """
 
+    tagger = resolve_tagger(base_model, tagger)
     strict_shapes = True
     head_policy = "interpolate_compatible" if include_head else "exclude"
     if config is not None:
@@ -203,12 +204,13 @@ def uniform_soup(
 ) -> PyTree:
     """Return the weighted arithmetic mean of compatible model leaves.
 
-    *tagger*, when given, decides head leaves by their ``head`` tag instead
-    of by path, as for flat models with custom tags.
+    Head leaves are those *tagger*, else the tagger the base model declares,
+    tags ``head``; without either, those on a ``head`` or ``classifier`` path.
     """
 
     if not models:
         raise ValueError("uniform_soup requires at least one model.")
+    tagger = resolve_tagger(models[0], tagger)
     strict_shapes = True
     if config is not None:
         weights = config.weights
@@ -300,12 +302,13 @@ def task_vector(
 ) -> TaskVector:
     """Extract a task vector from compatible model leaves.
 
-    *tagger*, when given, decides head leaves by their ``head`` tag instead
-    of by path, as for flat models with custom tags.
+    Head leaves are those *tagger*, else the tagger the base model declares,
+    tags ``head``; without either, those on a ``head`` or ``classifier`` path.
 
     Apply the vector with the same tagger: its base hashes depend on it.
     """
 
+    tagger = resolve_tagger(base_model, tagger)
     if config is not None:
         include_head = config.include_head
         if config.require_same_base_hash:
@@ -351,9 +354,11 @@ def apply_task_vector(
 ) -> PyTree:
     """Apply a task vector to a compatible base model.
 
-    Pass the *tagger* the vector was extracted with.
+    Pass the *tagger* the vector was extracted with, or none when the base
+    model declares it.
     """
 
+    tagger = resolve_tagger(base_model, tagger)
     if config is not None:
         scale = config.scale
     _check_task_vector_base(base_model, vector, tagger=tagger)

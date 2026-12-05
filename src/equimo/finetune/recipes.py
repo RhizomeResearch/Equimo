@@ -27,7 +27,7 @@ from .surgery import (
     prepare_finetune,
     transfer_head,
 )
-from .tags import Tagger, canonical_tags_for_path, iter_param_infos
+from .tags import Tagger, iter_param_infos
 
 
 @dataclass(frozen=True)
@@ -140,7 +140,7 @@ class LPFTRecipe:
         self,
         model: PyTree,
         *,
-        tagger: Tagger = canonical_tags_for_path,
+        tagger: Tagger | None = None,
     ) -> FineTunePlan:
         """Prepare the linear-probe stage."""
 
@@ -150,7 +150,7 @@ class LPFTRecipe:
         self,
         model: PyTree,
         *,
-        tagger: Tagger = canonical_tags_for_path,
+        tagger: Tagger | None = None,
     ) -> FineTunePlan:
         """Prepare the fine-tuning stage without replacing the trained head."""
 
@@ -170,7 +170,7 @@ class LPFTRecipe:
         self,
         model: PyTree,
         *,
-        tagger: Tagger = canonical_tags_for_path,
+        tagger: Tagger | None = None,
     ) -> FineTuneStage:
         """Prepare the LP-FT linear-probe stage model and plan."""
 
@@ -191,7 +191,7 @@ class LPFTRecipe:
         base_model: PyTree,
         stage1_model: PyTree,
         *,
-        tagger: Tagger = canonical_tags_for_path,
+        tagger: Tagger | None = None,
     ) -> FineTuneStage:
         """Prepare the LP-FT fine-tuning stage from a trained stage-1 model."""
 
@@ -218,7 +218,7 @@ def prepare_lpft_stage1_model(
     *,
     policy: StagePolicy | None = None,
     head_selector: str | TargetSpec = "head",
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return the model used for LP-FT stage 1."""
 
@@ -247,7 +247,7 @@ def prepare_lpft_stage2_model(
     trained_stage1_model: PyTree,
     *,
     head_selector: str | TargetSpec = "head",
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return the LP-FT stage-2 model with the trained stage-1 head transferred."""
 
@@ -264,7 +264,7 @@ def head_plus_norm(
     config: HeadPlusNormConfig | None = None,
     *,
     labels: LLRDConfig | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> FineTunePlan:
     """Prepare a head-plus-norm fine-tuning plan."""
 
@@ -283,7 +283,7 @@ def full_ft_llrd(
     decay: float = 0.75,
     freeze_patch_embed: bool = True,
     labels: LLRDConfig | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> FineTunePlan:
     """Prepare a full fine-tuning plan with LLRD labels."""
 
@@ -307,7 +307,7 @@ def partial_ft_last_k_blocks(
     train_norm: bool = True,
     freeze_patch_embed: bool = True,
     labels: LLRDConfig | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> FineTunePlan:
     """Prepare a partial fine-tuning plan over the last ``k`` blocks."""
 
@@ -343,7 +343,7 @@ def partial_unfreeze(
     config: PartialUnfreezeConfig | None = None,
     *,
     labels: LLRDConfig | None = None,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> FineTunePlan:
     """Prepare a partial-unfreeze plan from ``PartialUnfreezeConfig``."""
 
@@ -408,7 +408,7 @@ def adapter_transformer(
     key: jax.Array,
     bottleneck: int | None = None,
     placement: AdapterPlacement = "after_mlp",
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply a baseline transformer adapter configuration."""
 
@@ -425,7 +425,7 @@ def adaptformer_transformer(
     *,
     key: jax.Array,
     bottleneck: int = 64,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply AdaptFormer-style adapters."""
 
@@ -444,7 +444,7 @@ def lora_transformer(
     rank: int = 8,
     alpha: float = 16.0,
     target: tuple[str, ...] = ("attention.qkv", "attention.proj"),
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply the default transformer LoRA recipe."""
 
@@ -462,7 +462,7 @@ def lora_transformer_all_linear(
     key: jax.Array,
     rank: int = 8,
     alpha: float = 16.0,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Apply LoRA to every linear module selected by the generic predicate."""
 
@@ -496,7 +496,7 @@ def task_adapter_bank(
     names: tuple[str, ...] = ("default",),
     bottleneck: int = 64,
     placement: AdapterPlacement = "after_mlp",
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Add a named adapter bank for one or more tasks."""
 

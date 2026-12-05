@@ -121,7 +121,7 @@ Defined in `equimo.finetune.selectors`.
 ## `iter_param_infos`
 
 ```python
-equimo.finetune.iter_param_infos(tree: 'PyTree', *, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'tuple[ParamInfo, ...]'
+equimo.finetune.iter_param_infos(tree: 'PyTree', *, tagger: 'Tagger | None' = None) -> 'tuple[ParamInfo, ...]'
 ```
 
 Defined in `equimo.finetune.tags`.
@@ -177,7 +177,7 @@ Defined in `equimo.finetune.paths`.
 ## `make_param_labels`
 
 ```python
-equimo.finetune.make_param_labels(model: 'PyTree', llrd_config: 'LLRDConfig | None' = None, *, trainable_paths: 'frozenset[Path] | None' = None, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.make_param_labels(model: 'PyTree', llrd_config: 'LLRDConfig | None' = None, *, trainable_paths: 'frozenset[Path] | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.labels`.
@@ -207,7 +207,7 @@ Defined in `equimo.finetune.paths`.
 ## `make_tag_tree`
 
 ```python
-equimo.finetune.make_tag_tree(tree: 'PyTree', *, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.make_tag_tree(tree: 'PyTree', *, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.tags`.
@@ -221,7 +221,7 @@ Defined in `equimo.finetune.tags`.
 ## `make_trainable_filter`
 
 ```python
-equimo.finetune.make_trainable_filter(model: 'PyTree', spec: 'TrainableSpec', *, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'PyTree'
+equimo.finetune.make_trainable_filter(model: 'PyTree', spec: 'TrainableSpec', *, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
 Defined in `equimo.finetune.masks`.
@@ -252,7 +252,7 @@ Defined in `equimo.finetune.paths`.
 ## `resolve_target`
 
 ```python
-equimo.finetune.resolve_target(model: 'PyTree', target: 'TargetSpec', *, allow_empty: 'bool' = False, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'tuple[ParamInfo, ...]'
+equimo.finetune.resolve_target(model: 'PyTree', target: 'TargetSpec', *, allow_empty: 'bool' = False, tagger: 'Tagger | None' = None) -> 'tuple[ParamInfo, ...]'
 ```
 
 Defined in `equimo.finetune.selectors`.
@@ -266,7 +266,7 @@ Defined in `equimo.finetune.selectors`.
 ## `resolve_target_paths`
 
 ```python
-equimo.finetune.resolve_target_paths(model: 'PyTree', target: 'TargetSpec', *, allow_empty: 'bool' = False, tagger: 'Tagger' = <function canonical_tags_for_path>) -> 'tuple[str, ...]'
+equimo.finetune.resolve_target_paths(model: 'PyTree', target: 'TargetSpec', *, allow_empty: 'bool' = False, tagger: 'Tagger | None' = None) -> 'tuple[str, ...]'
 ```
 
 Defined in `equimo.finetune.selectors`.
