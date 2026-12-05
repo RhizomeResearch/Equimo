@@ -89,3 +89,23 @@ def test_update_ema_model_keeps_non_array_leaves():
     assert jnp.allclose(result.weight, jnp.array([2.0]))
     assert result.drop_path.p == 0.1
     assert result.activation is jax.nn.relu
+
+
+class _EmaStateWithDeclaredConstant(eqx.Module):
+    weight: jax.Array
+    constant: jax.Array
+
+    def parameter_tags(self, path, leaf):
+        return {"buffer"} if path == ("constant",) else set()
+
+
+def test_update_ema_model_copies_leaves_the_model_tags_as_buffers():
+    ema_model = _EmaStateWithDeclaredConstant(jnp.array([0.0]), jnp.array([1.0]))
+    current_model = _EmaStateWithDeclaredConstant(jnp.array([4.0]), jnp.array([2.0]))
+
+    result = update_ema_model(
+        ema_model, eqx.filter(current_model, eqx.is_array), decay=0.5
+    )
+
+    assert jnp.allclose(result.weight, 2.0)
+    assert jnp.array_equal(result.constant, current_model.constant)

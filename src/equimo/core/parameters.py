@@ -15,9 +15,10 @@ random basis or a copy kept to undo a merge. Declare it with :func:`buffer`;
 optimizers, which would otherwise change it through weight decay even though
 ``jax.lax.stop_gradient`` gives it zero gradients. A model whose classes
 cannot declare buffers, such as one imported from another format, names them
-with a tagger that emits ``buffer``; pass that tagger to the masks. Values
-that follow from a module's static configuration are computed where they are
-used instead of being stored.
+with a tagger that emits ``buffer``: it passes that tagger to the masks or
+declares it with a ``parameter_tags`` method (see
+:func:`equimo.core.tags.resolve_tagger`). Values that follow from a module's
+static configuration are computed where they are used instead of being stored.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from typing import Any
 import equinox as eqx
 import jax.tree_util as jtu
 
-from .tags import Tagger, canonical_tags_for_path, key_path_to_path
+from .tags import Tagger, canonical_tags_for_path, key_path_to_path, resolve_tagger
 
 PyTree = Any
 
@@ -105,10 +106,12 @@ def buffer_mask(tree: PyTree, *, tagger: Tagger | None = None) -> PyTree:
     """Return *tree* with every leaf replaced by whether it is a buffer.
 
     A leaf is a buffer when a field declared with :func:`buffer` holds it, or
-    when *tagger* gives the floating-point leaf the ``buffer`` tag, as
-    taggers of imported models do for their constants.
+    when *tagger*, else the tagger *tree* declares
+    (:func:`equimo.core.tags.resolve_tagger`), gives the floating-point leaf
+    the ``buffer`` tag, as taggers of imported models do for their constants.
     """
 
+    tagger = resolve_tagger(tree, tagger)
     return jtu.tree_map_with_path(
         lambda key_path, leaf: "buffer" in _leaf_tags(tree, key_path, leaf, tagger),
         tree,
@@ -135,18 +138,21 @@ def weight_decay_mask(
     tree: PyTree,
     *,
     no_decay_tags: Iterable[str] = DEFAULT_NO_DECAY_TAGS,
-    tagger: Tagger = canonical_tags_for_path,
+    tagger: Tagger | None = None,
 ) -> PyTree:
     """Return *tree* with every leaf replaced by whether weight decay applies.
 
     A leaf decays when it is trainable and none of its tags, those of its
-    modules and those *tagger* gives it, is ``buffer`` or in *no_decay_tags*.
+    modules and those its tagger gives it, is ``buffer`` or in *no_decay_tags*.
+    The tagger is *tagger*, else the one *tree* declares, else
+    :func:`equimo.core.tags.canonical_tags_for_path`.
     Evaluate the mask on the tree the optimizer receives; the function itself
     can be passed as a callable mask, as in
     ``optax.adamw(learning_rate, mask=weight_decay_mask)``.
     """
 
     excluded = frozenset(no_decay_tags)
+    tagger = resolve_tagger(tree, tagger) or canonical_tags_for_path
 
     def decays(key_path: tuple[Any, ...], leaf: Any) -> bool:
         if not eqx.is_inexact_array(leaf):

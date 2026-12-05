@@ -23,6 +23,8 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
   `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`, `lora_transformer_all_linear`,
   `task_adapter_bank`, `inspect_trainables`, `interpolate_models`, `uniform_soup`, `task_vector`, and
   `apply_task_vector`. In the merging functions it decides which leaves are heads (by their `head` tag).
+- A model can declare its tagger with a `parameter_tags(path, leaf)` method, read by `equimo.core.tags.resolve_tagger`.
+  `buffer_mask`, `trainable_mask`, `weight_decay_mask`, and `update_ema_model` use it when no `tagger` is passed.
 
 ### Changed
 

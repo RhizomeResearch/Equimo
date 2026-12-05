@@ -213,6 +213,24 @@ def infer_depth_from_tags(
     return next(iter(depths), None)
 
 
+def resolve_tagger(tree: Any, tagger: Tagger | None = None) -> Tagger | None:
+    """Return *tagger*, else the tagger *tree* declares, else ``None``.
+
+    A model declares its tagger with a ``parameter_tags(path, leaf)`` method,
+    so that functions taking ``tagger=None`` describe its leaves without being
+    told how; models whose paths do not follow Equimo's layout, such as graphs
+    imported with flat layer names, use it. Only the object passed is read: a
+    wrapper around the model, or a container of models, declares nothing.
+    Taggers run while tracing, so they may read only a leaf's path, shape, and
+    dtype.
+    """
+
+    if tagger is not None:
+        return tagger
+    declared = getattr(tree, "parameter_tags", None)
+    return declared if callable(declared) else None
+
+
 def key_path_to_path(key_path: tuple[Any, ...]) -> Path:
     """Convert a JAX key path into Equimo's stable path representation."""
 
@@ -387,4 +405,5 @@ __all__ = (
     "infer_depth",
     "infer_depth_from_tags",
     "key_path_to_path",
+    "resolve_tagger",
 )

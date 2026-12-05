@@ -106,3 +106,23 @@ def test_masks_treat_tagger_buffers_as_buffers():
         "constant": False,
         "count": False,
     }
+
+
+class _DeclaresConstant(eqx.Module):
+    weight: jax.Array
+    constant: jax.Array
+
+    def parameter_tags(self, path, leaf):
+        return {"buffer"} if path == ("constant",) else set()
+
+
+def test_masks_use_the_tagger_a_model_declares_unless_given_one():
+    model = _DeclaresConstant(jnp.ones((2, 2)), jnp.ones((2, 2)))
+
+    def no_tags(path, leaf):
+        return set()
+
+    assert buffer_mask(model) == _DeclaresConstant(False, True)
+    assert trainable_mask(model) == _DeclaresConstant(True, False)
+    assert weight_decay_mask(model) == _DeclaresConstant(True, False)
+    assert buffer_mask(model, tagger=no_tags) == _DeclaresConstant(False, False)
