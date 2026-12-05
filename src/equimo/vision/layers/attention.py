@@ -8,6 +8,7 @@ from einops import rearrange, reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from equimo.core._prng import split_for_mode
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.layers.activation import get_act
 from equimo.core.layers.attention import Attention, AttentionBlock
 from equimo.core.layers.dropout import DropPathAdd, split_drop_path
@@ -52,9 +53,16 @@ register_attn_block()(AttentionBlock)
 class MaskedKeyAttention(Attention):
     """Self-attention with no additive key bias in a fused QKV projection."""
 
-    def _project_qkv(self, x: jax.Array) -> jax.Array:
+    def _project_qkv(
+        self,
+        x: jax.Array,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
         if self.qkv.bias is None:
-            return super()._project_qkv(x)
+            return super()._project_qkv(x, key=key, inference=inference)
+        # Reads the bias of a plain linear, so the projection cannot be replaced.
         bias = self.qkv.bias
         width = self.dim
         masked = jnp.concatenate(
@@ -146,7 +154,7 @@ class WindowedAttention(eqx.Module):
     ) -> Float[Array, "seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
 
-        qkv = jax.vmap(self.qkv)(x)
+        qkv = _apply_linear(self.qkv, x, key=key, inference=inference, site=0)
         qkv = rearrange(
             qkv,
             "s (n h d) -> n h s d",
@@ -167,7 +175,7 @@ class WindowedAttention(eqx.Module):
 
         x = jnp.einsum("hqk,hkd->hqd", attn, v)
         x = rearrange(x, "h s d -> s (h d)")
-        x = jax.vmap(self.proj)(x)
+        x = _apply_linear(self.proj, x, key=key, inference=inference, site=1)
         x = self.proj_drop(x, inference=inference, key=key2)
 
         return x
@@ -923,7 +931,7 @@ class LinearAttention(eqx.Module):
             )
 
         qk = rearrange(
-            jax.vmap(self.qk)(x),
+            _apply_linear(self.qk, x, key=key, inference=inference, site=0),
             "n (qk h d) -> qk h n d",
             qk=2,
             h=self.num_heads,
@@ -1117,15 +1125,24 @@ class MllaBlock(eqx.Module):
         x1 = jax.vmap(self.norm1)(x)
 
         if self.use_dwc:
-            act_res = self.act(jax.vmap(self.act_proj)(x1))
+            act_res = self.act(
+                _apply_linear(self.act_proj, x1, key=key, inference=inference, site=0)
+            )
 
-            x1 = rearrange(jax.vmap(self.in_proj)(x1), "(h w) c -> c h w", h=h, w=w)
+            x1 = rearrange(
+                _apply_linear(self.in_proj, x1, key=key, inference=inference, site=1),
+                "(h w) c -> c h w",
+                h=h,
+                w=w,
+            )
             x1 = self.act(rearrange(self.dwc(x1), "c h w -> (h w) c"))
 
         x1 = self.attn(x1, inference=inference, key=key_attn)
 
         if self.use_dwc:
-            x1 = jax.vmap(self.out_proj)(x1 * act_res)
+            x1 = _apply_linear(
+                self.out_proj, x1 * act_res, key=key, inference=inference, site=2
+            )
 
         x = self.drop_path1(x, self.ls1(x1), inference=inference, key=key_dr1)
 
@@ -1229,7 +1246,7 @@ class MMSA(eqx.Module):
     ) -> Float[Array, "seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
 
-        qkv = jax.vmap(self.qkv)(x)
+        qkv = _apply_linear(self.qkv, x, key=key, inference=inference, site=0)
         qkv = rearrange(
             qkv,
             "s (n h d) -> n h s d",
@@ -1244,19 +1261,23 @@ class MMSA(eqx.Module):
         attn = jnp.einsum("hqd,hkd->hqk", q, k).astype(jnp.float32) / jnp.sqrt(
             self.head_dim
         )
-        attn = jax.vmap(jax.vmap(self.attn_proj1))(
+        attn = _apply_linear(
+            self.attn_proj1,
             rearrange(attn, "h q k -> q k h"),
+            key=key,
+            inference=inference,
+            site=1,
         )
         attn = jax.nn.softmax(attn.astype(jnp.float32), axis=1).astype(x.dtype)
         attn = rearrange(
-            jax.vmap(jax.vmap(self.attn_proj2))(attn),
+            _apply_linear(self.attn_proj2, attn, key=key, inference=inference, site=2),
             "q k h -> h q k",
         )
         attn = self.attn_drop(attn, inference=inference, key=key1)
 
         x = jnp.einsum("hqk,hkd->hqd", attn, v)
         x = rearrange(x, "h s d -> s (h d)")
-        x = jax.vmap(self.proj)(x)
+        x = _apply_linear(self.proj, x, key=key, inference=inference, site=3)
         x = self.proj_drop(x, inference=inference, key=key2)
 
         return x
@@ -1350,7 +1371,7 @@ class SQA(eqx.Module):
             h=self.num_heads,
             d=self.dim // self.num_heads,
         )
-        kv = jax.vmap(self.kv)(x)
+        kv = _apply_linear(self.kv, x, key=key, inference=inference, site=0)
         kv = rearrange(
             kv,
             "s (n h d) -> n h s d",
@@ -1370,8 +1391,12 @@ class SQA(eqx.Module):
 
         x1 = jnp.einsum("hqk,hkd->hqd", attn, v)
         x1 = rearrange(x1, "h s d -> s (h d)")
-        x1 = jax.vmap(self.proj_norm)(jax.vmap(self.proj1)(x1))
-        x1 = jax.vmap(self.proj2)(jax.nn.relu(x1))
+        x1 = jax.vmap(self.proj_norm)(
+            _apply_linear(self.proj1, x1, key=key, inference=inference, site=1)
+        )
+        x1 = _apply_linear(
+            self.proj2, jax.nn.relu(x1), key=key, inference=inference, site=2
+        )
 
         x = self.proj_drop(x + x1, inference=inference, key=key2)
 
@@ -1662,7 +1687,7 @@ class LinearAngularAttention(eqx.Module):
     ) -> Float[Array, "seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
 
-        qkv = jax.vmap(self.qkv)(x)
+        qkv = _apply_linear(self.qkv, x, key=key, inference=inference, site=0)
         qkv = rearrange(
             qkv,
             "s (n h d) -> n h s d",
@@ -1705,7 +1730,7 @@ class LinearAngularAttention(eqx.Module):
         x += dconv_v
 
         x = rearrange(x, "h s d -> s (h d)")
-        x = jax.vmap(self.proj)(x)
+        x = _apply_linear(self.proj, x, key=key, inference=inference, site=1)
         x = self.proj_drop(x, inference=inference, key=key2)
 
         return x

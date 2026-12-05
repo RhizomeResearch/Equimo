@@ -27,6 +27,7 @@ import jax
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
+from equimo.core.layers._apply import _apply_linear
 from equimo.core._prng import split_for_mode
 from equimo.core.intermediates import intermediate_indices
 from equimo.core.implicit import (
@@ -420,7 +421,7 @@ class DEQ(eqx.Module):
         for blk in self.blocks[fpi_index + 1 :]:
             x, _ = blk(x, inference=True, key=key)
         x = self.norm(x.mean((1, 2)))
-        x = self.head(x)
+        x = _apply_linear(self.head, x, key=key, inference=inference)
 
         return x
 
@@ -440,7 +441,7 @@ class DEQ(eqx.Module):
     ) -> Tuple[Float[Array, "num_classes"], list]:  # noqa: F821
         x, auxs = self.features(x, inference=inference, key=key)
         x = self.norm(x.mean((1, 2)))
-        x = self.head(x)
+        x = _apply_linear(self.head, x, key=key, inference=inference)
 
         return x, auxs
 

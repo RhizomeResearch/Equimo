@@ -7,7 +7,7 @@ import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from equimo.core._prng import split_for_mode
-from equimo.core.layers._apply import _apply_module_last_dim
+from equimo.core.layers._apply import _apply_linear, _apply_module_last_dim
 from equimo.core.layers.activation import get_act
 from equimo.core.layers.norm import get_norm
 from equimo.core.layers._registry import make_get, make_register
@@ -136,15 +136,20 @@ class DINOHead(eqx.Module):
 
         Args:
             x: Input feature tensor of shape (seqlen, dim)
-            key: Unused; present for API consistency with other FFN modules
-            inference: Unused; present for API consistency with other FFN modules
+            key: Passed only to projections replaced by layers that need it
+                (see :mod:`equimo.core.layers._apply`)
+            inference: Passed only to such projections
 
         Returns:
             Projected and normalized features of shape (seqlen, out_features)
         """
-        x = self.act_layer(jax.vmap(self.fc1)(x))
-        x = self.act_layer(jax.vmap(self.fc2)(x))
-        x = jax.vmap(self.fc3)(x)
+        x = self.act_layer(
+            _apply_linear(self.fc1, x, key=key, inference=inference, site=0)
+        )
+        x = self.act_layer(
+            _apply_linear(self.fc2, x, key=key, inference=inference, site=1)
+        )
+        x = _apply_linear(self.fc3, x, key=key, inference=inference, site=2)
 
         x_f32 = x.astype(jnp.float32)
         x = (
@@ -238,7 +243,11 @@ class Mlp(eqx.Module):
         key_dr1, key_dr2 = split_for_mode(key, 2, inference=inference)
 
         x = self.drop1(
-            jax.vmap(self.norm)(self.act_layer(jax.vmap(self.fc1)(x))),
+            jax.vmap(self.norm)(
+                self.act_layer(
+                    _apply_linear(self.fc1, x, key=key, inference=inference, site=0)
+                )
+            ),
             inference=inference,
             key=key_dr1,
         )
@@ -247,7 +256,7 @@ class Mlp(eqx.Module):
             x *= mask
 
         x = self.drop2(
-            jax.vmap(self.fc2)(x),
+            _apply_linear(self.fc2, x, key=key, inference=inference, site=1),
             inference=inference,
             key=key_dr2,
         )
@@ -366,8 +375,8 @@ class SwiGlu(eqx.Module):
     ) -> Float[Array, "seqlen out_dim"]:
         key_dr1, key_dr2 = split_for_mode(key, 2, inference=inference)
 
-        x1 = jax.vmap(self.w1)(x)
-        x2 = jax.vmap(self.w2)(x)
+        x1 = _apply_linear(self.w1, x, key=key, inference=inference, site=0)
+        x2 = _apply_linear(self.w2, x, key=key, inference=inference, site=1)
 
         x = self.drop1(
             jax.nn.silu(x1) * x2,
@@ -376,7 +385,7 @@ class SwiGlu(eqx.Module):
         )
 
         x = self.drop2(
-            jax.vmap(self.w3)(x),
+            _apply_linear(self.w3, x, key=key, inference=inference, site=2),
             inference=inference,
             key=key_dr2,
         )
@@ -462,7 +471,7 @@ class SwiGluFused(eqx.Module):
     ) -> Float[Array, "seqlen out_dim"]:
         key_dr1, key_dr2 = split_for_mode(key, 2, inference=inference)
 
-        x12 = jax.vmap(self.w12)(x)
+        x12 = _apply_linear(self.w12, x, key=key, inference=inference, site=0)
         x1, x2 = jnp.split(x12, 2, axis=-1)
         x = self.drop1(
             jax.nn.silu(x1) * x2,
@@ -471,7 +480,7 @@ class SwiGluFused(eqx.Module):
         )
 
         x = self.drop2(
-            jax.vmap(self.w3)(x),
+            _apply_linear(self.w3, x, key=key, inference=inference, site=1),
             inference=inference,
             key=key_dr2,
         )

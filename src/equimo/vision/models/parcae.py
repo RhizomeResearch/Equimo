@@ -37,6 +37,7 @@ import numpy as np
 from einops import rearrange
 from jaxtyping import Array, Float, Int, PRNGKeyArray
 
+from equimo.core.layers._apply import _apply_linear
 from equimo.core._prng import split_for_mode
 from equimo.core.intermediates import intermediate_indices
 from equimo.core.layers.activation import get_act
@@ -1516,7 +1517,7 @@ class VisionParcae(eqx.Module):
             **kwargs,
         )
 
-        x = _apply_linear_sequence(self.C, h)
+        x = _apply_linear(self.C, h, key=key, inference=inference)
         aux["x_projected_recurrent"] = jax.lax.stop_gradient(x)
 
         x = self._run_chunk(
@@ -1705,7 +1706,7 @@ class VisionParcae(eqx.Module):
                 H = self.embed_size
                 W = self.embed_size
 
-        x = _apply_linear_sequence(self.C, h)
+        x = _apply_linear(self.C, h, key=key, inference=inference)
         x = self._run_chunk(
             self.coda,
             x,
@@ -1724,7 +1725,8 @@ class VisionParcae(eqx.Module):
             pool_type=self.global_pool,
             reduce_include_prefix=False,
         )
-        return self.head(x)
+        # Site 0 of the same key is the features' C projection.
+        return _apply_linear(self.head, x, key=key, inference=inference, site=1)
 
     def __call__(
         self,
@@ -1764,7 +1766,8 @@ class VisionParcae(eqx.Module):
             pool_type=self.global_pool,
             reduce_include_prefix=False,
         )
-        return self.head(x)
+        # Site 0 of the same key is the features' C projection.
+        return _apply_linear(self.head, x, key=key, inference=inference, site=1)
 
 
 _VISION_PARCAE_BASE_CFG: dict = {

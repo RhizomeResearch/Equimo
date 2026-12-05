@@ -129,6 +129,8 @@ class CrossAttentionBlock(eqx.Module):
             self.attn(
                 jax.vmap(self.norm_q)(q_tokens),
                 jax.vmap(self.norm_kv)(kv_tokens),
+                key=key_attn,
+                inference=inference,
             ),
             inference=inference,
             key=key_attn,
@@ -199,7 +201,9 @@ class AttentionBlock(eqx.Module):
         key_attn, key_mlp = _split_optional_key(key, 2, inference=inference)
         x = self.drop_path1(
             x,
-            self.attn(jax.vmap(self.norm)(x), rope=rope),
+            self.attn(
+                jax.vmap(self.norm)(x), rope=rope, key=key_attn, inference=inference
+            ),
             inference=inference,
             key=key_attn,
         )
@@ -231,6 +235,8 @@ class AttentionBlock(eqx.Module):
                 jax.vmap(self.norm)(q_tokens),
                 jax.vmap(self.norm)(kv_tokens),
                 rope,
+                key=key_attn,
+                inference=inference,
             ),
             inference=inference,
             key=key_attn,
@@ -322,7 +328,9 @@ class InContextAttentionBlock(eqx.Module):
         key_attn, key_mlp = _split_optional_key(key, 2, inference=inference)
         x = self.drop_path1(
             x,
-            self.attn(jax.vmap(self.norm)(x), n_train),
+            self.attn(
+                jax.vmap(self.norm)(x), n_train, key=key_attn, inference=inference
+            ),
             inference=inference,
             key=key_attn,
         )

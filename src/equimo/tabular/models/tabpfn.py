@@ -20,7 +20,8 @@ import jax
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from equimo.core._prng import split_for_mode
+from equimo.core._prng import site_key, split_for_mode
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.intermediates import intermediate_indices
 from equimo.core.layers.activation import get_act
 from equimo.core.layers.generic import BlockChunk, count_chunk_blocks
@@ -226,9 +227,15 @@ class TabPFN(eqx.Module):
         )
 
         x = self.preprocessor(x, n_train)
-        x = jax.vmap(jax.vmap(self.x_embed))(x)
+        x = _apply_linear(self.x_embed, x, key=key, inference=inference, site=0)
 
-        x = x.at[:n_train].add(self.column_label_embedding(y[:n_train])[:, None, :])
+        x = x.at[:n_train].add(
+            self.column_label_embedding(
+                y[:n_train],
+                key=site_key(key, 1, inference=inference),
+                inference=inference,
+            )[:, None, :]
+        )
         x = self.feature_encoder(
             x,
             n_train,
@@ -239,7 +246,11 @@ class TabPFN(eqx.Module):
         cls = self.column_aggregator(x, key=key_column, inference=inference)
         x_context = cls.reshape(cls.shape[0], -1)
         x_context = x_context.at[:n_train].add(
-            self.context_label_embedding(y[:n_train])
+            self.context_label_embedding(
+                y[:n_train],
+                key=site_key(key, 2, inference=inference),
+                inference=inference,
+            )
         )
 
         for block, block_key in zip(self.blocks, block_keys):
@@ -273,9 +284,15 @@ class TabPFN(eqx.Module):
         )
 
         x = self.preprocessor(x, n_train)
-        x = jax.vmap(jax.vmap(self.x_embed))(x)
+        x = _apply_linear(self.x_embed, x, key=key, inference=inference, site=0)
 
-        x = x.at[:n_train].add(self.column_label_embedding(y[:n_train])[:, None, :])
+        x = x.at[:n_train].add(
+            self.column_label_embedding(
+                y[:n_train],
+                key=site_key(key, 1, inference=inference),
+                inference=inference,
+            )[:, None, :]
+        )
         x = self.feature_encoder(
             x,
             n_train,
@@ -286,7 +303,11 @@ class TabPFN(eqx.Module):
         cls = self.column_aggregator(x, key=key_column, inference=inference)
         x_context = cls.reshape(cls.shape[0], -1)
         x_context = x_context.at[:n_train].add(
-            self.context_label_embedding(y[:n_train])
+            self.context_label_embedding(
+                y[:n_train],
+                key=site_key(key, 2, inference=inference),
+                inference=inference,
+            )
         )
 
         outputs = []
@@ -345,7 +366,15 @@ class TabPFN(eqx.Module):
     ) -> Float[Array, "test classes"]:
         x = self.features(x, y, n_train, key=key, inference=inference, **kwargs)
         x = jax.vmap(self.norm)(x)
-        return self.head(x[:n_train], x[n_train:], y[:n_train], n_train)
+        # Sites 0 to 2 of the same key are used by the features.
+        return self.head(
+            x[:n_train],
+            x[n_train:],
+            y[:n_train],
+            n_train,
+            key=site_key(key, 3, inference=inference),
+            inference=inference,
+        )
 
 
 _TABPFN_BASE_CFG: dict = {

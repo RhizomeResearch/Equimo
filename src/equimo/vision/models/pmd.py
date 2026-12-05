@@ -11,7 +11,8 @@ import jax.numpy as jnp
 import jax.random as jr
 from jax import lax
 
-from equimo.core._prng import split_for_mode
+from equimo.core._prng import site_key, split_for_mode
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.layers.attention import Attention, AttentionBlock
 from equimo.core.layers.rotary import RotaryFactors, insert_rotary_identity
 from equimo.core.parameters import tagged
@@ -295,8 +296,14 @@ class PMDAttention(Attention):
         self.query_bias = jnp.zeros((dim,))
         self.value_bias = jnp.zeros((dim,))
 
-    def _project_qkv(self, x: jax.Array) -> jax.Array:
-        result = super()._project_qkv(x)
+    def _project_qkv(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
+        result = super()._project_qkv(x, key=key, inference=inference)
         bias = jnp.concatenate(
             (self.query_bias, jnp.zeros_like(self.query_bias), self.value_bias)
         )
@@ -341,6 +348,7 @@ class Lateral(eqx.Module):
         *,
         inference: bool,
         example_valid: bool | jax.Array = True,
+        key: jax.Array | None = None,
     ) -> tuple[jax.Array, eqx.nn.State | None]:
         if self.norm_layer == "batchnorm":
             assert state is not None
@@ -352,9 +360,10 @@ class Lateral(eqx.Module):
             normalized = self.norm(tokens.T).T
         else:
             normalized = jax.vmap(self.norm)(tokens)
-        projected = jax.vmap(self.fc1)(normalized)
+        mode = {"key": key, "inference": inference}
+        projected = _apply_linear(self.fc1, normalized, site=0, **mode)
         projected = jax.nn.gelu(projected, approximate=False)
-        projected = jax.vmap(self.fc2)(projected)
+        projected = _apply_linear(self.fc2, projected, site=1, **mode)
         return (normalized + projected) * self.scale.astype(tokens.dtype), state
 
 
@@ -425,10 +434,19 @@ class PlainMaskDecoder(eqx.Module):
         """Whether lateral BatchNorm requires mutable running statistics."""
         return self.config.norm_layer == "batchnorm"
 
-    def _predict(self, tokens: jax.Array, grid: tuple[int, int]) -> MaskPrediction:
+    def _predict(
+        self,
+        tokens: jax.Array,
+        grid: tuple[int, int],
+        *,
+        key: jax.Array | None,
+        inference: bool,
+    ) -> MaskPrediction:
         return _predict_query_masks(
             tokens,
             grid,
+            key=key,
+            inference=inference,
             norm=self.decoder_norm,
             class_head=self.class_head,
             mask_head=self.mask_head,
@@ -479,9 +497,15 @@ class PlainMaskDecoder(eqx.Module):
             state if isinstance(state, eqx.nn.State) else None
         )
         lateral = []
-        for layer, tokens in zip(self.lateral, features.levels, strict=True):
+        for site, (layer, tokens) in enumerate(
+            zip(self.lateral, features.levels, strict=True)
+        ):
             result, running_state = layer(
-                tokens, running_state, inference=inference, example_valid=example_valid
+                tokens,
+                running_state,
+                inference=inference,
+                example_valid=example_valid,
+                key=site_key(key, site, inference=inference),
             )
             lateral.append(result)
         tokens = jnp.sum(jnp.stack(lateral), axis=0)
@@ -500,7 +524,9 @@ class PlainMaskDecoder(eqx.Module):
         for index, block in enumerate(self.blocks):
             mask = None
             if self.masked_attention:
-                prediction = self._predict(tokens, grid)
+                prediction = self._predict(
+                    tokens, grid, key=keys[index], inference=inference
+                )
                 auxiliary.append(prediction)
                 mask = _query_attention_mask(
                     prediction.mask_logits,
@@ -516,7 +542,13 @@ class PlainMaskDecoder(eqx.Module):
                 rotary=rotary,
                 attn_mask=mask,
             )
-        output = PMTOutput(self._predict(tokens, grid), tuple(auxiliary))
+        final = self._predict(
+            tokens,
+            grid,
+            key=site_key(key, len(self.lateral), inference=inference),
+            inference=inference,
+        )
+        output = PMTOutput(final, tuple(auxiliary))
         return (output, running_state) if supplied else output
 
 

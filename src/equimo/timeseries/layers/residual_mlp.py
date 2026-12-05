@@ -1,9 +1,9 @@
 # Adapted from tfc-t0 and modified for JAX/Equinox; see NOTICE.
 import equinox as eqx
-import jax
 import jax.random as jr
 
 from equimo.core.layers import Mlp
+from equimo.core.layers._apply import _apply_linear
 
 from .registry import register_layer
 
@@ -31,5 +31,8 @@ class ResidualMlp(eqx.Module):
         shape = x.shape
         flat = x.reshape(-1, shape[-1])
         out = self.mlp(flat, key=key, inference=inference)
-        out += jax.vmap(self.residual_layer)(flat)
+        # The MLP uses sites 0 and 1 of the same key.
+        out += _apply_linear(
+            self.residual_layer, flat, key=key, inference=inference, site=2
+        )
         return out.reshape(*shape[:-1], -1)

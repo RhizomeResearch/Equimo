@@ -9,6 +9,7 @@ from einops import reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from equimo.core._prng import fold_in_for_mode, split_for_mode
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.intermediates import intermediate_indices
 from equimo.core.layers.activation import get_act
 from equimo.vision.layers.convolution import MBConv, SingleConvBlock
@@ -132,7 +133,7 @@ class MobileNetv3(eqx.Module):
         x = self.features(x, inference=inference, key=key_f)
         x = reduce(x, "c h w -> c", "mean")
         x = self.dropout(x, inference=inference, key=key_d)
-        x = self.classifier(x)
+        x = _apply_linear(self.classifier, x, key=key, inference=inference)
 
         return x
 

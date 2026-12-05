@@ -24,6 +24,10 @@ tabular layer registry.
     `cross(q_tokens, kv_tokens, rope=None)` and optional rotary embedding [attention.py:Attention].
   - `CrossAttention(...)(q_tokens, kv_tokens)` with optional `SoftmaxScaling` [attention.py:CrossAttention].
   - `InContextAttention(..., num_kv_heads_test=None)(x, n_train)` [attention.py:InContextAttention].
+  - `Attention.cross`, `CrossAttention`, `InContextAttention`, both label embeddings, and both decoders take
+    keyword-only `key=None` and `inference=None`, which reach only projections replaced by layers that need them
+    (`equimo.core.layers._apply`). The blocks pass their attention subkey, and `TabPFN` derives the label-embedding and
+    decoder keys with `site_key` [attention.py:\_to_heads] [../models/tabpfn.py:TabPFN.features].
 - Blocks [blocks.py], all pre-norm with `DropPathAdd` residuals and a bias-free shared `Mlp`:
   `CrossAttentionBlock(q_tokens, kv_tokens)`, `AttentionBlock(x, rope=None)` plus
   `forward_cross(q_tokens, kv_tokens, rope)`, `InContextAttentionBlock(x, n_train=...)`,

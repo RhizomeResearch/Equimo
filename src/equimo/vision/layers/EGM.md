@@ -39,7 +39,8 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 
 - `Attention`, `AttentionBlock`: imported from `equimo.core.layers.attention` and registered here as `attention` and
   `attentionblock`. `[attention.py:Attention]`, `[attention.py:AttentionBlock]`
-- `MaskedKeyAttention`: core `Attention` whose `_project_qkv` zeroes the key slice of the fused qkv bias.
+- `MaskedKeyAttention`: core `Attention` whose `_project_qkv` zeroes the key slice of the fused qkv bias. It reads the
+  plain `qkv` linear's bias, so that projection cannot be replaced by a fine-tuning wrapper.
   `[attention.py:MaskedKeyAttention]`
 - Token-sequence (`[seqlen, dim]`) attention: `WindowedAttention` (Swin-v2 MLP relative position bias), `MMSA` (mixed
   multi-head self-attention with head-mixing projections), `SQA` (single-query attention,

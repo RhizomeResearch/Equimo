@@ -6,6 +6,7 @@ import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray
 
+from equimo.core.layers._apply import _apply_linear
 from equimo.core._prng import split_for_mode
 from equimo.core.factory import build_model_variant
 from equimo.core.intermediates import intermediate_indices
@@ -334,7 +335,9 @@ class CausalTextTransformer(eqx.Module):
             inference=inference,
             key=key,
         )
-        return jax.vmap(self.projection)(jax.vmap(self.ln_final)(x))
+        return _apply_linear(
+            self.projection, jax.vmap(self.ln_final)(x), key=key, inference=inference
+        )
 
     def __call__(
         self,

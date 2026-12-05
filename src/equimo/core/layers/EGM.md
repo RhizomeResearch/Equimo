@@ -92,13 +92,13 @@ names that are not re-exported there.
   `LinearStack(in_features, hidden_features, out_features, num_layers, *, key, act_layer="relu")`. Linear layers in
   `layers`, with the activation between them, applied over the last axis of an input of any rank. It has no dropout or
   norm and is not registered, because it does not take the `ffn_layer` arguments. `LinearStack` and `layer_norm` reach
-  any rank through `[_apply.py:_apply_module_last_dim]`, which `vmap`s the module on the array alone, so no `key`,
-  `inference` or state can reach it.
+  any rank through `[_apply.py:_apply_module_last_dim]` without a key, so no `key`, `inference` or state can reach their
+  layers.
 - `[ffn.py:SwiGlu]` and `[ffn.py:SwiGluFused]`: SwiGLU FFNs. The hidden width is `int(hidden_dim * 2 / 3)`, rounded up
   to a multiple of `align_to` (default 8). The fused variant uses a single `w12` projection and matches the DINOv2 giant
   model.
 - `[ffn.py:DINOHead]`: `fc1 -> act -> fc2 -> act -> fc3 -> L2 normalize -> WeightNormLinear`. Its `key` and `inference`
-  arguments are unused.
+  reach only `fc1`, `fc2` and `fc3` when they are replaced by layers that need them.
 - `[ffn.py:WeightNormLinear]`: weight-normalized linear layer `x @ (g * v / ||v||).T`.
 
 ### Normalization
@@ -191,7 +191,14 @@ names that are not re-exported there.
 
 ### PRNG keys and drop-path
 
-- `[attention.py:CrossAttention.__call__]` takes `key=None` and never uses it.
+- Layers called on vectors go through `[_apply.py:_apply_linear]` (nested `vmap`) or
+  `[_apply.py:_apply_module_last_dim]` (leading axes flattened), which keep the program each call site traced before. A
+  layer with a truthy `_needs_key` attribute is instead called as `module(v, key=k, inference=inference)` with one key
+  per vector, split from `site_key(key, site, inference=inference)` where `key` is the calling method's own key; without
+  a key, or under `inference=True`, it gets only `inference`. Threaded hosts: `Attention` (`qkv` site 0 through
+  `_project_qkv(x, *, key=None, inference=None)`, `proj` site 1), `CrossAttention` (`q`, `k`, `v`, `proj`: 0 to 3),
+  `Mlp`, `SwiGlu`, `SwiGluFused`, `DINOHead` and `Mamba2Mixer`. `LinearStack` is not threaded.
+- `[attention.py:CrossAttention.__call__]` takes `key=None` and uses it only for projections that need it.
 - `[attention.py:Attention.__call__]`, `[attention.py:AttentionBlock.__call__]`, `[ffn.py:Mlp.__call__]`,
   `[ffn.py:SwiGlu.__call__]`, `[generic.py:BlockChunk.__call__]` and `[generic.py:WindowedSequence.__call__]` split keys
   with `equimo.core._prng.split_for_mode`.

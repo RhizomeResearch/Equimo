@@ -6,6 +6,7 @@ import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import Array, Float, Int, PRNGKeyArray
 
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.layers.activation import get_act
 from equimo.core.ops import softmax
 
@@ -53,7 +54,14 @@ class LabelEmbedding(eqx.Module):
     def __init__(self, num_classes: int, dim: int, *, key: PRNGKeyArray) -> None:
         self.embedding = eqx.nn.Embedding(num_classes, dim, key=key)
 
-    def __call__(self, y: Int[Array, " rows"]) -> Float[Array, "rows dim"]:
+    def __call__(
+        self,
+        y: Int[Array, " rows"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
+    ) -> Float[Array, "rows dim"]:
+        """Embed *y*; ``key`` and ``inference`` match :class:`LinearLabelEmbedding`."""
         return jax.vmap(self.embedding)(y)
 
 
@@ -67,8 +75,16 @@ class LinearLabelEmbedding(eqx.Module):
         del num_outputs
         self.projection = eqx.nn.Linear(1, dim, key=key)
 
-    def __call__(self, y: Float[Array, " rows"]) -> Float[Array, "rows dim"]:
-        return jax.vmap(self.projection)(jnp.asarray(y).reshape(-1, 1))
+    def __call__(
+        self,
+        y: Float[Array, " rows"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
+    ) -> Float[Array, "rows dim"]:
+        return _apply_linear(
+            self.projection, jnp.asarray(y).reshape(-1, 1), key=key, inference=inference
+        )
 
 
 @register_decoder()
@@ -119,18 +135,27 @@ class AttentionDecoder(eqx.Module):
         test_embeddings: Float[Array, "test dim"],
         targets: Int[Array, " train"],
         n_train: int,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "test classes"]:
         q = _to_heads(
             self.q_proj,
             test_embeddings,
             self.num_heads,
             self.head_dim,
+            key=key,
+            inference=inference,
+            site=0,
         )
         k = _to_heads(
             self.k_proj,
             train_embeddings,
             self.num_heads,
             self.head_dim,
+            key=key,
+            inference=inference,
+            site=1,
         )
         if self.softmax_scaling is not None:
             q = self.softmax_scaling(q, n_train)
@@ -173,8 +198,13 @@ class RegressionDecoder(eqx.Module):
         test_embeddings: Float[Array, "test dim"],
         targets: Array,
         n_train: int,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "test outputs"]:
         del train_embeddings, targets, n_train
-        return jax.vmap(lambda x: self.fc2(self.act_layer(self.fc1(x))))(
-            test_embeddings
+        mode = {"key": key, "inference": inference}
+        hidden = self.act_layer(
+            _apply_linear(self.fc1, test_embeddings, site=0, **mode)
         )
+        return _apply_linear(self.fc2, hidden, site=1, **mode)

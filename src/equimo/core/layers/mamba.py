@@ -8,6 +8,7 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Float, PRNGKeyArray
 
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.layers.norm import RMSNormGated, get_norm
 from equimo.core.parameters import tagged
 from equimo.core.ops.scan import non_causal_linear_attn
@@ -166,7 +167,7 @@ class Mamba2Mixer(eqx.Module):
         # Promote to float32 for numerical stability in exp/softplus
         A = -jnp.exp(self.A_log.astype(jnp.float32))
 
-        zxbcdt = jax.vmap(self.in_proj)(x)
+        zxbcdt = _apply_linear(self.in_proj, x, key=key, inference=inference, site=0)
 
         z, xbc, dt = jnp.split(
             zxbcdt,
@@ -203,6 +204,6 @@ class Mamba2Mixer(eqx.Module):
         else:
             y = jax.vmap(self.norm)(y) * jax.nn.silu(z)
 
-        y = jax.vmap(self.out_proj)(y)
+        y = _apply_linear(self.out_proj, y, key=key, inference=inference, site=1)
 
         return y

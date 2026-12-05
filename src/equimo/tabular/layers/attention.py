@@ -6,6 +6,7 @@ import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.layers.attention import (
     AttentionImplementation,
     _check_implementation,
@@ -51,8 +52,12 @@ def _to_heads(
     x: Float[Array, "seqlen dim"],
     num_heads: int,
     head_dim: int,
+    *,
+    key: PRNGKeyArray | None = None,
+    inference: bool | None = None,
+    site: int = 0,
 ) -> Float[Array, "heads seqlen head_dim"]:
-    out = jax.vmap(proj)(x)
+    out = _apply_linear(proj, x, key=key, inference=inference, site=site)
     return out.reshape(x.shape[0], num_heads, head_dim).transpose(1, 0, 2)
 
 
@@ -173,10 +178,37 @@ class Attention(eqx.Module):
         q_tokens: Float[Array, "q_len dim"],
         kv_tokens: Float[Array, "kv_len dim"],
         rope: eqx.Module | None = None,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "q_len dim"]:
-        q = _to_heads(self.q_proj, q_tokens, self.num_heads, self.head_dim)
-        k = _to_heads(self.k_proj, kv_tokens, self.num_heads, self.head_dim)
-        v = _to_heads(self.v_proj, kv_tokens, self.num_heads, self.head_dim)
+        q = _to_heads(
+            self.q_proj,
+            q_tokens,
+            self.num_heads,
+            self.head_dim,
+            key=key,
+            inference=inference,
+            site=0,
+        )
+        k = _to_heads(
+            self.k_proj,
+            kv_tokens,
+            self.num_heads,
+            self.head_dim,
+            key=key,
+            inference=inference,
+            site=1,
+        )
+        v = _to_heads(
+            self.v_proj,
+            kv_tokens,
+            self.num_heads,
+            self.head_dim,
+            key=key,
+            inference=inference,
+            site=2,
+        )
         if rope is not None:
             q = _apply_rope(rope, q)
             k = _apply_rope(rope, k)
@@ -184,7 +216,7 @@ class Attention(eqx.Module):
             q, k, v, self.head_dim, implementation=self.implementation
         )
         out = out.transpose(1, 0, 2).reshape(q_tokens.shape[0], -1)
-        return jax.vmap(self.proj)(out)
+        return _apply_linear(self.proj, out, key=key, inference=inference, site=3)
 
     def __call__(
         self,
@@ -194,7 +226,7 @@ class Attention(eqx.Module):
         inference: bool | None = None,
         rope: eqx.Module | None = None,
     ) -> Float[Array, "seqlen dim"]:
-        return self.cross(x, x, rope)
+        return self.cross(x, x, rope, key=key, inference=inference)
 
 
 @register_attn()
@@ -241,10 +273,37 @@ class CrossAttention(eqx.Module):
         self,
         q_tokens: Float[Array, "q_len dim"],
         kv_tokens: Float[Array, "kv_len dim"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "q_len dim"]:
-        q = _to_heads(self.q_proj, q_tokens, self.num_heads, self.head_dim)
-        k = _to_heads(self.k_proj, kv_tokens, self.num_heads, self.head_dim)
-        v = _to_heads(self.v_proj, kv_tokens, self.num_heads, self.head_dim)
+        q = _to_heads(
+            self.q_proj,
+            q_tokens,
+            self.num_heads,
+            self.head_dim,
+            key=key,
+            inference=inference,
+            site=0,
+        )
+        k = _to_heads(
+            self.k_proj,
+            kv_tokens,
+            self.num_heads,
+            self.head_dim,
+            key=key,
+            inference=inference,
+            site=1,
+        )
+        v = _to_heads(
+            self.v_proj,
+            kv_tokens,
+            self.num_heads,
+            self.head_dim,
+            key=key,
+            inference=inference,
+            site=2,
+        )
         out = _scaled_dot_product_attention(
             q,
             k,
@@ -255,7 +314,7 @@ class CrossAttention(eqx.Module):
             self.implementation,
         )
         out = out.transpose(1, 0, 2).reshape(q_tokens.shape[0], -1)
-        return jax.vmap(self.proj)(out)
+        return _apply_linear(self.proj, out, key=key, inference=inference, site=3)
 
 
 @register_attn()
@@ -305,10 +364,37 @@ class InContextAttention(eqx.Module):
         self,
         x: Float[Array, "rows dim"],
         n_train: int,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "rows dim"]:
-        q = _to_heads(self.q_proj, x, self.num_heads, self.head_dim)
-        k = _to_heads(self.k_proj, x[:n_train], self.num_heads, self.head_dim)
-        v = _to_heads(self.v_proj, x[:n_train], self.num_heads, self.head_dim)
+        q = _to_heads(
+            self.q_proj,
+            x,
+            self.num_heads,
+            self.head_dim,
+            key=key,
+            inference=inference,
+            site=0,
+        )
+        k = _to_heads(
+            self.k_proj,
+            x[:n_train],
+            self.num_heads,
+            self.head_dim,
+            key=key,
+            inference=inference,
+            site=1,
+        )
+        v = _to_heads(
+            self.v_proj,
+            x[:n_train],
+            self.num_heads,
+            self.head_dim,
+            key=key,
+            inference=inference,
+            site=2,
+        )
 
         if self.num_kv_heads_test is None:
             out = _scaled_dot_product_attention(
@@ -343,4 +429,4 @@ class InContextAttention(eqx.Module):
             out = jnp.concatenate([out_train, out_test], axis=1)
 
         out = out.transpose(1, 0, 2).reshape(x.shape[0], -1)
-        return jax.vmap(self.proj)(out)
+        return _apply_linear(self.proj, out, key=key, inference=inference, site=3)

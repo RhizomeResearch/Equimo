@@ -77,6 +77,7 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Float, Int, PRNGKeyArray
 
+from equimo.core.layers._apply import _apply_linear
 from equimo.core._prng import split_for_mode
 from equimo.core.intermediates import intermediate_indices
 from equimo.core.layers.activation import get_act
@@ -769,7 +770,7 @@ class VisionTransformer(eqx.Module):
             reduce_include_prefix=False,
         )
 
-        x = self.head(x)
+        x = _apply_linear(self.head, x, key=key, inference=inference)
 
         return x
 

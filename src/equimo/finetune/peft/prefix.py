@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
 
@@ -13,6 +12,7 @@ import jax.random as jr
 import jax.tree_util as jtu
 
 from equimo.core._prng import split_for_mode
+from equimo.core.layers._apply import _apply_module_last_dim
 from equimo.core.layers.attention import _check_cudnn_dropout, _fused_attention
 from equimo.core.layers.rotary import RotaryFactors, apply_rotary_qk
 
@@ -140,7 +140,9 @@ class PrefixAttention(eqx.Module):
         rotary: RotaryFactors | None = None,
     ) -> jax.Array:
         key_prefix, key1, key2 = _split_three(key, inference=inference)
-        q, k, v = _project_qkv(self.base, x, self.num_heads, self.head_dim)
+        q, k, v = _project_qkv(
+            self.base, x, self.num_heads, self.head_dim, key=key, inference=inference
+        )
         q = _apply_nested_norm(getattr(self.base, "q_norm", None), q)
         k = _apply_nested_norm(getattr(self.base, "k_norm", None), k)
 
@@ -180,8 +182,9 @@ class PrefixAttention(eqx.Module):
         projection = getattr(self.base, "proj", None)
         if not callable(projection):
             raise TypeError("Prefix attention requires a callable proj module.")
+        # The same sites as the attention it replaces.
         y = _apply_module_last_dim(
-            cast(Callable[[jax.Array], jax.Array], projection), y
+            cast(eqx.Module, projection), y, key=key, inference=inference, site=1
         )
         return _call_dropout(getattr(self.base, "proj_drop", None), y, inference, key2)
 
@@ -476,18 +479,19 @@ def _prefix_to_state(
     return jnp.stack([tokens, tokens], axis=0)
 
 
-def _project_qkv(module, x: jax.Array, num_heads: int, head_dim: int):
-    qkv = _apply_module_last_dim(module.qkv, x)
+def _project_qkv(
+    module,
+    x: jax.Array,
+    num_heads: int,
+    head_dim: int,
+    *,
+    key: jax.Array | None,
+    inference: bool | None,
+):
+    qkv = _apply_module_last_dim(module.qkv, x, key=key, inference=inference)
     qkv = qkv.reshape(*x.shape[:-1], 3, num_heads, head_dim)
     q, k, v = jnp.moveaxis(qkv, -3, 0)
     return tuple(jnp.swapaxes(value, -3, -2) for value in (q, k, v))
-
-
-def _apply_module_last_dim(module: Callable, x: jax.Array) -> jax.Array:
-    leading_shape = x.shape[:-1]
-    flat = x.reshape(-1, x.shape[-1])
-    output = jax.vmap(module)(flat)
-    return output.reshape(*leading_shape, output.shape[-1])
 
 
 def _apply_nested_norm(norm, x: jax.Array) -> jax.Array:

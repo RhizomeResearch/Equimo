@@ -16,6 +16,7 @@ import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
+from equimo.core.layers._apply import _apply_linear
 from equimo.core._prng import split_for_mode
 from equimo.audio.layers.patch import SpectrogramPatchEmbedding
 from equimo.core.intermediates import intermediate_indices
@@ -301,7 +302,7 @@ class AudioSpectrogramTransformer(eqx.Module):
             )
 
         x = self.head_norm(x)
-        return self.head(x)
+        return _apply_linear(self.head, x, key=key, inference=inference)
 
 
 _AST_BASE_CFG: dict = {

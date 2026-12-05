@@ -69,6 +69,9 @@ its submodule.
   `jr.fold_in(key, data)` otherwise.
 - `[_prng.py:default_key_for_mode]`: returns `key` when it is set or when `inference is True`, and `jr.PRNGKey(seed)`
   otherwise.
+- `[_prng.py:site_key]`: `site_key(key, site, *, inference)` folds `2**30 + site` into `key` through `fold_in_for_mode`.
+  `jr.fold_in(key, i)` equals `jr.split(key, n)[i]` for `i < n`, so the offset keeps a call site's key apart from the
+  keys its method already splits from the same `key`; sites are numbered within one method.
 
 Subdirectories:
 

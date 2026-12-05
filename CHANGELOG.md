@@ -31,6 +31,11 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
 - Every `tagger` parameter in `equimo.finetune` defaults to `None`: the tagger the model declares, else
   `canonical_tags_for_path` (else the `head`/`classifier` path rule in the merging functions), so a model that declares
   its tagger needs no `tagger=` argument.
+- Model and layer forward passes hand their `key` and `inference` to the linear layers they call, for layers that ask
+  for them (such as fine-tuning wrappers with dropout); models without such layers compute the same program as before.
+  `Attention._project_qkv` takes keyword-only `key` and `inference`, so a subclass overriding it must accept them. The
+  tabular `Attention.cross`, `CrossAttention`, `InContextAttention`, label embeddings and decoders, `MaskEmbedding`, and
+  the PMD laterals take keyword-only `key` and `inference`, and the tabular blocks pass them to their attention.
 - Leaves a tagger tags `buffer` are buffers: masks exclude them, `weight_decay_mask` never decays them, and PEFT methods
   do not wrap a layer whose rewritten weight (or bias, for IA3 and scale/shift) is one. A target selecting only such
   layers raises `ValueError`.

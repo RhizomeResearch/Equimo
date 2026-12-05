@@ -7,7 +7,8 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-from equimo.core._prng import split_for_mode
+from equimo.core._prng import site_key, split_for_mode
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.layers.attention import AttentionBlock
 from equimo.core.layers.norm import LayerNorm2d
 from equimo.core.layers.rotary import insert_rotary_identity
@@ -91,11 +92,20 @@ class MaskEmbedding(eqx.Module):
             eqx.nn.Linear(dim, dim, key=subkey) for subkey in jr.split(key, 3)
         )
 
-    def __call__(self, queries: jax.Array) -> jax.Array:
+    def __call__(
+        self,
+        queries: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
+        mode = {"key": key, "inference": inference}
         x = queries
-        for layer in self.layers[:-1]:
-            x = jax.nn.gelu(jax.vmap(layer)(x), approximate=False)
-        return jax.vmap(self.layers[-1])(x)
+        for site, layer in enumerate(self.layers[:-1]):
+            x = jax.nn.gelu(
+                _apply_linear(layer, x, site=site, **mode), approximate=False
+            )
+        return _apply_linear(self.layers[-1], x, site=len(self.layers) - 1, **mode)
 
 
 def _build_upscale(
@@ -116,8 +126,13 @@ def _predict_query_masks(
     upscale: tuple[ScaleBlock, ...],
     num_queries: int,
     num_prefix_tokens: int,
+    key: jax.Array | None = None,
+    inference: bool | None = None,
 ) -> MaskPrediction:
-    """Predict query class and mask logits from query/prefix/patch tokens."""
+    """Predict query class and mask logits from query/prefix/patch tokens.
+
+    *key* reaches only head layers replaced by layers that need it.
+    """
     normalized = jax.vmap(norm)(tokens)
     queries = normalized[:num_queries]
     patches = normalized[num_queries + num_prefix_tokens :]
@@ -125,8 +140,18 @@ def _predict_query_masks(
     for layer in upscale:
         features = layer(features)
     return MaskPrediction(
-        class_logits=jax.vmap(class_head)(queries),
-        mask_logits=jnp.einsum("qc,chw->qhw", mask_head(queries), features),
+        class_logits=_apply_linear(
+            class_head, queries, key=key, inference=inference, site=0
+        ),
+        mask_logits=jnp.einsum(
+            "qc,chw->qhw",
+            mask_head(
+                queries,
+                key=site_key(key, 1, inference=inference),
+                inference=inference,
+            ),
+            features,
+        ),
     )
 
 
@@ -191,10 +216,20 @@ class EoMT(eqx.Module):
         self.num_blocks = num_blocks
         self.masked_attention = masked_attention
 
-    def _predict(self, tokens: jax.Array, height: int, width: int) -> MaskPrediction:
+    def _predict(
+        self,
+        tokens: jax.Array,
+        height: int,
+        width: int,
+        *,
+        key: jax.Array | None,
+        inference: bool,
+    ) -> MaskPrediction:
         return _predict_query_masks(
             tokens,
             (height, width),
+            key=key,
+            inference=inference,
             norm=self.backbone.norm,
             class_head=self.class_head,
             mask_head=self.mask_head,
@@ -265,7 +300,13 @@ class EoMT(eqx.Module):
             if self.masked_attention and index >= insertion:
                 if collect_trace:
                     trace.append(jax.vmap(self.backbone.norm)(tokens))
-                prediction = self._predict(tokens, height, width)
+                prediction = self._predict(
+                    tokens,
+                    height,
+                    width,
+                    key=block_keys[index + 1],
+                    inference=inference,
+                )
                 auxiliary.append(prediction)
                 attention_mask = self._attention_mask(
                     prediction.mask_logits,
@@ -285,7 +326,13 @@ class EoMT(eqx.Module):
         if collect_trace:
             trace.append(final_tokens)
         output = (
-            EoMTOutput(self._predict(tokens, height, width), tuple(auxiliary))
+            EoMTOutput(
+                # The last key is otherwise unused.
+                self._predict(
+                    tokens, height, width, key=block_keys[-1], inference=inference
+                ),
+                tuple(auxiliary),
+            )
             if predict_final
             else None
         )

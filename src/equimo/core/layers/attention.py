@@ -8,7 +8,7 @@ import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from equimo.core._prng import split_for_mode
-from equimo.core.layers._apply import _apply_module_last_dim
+from equimo.core.layers._apply import _apply_linear, _apply_module_last_dim
 from equimo.core.layers.activation import get_act
 from equimo.core.layers.dropout import DropPathAdd, split_drop_path
 from equimo.core.layers.ffn import get_ffn
@@ -276,7 +276,7 @@ class Attention(eqx.Module):
     ) -> Float[Array, "... seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
 
-        qkv = self._project_qkv(x).reshape(
+        qkv = self._project_qkv(x, key=key, inference=inference).reshape(
             *x.shape[:-1], 3, self.num_heads, self.head_dim
         )
         q, k, v = jnp.moveaxis(qkv, -3, 0)
@@ -311,12 +311,21 @@ class Attention(eqx.Module):
             x = jnp.einsum("...hqk,...hkd->...hqd", attn, v)
 
         x = jnp.swapaxes(x, -3, -2).reshape(*x.shape[:-3], x.shape[-2], self.dim)
-        x = _apply_module_last_dim(self.proj, x)
+        x = _apply_module_last_dim(self.proj, x, key=key, inference=inference, site=1)
         return self.proj_drop(x, inference=inference, key=key2)
 
-    def _project_qkv(self, x: jax.Array) -> jax.Array:
-        """Project tokens to queries, keys, and values."""
-        return _apply_module_last_dim(self.qkv, x)
+    def _project_qkv(
+        self,
+        x: jax.Array,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
+    ) -> jax.Array:
+        """Project tokens to queries, keys, and values.
+
+        *key* is the attention's own key; ``proj`` uses site 1.
+        """
+        return _apply_module_last_dim(self.qkv, x, key=key, inference=inference)
 
 
 class CrossAttention(eqx.Module):
@@ -338,8 +347,9 @@ class CrossAttention(eqx.Module):
     ``(heads, query, key)``, so a ``(key,)`` mask applies to every query. Fully
     masked query rows attend to nothing, so their output is ``proj``'s bias.
     ``bias`` is added to the scaled logits and broadcasts to the same shape;
-    the XLA path adds it in float32, the cuDNN kernel in the input dtype. The layer has no dropout, so
-    ``key`` and ``inference`` are accepted only for the endpoint convention.
+    the XLA path adds it in float32, the cuDNN kernel in the input dtype. The
+    layer has no dropout; ``key`` and ``inference`` reach only projections
+    replaced by layers that need them (see :mod:`equimo.core.layers._apply`).
 
     ``implementation="cudnn"`` selects the fused kernel described in
     :func:`with_attention_implementation`.
@@ -403,9 +413,10 @@ class CrossAttention(eqx.Module):
         key: PRNGKeyArray | None = None,
         inference: bool = True,
     ) -> Float[Array, "query dim"]:
-        q = self._heads(self.q, x)
-        k = self._heads(self.k, context)
-        v = self._heads(self.v, context if values is None else values)
+        mode = {"key": key, "inference": inference}
+        q = self._heads(self.q, x, site=0, **mode)
+        k = self._heads(self.k, context, site=1, **mode)
+        v = self._heads(self.v, context if values is None else values, site=2, **mode)
         if rotary is not None:
             q = apply_rotary(q, rotary)
         if key_rotary is not None:
@@ -429,11 +440,21 @@ class CrossAttention(eqx.Module):
             out = jnp.einsum("hqk,hkd->hqd", weights, v)
 
         out = jnp.swapaxes(out, 0, 1).reshape(x.shape[0], self.internal_dim)
-        return jax.vmap(self.proj)(out)
+        return _apply_linear(self.proj, out, key=key, inference=inference, site=3)
 
-    def _heads(self, linear: eqx.nn.Linear, tokens: jax.Array) -> jax.Array:
+    def _heads(
+        self,
+        linear: eqx.nn.Linear,
+        tokens: jax.Array,
+        *,
+        key: PRNGKeyArray | None,
+        inference: bool,
+        site: int,
+    ) -> jax.Array:
         """Project ``(seq, features)`` tokens to ``(heads, seq, head_dim)``."""
-        projected = jax.vmap(linear)(tokens)
+        projected = _apply_linear(
+            linear, tokens, key=key, inference=inference, site=site
+        )
         projected = projected.reshape(tokens.shape[0], self.num_heads, self.head_dim)
         return jnp.swapaxes(projected, 0, 1)
 

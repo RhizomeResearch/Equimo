@@ -15,6 +15,7 @@ from equimo.core._prng import (
     fold_in_for_mode,
     split_for_mode,
 )
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.layers.activation import get_act
 from equimo.core.layers.dropout import DropPathAdd, split_drop_path
 from equimo.core.layers.norm import (
@@ -2616,12 +2617,16 @@ class ATConv(eqx.Module):
         self.difference_control = jnp.zeros((1, 1, 1, channels))
 
     def _generate_kernels(
-        self, x: Float[Array, "channels height width"]
+        self,
+        x: Float[Array, "channels height width"],
+        *,
+        key: PRNGKeyArray | None,
+        inference: bool | None,
     ) -> Float[Array, "k k 1 channels"]:
         kernels = self.kernel_proj(x)
         kernels = self.pool(rearrange(kernels, "c h w -> c (h w)"))
         kernels = self.kernel_act(kernels)
-        kernels = jax.vmap(self.kernel_gen)(kernels)
+        kernels = _apply_linear(self.kernel_gen, kernels, key=key, inference=inference)
         kernels = rearrange(
             kernels, "c (k1 k2) -> k1 k2 1 c", k1=self.kernel_size, k2=self.kernel_size
         )
@@ -2642,7 +2647,7 @@ class ATConv(eqx.Module):
         key: PRNGKeyArray | None = None,
         inference: bool | None = None,
     ) -> Float[Array, "channels height width"]:
-        kernels = self._generate_kernels(x)
+        kernels = self._generate_kernels(x, key=key, inference=inference)
         kernels = self._apply_kernel_difference(kernels)
 
         x = self.x_proj(x)

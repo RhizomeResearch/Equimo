@@ -107,7 +107,9 @@ directory for the upload (run in practice).
 
 A refactor meant to keep numerics and speed can be checked without timing noise: lower each endpoint with
 `jax.jit(fn).lower(*args).as_text()` from both source trees, using `eqx.filter_eval_shape` models so no weights load,
-and compare the text (run in practice on SAM 3.1).
+and compare the text (run in practice on SAM 3.1). PRNG ops whose result is unused vanish from the lowered text, so a
+change to key handling needs nonzero dropout and drop-path rates (`eqft.set_dropout_rate`,
+`eqft.set_stochastic_depth_rate`) and a comparison of outputs too (run in practice).
 
 JAX's default matmul precision on GPU is not float32: plain linear projections on the RTX 4080 differed from exact
 float32 by about 1e-4 per element. For float32 parity on a GPU, run with `JAX_DEFAULT_MATMUL_PRECISION=highest` (run in
