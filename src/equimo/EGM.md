@@ -183,10 +183,9 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
   a key only under static `inference=True` ([./core/EGM.md](./core/EGM.md)). The exceptions are masked-attention
   EoMT/PMT and `VisionParcae` ([./vision/models/EGM.md](./vision/models/EGM.md)), the vision convolution blocks that
   fall back to a fixed key through `default_key_for_mode` ([./vision/layers/EGM.md](./vision/layers/EGM.md)), the
-  tabular attention blocks, which turn a `None` key into `None` subkeys
-  (`[tabular/layers/blocks.py:_split_optional_key]`) and give their MLPs a fixed key
-  (`[tabular/layers/mlp.py:_call_mlp]`), and PEFT prompt features on Equimo ViTs, which use a fixed model key when none
-  is given (`[finetune/peft/prompts.py:_equimo_vit_features]`).
+  tabular attention blocks, which turn a `None` key into `None` subkeys (`[core/_prng.py:split_optional_key]`) and give
+  their MLPs a fixed key (`[tabular/layers/mlp.py:_call_mlp]`), and PEFT prompt features on Equimo ViTs, which use a
+  fixed model key when none is given (`[finetune/peft/prompts.py:_equimo_vit_features]`).
 - Numerically sensitive operations (attention logits, softmax, norms, scan exponents, pooling accumulators) compute in
   at least float32 and cast back to the input dtype. Token attention uses `jax.nn.softmax`, while other softmaxes and
   the classification losses use `equimo.core.ops` ([./core/ops/EGM.md](./core/ops/EGM.md)).

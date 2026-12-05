@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-from equimo.core._prng import default_key_for_mode, split_for_mode
+from equimo.core._prng import default_key_for_mode, split_for_mode, split_optional_key
 from equimo.core.layers.rotary import RotaryFactors, insert_rotary_identity
 
 from .._typing import PyTree
@@ -323,13 +323,9 @@ def _simple_token_features(
         x = x + model.pos_embed[: x.shape[0]]
     num_blocks = len(model.blocks)
     num_prompt_keys = max(num_blocks, 1)
-    if key is None:
-        prompt_keys = (None,) * num_prompt_keys
-        block_keys = (None,) * num_blocks
-    else:
-        subkeys = split_for_mode(key, num_prompt_keys + num_blocks, inference=inference)
-        prompt_keys = subkeys[:num_prompt_keys]
-        block_keys = subkeys[num_prompt_keys:]
+    subkeys = split_optional_key(key, num_prompt_keys + num_blocks, inference=inference)
+    prompt_keys = subkeys[:num_prompt_keys]
+    block_keys = subkeys[num_prompt_keys:]
     x = _run_prompted_blocks(
         model.blocks,
         x,

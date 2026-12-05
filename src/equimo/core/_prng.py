@@ -18,6 +18,19 @@ def split_for_mode(key: Any, num: int = 2, *, inference: bool | None) -> tuple:
     return tuple(jr.split(key, num))
 
 
+def split_optional_key(key: Any, num: int, *, inference: bool | None) -> tuple:
+    """Split ``key`` like :func:`split_for_mode`, but let an absent key through.
+
+    For a module whose parts may not all need a key: each part gets ``None``,
+    and a part that does need one reports it, so a missing key is an error
+    only where randomness is actually used.
+    """
+
+    if key is None:
+        return (None,) * num
+    return split_for_mode(key, num, inference=inference)
+
+
 def fold_in_for_mode(key: Any, data: Any, *, inference: bool | None):
     """Fold ``data`` into ``key`` outside static deterministic inference."""
 

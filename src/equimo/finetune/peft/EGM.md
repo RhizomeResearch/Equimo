@@ -22,12 +22,12 @@ VPT, P-Tuning v2), and BitFit.
   `iter_prefix_attentions` are only in their module `__all__`; `base`, `_common`, and `_compat` are not re-exported
   [\_\_init\_\_.py:\_\_all\_\_]
 - Private helpers in `_common.py`, besides `inside_wrapper` and `dropout`: `apply_last_axis` applies a vector module
-  over the last axis, `split_optional_key` passes an absent key through, `resolve_module_targets` resolves a target to
-  the modules owning matched leaves (`ModuleTargets.paths`) and lists the modules tagged `attention.qkv` (`fused_qkv`;
-  `ModuleTargets.is_fused_qkv` also accepts a `qkv` path part), and `target_mentions_qkv_segment` and
-  `selected_qkv_segment_names` read Q, K and V segments from a target's tags [\_common.py:apply_last_axis]
-  [\_common.py:split_optional_key] [\_common.py:resolve_module_targets] [\_common.py:target_mentions_qkv_segment]
-  [\_common.py:selected_qkv_segment_names]
+  over the last axis, `call_with_mode` calls a wrapped layer with the keywords it accepts, `resolve_module_targets`
+  resolves a target to the modules owning matched leaves (`ModuleTargets.paths`) and lists the modules tagged
+  `attention.qkv` (`fused_qkv`; `ModuleTargets.is_fused_qkv` also accepts a `qkv` path part), and
+  `target_mentions_qkv_segment` and `selected_qkv_segment_names` read Q, K and V segments from a target's tags
+  [\_common.py:apply_last_axis] [\_common.py:call_with_mode] [\_common.py:resolve_module_targets]
+  [\_common.py:target_mentions_qkv_segment] [\_common.py:selected_qkv_segment_names]
 - Private helpers in `_compat.py`, besides `hash_inexact_pytree`: `bundle_get_path` resolves a delta path with the
   stable bundle error, `is_head_path` recognizes classifier-head paths, `is_linear_like`, `linear_weight` and
   `linear_bias` validate linear-like modules, `linear_state` and `linear_from_state` encode and decode the stable

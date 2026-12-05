@@ -11,7 +11,6 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-from equimo.core._prng import split_for_mode
 
 from .._typing import Path, PyTree
 from ..config import ParamInfo, TargetSpec
@@ -118,17 +117,6 @@ def activation(name: str) -> Callable[[jax.Array], jax.Array]:
     if name == "identity":
         return lambda x: x
     raise ValueError(f"Unsupported activation {name!r}.")
-
-
-def split_optional_key(
-    key: jax.Array | None,
-    count: int,
-    *,
-    inference: bool | None,
-) -> tuple[jax.Array | None, ...]:
-    if key is None:
-        return (None,) * count
-    return split_for_mode(key, count, inference=inference)
 
 
 def unwrap_merged(wrapper):

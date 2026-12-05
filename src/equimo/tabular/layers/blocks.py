@@ -6,7 +6,7 @@ import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from equimo.core._prng import split_for_mode
+from equimo.core._prng import split_for_mode, split_optional_key
 from equimo.core.layers.dropout import DropPathAdd
 from equimo.core.layers.generic import BlockChunk
 from equimo.core.layers.norm import get_norm
@@ -43,17 +43,6 @@ def get_attn_block(module: str | type[eqx.Module]) -> type[eqx.Module]:
     return _resolve_from_registry(
         module, _ATTN_BLOCK_REGISTRY, "tabular attention block"
     )
-
-
-def _split_optional_key(
-    key: PRNGKeyArray | None,
-    num: int,
-    *,
-    inference: bool | None,
-) -> tuple[PRNGKeyArray | None, ...]:
-    if key is None:
-        return (None,) * num
-    return split_for_mode(key, num, inference=inference)
 
 
 @register_attn_block()
@@ -123,7 +112,7 @@ class CrossAttentionBlock(eqx.Module):
         key: PRNGKeyArray | None = None,
         inference: bool | None = None,
     ) -> Float[Array, "q_len dim"]:
-        key_attn, key_mlp = _split_optional_key(key, 2, inference=inference)
+        key_attn, key_mlp = split_optional_key(key, 2, inference=inference)
         x = self.drop_path1(
             q_tokens,
             self.attn(
@@ -198,7 +187,7 @@ class AttentionBlock(eqx.Module):
         rope: eqx.Module | None = None,
         **kwargs,
     ) -> Float[Array, "seqlen dim"]:
-        key_attn, key_mlp = _split_optional_key(key, 2, inference=inference)
+        key_attn, key_mlp = split_optional_key(key, 2, inference=inference)
         x = self.drop_path1(
             x,
             self.attn(
@@ -228,7 +217,7 @@ class AttentionBlock(eqx.Module):
         key: PRNGKeyArray | None = None,
         inference: bool | None = None,
     ) -> Float[Array, "q_len dim"]:
-        key_attn, key_mlp = _split_optional_key(key, 2, inference=inference)
+        key_attn, key_mlp = split_optional_key(key, 2, inference=inference)
         x = self.drop_path1(
             q_tokens,
             self.attn.cross(
@@ -325,7 +314,7 @@ class InContextAttentionBlock(eqx.Module):
         n_train: int,
         **kwargs,
     ) -> Float[Array, "rows dim"]:
-        key_attn, key_mlp = _split_optional_key(key, 2, inference=inference)
+        key_attn, key_mlp = split_optional_key(key, 2, inference=inference)
         x = self.drop_path1(
             x,
             self.attn(
@@ -405,7 +394,7 @@ class InducedAttentionBlock(eqx.Module):
         n_train: int,
         **kwargs,
     ) -> Float[Array, "rows dim"]:
-        key_attn1, key_attn2 = _split_optional_key(key, 2, inference=inference)
+        key_attn1, key_attn2 = split_optional_key(key, 2, inference=inference)
         hidden = self.attn1(
             self.inducing_vectors,
             x[:n_train],

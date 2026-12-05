@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-from equimo.core._prng import split_for_mode
+from equimo.core._prng import split_optional_key
 from equimo.core.ops import softmax
 
 from .peft import _common
@@ -153,14 +153,8 @@ class MLPHead(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = True,
     ) -> jax.Array:
-        dropout_keys = (
-            split_for_mode(
-                key,
-                max(len(self.layers) - 1, 1),
-                inference=inference,
-            )
-            if key is not None
-            else ()
+        dropout_keys = split_optional_key(
+            key, max(len(self.layers) - 1, 1), inference=inference
         )
         for index, layer in enumerate(self.layers):
             x = _common.apply_last_axis(layer, x)

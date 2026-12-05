@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import jax.tree_util as jtu
 
-from equimo.core._prng import split_for_mode
+from equimo.core._prng import split_optional_key
 from equimo.core.layers._apply import _apply_module_last_dim
 from equimo.core.layers.attention import _check_cudnn_dropout, _fused_attention
 from equimo.core.layers.rotary import RotaryFactors, apply_rotary_qk
@@ -139,7 +139,7 @@ class PrefixAttention(eqx.Module):
         mask: jax.Array | None = None,
         rotary: RotaryFactors | None = None,
     ) -> jax.Array:
-        key_prefix, key1, key2 = _split_three(key, inference=inference)
+        key_prefix, key1, key2 = split_optional_key(key, 3, inference=inference)
         q, k, v = _project_qkv(
             self.base, x, self.num_heads, self.head_dim, key=key, inference=inference
         )
@@ -526,17 +526,6 @@ def _validate_prefix_config(config: PrefixConfig) -> None:
             "PrefixConfig.direct_kv=True is declared but not implemented; "
             "use projected prefix tokens instead."
         )
-
-
-def _split_three(
-    key: jax.Array | None,
-    *,
-    inference: bool | None,
-) -> tuple[jax.Array | None, jax.Array | None, jax.Array | None]:
-    if key is None:
-        return None, None, None
-    key_a, key_b, key_c = split_for_mode(key, 3, inference=inference)
-    return key_a, key_b, key_c
 
 
 __all__ = (

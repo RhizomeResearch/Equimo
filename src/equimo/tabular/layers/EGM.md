@@ -73,9 +73,9 @@ tabular layer registry.
   appended the same way [preprocessing.py:Preprocessor.\_\_call\_\_].
 - `SoftmaxScaling` always runs its MLPs with `inference=True` [attention.py:SoftmaxScaling.\_\_call\_\_].
 - The attention blocks accept `key=None` by returning `None` subkeys; otherwise keys are split with `split_for_mode`
-  [blocks.py:\_split_optional_key]. With a `None` key outside inference, a `drop_path` rate strictly between 0 and 1
-  makes `DropPathAdd` raise `RuntimeError` [src/equimo/core/layers/dropout.py:DropPathAdd.\_\_call\_\_]. `_call_mlp`
-  replaces a `None` key with `jr.PRNGKey(0)` unless `inference=True` \[mlp.py:\_call_mlp,
+  [src/equimo/core/\_prng.py:split_optional_key]. With a `None` key outside inference, a `drop_path` rate strictly
+  between 0 and 1 makes `DropPathAdd` raise `RuntimeError` [src/equimo/core/layers/dropout.py:DropPathAdd.\_\_call\_\_].
+  `_call_mlp` replaces a `None` key with `jr.PRNGKey(0)` unless `inference=True` \[mlp.py:\_call_mlp,
   src/equimo/core/\_prng.py:default_key_for_mode\]; the blocks build their MLPs with `dropout_rate=0.0`, so that key
   does not affect their output \[blocks.py:CrossAttentionBlock, blocks.py:AttentionBlock,
   blocks.py:InContextAttentionBlock\].

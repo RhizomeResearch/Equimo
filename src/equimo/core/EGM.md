@@ -65,6 +65,9 @@ its submodule.
 - `[_prng.py:split_for_mode]`: `split_for_mode(key, num=2, *, inference)`. It returns `(key,) * num` without splitting
   when `inference is True`, and `jr.split(key, num)` otherwise. This is the key-splitting helper that model forward
   passes use.
+- `[_prng.py:split_optional_key]`: `split_optional_key(key, num, *, inference)` returns `(None,) * num` when `key` is
+  `None` and `split_for_mode(key, num, inference=inference)` otherwise. Modules whose parts may not all need a key use
+  it, so the part that consumes a key reports a missing one.
 - `[_prng.py:fold_in_for_mode]`: returns `key` unchanged when `inference is True` or `key is None`, and
   `jr.fold_in(key, data)` otherwise.
 - `[_prng.py:default_key_for_mode]`: returns `key` when it is set or when `inference is True`, and `jr.PRNGKey(seed)`

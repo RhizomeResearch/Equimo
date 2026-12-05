@@ -12,7 +12,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import jax.tree_util as jtu
 
-from equimo.core._prng import split_for_mode
+from equimo.core._prng import split_optional_key
 from equimo.core.ops import softmax
 from equimo.core.parameters import buffer
 
@@ -1624,7 +1624,7 @@ def _call_serial_adapter(
     )
     adapters = _active_adapters(wrapper)
     if wrapper.adapter_fusion is not None:
-        keys = _common.split_optional_key(key, len(adapters) + 1, inference=inference)
+        keys = split_optional_key(key, len(adapters) + 1, inference=inference)
         adapter_outputs = tuple(
             adapter(y, key=adapter_key, inference=inference)
             for adapter, adapter_key in zip(adapters, keys[:-1], strict=True)
@@ -1635,7 +1635,7 @@ def _call_serial_adapter(
             key=keys[-1],
             inference=inference,
         )
-    keys = _common.split_optional_key(key, len(adapters), inference=inference)
+    keys = split_optional_key(key, len(adapters), inference=inference)
     for adapter, adapter_key in zip(adapters, keys, strict=True):
         y = y + adapter(y, key=adapter_key, inference=inference)
     return y
@@ -1649,7 +1649,7 @@ def _call_parallel_adapter(
     inference: bool | None,
     **kwargs,
 ):
-    key_base, key_adapter = _split_pair(key, inference=inference)
+    key_base, key_adapter = split_optional_key(key, 2, inference=inference)
     y = _common.call_with_mode(
         wrapper.base, x, *args, key=key_base, inference=inference, **kwargs
     )
@@ -1767,17 +1767,6 @@ def _call_module(module: eqx.Module, x: jax.Array) -> jax.Array:
     if not callable(module):
         raise TypeError(f"{type(module).__name__} is not callable.")
     return cast(Callable[[jax.Array], jax.Array], module)(x)
-
-
-def _split_pair(
-    key: jax.Array | None,
-    *,
-    inference: bool | None,
-) -> tuple[jax.Array | None, jax.Array | None]:
-    if key is None:
-        return None, None
-    key_a, key_b = split_for_mode(key, 2, inference=inference)
-    return key_a, key_b
 
 
 __all__ = (
