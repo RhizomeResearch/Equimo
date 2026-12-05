@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import partial
 
 import equinox as eqx
@@ -808,3 +809,39 @@ def test_wrappers_forward_a_key_their_caller_passed_by_position(host):
     wrapper(jnp.ones(4), None, inference=True)
 
     assert calls == [(None, True)]
+
+
+_MODULE_WRAPPING_METHODS = {
+    "lora": lambda m, t: eqft.apply_lora(
+        m, eqft.LoRAConfig(rank=2, target=t), key=jr.PRNGKey(0)
+    ),
+    "dora": lambda m, t: eqft.apply_dora(
+        m, eqft.DoRAConfig(rank=2, target=t), key=jr.PRNGKey(0)
+    ),
+    "vera": lambda m, t: eqft.apply_vera(
+        m, eqft.VeRAConfig(rank=2, target=t), key=jr.PRNGKey(0)
+    ),
+    "ia3": lambda m, t: eqft.apply_ia3(m, eqft.IA3Config(target=t)),
+    "scale_shift": lambda m, t: eqft.apply_scale_shift(
+        m, eqft.ScaleShiftConfig(target=t)
+    ),
+    "orthogonal": lambda m, t: eqft.apply_orthogonal_adapters(
+        m, eqft.OrthogonalAdapterConfig(target=t)
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "apply", _MODULE_WRAPPING_METHODS.values(), ids=_MODULE_WRAPPING_METHODS.keys()
+)
+def test_module_wrapping_methods_reject_a_target_that_selects_no_module(
+    apply, tiny_vision_transformer
+):
+    # pos_embed is a loose array: no module owns it as a weight or bias.
+    target = eqft.TargetSpec(include=("pos_embed",))
+
+    with pytest.raises(ValueError, match="selected no module to wrap"):
+        apply(tiny_vision_transformer, target)
+
+    allowed = apply(tiny_vision_transformer, replace(target, allow_empty=True))
+    assert eqx.tree_equal(allowed, tiny_vision_transformer)

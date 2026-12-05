@@ -178,8 +178,9 @@ def resolve_module_targets(
 
     A module with a buffer among its *rewrites* leaves, those the method's
     merge changes, is skipped: merging would change a leaf that must never
-    change. Raises ``ValueError`` when *target* selects only such modules,
-    unless empty targets are allowed.
+    change. Raises ``ValueError`` when no module is left, because *target*
+    matched no *owners* leaf or only such modules, unless empty targets are
+    allowed.
 
     Raises ``ValueError`` as well when a selected module is the base of a
     wrapper that reads its base's weight (``_reads_base_weight``), unless that
@@ -203,11 +204,16 @@ def resolve_module_targets(
     for path in sorted(selected, key=path_to_str):
         _check_base_is_free(model, path, own)
     paths = {path for path in selected if writable(path)}
-    if selected and not paths and not (allow_empty or target.allow_empty):
+    if not paths and not (allow_empty or target.allow_empty):
+        if selected:
+            raise ValueError(
+                "TargetSpec selected only modules whose "
+                f"{'/'.join(rewrites)} leaves are buffers: "
+                f"{sorted(path_to_str(path) for path in selected)}."
+            )
         raise ValueError(
-            "TargetSpec selected only modules whose "
-            f"{'/'.join(rewrites)} leaves are buffers: "
-            f"{sorted(path_to_str(path) for path in selected)}."
+            "TargetSpec selected no module to wrap: none of its matched leaves "
+            f"is a module's {'/'.join(owners)}."
         )
     fused_qkv = {
         path
