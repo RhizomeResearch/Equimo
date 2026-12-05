@@ -15,6 +15,7 @@ import jax.random as jr
 from equimo.core._prng import split_optional_key
 from equimo.core.ops import softmax
 
+from ._blocks import prefix_token_count
 from ._typing import PyTree
 from .config import FeatureSpec
 from .heads import AttentionPoolingClassifierHead, IdentityHead, LinearHead, _call_head
@@ -220,7 +221,7 @@ class AttentionPoolingProbe(eqx.Module):
                 intermediates,
                 self.n_last_blocks,
                 norm=getattr(self.backbone, "norm", None),
-                num_prefix_tokens=_model_prefix_count(self.backbone),
+                num_prefix_tokens=prefix_token_count(self.backbone),
                 has_cls_token=_has_cls_token(self.backbone),
                 prepend_cls_token=self.prepend_cls_token,
                 l2_normalize_cls=self.l2_normalize_cls,
@@ -1125,7 +1126,7 @@ def _explicit_patch_tokens(
     *,
     exclude_prompt_tokens: bool,
 ) -> jax.Array:
-    base_prefix = _model_prefix_count(model)
+    base_prefix = prefix_token_count(model)
     prompt_count = int(getattr(model, "num_prompt_tokens", 0))
     if prompt_count == 0:
         return jax.lax.slice_in_dim(features, base_prefix, None, axis=sequence_axis)
@@ -1444,7 +1445,7 @@ def _resolve_pool(
             global_pool = "token" if has_dist_token else "avg"
         return _NativeReadoutPool(
             _normalize_native_pool_type(global_pool),
-            num_prefix_tokens=_model_prefix_count(model),
+            num_prefix_tokens=prefix_token_count(model),
             average_distillation_tokens=has_dist_token,
         )
     if _is_vit_like(model):
@@ -1454,7 +1455,7 @@ def _resolve_pool(
         if global_pool in {"token", "cls_patch_mean", "avg", "avgmax", "max"}:
             return _NativeReadoutPool(
                 global_pool,
-                num_prefix_tokens=_model_prefix_count(model),
+                num_prefix_tokens=prefix_token_count(model),
             )
     if isinstance(features, dict):
         return "auto"
@@ -1528,24 +1529,16 @@ def _is_convnet_model(model: PyTree) -> bool:
 
 def _mean_patch_pool_for_model(model: PyTree) -> MeanPatchPool:
     return MeanPatchPool(
-        num_prefix_tokens=_model_prefix_count(model),
+        num_prefix_tokens=prefix_token_count(model),
         num_prompt_tokens=int(getattr(model, "num_prompt_tokens", 0)),
     )
 
 
 def _cls_patch_mean_pool_for_model(model: PyTree) -> CLSPatchMeanPool:
     return CLSPatchMeanPool(
-        num_prefix_tokens=_model_prefix_count(model),
+        num_prefix_tokens=prefix_token_count(model),
         num_prompt_tokens=int(getattr(model, "num_prompt_tokens", 0)),
     )
-
-
-def _model_prefix_count(model: PyTree) -> int:
-    if hasattr(model, "num_base_prefix_tokens"):
-        return int(model.num_base_prefix_tokens)
-    if hasattr(model, "num_prefix_tokens"):
-        return int(model.num_prefix_tokens)
-    return _base_prefix_count(model)
 
 
 def _has_prefix_metadata(model: PyTree) -> bool:
@@ -1559,20 +1552,6 @@ def _has_prefix_metadata(model: PyTree) -> bool:
             "reg_tokens",
         )
     )
-
-
-def _base_prefix_count(model: PyTree) -> int:
-    count = 0
-    for name in ("cls_token", "dist_token"):
-        token = getattr(model, name, None)
-        if token is not None:
-            count += (
-                int(token.shape[0]) if hasattr(token, "shape") and token.ndim > 1 else 1
-            )
-    reg_tokens = getattr(model, "reg_tokens", None)
-    if reg_tokens is not None:
-        count += int(reg_tokens.shape[0]) if hasattr(reg_tokens, "shape") else 1
-    return count
 
 
 __all__ = (

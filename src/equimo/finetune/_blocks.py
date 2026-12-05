@@ -1,4 +1,4 @@
-"""Model-aware transformer block depths for fine-tuning plans."""
+"""Model structure that fine-tuning reads: block depths and prefix tokens."""
 
 from __future__ import annotations
 
@@ -37,3 +37,27 @@ def model_block_depth(path: Path, depths: dict[Path, int]) -> int | None:
         if is_path_prefix(prefix, path)
     )
     return max(matches, default=(0, None))[1]
+
+
+def prefix_token_count(model: PyTree) -> int:
+    """Return how many tokens *model* puts before its patch or input tokens.
+
+    Declared counts win; otherwise the class, distillation and register
+    tokens are counted, a token without a leading token axis as one.
+    """
+
+    if hasattr(model, "num_base_prefix_tokens"):
+        return int(model.num_base_prefix_tokens)
+    if hasattr(model, "num_prefix_tokens"):
+        return int(model.num_prefix_tokens)
+    count = 0
+    for name in ("cls_token", "dist_token"):
+        token = getattr(model, name, None)
+        if token is not None:
+            count += (
+                int(token.shape[0]) if hasattr(token, "shape") and token.ndim > 1 else 1
+            )
+    reg_tokens = getattr(model, "reg_tokens", None)
+    if reg_tokens is not None:
+        count += int(reg_tokens.shape[0]) if hasattr(reg_tokens, "shape") else 1
+    return count

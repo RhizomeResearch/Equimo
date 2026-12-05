@@ -286,12 +286,12 @@ class LoRALinear(eqx.Module):
             if self.dropout > 0.0 and not inference
             else x
         )
+        if self.fan_in_fan_out:
+            return _common.as_activation(y + x_drop @ self.delta_weight(), x)
         lora_B = self.lora_B
         if self.rank_mask is not None:
             lora_B = lora_B * self.rank_mask[None, :]
         lora_B = _mask_projection_segments(lora_B, self.projection_segments)
-        if self.fan_in_fan_out:
-            return _common.as_activation(y + x_drop @ self.delta_weight(), x)
         update = lora_B @ (self.lora_A @ x_drop)
         return _common.as_activation(y + update * self.scaling, x)
 
@@ -859,30 +859,12 @@ class AdaLoRAModule(eqx.Module):
     def merge(self):
         """Return a module with the AdaLoRA delta folded into ``base.weight``."""
 
-        if not self.mergeable:
-            raise ValueError("This AdaLoRA module is not mergeable.")
-        if self.merged:
-            raise ValueError("AdaLoRA module is already merged.")
-        base = eqx.tree_at(
-            lambda module: module.weight,
-            self.base,
-            _linear_weight(self.base)
-            + self.delta_weight().astype(_linear_weight(self.base).dtype),
-        )
-        return self._replace(base=base, merged=True)
+        return _merge_additive_lora(self, "AdaLoRA")
 
     def unmerge(self):
         """Return a module with the AdaLoRA delta removed from ``base.weight``."""
 
-        if not self.merged:
-            return self
-        base = eqx.tree_at(
-            lambda module: module.weight,
-            self.base,
-            _linear_weight(self.base)
-            - self.delta_weight().astype(_linear_weight(self.base).dtype),
-        )
-        return self._replace(base=base, merged=False)
+        return _unmerge_additive_lora(self)
 
     def _replace(self, *, base: eqx.Module, merged: bool):
         rank = int(self.singular.shape[0])
@@ -1248,13 +1230,13 @@ def merge_fourierft(model: PyTree, *, unwrap: bool = False) -> PyTree:
     PEFT wrapper of these types.
     """
 
-    return _map_fourierft_modules(model, _common.merge_or_unwrap(unwrap))
+    return map_wrappers(model, FourierFTLinear, _common.merge_or_unwrap(unwrap))
 
 
 def unmerge_fourierft(model: PyTree) -> PyTree:
     """Unmerge every merged FourierFT module in ``model``."""
 
-    return _map_fourierft_modules(model, lambda module: module.unmerge())
+    return map_wrappers(model, FourierFTLinear, lambda module: module.unmerge())
 
 
 def merge_lora(model: PyTree, *, unwrap: bool = False) -> PyTree:
@@ -1268,11 +1250,11 @@ def merge_lora(model: PyTree, *, unwrap: bool = False) -> PyTree:
     """
 
     fn = _common.merge_or_unwrap(unwrap)
-    merged = _map_lora_modules(model, fn)
-    merged = _map_lora_fa_modules(merged, fn)
-    merged = _map_randlora_modules(merged, fn)
-    merged = _map_fourierft_modules(merged, fn)
-    return _map_adalora_modules(merged, fn)
+    merged = map_wrappers(model, LoRALinear, fn)
+    merged = map_wrappers(merged, LoRAFALinear, fn)
+    merged = map_wrappers(merged, RandLoRALinear, fn)
+    merged = map_wrappers(merged, FourierFTLinear, fn)
+    return map_wrappers(merged, AdaLoRAModule, fn)
 
 
 def merge_lora_fa(model: PyTree, *, unwrap: bool = False) -> PyTree:
@@ -1283,7 +1265,7 @@ def merge_lora_fa(model: PyTree, *, unwrap: bool = False) -> PyTree:
     PEFT wrapper of these types.
     """
 
-    return _map_lora_fa_modules(model, _common.merge_or_unwrap(unwrap))
+    return map_wrappers(model, LoRAFALinear, _common.merge_or_unwrap(unwrap))
 
 
 def merge_randlora(model: PyTree, *, unwrap: bool = False) -> PyTree:
@@ -1294,29 +1276,29 @@ def merge_randlora(model: PyTree, *, unwrap: bool = False) -> PyTree:
     PEFT wrapper of these types.
     """
 
-    return _map_randlora_modules(model, _common.merge_or_unwrap(unwrap))
+    return map_wrappers(model, RandLoRALinear, _common.merge_or_unwrap(unwrap))
 
 
 def unmerge_lora_fa(model: PyTree) -> PyTree:
     """Unmerge every merged LoRA-FA module in ``model``."""
 
-    return _map_lora_fa_modules(model, lambda module: module.unmerge())
+    return map_wrappers(model, LoRAFALinear, lambda module: module.unmerge())
 
 
 def unmerge_randlora(model: PyTree) -> PyTree:
     """Unmerge every merged RandLoRA module in ``model``."""
 
-    return _map_randlora_modules(model, lambda module: module.unmerge())
+    return map_wrappers(model, RandLoRALinear, lambda module: module.unmerge())
 
 
 def unmerge_lora(model: PyTree) -> PyTree:
     """Unmerge every supported merged LoRA-family module in ``model``."""
 
-    unmerged = _map_lora_modules(model, lambda module: module.unmerge())
-    unmerged = _map_lora_fa_modules(unmerged, lambda module: module.unmerge())
-    unmerged = _map_randlora_modules(unmerged, lambda module: module.unmerge())
-    unmerged = _map_fourierft_modules(unmerged, lambda module: module.unmerge())
-    return _map_adalora_modules(unmerged, lambda module: module.unmerge())
+    unmerged = map_wrappers(model, LoRALinear, lambda module: module.unmerge())
+    unmerged = map_wrappers(unmerged, LoRAFALinear, lambda module: module.unmerge())
+    unmerged = map_wrappers(unmerged, RandLoRALinear, lambda module: module.unmerge())
+    unmerged = map_wrappers(unmerged, FourierFTLinear, lambda module: module.unmerge())
+    return map_wrappers(unmerged, AdaLoRAModule, lambda module: module.unmerge())
 
 
 def extract_lora_delta(
@@ -1344,14 +1326,8 @@ def extract_lora_delta(
                 "mergeable": module.mergeable,
                 "fan_in_fan_out": module.fan_in_fan_out,
                 "factor_convention": "delta = B @ A",
-                "projection_segments": tuple(
-                    {
-                        "name": segment.name,
-                        "axis": segment.axis,
-                        "start": segment.start,
-                        "stop": segment.stop,
-                    }
-                    for segment in module.projection_segments
+                "projection_segments": _common.segments_to_entries(
+                    module.projection_segments
                 ),
                 "merged": module.merged,
                 "base_weight_shape": tuple(_linear_weight(module.base).shape),
@@ -1378,14 +1354,8 @@ def extract_lora_delta(
                 "train_base": module.train_base,
                 "mergeable": module.mergeable,
                 "factor_convention": "delta = sum_i scale_i * B_i @ A_i",
-                "projection_segments": tuple(
-                    {
-                        "name": segment.name,
-                        "axis": segment.axis,
-                        "start": segment.start,
-                        "stop": segment.stop,
-                    }
-                    for segment in module.projection_segments
+                "projection_segments": _common.segments_to_entries(
+                    module.projection_segments
                 ),
                 "merged": module.merged,
                 "seed": module.seed,
@@ -1488,7 +1458,11 @@ def extract_lora_delta(
 
 
 def _merge_additive_lora(
-    module: LoRALinear | LoRAFALinear | RandLoRALinear | FourierFTLinear,
+    module: LoRALinear
+    | LoRAFALinear
+    | RandLoRALinear
+    | FourierFTLinear
+    | AdaLoRAModule,
     method_name: str,
 ):
     if not module.mergeable:
@@ -1504,7 +1478,11 @@ def _merge_additive_lora(
 
 
 def _unmerge_additive_lora(
-    module: LoRALinear | LoRAFALinear | RandLoRALinear | FourierFTLinear,
+    module: LoRALinear
+    | LoRAFALinear
+    | RandLoRALinear
+    | FourierFTLinear
+    | AdaLoRAModule,
 ):
     if not module.merged:
         return module
@@ -1622,14 +1600,8 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
                 random_B=entry["random_B"],
                 basis_scales=entry["basis_scales"],
                 merged=False,
-                projection_segments=tuple(
-                    ProjectionSegment(
-                        name=item["name"],
-                        axis=int(item["axis"]),
-                        start=int(item["start"]),
-                        stop=int(item["stop"]),
-                    )
-                    for item in entry.get("projection_segments", ())
+                projection_segments=_common.segments_from_entries(
+                    entry.get("projection_segments", ())
                 ),
                 metadata=tuple(sorted(entry_metadata.items())),
             )
@@ -1662,14 +1634,8 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
                 rank_mask=entry.get("rank_mask"),
                 base_weight_delta=base_weight_delta,
                 merged=False,
-                projection_segments=tuple(
-                    ProjectionSegment(
-                        name=item["name"],
-                        axis=int(item["axis"]),
-                        start=int(item["start"]),
-                        stop=int(item["stop"]),
-                    )
-                    for item in entry.get("projection_segments", ())
+                projection_segments=_common.segments_from_entries(
+                    entry.get("projection_segments", ())
                 ),
                 metadata=tuple(sorted(entry_metadata.items())),
             )
@@ -1685,23 +1651,14 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
 def strip_lora(model: PyTree) -> PyTree:
     """Replace LoRA wrappers with their unmerged base linears."""
 
-    stripped = unmerge_lora(model)
-    for path, module in iter_lora_modules(stripped):
-        base = _restore_base_weight(module)
-        stripped = eqx.tree_at(lambda tree, p=path: get_path(tree, p), stripped, base)
-    for path, module in iter_randlora_modules(stripped):
-        stripped = eqx.tree_at(
-            lambda tree, p=path: get_path(tree, p), stripped, module.base
-        )
-    for iterator in (
-        iter_lora_fa_modules,
-        iter_fourierft_modules,
-        iter_adalora_modules,
+    stripped = map_wrappers(unmerge_lora(model), LoRALinear, _restore_base_weight)
+    for wrapper_type in (
+        RandLoRALinear,
+        LoRAFALinear,
+        FourierFTLinear,
+        AdaLoRAModule,
     ):
-        for path, module in iterator(stripped):
-            stripped = eqx.tree_at(
-                lambda tree, p=path: get_path(tree, p), stripped, module.base
-            )
+        stripped = map_wrappers(stripped, wrapper_type, lambda module: module.base)
     return stripped
 
 
@@ -1890,23 +1847,7 @@ def _projection_segments_for_target(
 ) -> tuple[ProjectionSegment, ...]:
     if target.target_kind != "projection_segment":
         return ()
-    selected = _common.selected_qkv_segment_names(target)
-    if not selected:
-        return ()
-    weight = _linear_weight(module)
-    if weight.shape[0] % 3 != 0:
-        raise ValueError(
-            "QKV projection segments require an output dimension divisible by 3."
-        )
-    width = weight.shape[0] // 3
-    starts = {"q": 0, "k": width, "v": 2 * width}
-    return tuple(
-        ProjectionSegment(
-            name=name, axis=0, start=starts[name], stop=starts[name] + width
-        )
-        for name in ("q", "k", "v")
-        if name in selected
-    )
+    return _common.qkv_projection_segments(_linear_weight(module).shape[0], target)
 
 
 def _mask_projection_segments(
@@ -2446,26 +2387,6 @@ def _eva_lora_A(
         return _init_lora_fa_A(
             rank, int(matrix.shape[-1]), fallback_key, dtype, "orthonormal_rows"
         )
-
-
-def _map_lora_modules(model: PyTree, fn) -> PyTree:
-    return map_wrappers(model, LoRALinear, fn)
-
-
-def _map_lora_fa_modules(model: PyTree, fn) -> PyTree:
-    return map_wrappers(model, LoRAFALinear, fn)
-
-
-def _map_adalora_modules(model: PyTree, fn) -> PyTree:
-    return map_wrappers(model, AdaLoRAModule, fn)
-
-
-def _map_fourierft_modules(model: PyTree, fn) -> PyTree:
-    return map_wrappers(model, FourierFTLinear, fn)
-
-
-def _map_randlora_modules(model: PyTree, fn) -> PyTree:
-    return map_wrappers(model, RandLoRALinear, fn)
 
 
 def _replace_lora_rank_mask(

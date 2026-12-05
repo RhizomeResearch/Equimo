@@ -233,12 +233,7 @@ def iter_vera_modules(model: PyTree) -> tuple[tuple[Path, VeRALinear], ...]:
 def strip_vera(model: PyTree) -> PyTree:
     """Replace VeRA wrappers with their base linears."""
 
-    stripped = model
-    for path, module in iter_vera_modules(stripped):
-        stripped = eqx.tree_at(
-            lambda tree, p=path: get_path(tree, p), stripped, module.base
-        )
-    return stripped
+    return map_wrappers(model, VeRALinear, lambda module: module.base)
 
 
 def _shared_vera_bases(

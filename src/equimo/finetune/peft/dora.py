@@ -15,7 +15,7 @@ from ..config import TargetSpec
 from ..paths import path_to_str
 from ..tags import Tagger
 from .base import get_path, iter_wrappers, map_wrappers
-from .lora import ScalingMode
+from .lora import ScalingMode, _init_lora
 from . import _common
 
 
@@ -251,28 +251,6 @@ def iter_dora_modules(model: PyTree) -> tuple[tuple[Path, DoRALinear], ...]:
     """Return path/module pairs for DoRA wrappers in ``model``."""
 
     return iter_wrappers(model, DoRALinear)
-
-
-def _init_lora(
-    base: eqx.nn.Linear,
-    rank: int,
-    key: jax.Array,
-) -> tuple[jax.Array, jax.Array]:
-    weight = base.weight
-    if weight.ndim != 2:
-        raise ValueError("DoRA linear weight must be rank 2.")
-    out_features, in_features = weight.shape
-    key_a, _ = jr.split(key, 2)
-    bound = jnp.sqrt(6.0 / in_features)
-    lora_A = jr.uniform(
-        key_a,
-        (rank, in_features),
-        minval=-bound,
-        maxval=bound,
-        dtype=weight.dtype,
-    )
-    lora_B = jnp.zeros((out_features, rank), dtype=weight.dtype)
-    return lora_A, lora_B
 
 
 def _factored_norm(

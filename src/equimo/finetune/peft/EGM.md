@@ -112,7 +112,7 @@ VPT, P-Tuning v2), and BitFit.
 - Delta starts at zero: LoRA `lora_B`, DoRA `lora_B`, RandLoRA `basis_scales`, FourierFT coefficients, AdaLoRA
   `singular`, VeRA `vera_output_scale` (`trainable_output_scale_init=0.0`), bottleneck adapter up projections and
   biases, and OFT skew parameters are zero-initialized; AdapterFusion starts with zero query/key and identity value
-  [lora.py:apply_lora] [lora.py:RandLoRALinear] [lora.py:AdaLoRAModule] [dora.py:\_init_lora] [vera.py:VeRAConfig]
+  [lora.py:apply_lora] [lora.py:RandLoRALinear] [lora.py:AdaLoRAModule] [lora.py:\_init_lora] [vera.py:VeRAConfig]
   [adapters.py:\_init_linear] [adapters.py:\_cayley] [adapters.py:\_adapter_fusion_from_state]
 - PiSSA is the exception: `lora_B` holds the principal singular vectors and is nonzero. With
   `residual_handling="freeze_residual"` the base weight compensates; with `"none"` nothing does, so the wrapped model's
@@ -155,7 +155,7 @@ VPT, P-Tuning v2), and BitFit.
   `target_kind`: it builds segments whenever the target names q, k, or v, and leaves the other rows at scale 1. LoRA-FA,
   AdaLoRA, FourierFT, and EVA change every row [lora.py:apply_lora] [lora.py:apply_eva_lora] [lora.py:LoRALinear]
   [lora.py:RandLoRALinear] [lora.py:\_projection_segments_for_target] [lora.py:\_mask_projection_segments]
-  [ia3.py:\_projection_segments_for_target] [ia3.py:IA3Linear] [dora.py:apply_dora]
+  [\_common.py:qkv_projection_segments] [ia3.py:IA3Linear] [dora.py:apply_dora]
 - Merge contract: `merge` raises `ValueError` if the wrapper is not mergeable or already merged, adds the delta cast to
   the base weight dtype, and sets `merged=True`; `unmerge` of an unmerged wrapper returns it unchanged; a merged wrapper
   returns `base(x)` [lora.py:AdaLoRAModule] [lora.py:\_merge_additive_lora] [adapters.py:OrthogonalLinear]

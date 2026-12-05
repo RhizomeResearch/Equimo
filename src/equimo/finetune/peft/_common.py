@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 import inspect
+from typing import Any
 
 import equinox as eqx
 import jax
@@ -13,7 +14,7 @@ import jax.random as jr
 
 
 from .._typing import Path, PyTree
-from ..config import ParamInfo, TargetSpec
+from ..config import ParamInfo, ProjectionSegment, TargetSpec
 from ..paths import path_to_str
 from ..selectors import _select_target
 from ..tags import Tagger, iter_param_infos
@@ -264,3 +265,55 @@ def selected_qkv_segment_names(target: TargetSpec) -> frozenset[str]:
         if last in {"q", "k", "v"}:
             names.add(last)
     return frozenset(names)
+
+
+def qkv_projection_segments(
+    out_features: int, target: TargetSpec
+) -> tuple[ProjectionSegment, ...]:
+    """Return the output rows of a fused q/k/v projection that *target* names."""
+    selected = selected_qkv_segment_names(target)
+    if not selected:
+        return ()
+    if out_features % 3 != 0:
+        raise ValueError(
+            "QKV projection segments require an output dimension divisible by 3."
+        )
+    width = out_features // 3
+    starts = {"q": 0, "k": width, "v": 2 * width}
+    return tuple(
+        ProjectionSegment(
+            name=name, axis=0, start=starts[name], stop=starts[name] + width
+        )
+        for name in ("q", "k", "v")
+        if name in selected
+    )
+
+
+def segments_to_entries(
+    segments: Iterable[ProjectionSegment],
+) -> tuple[dict[str, Any], ...]:
+    """Return *segments* as the plain mappings a delta bundle stores."""
+    return tuple(
+        {
+            "name": segment.name,
+            "axis": segment.axis,
+            "start": segment.start,
+            "stop": segment.stop,
+        }
+        for segment in segments
+    )
+
+
+def segments_from_entries(
+    entries: Iterable[Mapping[str, Any]],
+) -> tuple[ProjectionSegment, ...]:
+    """Rebuild the segments :func:`segments_to_entries` stored."""
+    return tuple(
+        ProjectionSegment(
+            name=item["name"],
+            axis=int(item["axis"]),
+            start=int(item["start"]),
+            stop=int(item["stop"]),
+        )
+        for item in entries
+    )

@@ -63,6 +63,7 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
   the layer's signature to decide whether to pass `key` and `inference`. They no longer call a layer again after it
   raises a `TypeError` of its own, and `ScaleShiftWrapper` keeps passing the key to a layer that takes no `inference`.
   Adapter blocks around built-in blocks, whose `key` has no default, now evaluate with `inference=True` and no key.
+- `load_delta` restores a scale/shift delta on a layer sized by a `scale` array, which `apply_scale_shift` accepts.
 - `full_ft_llrd` and `partial_ft_last_k_blocks` run on models without a patch embedding.
 - `set_dropout_rate` and `set_stochastic_depth_rate` no longer resolve `exclude` on models without the modules they
   change.

@@ -18,7 +18,7 @@ from equimo.core.layers.rotary import RotaryFactors, apply_rotary_qk
 
 from .._typing import Path, PyTree
 from ..paths import key_path_to_path
-from .base import get_path, iter_wrappers
+from .base import get_path, iter_wrappers, map_wrappers
 from . import _common
 
 
@@ -279,12 +279,7 @@ def apply_prefixes(
 def strip_prefixes(model: PyTree) -> PyTree:
     """Replace prefix-attention wrappers with their base attention modules."""
 
-    stripped = model
-    for path, wrapper in iter_prefix_attentions(stripped):
-        stripped = eqx.tree_at(
-            lambda tree, p=path: get_path(tree, p), stripped, wrapper.base
-        )
-    return stripped
+    return map_wrappers(model, PrefixAttention, lambda module: module.base)
 
 
 def iter_prefix_attentions(model: PyTree) -> tuple[tuple[Path, PrefixAttention], ...]:

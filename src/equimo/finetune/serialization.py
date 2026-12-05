@@ -49,7 +49,6 @@ from .config import (
     FineTuneBundle,
     FineTuneBundleError,
     ModelLineage,
-    ProjectionSegment,
     TargetSpec,
     TrainableSpec,
 )
@@ -71,7 +70,8 @@ from .peft._compat import (
 )
 from .peft.base import get_path, iter_wrappers as _iter_wrappers
 from .peft.dora import DoRAConfig, DoRALinear, DoRAMergedLinear
-from .peft.ia3 import IA3Config, IA3Linear
+from .peft._common import segments_from_entries, segments_to_entries
+from .peft.ia3 import IA3Config, IA3Linear, _ia3_dim
 from .peft.lora import (
     FourierFTConfig,
     LoRAConfig,
@@ -99,7 +99,7 @@ from .peft.prompts import (
     VPTDeepConfig,
     VPTShallowConfig,
 )
-from .peft.scale_shift import ScaleShift, ScaleShiftWrapper
+from .peft.scale_shift import ScaleShift, ScaleShiftWrapper, _infer_output_dim
 from .peft.scale_shift import ScaleShiftConfig
 from .peft.vera import VeRAConfig, VeRALinear, strip_vera
 from .tags import Tagger
@@ -922,7 +922,12 @@ def _build_scale_shift_wrapper(base: Any, entry: dict[str, Any]) -> Any:
             f"Scale/shift delta expects matching scale and shift shapes at "
             f"{entry['path']}, got {entry['scale'].shape} and {entry['shift'].shape}."
         )
-    expected_dim = _scale_shift_dim(base)
+    try:
+        expected_dim = _infer_output_dim(base)
+    except ValueError as error:
+        raise FineTuneBundleError(
+            f"Scale/shift delta at {entry['path']}: {error}"
+        ) from error
     if dim != expected_dim:
         raise FineTuneBundleError(
             f"Scale/shift delta expects path {entry['path']} with feature "
@@ -954,15 +959,7 @@ def _ia3_entry(wrapper: IA3Linear) -> dict[str, Any]:
         "ia3": wrapper.ia3,
         "mergeable": wrapper.mergeable,
         "weight_shape": tuple(wrapper.base.weight.shape),
-        "projection_segments": tuple(
-            {
-                "name": segment.name,
-                "axis": segment.axis,
-                "start": segment.start,
-                "stop": segment.stop,
-            }
-            for segment in wrapper.projection_segments
-        ),
+        "projection_segments": segments_to_entries(wrapper.projection_segments),
     }
 
 
@@ -986,8 +983,11 @@ def _build_ia3_wrapper(base: Any, entry: dict[str, Any]) -> Any:
             f"IA3 delta expects path {entry['path']} with shape "
             f"{entry['weight_shape']}, got {tuple(base.weight.shape)}."
         )
-    projection_segments = _ia3_projection_segments(entry)
-    expected_dim = _ia3_dim(base, projection_segments)
+    projection_segments = segments_from_entries(entry.get("projection_segments", ()))
+    try:
+        expected_dim = _ia3_dim(base, projection_segments)
+    except ValueError as error:
+        raise FineTuneBundleError(f"IA3 delta at {entry['path']}: {error}") from error
     if tuple(entry["ia3"].shape) != (expected_dim,):
         raise FineTuneBundleError(
             f"IA3 delta expects path {entry['path']} with scale shape "
@@ -1190,43 +1190,6 @@ def _check_schema(bundle: FineTuneBundle) -> None:
         raise FineTuneBundleError(
             "FeatureSpec preprocessing fingerprint does not match bundle lineage."
         )
-
-
-def _scale_shift_dim(module: eqx.Module) -> int:
-    if isinstance(module, eqx.nn.Linear):
-        return int(module.out_features)
-    shape = getattr(module, "shape", None)
-    if isinstance(shape, int):
-        return shape
-    if isinstance(shape, tuple) and shape and isinstance(shape[0], int):
-        return shape[0]
-    weight = getattr(module, "weight", None)
-    if weight is not None and eqx.is_array(weight) and weight.ndim > 0:
-        return weight.shape[0]
-    raise FineTuneBundleError(
-        f"Scale/shift delta cannot infer target dimension for {type(module).__name__}."
-    )
-
-
-def _ia3_projection_segments(entry: dict[str, Any]) -> tuple[ProjectionSegment, ...]:
-    return tuple(
-        ProjectionSegment(
-            name=item["name"],
-            axis=int(item["axis"]),
-            start=int(item["start"]),
-            stop=int(item["stop"]),
-        )
-        for item in entry.get("projection_segments", ())
-    )
-
-
-def _ia3_dim(
-    base: eqx.nn.Linear,
-    projection_segments: tuple[ProjectionSegment, ...],
-) -> int:
-    if not projection_segments:
-        return int(base.out_features)
-    return sum(segment.stop - segment.start for segment in projection_segments)
 
 
 def _enrich_bundle(

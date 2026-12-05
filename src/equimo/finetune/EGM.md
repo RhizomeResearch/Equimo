@@ -294,6 +294,10 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   (any mode but `peft` and `frozen`), or when `spec` has a truthy `train_head`, `train_norm`, or `train_bias`
   [serialization.py:\_CODECS] [serialization.py:\_validate_codec_config_families]
   [serialization.py:\_require_base_for_unrepresented_trainables]
+- Loading a scale/shift or IA3 delta sizes the target layer with the rules the method applies with (a scale/shift
+  layer's width from `out_features`, `shape`, `weight` or `scale`; IA3 segments within the output rows) and raises
+  `FineTuneBundleError` when they fail [serialization.py:\_build_scale_shift_wrapper]
+  [serialization.py:\_build_ia3_wrapper] [peft/scale_shift.py:\_infer_output_dim] [peft/ia3.py:\_ia3_dim]
 
 ## Side Effects
 

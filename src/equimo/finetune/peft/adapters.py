@@ -970,12 +970,7 @@ def merge_orthogonal_adapters(model: PyTree, *, unwrap: bool = False) -> PyTree:
 def unmerge_orthogonal_adapters(model: PyTree) -> PyTree:
     """Unmerge every orthogonal adapter in ``model``."""
 
-    updated = model
-    for path, module in iter_orthogonal_adapters(updated):
-        updated = eqx.tree_at(
-            lambda tree, p=path: get_path(tree, p), updated, module.unmerge()
-        )
-    return updated
+    return map_wrappers(model, OrthogonalLinear, lambda module: module.unmerge())
 
 
 def extract_adapter_delta(model: PyTree) -> FineTuneBundle:
@@ -1021,18 +1016,21 @@ def load_adapter_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
     return updated
 
 
+_ADAPTER_BLOCKS = (
+    SerialAdapterBlock,
+    OutputAdapterModule,
+    ParallelAdapterBlock,
+    AdaptFormerBlock,
+)
+
+
 def strip_adapters(model: PyTree) -> PyTree:
     """Replace adapter wrappers by their base blocks."""
 
-    stripped = model
-    for path, wrapper in iter_adapter_wrappers(stripped):
-        stripped = eqx.tree_at(
-            lambda tree, p=path: get_path(tree, p), stripped, wrapper.base
-        )
-    for path, wrapper in iter_orthogonal_adapters(stripped):
-        base = wrapper.unmerge().base
-        stripped = eqx.tree_at(lambda tree, p=path: get_path(tree, p), stripped, base)
-    return stripped
+    stripped = map_wrappers(model, _ADAPTER_BLOCKS, lambda module: module.base)
+    return map_wrappers(
+        stripped, OrthogonalLinear, lambda module: module.unmerge().base
+    )
 
 
 def iter_adapter_wrappers(
@@ -1049,15 +1047,7 @@ def iter_adapter_wrappers(
 ]:
     """Return path/wrapper pairs for adapter-wrapped blocks."""
 
-    return iter_wrappers(
-        model,
-        (
-            SerialAdapterBlock,
-            OutputAdapterModule,
-            ParallelAdapterBlock,
-            AdaptFormerBlock,
-        ),
-    )
+    return iter_wrappers(model, _ADAPTER_BLOCKS)
 
 
 def iter_orthogonal_adapters(

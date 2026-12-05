@@ -204,7 +204,9 @@ def _target_linear_specs(
             module = get_path(model, module_path)
             if not isinstance(module, eqx.nn.Linear):
                 continue
-            segments = _projection_segments_for_target(module, target)
+            if module.weight.ndim != 2:
+                raise ValueError("IA3 linear weight must be rank 2.")
+            segments = _common.qkv_projection_segments(module.weight.shape[0], target)
             if segments:
                 specs[module_path] = _merge_segments(
                     specs.get(module_path, ()),
@@ -214,32 +216,6 @@ def _target_linear_specs(
     if not specs and not target.allow_empty:
         raise ValueError("TargetSpec resolved no IA3 linear modules.")
     return tuple(sorted(specs.items(), key=lambda item: path_to_str(item[0])))
-
-
-def _projection_segments_for_target(
-    module: eqx.nn.Linear,
-    target: TargetSpec,
-) -> tuple[ProjectionSegment, ...]:
-    selected = _common.selected_qkv_segment_names(target)
-    if not selected:
-        return ()
-    weight = module.weight
-    if weight.ndim != 2:
-        raise ValueError("IA3 linear weight must be rank 2.")
-    out_features = weight.shape[0]
-    if out_features % 3 != 0:
-        raise ValueError(
-            "QKV projection segments require an output dimension divisible by 3."
-        )
-    width = out_features // 3
-    starts = {"q": 0, "k": width, "v": 2 * width}
-    return tuple(
-        ProjectionSegment(
-            name=name, axis=0, start=starts[name], stop=starts[name] + width
-        )
-        for name in ("q", "k", "v")
-        if name in selected
-    )
 
 
 def _merge_segments(

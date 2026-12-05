@@ -13,6 +13,7 @@ import jax.random as jr
 from equimo.core._prng import default_key_for_mode, split_for_mode, split_optional_key
 from equimo.core.layers.rotary import RotaryFactors, insert_rotary_identity
 
+from .._blocks import prefix_token_count
 from .._typing import PyTree
 from . import _common
 
@@ -87,7 +88,7 @@ class PromptedModel(eqx.Module):
 
     @property
     def num_base_prefix_tokens(self) -> int:
-        return _base_prefix_count(self.base)
+        return prefix_token_count(self.base)
 
     def features(
         self,
@@ -466,12 +467,6 @@ def _simple_prefix_tokens(model) -> list[jax.Array]:
         if token is not None:
             tokens.append(token)
     return tokens
-
-
-def _base_prefix_count(model) -> int:
-    if hasattr(model, "num_prefix_tokens"):
-        return int(model.num_prefix_tokens)
-    return sum(token.shape[0] for token in _simple_prefix_tokens(model))
 
 
 def _map_tokens(fn, x: jax.Array) -> jax.Array:

@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pytest
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 
@@ -185,6 +186,34 @@ def test_ia3_segment_delta_roundtrip(tmp_path, tiny_vision_transformer):
         "v",
     )
     assert jnp.array_equal(loaded.blocks[0].attn.qkv.ia3, ia3)
+
+
+class _ScaledFeatures(eqx.Module):
+    scale: jax.Array
+
+    def __call__(self, x):
+        return x * self.scale
+
+
+class _ScaledModel(eqx.Module):
+    features: _ScaledFeatures
+
+
+def test_scale_shift_delta_roundtrip_on_a_layer_sized_by_its_scale(tmp_path):
+    base = _ScaledModel(_ScaledFeatures(jnp.full((3,), 2.0)))
+    scale_shift = eqft.ScaleShift(3)
+    scale_shift = eqx.tree_at(lambda m: m.shift, scale_shift, jnp.full((3,), 0.5))
+    model = eqx.tree_at(
+        lambda m: m.features,
+        base,
+        eqft.ScaleShiftWrapper(base.features, scale_shift),
+    )
+    path = tmp_path / "scale_shift.eqft"
+
+    eqft.save_delta(model, path, method="scale_shift")
+    loaded = eqft.load_delta(base, path)
+
+    assert jnp.array_equal(loaded.features.scale_shift.shift, jnp.full((3,), 0.5))
 
 
 def test_vera_delta_roundtrip(tmp_path, tiny_vision_transformer):
