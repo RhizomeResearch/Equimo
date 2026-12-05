@@ -492,12 +492,7 @@ def _call_head(
     if not callable(head):
         raise TypeError(f"{type(head).__name__} is not callable.")
     callable_head = cast(Callable[..., jax.Array], head)
-    try:
-        return callable_head(x, key=key, inference=inference)
-    except TypeError as error:
-        if "unexpected keyword argument" not in str(error):
-            raise
-        return callable_head(x)
+    return _common.call_with_mode(callable_head, x, key=key, inference=inference)
 
 
 def _logit(p: float) -> float:

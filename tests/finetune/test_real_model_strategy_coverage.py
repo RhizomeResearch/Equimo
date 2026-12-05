@@ -1,6 +1,7 @@
 """Integration coverage of stable fine-tuning strategies on production models."""
 
 from dataclasses import replace
+from functools import partial
 from typing import get_args
 
 import equinox as eqx
@@ -169,3 +170,26 @@ def test_lora_dropout_reaches_every_linear_a_model_calls_in_training(case):
 
     assert not jnp.allclose(first, train(jr.PRNGKey(2)))
     assert jnp.array_equal(first, train(jr.PRNGKey(1)))
+
+
+@pytest.mark.parametrize(
+    "apply",
+    (
+        partial(eqft.apply_adapters, config=eqft.AdapterConfig(bottleneck=2)),
+        partial(
+            eqft.apply_adapters,
+            config=eqft.AdapterConfig(bottleneck=2, placement="parallel"),
+        ),
+        partial(eqft.apply_adaptformer, config=eqft.AdaptFormerConfig(bottleneck=2)),
+    ),
+    ids=("serial", "parallel", "adaptformer"),
+)
+def test_adapter_blocks_evaluate_a_real_vit_without_a_key(apply):
+    invocation = build_model_invocation("vit", jr.PRNGKey(76))
+    adapted = apply(invocation.model, key=jr.PRNGKey(77))
+
+    def evaluate(model):
+        return model(*invocation.args, inference=True, **invocation.kwargs)
+
+    # Adapters start with a zero up-projection, so they add nothing yet.
+    assert jnp.allclose(evaluate(adapted), evaluate(invocation.model), atol=1e-6)

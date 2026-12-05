@@ -1619,7 +1619,9 @@ def _call_serial_adapter(
     inference: bool | None,
     **kwargs,
 ):
-    y = _call_base(wrapper.base, x, *args, key=key, inference=inference, **kwargs)
+    y = _common.call_with_mode(
+        wrapper.base, x, *args, key=key, inference=inference, **kwargs
+    )
     adapters = _active_adapters(wrapper)
     if wrapper.adapter_fusion is not None:
         keys = _common.split_optional_key(key, len(adapters) + 1, inference=inference)
@@ -1648,7 +1650,9 @@ def _call_parallel_adapter(
     **kwargs,
 ):
     key_base, key_adapter = _split_pair(key, inference=inference)
-    y = _call_base(wrapper.base, x, *args, key=key_base, inference=inference, **kwargs)
+    y = _common.call_with_mode(
+        wrapper.base, x, *args, key=key_base, inference=inference, **kwargs
+    )
     return y + wrapper.adapter(x, key=key_adapter, inference=inference)
 
 
@@ -1763,21 +1767,6 @@ def _call_module(module: eqx.Module, x: jax.Array) -> jax.Array:
     if not callable(module):
         raise TypeError(f"{type(module).__name__} is not callable.")
     return cast(Callable[[jax.Array], jax.Array], module)(x)
-
-
-def _call_base(base, x, *args, key, inference, **kwargs):
-    call_kwargs = dict(kwargs)
-    if key is not None:
-        call_kwargs["key"] = key
-    if inference is not None:
-        call_kwargs["inference"] = inference
-    try:
-        return base(x, *args, **call_kwargs)
-    except TypeError as error:
-        if "unexpected keyword argument" not in str(error):
-            raise
-        call_kwargs.pop("inference", None)
-        return base(x, *args, **call_kwargs)
 
 
 def _split_pair(

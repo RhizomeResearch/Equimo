@@ -180,7 +180,9 @@ class ScaleShiftWrapper(eqx.Module):
         inference: bool | None = None,
         **kwargs,
     ):
-        y = _call_base(self.base, x, *args, key=key, inference=inference, **kwargs)
+        y = _common.call_with_mode(
+            self.base, x, *args, key=key, inference=inference, **kwargs
+        )
         return self.scale_shift(y)
 
 
@@ -400,22 +402,6 @@ def _infer_output_dim(module: eqx.Module) -> int:
     raise ValueError(
         f"Could not infer scale/shift dimension for {type(module).__name__}."
     )
-
-
-def _call_base(base, x, *args, key, inference, **kwargs):
-    call_kwargs = dict(kwargs)
-    if key is not None:
-        call_kwargs["key"] = key
-    if inference is not None:
-        call_kwargs["inference"] = inference
-    try:
-        return base(x, *args, **call_kwargs)
-    except TypeError as error:
-        if "unexpected keyword argument" not in str(error):
-            raise
-        call_kwargs.pop("inference", None)
-        call_kwargs.pop("key", None)
-        return base(x, *args, **call_kwargs)
 
 
 __all__ = (

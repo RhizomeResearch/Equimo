@@ -741,3 +741,70 @@ def test_wrapper_dropout_needs_the_mode_and_a_key_from_its_caller(
         module(x, inference=True), module(x, key=jr.PRNGKey(1), inference=True)
     )
     assert not jnp.allclose(module(x, key=jr.PRNGKey(1)), module(x, key=jr.PRNGKey(2)))
+
+
+class _FailsInside(eqx.Module):
+    calls: list = eqx.field(static=True)
+
+    def __call__(self, x, *, key=None, inference=None):
+        self.calls.append((key, inference))
+        raise TypeError("helper() got an unexpected keyword argument 'scale'")
+
+
+class _TakesKeyOnly(eqx.Module):
+    calls: list = eqx.field(static=True)
+
+    def __call__(self, x, *, key=None):
+        self.calls.append(key)
+        return x
+
+
+_HOSTS = {
+    "scale_shift": lambda base: eqft.ScaleShiftWrapper(base, eqft.ScaleShift(4)),
+    "serial_adapter": lambda base: eqft.SerialAdapterBlock(
+        base, (eqft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0)),)
+    ),
+    "parallel_adapter": lambda base: eqft.ParallelAdapterBlock(
+        base, eqft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0))
+    ),
+}
+
+
+@pytest.mark.parametrize("host", _HOSTS.values(), ids=_HOSTS.keys())
+def test_wrappers_run_their_base_once_when_it_raises_a_type_error(host):
+    calls = []
+    wrapper = host(_FailsInside(calls))
+
+    with pytest.raises(TypeError, match="'scale'"):
+        wrapper(jnp.ones(4), key=jr.PRNGKey(1), inference=False)
+
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("host", _HOSTS.values(), ids=_HOSTS.keys())
+def test_wrappers_pass_a_base_only_the_keywords_it_accepts(host):
+    calls = []
+    wrapper = host(_TakesKeyOnly(calls))
+
+    wrapper(jnp.ones(4), key=jr.PRNGKey(1), inference=False)
+
+    assert len(calls) == 1
+    assert calls[0] is not None
+
+
+class _TakesKeyByPosition(eqx.Module):
+    calls: list = eqx.field(static=True)
+
+    def __call__(self, x, key, *, inference=None):
+        self.calls.append((key, inference))
+        return x
+
+
+@pytest.mark.parametrize("host", _HOSTS.values(), ids=_HOSTS.keys())
+def test_wrappers_forward_a_key_their_caller_passed_by_position(host):
+    calls = []
+    wrapper = host(_TakesKeyByPosition(calls))
+
+    wrapper(jnp.ones(4), None, inference=True)
+
+    assert calls == [(None, True)]

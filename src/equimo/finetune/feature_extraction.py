@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 import inspect
 from typing import Any, Literal, cast
@@ -17,7 +17,8 @@ from equimo.core.ops import softmax
 
 from ._typing import PyTree
 from .config import FeatureSpec
-from .heads import AttentionPoolingClassifierHead, IdentityHead, LinearHead
+from .heads import AttentionPoolingClassifierHead, IdentityHead, LinearHead, _call_head
+from .peft._common import call_with_mode
 from .pooling import (
     CLSPatchMeanPool,
     GlobalAveragePool,
@@ -207,7 +208,7 @@ class AttentionPoolingProbe(eqx.Module):
                     "AttentionPoolingProbe with n_last_blocks requires a backbone "
                     "with intermediate_features(...)."
                 )
-            intermediates = _call_with_optional_key(
+            intermediates = call_with_mode(
                 self.backbone.intermediate_features,
                 *args,
                 key=key_backbone,
@@ -259,7 +260,7 @@ def extract_features(
 
     unpooled = pool is None or (isinstance(pool, str) and pool == "none")
     if not unpooled and hasattr(model, "forward_features"):
-        features = _call_with_optional_key(
+        features = call_with_mode(
             model.forward_features,
             *args,
             key=key,
@@ -267,7 +268,7 @@ def extract_features(
             **kwargs,
         )
     elif hasattr(model, "features"):
-        features = _call_with_optional_key(
+        features = call_with_mode(
             model.features,
             *args,
             key=key,
@@ -275,7 +276,7 @@ def extract_features(
             **kwargs,
         )
     elif hasattr(model, "forward_features"):
-        features = _call_with_optional_key(
+        features = call_with_mode(
             model.forward_features,
             *args,
             key=key,
@@ -283,7 +284,7 @@ def extract_features(
             **kwargs,
         )
     else:
-        features = _call_with_optional_key(
+        features = call_with_mode(
             model,
             *args,
             key=key,
@@ -345,7 +346,7 @@ def _extract_with_policy(
     endpoint = _resolve_feature_endpoint(model, policy.spec.endpoint)
     endpoint_kwargs = _merge_endpoint_options(policy.spec, kwargs)
     mask = _resolve_spec_mask(endpoint, args, endpoint_kwargs, policy.spec.mask_field)
-    features = _call_with_optional_key(
+    features = call_with_mode(
         endpoint,
         *args,
         key=key,
@@ -1330,34 +1331,9 @@ def _headless_backbone(backbone: PyTree) -> PyTree:
         return backbone
 
 
-def _call_with_optional_key(fn, *args, key, inference, **kwargs):
-    call_kwargs = dict(kwargs)
-    if key is not None and _accepts_keyword(fn, "key"):
-        call_kwargs["key"] = key
-    if inference is not None and _accepts_keyword(fn, "inference"):
-        call_kwargs["inference"] = inference
-    return fn(*args, **call_kwargs)
-
-
-def _accepts_keyword(fn, name: str) -> bool:
-    try:
-        parameters = inspect.signature(fn).parameters
-    except (TypeError, ValueError):
-        return True
-    parameter = parameters.get(name)
-    if (
-        parameter is not None
-        and parameter.kind is not inspect.Parameter.POSITIONAL_ONLY
-    ):
-        return True
-    return any(
-        item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters.values()
-    )
-
-
 def _call_forward_features(model: PyTree, *args, key, inference, **kwargs):
     if hasattr(model, "forward_features"):
-        return _call_with_optional_key(
+        return call_with_mode(
             model.forward_features,
             *args,
             key=key,
@@ -1365,14 +1341,14 @@ def _call_forward_features(model: PyTree, *args, key, inference, **kwargs):
             **kwargs,
         )
     if hasattr(model, "features"):
-        return _call_with_optional_key(
+        return call_with_mode(
             model.features,
             *args,
             key=key,
             inference=inference,
             **kwargs,
         )
-    return _call_with_optional_key(
+    return call_with_mode(
         model,
         *args,
         key=key,
@@ -1608,20 +1584,6 @@ def _base_prefix_count(model: PyTree) -> int:
     if reg_tokens is not None:
         count += int(reg_tokens.shape[0]) if hasattr(reg_tokens, "shape") else 1
     return count
-
-
-def _call_head(
-    head: eqx.Module, x: Any, *, key: jax.Array | None, inference: bool | None
-):
-    if not callable(head):
-        raise TypeError(f"{type(head).__name__} is not callable.")
-    callable_head = cast(Callable[..., object], head)
-    return _call_with_optional_key(
-        callable_head,
-        x,
-        key=key,
-        inference=inference,
-    )
 
 
 __all__ = (

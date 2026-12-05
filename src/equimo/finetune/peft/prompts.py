@@ -388,7 +388,7 @@ def _run_prompted_blocks(
                 x = _insert_prompt(x, prompt, config)
             else:
                 x = _replace_prompt(x, prompt, config)
-        x = _call_block(
+        x = _common.call_with_mode(
             block,
             x,
             key=block_key,
@@ -445,28 +445,6 @@ def _replace_prompt(x: jax.Array, prompt: jax.Array, config: PromptConfig) -> ja
     if x.shape[0] >= n + 1 and config.prepend_to == "after_cls":
         return jnp.concatenate([x[:1], prompt, x[1 + n :]], axis=0)
     return _insert_prompt(x, prompt, config)
-
-
-def _call_block(block, x: jax.Array, *, key, inference, **kwargs) -> jax.Array:
-    call_kwargs = dict(kwargs)
-    if key is not None:
-        call_kwargs["key"] = key
-    if inference is not None:
-        call_kwargs["inference"] = inference
-    try:
-        return block(x, **call_kwargs)
-    except TypeError as error:
-        if "unexpected keyword argument" not in str(error):
-            raise
-        call_kwargs.pop("inference", None)
-        if key is None:
-            call_kwargs.pop("key", None)
-        try:
-            return block(x, **call_kwargs)
-        except TypeError as second_error:
-            if "unexpected keyword argument" not in str(second_error):
-                raise
-            return block(x)
 
 
 def _is_equimo_vit_like(model) -> bool:

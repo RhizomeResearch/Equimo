@@ -190,9 +190,13 @@ VPT, P-Tuning v2), and BitFit.
   `inference=True` without a key, as by a host that does not forward them (`eqx.nn.Sequential`, SAM 3, an outer PEFT
   wrapper), they raise a `ValueError` naming the missing forwarding [lora.py:LoRALinear.\_needs_key]
   [dora.py:DoRALinear.\_needs_key] [\_common.py:wrapper_dropout]. `ScaleShiftWrapper` also defaults to `inference=None`
-  but has no dropout, and passes `key` and `inference` to its base only when they are not `None` [lora.py:LoRALinear]
-  [\_common.py:dropout] [adapters.py:BottleneckAdapter] [adapters.py:SerialAdapterBlock] [prefix.py:PrefixAttention]
-  [scale_shift.py:ScaleShiftWrapper] [scale_shift.py:\_call_base]
+  but has no dropout [lora.py:LoRALinear] [\_common.py:dropout] [adapters.py:BottleneckAdapter]
+  [adapters.py:SerialAdapterBlock] [prefix.py:PrefixAttention] [scale_shift.py:ScaleShiftWrapper]
+- Wrappers around arbitrary layers (ScaleShift, adapter blocks, prefix and prompt models) call them through
+  `call_with_mode`: each of `key` and `inference` is passed when the layer's signature accepts it (a signature that
+  cannot be read counts as accepting it), `key` even when it is `None` since many layers declare it without a default,
+  `inference` only when it is not `None`, and neither when the caller's positional arguments already fill it; the layer
+  runs once even when it raises [\_common.py:call_with_mode] [\_common.py:accepts_keyword]
 - Precision: AdapterFusion and prefix-attention logits are computed in at least float32 and the probabilities cast back
   to the activation dtype; LoRA-FA correction matrices, AdaLoRA orthogonality loss, and OFT orthogonality error are
   computed in float32 [adapters.py:AdapterFusion] [prefix.py:PrefixAttention] [lora.py:LoRAFALinear]
@@ -271,11 +275,6 @@ VPT, P-Tuning v2), and BitFit.
 - PiSSA and EVA catch any `Exception` from SVD initialization and fall back without a warning. PiSSA falls back only
   when `fallback_init == "kaiming_A_zero_B"` (otherwise it re-raises) and records the fallback in metadata
   [lora.py:\_pissa_prepare] [lora.py:\_eva_lora_A]
-- Call helpers retry when the base raises a `TypeError` mentioning an unexpected keyword argument. `adapters._call_base`
-  and `prefix._call_with_optional_key` retry once without `inference`; `scale_shift._call_base` retries once without
-  `inference` and `key`; `prompts._call_block` retries without `inference`, then drops all keyword arguments, so a block
-  can run up to three times [adapters.py:\_call_base] [prefix.py:\_call_with_optional_key] [scale_shift.py:\_call_base]
-  [prompts.py:\_call_block]
 - No disk or network I/O; bundles are in-memory `FineTuneBundle` objects [lora.py:extract_lora_delta]
   [adapters.py:extract_adapter_delta]
 

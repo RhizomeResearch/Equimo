@@ -83,7 +83,7 @@ class PrefixTunedModel(eqx.Module):
             raise ValueError(
                 "PrefixTunedModel requires the base model to expose features()."
             )
-        return _call_with_optional_key(
+        return _common.call_with_mode(
             base.features,
             *args,
             key=key,
@@ -99,7 +99,7 @@ class PrefixTunedModel(eqx.Module):
         **kwargs,
     ):
         base = _sync_prefixes(self.base, self.prefixes, self.prefix_projections)
-        return _call_with_optional_key(
+        return _common.call_with_mode(
             base,
             *args,
             key=key,
@@ -526,23 +526,6 @@ def _validate_prefix_config(config: PrefixConfig) -> None:
             "PrefixConfig.direct_kv=True is declared but not implemented; "
             "use projected prefix tokens instead."
         )
-
-
-def _call_with_optional_key(fn, *args, key, inference, **kwargs):
-    call_kwargs = dict(kwargs)
-    if key is not None:
-        call_kwargs["key"] = key
-    if inference is not None:
-        call_kwargs["inference"] = inference
-    try:
-        return fn(*args, **call_kwargs)
-    except TypeError as error:
-        if "unexpected keyword argument" not in str(error):
-            raise
-        call_kwargs.pop("inference", None)
-        if key is None:
-            call_kwargs.pop("key", None)
-        return fn(*args, **call_kwargs)
 
 
 def _split_three(

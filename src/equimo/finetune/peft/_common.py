@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+import inspect
 
 import equinox as eqx
 import jax
@@ -38,6 +39,49 @@ def wrapper_dropout(x: jax.Array, rate: float, key: jax.Array | None) -> jax.Arr
             "dropout=0 for this target."
         )
     return dropout(x, rate, key)
+
+
+def call_with_mode(fn, *args, key, inference, **kwargs):
+    """Call *fn*, passing ``key`` and ``inference`` only where it accepts them.
+
+    Wrappers sit around layers of any signature: ``eqx.nn.Linear`` takes a
+    key but no mode, user layers may take neither. Reading the signature
+    rather than retrying on a ``TypeError`` keeps a layer that fails on its
+    own from running twice.
+
+    ``key`` is passed even when it is ``None``, because many layers declare it
+    without a default. ``inference=None`` is not passed, so a layer keeps its
+    own default mode. Neither is passed when *args* already fill it.
+    """
+    call_kwargs = dict(kwargs)
+    if accepts_keyword(fn, "key", args):
+        call_kwargs["key"] = key
+    if inference is not None and accepts_keyword(fn, "inference", args):
+        call_kwargs["inference"] = inference
+    return fn(*args, **call_kwargs)
+
+
+def accepts_keyword(fn, name: str, args: tuple = ()) -> bool:
+    """Return whether *fn* takes keyword *name* that *args* do not already fill.
+
+    Unreadable signatures count as taking it.
+    """
+    try:
+        signature = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return True
+    parameter = signature.parameters.get(name)
+    if parameter is None or parameter.kind is inspect.Parameter.POSITIONAL_ONLY:
+        return any(
+            item.kind is inspect.Parameter.VAR_KEYWORD
+            for item in signature.parameters.values()
+        )
+    # Callers may hand a layer its key by position (``mlp(x, None)``);
+    # naming it again would pass it twice.
+    try:
+        return name not in signature.bind_partial(*args).arguments
+    except TypeError:
+        return True
 
 
 def as_activation(y: jax.Array, x: jax.Array) -> jax.Array:
