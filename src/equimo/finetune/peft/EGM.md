@@ -132,7 +132,10 @@ VPT, P-Tuning v2), and BitFit.
 - Every `apply_*` resolves its target with the tagger it receives, to the modules owning a selected `weight` or `bias`
   leaf (or `scale` for scale/shift), so a selected loose array is skipped. A module holding a leaf tagged `buffer` among
   those its merge rewrites (`weight`; `weight` and `bias` for IA3 and scale/shift) is never wrapped, and a target
-  selecting only such modules raises `ValueError` unless `allow_empty` [\_common.py:resolve_module_targets]
+  selecting only such modules raises `ValueError` unless `allow_empty`. `DoRALinear` and `OrthogonalLinear` compute with
+  their base's weight array (`_reads_base_weight`), so a target selecting a module inside one raises `ValueError` when
+  another method is applied, and is skipped when DoRA or OFT itself is applied again
+  [\_common.py:resolve_module_targets] [\_common.py:\_check_base_is_free]
 - Target resolution raises `ValueError` when nothing resolves unless `target.allow_empty`; non-linear targets raise
   `TypeError`, except in `apply_scale_shift`, which wraps any module with a `weight`, `bias`, or `scale` leaf. Paths are
   processed in sorted order with one split subkey each; `apply_ia3` and `apply_orthogonal_adapters` take no key, and
@@ -171,10 +174,9 @@ VPT, P-Tuning v2), and BitFit.
 - `merge_peft(model)` raises `ValueError` on `SerialAdapterBlock`, `OutputAdapterModule`, `ParallelAdapterBlock`,
   `AdaptFormerBlock`, `PromptedModel`, `PrefixTunedModel`, or `PrefixAttention`, then replaces every wrapper in
   `MERGEABLE_PEFT_WRAPPERS` (the ten types with a `base`) by its folded base, folding a wrapper's base first, so stacks
-  of any methods unwrap to the pre-PEFT tree structure. DoRA and OFT read `base.weight`, so a method applied after them
-  to the same layer (which wraps their base) breaks their forward pass. One table lists each wrapper type with its
-  method tag and fold, and with the adapter, prompt and prefix wrappers that do not fold [merge.py:merge_peft]
-  [merge.py:\_fold] [merge.py:\_MERGEABLE] [merge.py:\_UNMERGEABLE]
+  of any methods unwrap to the pre-PEFT tree structure. One table lists each wrapper type with its method tag and fold,
+  and with the adapter, prompt and prefix wrappers that do not fold [merge.py:merge_peft] [merge.py:\_fold]
+  [merge.py:\_MERGEABLE] [merge.py:\_UNMERGEABLE]
 - Every linear wrapper (`LoRALinear`, `LoRAFALinear`, `RandLoRALinear`, `FourierFTLinear`, `AdaLoRAModule`,
   `DoRALinear`, `IA3Linear`, `VeRALinear`, `OrthogonalLinear`) is called as `wrapper(x, *, key=None, inference=...)`;
   those without dropout ignore both. Each returns `x.dtype` for a floating `x`, merged or not, so float32 parameters run

@@ -51,6 +51,8 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
 - Selector predicates see any `eqx.nn.Conv`, and `include`/`exclude` globs also match dotted dictionary keys.
 - LoRA-FA gradients with respect to float16 inputs no longer fail on mixed dtypes, DoRA factored norms of float16
   weights no longer overflow, and OFT runs in bfloat16.
+- Applying a PEFT method to a layer already wrapped by DoRA or OFT raises `ValueError` when it is applied, instead of an
+  `AttributeError` or `TypeError` in the forward pass. Apply DoRA and OFT after the other methods.
 
 ## [2.8.1] - 2026-11-11
 

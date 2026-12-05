@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
@@ -126,6 +127,7 @@ def resolve_module_targets(
     rewrites: tuple[str, ...],
     owners: tuple[str, ...] = ("weight", "bias"),
     allow_empty: bool = False,
+    own: type | None = None,
 ) -> ModuleTargets:
     """Resolve *target* to the modules owning its selected *owners* leaves.
 
@@ -133,6 +135,10 @@ def resolve_module_targets(
     merge changes, is skipped: merging would change a leaf that must never
     change. Raises ``ValueError`` when *target* selects only such modules,
     unless empty targets are allowed.
+
+    Raises ``ValueError`` as well when a selected module is the base of a
+    wrapper that reads its base's weight (``_reads_base_weight``), unless that
+    wrapper is the method's *own* type, which then skips the module.
     """
 
     infos = iter_param_infos(model, tagger=tagger)
@@ -149,6 +155,8 @@ def resolve_module_targets(
     selected = owning_modules(
         _select_target(model, infos, target, allow_empty=allow_empty)
     )
+    for path in sorted(selected, key=path_to_str):
+        _check_base_is_free(model, path, own)
     paths = {path for path in selected if writable(path)}
     if selected and not paths and not (allow_empty or target.allow_empty):
         raise ValueError(
@@ -156,12 +164,43 @@ def resolve_module_targets(
             f"{'/'.join(rewrites)} leaves are buffers: "
             f"{sorted(path_to_str(path) for path in selected)}."
         )
-    fused_qkv = owning_modules(
-        _select_target(model, infos, FUSED_QKV_TARGET, allow_empty=True)
-    )
+    fused_qkv = {
+        path
+        for path in owning_modules(
+            _select_target(model, infos, FUSED_QKV_TARGET, allow_empty=True)
+        )
+        if writable(path) and _wrapper_reading_base(model, path, own) is None
+    }
     return ModuleTargets(
         paths=tuple(sorted(paths, key=path_to_str)),
-        fused_qkv=tuple(sorted(filter(writable, fused_qkv), key=path_to_str)),
+        fused_qkv=tuple(sorted(fused_qkv, key=path_to_str)),
+    )
+
+
+def _wrapper_reading_base(
+    model: PyTree, path: Path, own: type | None
+) -> tuple[Path, eqx.Module] | None:
+    for depth in range(len(path)):
+        node = get_path(model, path[:depth])
+        if getattr(node, "_reads_base_weight", False) and not (
+            own is not None and isinstance(node, own)
+        ):
+            return path[:depth], node
+    return None
+
+
+def _check_base_is_free(model: PyTree, path: Path, own: type | None) -> None:
+    # Such a wrapper computes with its base's weight array directly, so a
+    # wrapper placed around that base would be skipped or fail in its forward.
+    found = _wrapper_reading_base(model, path, own)
+    if found is None:
+        return
+    wrapper_path, wrapper = found
+    name = type(wrapper).__name__
+    raise ValueError(
+        f"Cannot wrap {path_to_str(path)!r}: it is the base of the {name} at "
+        f"{path_to_str(wrapper_path)!r}, which reads its base's weight. "
+        f"Apply {name} after the other methods."
     )
 
 

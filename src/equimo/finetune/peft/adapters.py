@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from typing import Any, ClassVar, Literal, cast
 
 import equinox as eqx
 import jax
@@ -461,6 +461,7 @@ class AdaptFormerBlock(eqx.Module):
 class OrthogonalLinear(eqx.Module):
     """OFT/BOFT-style orthogonal wrapper for a linear-like module."""
 
+    _reads_base_weight: ClassVar[bool] = True
     base: eqx.Module
     skew: jax.Array
     unmerged_weight: jax.Array | None = buffer()
@@ -1317,7 +1318,7 @@ def _target_linear_module_paths(
     tagger: Tagger,
 ) -> tuple[Path, ...]:
     paths = _common.resolve_module_targets(
-        model, target, tagger=tagger, rewrites=("weight",)
+        model, target, tagger=tagger, rewrites=("weight",), own=OrthogonalLinear
     ).paths
     if not paths and not target.allow_empty:
         raise ValueError("TargetSpec resolved no linear modules.")

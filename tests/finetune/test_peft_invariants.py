@@ -573,6 +573,15 @@ def test_merge_peft_returns_the_original_structure_with_trained_outputs(name):
     )
 
 
+@pytest.mark.parametrize("inner", ("lora", "ia3", "vera", "scale_shift"))
+@pytest.mark.parametrize("outer", ("dora_dense", "orthogonal", "boft"))
+def test_methods_refuse_layers_whose_wrapper_reads_their_weight(outer, inner):
+    wrapped = _MERGE_CASES[outer](_proj_model())
+
+    with pytest.raises(ValueError, match="reads its base's weight"):
+        _MERGE_CASES[inner](wrapped)
+
+
 @pytest.mark.parametrize(
     "order", (("lora", "ia3"), ("ia3", "lora"), ("scale_shift", "lora", "dora_dense"))
 )

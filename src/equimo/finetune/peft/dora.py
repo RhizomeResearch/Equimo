@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import ClassVar, Literal
 
 import equinox as eqx
 import jax
@@ -45,6 +45,7 @@ class DoRAConfig:
 class DoRALinear(eqx.Module):
     """Weight-decomposed low-rank adaptation for linear modules."""
 
+    _reads_base_weight: ClassVar[bool] = True
     base: eqx.nn.Linear
     lora_A: jax.Array
     lora_B: jax.Array
@@ -184,7 +185,7 @@ def apply_dora(
 
     config = DoRAConfig() if config is None else config
     targets = _common.resolve_module_targets(
-        model, config.target, tagger=tagger, rewrites=("weight",)
+        model, config.target, tagger=tagger, rewrites=("weight",), own=DoRALinear
     )
     keys = jr.split(key, len(targets.paths))
     updated = model
