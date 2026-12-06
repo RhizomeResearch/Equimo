@@ -21,9 +21,12 @@ from ..tags import Tagger, iter_param_infos
 from .base import get_path
 
 
-def dropout(x: jax.Array, rate: float, key: jax.Array | None) -> jax.Array:
+def dropout(
+    x: jax.Array, rate: float, key: jax.Array | None, *, name: str
+) -> jax.Array:
+    """Apply active dropout; *name* says whose dropout lacked a key."""
     if key is None:
-        raise ValueError("A PRNG key is required when dropout is active.")
+        raise ValueError(f"A PRNG key is required when {name} dropout is active.")
     keep_prob = 1.0 - rate
     mask = jr.bernoulli(key, keep_prob, shape=x.shape)
     return jnp.where(mask, x / keep_prob, 0)
@@ -38,7 +41,7 @@ def wrapper_dropout(x: jax.Array, rate: float, key: jax.Array | None) -> jax.Arr
             "key and inference. Pass inference=True to evaluate, or set "
             "dropout=0 for this target."
         )
-    return dropout(x, rate, key)
+    return dropout(x, rate, key, name="PEFT wrapper")
 
 
 def call_with_mode(fn, *args, key, inference, **kwargs):

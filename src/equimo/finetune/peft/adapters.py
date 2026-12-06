@@ -229,11 +229,7 @@ class AdapterFusion(eqx.Module):
             raise ValueError("AdapterFusion requires at least one adapter output.")
         weights = self.attention_weights(x, adapter_outputs)
         if self.dropout > 0.0 and not inference:
-            if key is None:
-                raise ValueError(
-                    "A PRNG key is required when adapter fusion dropout is active."
-                )
-            weights = _common.dropout(weights, self.dropout, key)
+            weights = _common.dropout(weights, self.dropout, key, name="adapter fusion")
         values = jnp.stack(
             tuple(
                 _common.apply_last_axis(self.value, output)
@@ -310,11 +306,7 @@ class BottleneckAdapter(eqx.Module):
         y = _common.apply_last_axis(self.down, y)
         y = _common.activation(self.activation)(y)
         if self.dropout > 0.0 and not inference:
-            if key is None:
-                raise ValueError(
-                    "A PRNG key is required when adapter dropout is active."
-                )
-            y = _common.dropout(y, self.dropout, key)
+            y = _common.dropout(y, self.dropout, key, name="adapter")
         # Adapter parameters stay float32; return in the activation dtype so a
         # low-precision residual stream is not promoted.
         out = _common.apply_last_axis(self.up, y) * self.residual_scale

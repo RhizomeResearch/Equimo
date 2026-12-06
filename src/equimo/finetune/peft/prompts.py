@@ -406,9 +406,9 @@ def _prompt_for_layer(
     prompt = prompts[0 if config.depth == "shallow" else min(index, len(prompts) - 1)]
     prompt = prompt.astype(x.dtype)
     if config.prompt_dropout > 0.0 and not inference:
-        if prompt_key is None:
-            raise ValueError("A PRNG key is required when prompt dropout is active.")
-        prompt = _common.dropout(prompt, config.prompt_dropout, prompt_key)
+        prompt = _common.dropout(
+            prompt, config.prompt_dropout, prompt_key, name="prompt"
+        )
     return prompt
 
 

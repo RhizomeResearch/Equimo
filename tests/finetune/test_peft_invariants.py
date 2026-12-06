@@ -16,6 +16,7 @@ import equimo.finetune as eqft
 from equimo.core.parameters import buffer_mask
 from equimo.finetune.peft.base import get_path
 
+from cases.finetune_cases import build_model_invocation
 from fixtures import FLAT_GRAPH_BUFFERS, flat_graph_tagger
 
 
@@ -845,3 +846,68 @@ def test_module_wrapping_methods_reject_a_target_that_selects_no_module(
 
     allowed = apply(tiny_vision_transformer, replace(target, allow_empty=True))
     assert eqx.tree_equal(allowed, tiny_vision_transformer)
+
+
+def _prefixed_vit_attention():
+    vit = build_model_invocation("vit", jr.PRNGKey(0))
+    config = eqft.PrefixConfig(
+        num_prefix_tokens=2, prefix_projection=False, prefix_dropout=0.3
+    )
+    model = eqft.apply_prefixes(vit.model, config, key=jr.PRNGKey(1))
+    attention = next(
+        node
+        for node in jtu.tree_leaves(
+            model, is_leaf=lambda node: isinstance(node, eqft.PrefixAttention)
+        )
+        if isinstance(node, eqft.PrefixAttention)
+    )
+    return partial(attention, jnp.ones((3, attention.base.qkv.in_features)))
+
+
+def _prompted_vit():
+    vit = build_model_invocation("vit", jr.PRNGKey(0))
+    config = eqft.PromptConfig(num_tokens=2, prompt_dropout=0.3)
+    model = eqft.apply_prompts(vit.model, config, key=jr.PRNGKey(1))
+    return partial(model, *vit.args, **vit.kwargs)
+
+
+def _fused_adapters():
+    fusion = eqft.AdapterFusion(4, 2, key=jr.PRNGKey(0), dropout=0.3)
+    return partial(fusion, jnp.ones((3, 4)), (jnp.ones((3, 4)), jnp.ones((3, 4))))
+
+
+_DROPOUT_LAYERS = {
+    "MLPHead": lambda: partial(
+        eqft.MLPHead(4, 2, key=jr.PRNGKey(0), num_layers=2, dropout=0.3),
+        jnp.ones(4),
+    ),
+    "AttentionPoolingClassifierHead": lambda: partial(
+        eqft.AttentionPoolingClassifierHead(
+            4, 2, key=jr.PRNGKey(0), embed_dim=4, num_heads=2, dropout=0.3
+        ),
+        jnp.ones((3, 4)),
+    ),
+    "DenseFeatureAdapter": lambda: partial(
+        eqft.DenseFeatureAdapter(4, 2, key=jr.PRNGKey(0), dropout=0.3), jnp.ones(4)
+    ),
+    "adapter fusion": _fused_adapters,
+    "adapter": lambda: partial(
+        eqft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0), dropout=0.3), jnp.ones(4)
+    ),
+    "prompt": _prompted_vit,
+    "prefix": _prefixed_vit_attention,
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "make_call"), _DROPOUT_LAYERS.items(), ids=_DROPOUT_LAYERS.keys()
+)
+def test_layers_with_active_dropout_name_themselves_when_called_without_a_key(
+    name, make_call
+):
+    call = make_call()
+
+    with pytest.raises(
+        ValueError, match=f"^A PRNG key is required when {name} dropout is active.$"
+    ):
+        call(inference=False)

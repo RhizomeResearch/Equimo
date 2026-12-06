@@ -183,9 +183,10 @@ VPT, P-Tuning v2), and BitFit.
   those without dropout ignore both. Each returns `x.dtype` for a floating `x`, merged or not, so float32 parameters run
   under float16 activations [\_common.py:as_activation]. `ScaleShiftWrapper` returns its base's output dtype
   [scale_shift.py:ScaleShiftWrapper]
-- Dropout runs only when `dropout > 0` and `not inference`, and then requires a PRNG key (`ValueError` otherwise). The
-  linear wrappers, adapter block wrappers and `PrefixAttention` default to `inference=None`, which counts as training;
-  the other adapter modules default to `inference=True`.
+- Dropout runs only when `dropout > 0` and `not inference`, and then requires a PRNG key (otherwise a `ValueError`
+  naming the layer whose dropout lacked one, raised by `_common.dropout` for every adapter, prompt, prefix and head
+  layer). The linear wrappers, adapter block wrappers and `PrefixAttention` default to `inference=None`, which counts as
+  training; the other adapter modules default to `inference=True`.
 - `LoRALinear` (unmerged) and `DoRALinear` with `dropout > 0` set `_needs_key`, so the model layers calling them through
   `equimo.core.layers._apply` hand them one key per input vector and their `inference` flag. Called outside
   `inference=True` without a key, as by a host that does not forward them (`eqx.nn.Sequential`, SAM 3, an outer PEFT

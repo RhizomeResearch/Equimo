@@ -151,13 +151,13 @@ class PrefixAttention(eqx.Module):
 
         prefix_k, prefix_v = self.state.astype(x.dtype)
         if self.prefix_dropout > 0.0 and not inference:
-            if key_prefix is None:
-                raise ValueError(
-                    "A PRNG key is required when prefix dropout is active."
-                )
-            key_k, key_v = jr.split(key_prefix, 2)
-            prefix_k = _common.dropout(prefix_k, self.prefix_dropout, key_k)
-            prefix_v = _common.dropout(prefix_v, self.prefix_dropout, key_v)
+            key_k, key_v = split_optional_key(key_prefix, 2, inference=inference)
+            prefix_k = _common.dropout(
+                prefix_k, self.prefix_dropout, key_k, name="prefix"
+            )
+            prefix_v = _common.dropout(
+                prefix_v, self.prefix_dropout, key_v, name="prefix"
+            )
         leading_shape = k.shape[:-3]
         prefix_k = jnp.broadcast_to(prefix_k, (*leading_shape, *prefix_k.shape))
         prefix_v = jnp.broadcast_to(prefix_v, (*leading_shape, *prefix_v.shape))

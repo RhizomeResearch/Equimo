@@ -162,11 +162,9 @@ class MLPHead(eqx.Module):
                 continue
             x = _common.activation(self.activation)(x)
             if self.dropout > 0.0 and not inference:
-                if key is None:
-                    raise ValueError(
-                        "A PRNG key is required when MLPHead dropout is active."
-                    )
-                x = _common.dropout(x, self.dropout, dropout_keys[index])
+                x = _common.dropout(
+                    x, self.dropout, dropout_keys[index], name="MLPHead"
+                )
         return x
 
 
@@ -286,12 +284,9 @@ class AttentionPoolingClassifierHead(eqx.Module):
         pooled = jnp.einsum("hn,hnd->hd", attn, v).reshape(self.embed_dim)
 
         if self.dropout > 0.0 and not inference:
-            if key is None:
-                raise ValueError(
-                    "A PRNG key is required when AttentionPoolingClassifierHead "
-                    "dropout is active."
-                )
-            pooled = _common.dropout(pooled, self.dropout, key)
+            pooled = _common.dropout(
+                pooled, self.dropout, key, name="AttentionPoolingClassifierHead"
+            )
 
         return self.classifier(pooled)
 
@@ -443,11 +438,7 @@ class DenseFeatureAdapter(eqx.Module):
         y = _common.apply_last_axis(self.projection, x)
         y = _common.activation(self.activation)(y)
         if self.dropout > 0.0 and not inference:
-            if key is None:
-                raise ValueError(
-                    "A PRNG key is required when DenseFeatureAdapter dropout is active."
-                )
-            y = _common.dropout(y, self.dropout, key)
+            y = _common.dropout(y, self.dropout, key, name="DenseFeatureAdapter")
         return y
 
 
