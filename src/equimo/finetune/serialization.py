@@ -65,6 +65,7 @@ from .peft.adapters import (
 from .peft._compat import (
     bundle_get_path as _bundle_get_path,
     hash_inexact_pytree,
+    hash_json,
     linear_from_state as _linear_from_state,
     linear_state as _linear_state,
 )
@@ -1317,7 +1318,7 @@ def _logical_id_table_hash(bundle: FineTuneBundle) -> str:
     )
     if not entries:
         entries = tuple({"path": path} for path in _target_paths(bundle))
-    return _hash_json(entries)
+    return hash_json(entries)
 
 
 def _bundle_quantization_fingerprint(bundle: FineTuneBundle) -> str | None:
@@ -1334,7 +1335,7 @@ def _bundle_quantization_fingerprint(bundle: FineTuneBundle) -> str | None:
             )
     if not records:
         return None
-    return _hash_json(records)
+    return hash_json(records)
 
 
 def _bundle_calibration_references(
@@ -1408,11 +1409,6 @@ def _model_state_hash(model_state: Any | None) -> str | None:
 
     update(model_state)
     return f"sha256:{digest.hexdigest()}"
-
-
-def _hash_json(payload: Any) -> str:
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
 def _param_count(tree: PyTree) -> int:

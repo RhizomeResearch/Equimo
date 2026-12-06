@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -140,6 +141,15 @@ def hash_inexact_pytree(
             if include_head or not is_head_path(path):
                 digest.update(f"{path_to_str(path)}.{name}={setting}".encode())
     return f"{prefix}{digest.hexdigest()}"
+
+
+def hash_json(payload: Any) -> str:
+    """Hash a JSON-serializable *payload*, for fingerprints that plans and bundles store.
+
+    Changing the encoding changes every stored fingerprint.
+    """
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
 def is_head_path(path: Path) -> bool:

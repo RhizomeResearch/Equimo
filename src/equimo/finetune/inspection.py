@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections import defaultdict
 from dataclasses import asdict
 from typing import Any
@@ -19,6 +17,7 @@ from .config import (
     TrainableSpec,
 )
 from .paths import iter_param_leaves, key_path_to_path, path_to_str
+from .peft._compat import hash_json
 from .peft.merge import _MERGEABLE_PEFT_TAGS, _UNMERGEABLE_PEFT_TAGS
 from .tags import Tagger
 
@@ -103,13 +102,13 @@ def make_trainable_report(model: PyTree, param_info: PyTree) -> TrainableReport:
             frozen_by_label[_frozen_label(info)] += count
 
     trainable_fraction = trainable_params / total_params if total_params else 0.0
-    signature = _hash_json(
+    signature = hash_json(
         [
             (row.logical_id, row.shape, row.dtype)
             for row in sorted(parameters, key=lambda row: row.logical_id)
         ]
     )
-    fingerprint = _hash_json(
+    fingerprint = hash_json(
         {
             "schema_version": 1,
             "model_signature": signature,
@@ -211,11 +210,6 @@ def validate_plan(
             or group.weight_decay != row.weight_decay
         ):
             raise ValueError(f"Optimizer group disagrees for {row.logical_id!r}.")
-
-
-def _hash_json(payload: Any) -> str:
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
 def _frozen_label(info: ParamInfo) -> str:

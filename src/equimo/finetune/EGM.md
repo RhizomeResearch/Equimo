@@ -192,7 +192,7 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   role and `roles` every leaf's role [labels.py:\_merge_group_spec]
 - `validate_plan` recomputes the report from `plan.combine()` and raises `ValueError` on any mismatch in fingerprint,
   partitions, labels, identities, mask, or group specs. Fingerprints are `sha256:` hashes of sorted compact JSON
-  [inspection.py:validate_plan] [inspection.py:\_hash_json]
+  [inspection.py:validate_plan] [peft/\_compat.py:hash_json]
 - `TrainableReport.adapter_params` counts trainable leaves tagged with a PEFT method: `lora`, `lora_fa`, `randlora`,
   `fourierft`, `adalora`, `orthogonal`, `dora`, `ia3`, `vera`, `scale_shift` (methods whose wrappers `merge_peft`
   folds), or `adapter`, `prompt`, `prefix`. `TrainableReport.mergeable` is true when a trainable leaf carries one of the
