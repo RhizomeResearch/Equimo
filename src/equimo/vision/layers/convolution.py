@@ -188,6 +188,7 @@ class DoubleConvBlock(eqx.Module):
         padding: str | int = "SAME",
         use_bias: bool = False,
         act_layer: str | Callable | None = "gelu",
+        norm_max_group: int = 32,
         dropout: float = 0.0,
         drop_path: float = 0.0,
         init_values: float | None = None,
@@ -203,6 +204,7 @@ class DoubleConvBlock(eqx.Module):
             stride: Stride of the convolution (default: 1)
             padding: Padding size for convolution (default: SAME)
             act_layer: Activation function or registry name (default: "gelu")
+            norm_max_group: Maximum group count for both GroupNorms (default: 32)
             drop_path: Drop path rate (default: 0.0)
             init_values: Initial value for layer scaling (default: None)
         """
@@ -223,6 +225,7 @@ class DoubleConvBlock(eqx.Module):
             padding=padding,
             use_bias=use_bias,
             norm_layer="groupnorm",
+            norm_max_group=norm_max_group,
             act_layer=act_layer,
             dropout=dropout,
             key=key_conv1,
@@ -235,6 +238,7 @@ class DoubleConvBlock(eqx.Module):
             padding=padding,
             use_bias=use_bias,
             norm_layer="groupnorm",
+            norm_max_group=norm_max_group,
             act_layer=None,
             dropout=dropout,
             key=key_conv2,
@@ -788,6 +792,7 @@ class MBConv(eqx.Module):
         | str
         | type[eqx.Module]
         | None = "groupnorm",
+        norm_max_group: int = 32,
         act_layer: tuple[str | Callable | None, ...] | str | Callable | None = "relu6",
         se: bool = False,
         fuse: bool = False,
@@ -842,6 +847,7 @@ class MBConv(eqx.Module):
                 kernel_size=1,
                 stride=1,
                 norm_layer=norm_layer[0],
+                norm_max_group=norm_max_group,
                 act_layer=act_layer[0],
                 use_bias=use_bias[0],
                 padding="SAME",
@@ -858,6 +864,7 @@ class MBConv(eqx.Module):
                 stride=stride,
                 groups=mid_channels,
                 norm_layer=norm_layer[1],
+                norm_max_group=norm_max_group,
                 act_layer=None,
                 use_bias=use_bias[1],
                 padding="SAME",
@@ -876,6 +883,7 @@ class MBConv(eqx.Module):
                 if fuse_group and fused_conv_groups == 1
                 else fused_conv_groups,
                 norm_layer=norm_layer[0],
+                norm_max_group=norm_max_group,
                 act_layer=None,
                 use_bias=use_bias[0],
                 padding="SAME",
@@ -896,6 +904,7 @@ class MBConv(eqx.Module):
             kernel_size=1,
             stride=1,
             norm_layer=norm_layer[2],
+            norm_max_group=norm_max_group,
             act_layer=act_layer[2],
             use_bias=use_bias[2],
             padding="SAME",

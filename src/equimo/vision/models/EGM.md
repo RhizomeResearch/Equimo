@@ -39,6 +39,14 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
   `[vit.py:VisionTransformer.prepare_tokens]`, `[vit.py:VisionTransformer.block_at]`
 - `_feature_position_configuration()` describes the position-embedding setup; PMT checkpoints and features record it as
   identity metadata. `[vit.py:VisionTransformer._feature_position_configuration]`
+- `features` is built on two private hooks. `_prepare_tokens(x, *, key, mask, inference) -> (tokens, H, W, rotary)`
+  embeds patches, applies the mask token and prepends prefix tokens; it returns `rotary` only at inference, and `None`
+  otherwise. `_run_blocks(prepared, *, key, inference, token_transform=None, token_transform_key=None)` runs the blocks
+  and, when given, calls `token_transform(tokens, rotary, layer_index, H, W, key, inference) -> (tokens, rotary)` before
+  every logical block layer, with one key per layer split from `token_transform_key`. `equimo.finetune.peft.prompts`
+  calls both to insert prompt tokens and treats a model as ViT-like when it has both attributes.
+  `[vit.py:VisionTransformer._prepare_tokens]`, `[vit.py:VisionTransformer._run_blocks]`,
+  `[../../finetune/peft/prompts.py:_equimo_vit_features]`, `[../../finetune/peft/prompts.py:_is_equimo_vit_like]`
 - Factories over `_VIT_REGISTRY` via
   `_build_vit(variant, pretrained=False, inference_mode=True, key=None, **overrides)`: `vit_*` (take `**kwargs`), and
   `dinov2_*`, `dinov3_*`, `lingbot_*`, `eupe_*`, `siglip2_*`, `tips_*`, `vit5_*` (take
@@ -49,13 +57,17 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
 ### Recurrent-depth ViT (`parcae.py`)
 
 - `VisionParcae(img_size, in_channels, dim, patch_size, num_heads, *, key, ...)`: prelude blocks, a weight-shared core
-  looped `h[t+1] = R(adapter(h[t], e))` inside a statically bounded `lax.scan`, then readout `C` and coda. `__call__`,
-  `features`, `forward_features`, `intermediate_features` accept `num_steps` / `num_steps_pair`; `sample_num_steps`,
-  `readout`, `weight_decay_mask`, and spectral diagnostics are public. `weight_decay_mask()` is
-  `equimo.core.parameters.weight_decay_mask(self)`: the injection `A_log`, `dt_bias`, `B` and the readout `C` (weight
-  and bias) carry the `ssm` tag, so they are not decayed, nor are other leaves with a `DEFAULT_NO_DECAY_TAGS` tag
-  (biases, norms, layer scales, vectors, position embeddings, and class, register, and mask tokens). The patch embedding
-  still decays. `[parcae.py:VisionParcae]`
+  looped `h[t+1] = R(adapter(h[t], e))`, then readout `C` and coda. The loop runs two `lax.scan`s with static bounds
+  chosen per mode: a detached prefix of no-grad steps under `stop_gradient`, then the gradient steps, which keeps the
+  prefix out of the reverse-mode scan. `__call__`, `features`, `forward_features`, `intermediate_features` accept
+  `num_steps` / `num_steps_pair`. Besides the ViT keys, `forward_features` returns `num_steps`, `num_steps_no_grad`,
+  `num_steps_with_grad` and the diagnostics `recurrent_residual`, `x_recurrent_state`, `x_recurrent_state_prev` and
+  `x_projected_recurrent`, which are `stop_gradient`. `sample_num_steps`, `readout`, `weight_decay_mask`, and spectral
+  diagnostics are public. `weight_decay_mask()` is `equimo.core.parameters.weight_decay_mask(self)`: the injection
+  `A_log`, `dt_bias`, `B` and the readout `C` (weight and bias) carry the `ssm` tag, so they are not decayed, nor are
+  other leaves with a `DEFAULT_NO_DECAY_TAGS` tag (biases, norms, layer scales, vectors, position embeddings, and class,
+  register, and mask tokens). The patch embedding still decays. `[parcae.py:VisionParcae]`,
+  `[parcae.py:VisionParcae._iterate_recurrent]`, `[parcae.py:VisionParcae.forward_features]`
 - `VisionParcae.intermediate_features` indexes the fixed triple (recurrent state, `C` projection, coda output), not
   blocks; the recurrent state and `C` projection are `stop_gradient`. `[parcae.py:VisionParcae.intermediate_features]`,
   `[parcae.py:VisionParcae._features_with_aux]`
@@ -155,9 +167,9 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
   checkpoint paths. `[_embedding.py:build_token_embeddings]`
 - `DenseStageFeatures` and `TokenStemFeatures` mixins must declare no fields and no `__init__`; required attributes are
   declared only under `TYPE_CHECKING`. `[_features.py:DenseStageFeatures]`
-- `EoMT` requires a `VisionTransformer` backbone with `dynamic_img_size`, an identity head, plain `AttentionBlock`
-  chunks without downsampling, square power-of-two patches of at least 8, and `1 <= num_blocks <= backbone.num_blocks`.
-  `[eomt.py:EoMT]`
+- `EoMT` requires positive `num_classes` and `num_queries`, and a `VisionTransformer` backbone with `dynamic_img_size`,
+  an identity head, plain `AttentionBlock` chunks with an identity `posemb` and no downsampling, square power-of-two
+  patches of at least 8, and `1 <= num_blocks <= backbone.num_blocks`. `[eomt.py:EoMT]`
 - `PMT` requires `num_classes > 0`, `config.dim == backbone.dim`, `taps[-1] == backbone.num_blocks - 1`, matching heads,
   local RoPE, `dynamic_img_size`, an identity head, chunks without downsampling, a square power-of-two patch of at least
   8, a nonempty `backbone_id` and `input_view`, and a unique `class_ontology` of length `num_classes`. `encode` runs the
@@ -168,9 +180,11 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
   taps, `norm_layer` in `{groupnorm, batchnorm, layernorm, rmsnorm, none}`, and a per-norm `norm_kwargs` allowlist.
   `[pmd.py:PMTConfig]`
 - `ReferenceBatchNorm` computes in float32, casts back to the input dtype, zeroes invalid examples, stores unbiased
-  running variance, and raises when a training batch has fewer than two tokens across `axis_name`. With
-  `norm_layer="batchnorm"`, `PlainMaskDecoder` requires an `eqx.nn.State` and returns `(output, state)` whenever a state
-  is passed. `[pmd.py:ReferenceBatchNorm]`, `[pmd.py:PlainMaskDecoder]`
+  running variance. In training it raises when exactly one valid observation remains across `axis_name` (`error_if` at
+  run time), or, with a literal `example_valid=True`, when the batch statically has fewer than two tokens; a batch with
+  no valid observation returns zeros and leaves the state unchanged. With `norm_layer="batchnorm"`, `PlainMaskDecoder`
+  requires an `eqx.nn.State` and returns `(output, state)` whenever a state is passed. `[pmd.py:ReferenceBatchNorm]`,
+  `[pmd.py:PlainMaskDecoder]`
 - Mask states hold float32 per-block probabilities whose length must equal the decoder or query-block count. EoMT and
   PMT treat `mask_state=None` as all-ones probabilities, which keeps every mask while masked attention is on.
   `[eomt.py:EoMTMaskState]`, `[pmd.py:PMTMaskState]`, `[eomt.py:EoMT]`, `[pmd.py:PlainMaskDecoder]`
@@ -187,9 +201,12 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
 - Every window of a `FasterViT` HAT stage shares the block's key, because the carrier tokens leave the block once per
   image. `[fastervit.py:BlockChunk.__call__]`
 - Only ConvNeXt variants listed in `PRETRAINED_ARCHIVE_SHA256` accept `pretrained=True`; `_build_convnext` passes them
-  as `pretrained_variants`. With `pretrained=True`, `convnext_*` and `convnextv2_*` variants default
-  `act_layer="exactgelu"` (a caller override wins), and `convnext_zepto_rms_ols` also gets `exactgelu` in its default
-  `stem_kwargs`. `[convnext.py:_CONVNEXT_PRETRAINED_VARIANTS]`, `[convnext.py:_build_convnext]`
+  as `pretrained_variants`. The tagged in12k, in22k and fcmae variants and `eupe_convnext_*` store
+  `act_layer="exactgelu"` in their registry entries, so they use it with or without `pretrained`. With
+  `pretrained=True`, the other `convnext_*` and `convnextv2_*` variants default `act_layer="exactgelu"`, and
+  `convnext_zepto_rms_ols` also gets `exactgelu` in its default `stem_kwargs`. A caller override wins in every case.
+  `[convnext.py:_CONVNEXT_TAGGED_VARIANTS]`, `[convnext.py:_CONVNEXT_REGISTRY]`,
+  `[convnext.py:_CONVNEXT_PRETRAINED_VARIANTS]`, `[convnext.py:_build_convnext]`
 
 ## Side Effects
 
@@ -213,4 +230,8 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/test_models.py tests/test_model_factory.py tests/test_model_catalog.py tests/test_parcae.py tests/test_eomt.py tests/test_pmt.py tests/test_pmt_compositions.py tests/test_prng_free_inference.py -q`
+  `devenv shell -- uv run pytest tests/test_models.py tests/test_model_factory.py tests/test_model_catalog.py tests/test_parcae.py tests/test_eomt.py tests/test_pmt.py tests/test_pmt_compositions.py tests/test_pmt_reference.py tests/test_prng_free_inference.py tests/test_checkpoint_signature_stability.py -q`
+- `tests/test_pmt_reference.py` compares `ReferenceBatchNorm` and the decoder with the author's implementation through
+  the checked-in `tests/data/pmt_tiny_reference.npz` and `.json`, and needs no marker.
+  `tests/test_checkpoint_signature_stability.py` checks the structure signatures of tiny ViT, EoMT, `VisionParcae`,
+  ConvNeXt, DEQ, hybrid-backbone and `Sam3` builds, which guard the checkpoint-path invariants above.

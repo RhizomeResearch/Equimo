@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from contextlib import contextmanager, suppress
 import hashlib
 import os
@@ -59,6 +60,38 @@ def validate_sha256(value: str, *, label: str) -> str:
     ):
         raise ValueError(f"{label} must be a 64-character hexadecimal SHA-256 digest.")
     return value
+
+
+class _HttpResponse(Protocol):
+    @property
+    def headers(self) -> Mapping[str, str]: ...
+
+    @property
+    def history(self) -> Sequence[_HttpResponse]: ...
+
+
+def response_sha256(response: _HttpResponse) -> str | None:
+    """Return the SHA-256 a server states for a response body, if any.
+
+    Hugging Face sends a file's SHA-256 as ``X-Linked-Etag`` on the redirect to
+    its CDN, whose own ``ETag`` is a different 64-digit hash, so that header is
+    looked for on every redirect before the final response's ``ETag``.
+    """
+
+    for name, responses in (
+        ("X-Linked-Etag", (*response.history, response)),
+        ("ETag", (response,)),
+    ):
+        for candidate in responses:
+            value = candidate.headers.get(name)
+            if not isinstance(value, str):
+                continue
+            value = value.strip().strip('"').removeprefix("sha256:")
+            try:
+                return validate_sha256(value, label=name)
+            except ValueError:
+                continue
+    return None
 
 
 @contextmanager

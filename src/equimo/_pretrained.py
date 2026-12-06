@@ -1,4 +1,4 @@
-"""Trusted digests for archives at the pinned pretrained repository revision."""
+"""Trusted digests for archives and tokenizer files at the pinned pretrained repository revision."""
 
 DEFAULT_REPOSITORY_REVISION = "7a35573518c22d2e16a3ca38cd90a74d5a788d73"
 
@@ -135,4 +135,8 @@ PRETRAINED_ARCHIVE_SHA256 = {
     "tips_vits14_hr_text": "ce268cf31f813d0c97a32b42fce06caa1af4fe9bdef80303df27b1c1e2b46c20",
     "tips_vitso400m14_hr": "923df14b7c1fd4e2f8a1fd35e99a67ed948e681c919d4758a73d959321bb18e1",
     "tips_vitso400m14_hr_text": "37c2ffb1f68849f426d8827ae31abbf55cbb7e891c1ffa697f887abae174cb44",
+}
+
+PRETRAINED_TOKENIZER_SHA256 = {
+    "sentencepiece_tips": "4c40e7723348d5d9a3d3c2bdcec5120d97fb29edfe1bf118b4494bce02fc7624",
 }

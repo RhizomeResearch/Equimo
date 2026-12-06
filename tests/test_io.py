@@ -1032,7 +1032,11 @@ class TestDownload:
         cache_path.touch()
 
         with patch("equimo.serialization.requests.get") as mock_get:
-            result = download(identifier, repository="http://example.com")
+            result = download(
+                identifier,
+                repository="http://example.com",
+                expected_sha256=hashlib.sha256(b"").hexdigest(),
+            )
             mock_get.assert_not_called()
         assert result == cache_path
 
@@ -1044,6 +1048,9 @@ class TestDownload:
 
         mock_response = MagicMock()
         mock_response.iter_content.return_value = [b"fake data"]
+        mock_response.headers = {
+            "X-Linked-Etag": f'"{hashlib.sha256(b"fake data").hexdigest()}"'
+        }
         mock_response.__enter__ = lambda s: s
         mock_response.__exit__ = MagicMock(return_value=False)
         mock_response.raise_for_status = MagicMock()
@@ -1088,7 +1095,9 @@ class TestDownload:
         with patch("equimo.serialization.requests.get") as mock_get:
             with pytest.warns(RuntimeWarning, match="read-only cache"):
                 result = serialization.download(
-                    identifier, repository="http://example.com"
+                    identifier,
+                    repository="http://example.com",
+                    expected_sha256=hashlib.sha256(b"existing").hexdigest(),
                 )
             mock_get.assert_not_called()
         assert result == cache_path
@@ -1135,6 +1144,61 @@ class TestDownload:
                 )
         assert not cache_path.exists()
 
+    def test_download_without_a_trusted_digest_is_rejected(self):
+        from equimo.serialization import download
+
+        identifier = "vit_test_untrusted"
+        cache_path = Path(f"~/.cache/equimo/vit/{identifier}.tar.lz4").expanduser()
+        mock_response = MagicMock()
+        mock_response.iter_content.return_value = [b"downloaded"]
+        mock_response.headers = {"ETag": '"not-a-sha256"'}
+        mock_response.__enter__ = lambda response: response
+        mock_response.__exit__ = MagicMock(return_value=False)
+        mock_response.raise_for_status = MagicMock()
+
+        with patch("equimo.serialization.requests.get", return_value=mock_response):
+            with pytest.raises(ValueError, match="expected_sha256"):
+                download(identifier, repository="http://example.com")
+        mock_response.iter_content.assert_not_called()
+        assert not cache_path.exists()
+
+    def test_download_reads_the_digest_from_the_redirect(self):
+        from equimo.serialization import download
+
+        identifier = "vit_test_redirect_digest"
+        cache_path = Path(f"~/.cache/equimo/vit/{identifier}.tar.lz4").expanduser()
+        redirect = MagicMock()
+        redirect.headers = {
+            "X-Linked-Etag": f'"{hashlib.sha256(b"archive").hexdigest()}"'
+        }
+        mock_response = MagicMock()
+        mock_response.iter_content.return_value = [b"archive"]
+        # A CDN's own ETag can be another 64-digit hash, not the file's SHA-256.
+        mock_response.headers = {"ETag": f'"{"b" * 64}"'}
+        mock_response.history = [redirect]
+        mock_response.__enter__ = lambda response: response
+        mock_response.__exit__ = MagicMock(return_value=False)
+        mock_response.raise_for_status = MagicMock()
+
+        with patch("equimo.serialization.requests.get", return_value=mock_response):
+            assert download(identifier, repository="http://example.com") == cache_path
+        assert cache_path.read_bytes() == b"archive"
+
+    def test_cached_archive_without_a_trusted_digest_is_rejected(self):
+        from equimo.serialization import download
+
+        identifier = "vit_test_untrusted_cache"
+        cache_path = Path(f"~/.cache/equimo/vit/{identifier}.tar.lz4").expanduser()
+        checksum_path = cache_path.with_name(f"{cache_path.name}.sha256")
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_bytes(b"unknown origin")
+
+        with patch("equimo.serialization.requests.get") as mock_get:
+            with pytest.raises(ValueError, match="expected_sha256"):
+                download(identifier, repository="http://example.com")
+            mock_get.assert_not_called()
+        assert not checksum_path.exists()
+
     def test_download_enforces_size_limit(self, monkeypatch):
         from equimo import serialization
 
@@ -1142,7 +1206,7 @@ class TestDownload:
         cache_path = Path(f"~/.cache/equimo/vit/{identifier}.tar.lz4").expanduser()
         mock_response = MagicMock()
         mock_response.iter_content.return_value = [b"too", b"large"]
-        mock_response.headers = {}
+        mock_response.headers = {"X-Linked-Etag": f"sha256:{'0' * 64}"}
         mock_response.__enter__ = lambda response: response
         mock_response.__exit__ = MagicMock(return_value=False)
         mock_response.raise_for_status = MagicMock()

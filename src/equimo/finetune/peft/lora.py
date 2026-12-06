@@ -743,8 +743,9 @@ class FourierFTLinear(eqx.Module):
             raise ValueError(
                 f"Unsupported FourierFT reconstruction {self.reconstruction!r}."
             )
+        # The transform runs in complex64 even for bfloat16 coefficients.
         delta = jnp.fft.ifft(spectrum, n=size).real.reshape(self.weight_shape)
-        return delta * self.scale
+        return (delta * self.scale).astype(self.coefficients_real.dtype)
 
     def merge(self):
         """Return a module with the FourierFT delta folded into ``base.weight``."""

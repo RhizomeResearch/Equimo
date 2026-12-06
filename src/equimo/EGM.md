@@ -65,10 +65,12 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
     imports only `CheckpointLimits` and `[_checkpoint_limits.py:resolve_limits]`.
   - `[_io.py:atomic_file]`, `sha256_file`, `sha256_stream`, `validate_sha256`, `read_limited` and `copy_limited` are
     used by `serialization.py` and `finetune/serialization.py`. `serialization.py` also uses `[_io.py:atomic_directory]`
-    and `[_io.py:file_lock]`, and `language/tokenizers.py` uses `atomic_file`.
+    and `[_io.py:file_lock]`. `[_io.py:response_sha256]` is used by `serialization.download` and
+    `language/tokenizers.py`, which also uses `atomic_file` and `validate_sha256`.
   - `[_pretrained.py:PRETRAINED_ARCHIVE_SHA256]` maps about 130 pretrained identifiers to archive digests. It is used by
-    `serialization.download` and `vision/models/convnext.py`. `[_pretrained.py:DEFAULT_REPOSITORY_REVISION]` is used by
-    `serialization.py` and `language/tokenizers.py`.
+    `serialization.download` and `vision/models/convnext.py`. `[_pretrained.py:PRETRAINED_TOKENIZER_SHA256]` maps
+    tokenizer identifiers to file digests for `language/tokenizers.py`. `[_pretrained.py:DEFAULT_REPOSITORY_REVISION]`
+    is used by `serialization.py` and `language/tokenizers.py`.
   - `[_legacy_layouts.py:legacy_leaves_with_path]`, `legacy_layout` and `restore_layout` describe pre-2.8 layouts.
     `serialization.py` imports all three. `finetune/peft/_compat.py` (bundle hashes) and `vision/_encoder_identity.py`
     (PMT encoder digests) import `legacy_leaves_with_path` and `[_legacy_layouts.py:computed_value_settings]`, and
@@ -110,15 +112,22 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
     instead (`[_legacy_layouts.py:computed_value_settings]`).
 - Download trust (`[serialization.py:download]`):
   - the expected archive digest is `expected_sha256` if given, otherwise the pinned `PRETRAINED_ARCHIVE_SHA256` entry
-    for the default repository, otherwise the server's `X-Linked-Etag`/`ETag` SHA-256;
+    for the default repository, otherwise the SHA-256 the server sends, read by `[_io.py:response_sha256]` from an
+    `X-Linked-Etag` on any redirect or the final response (Hugging Face sends it on the redirect to its CDN, whose own
+    `ETag` is another 64-digit hash), then from the final response's `ETag`;
   - a mismatch raises `ValueError`;
+  - when none of the three yields a digest (another `repository` or an unpinned identifier, and no SHA-256 ETag), it
+    raises `ValueError` before reading the body; a cached archive is trusted through `expected_sha256`, the pinned
+    digest or its `.sha256` sidecar, and raises `ValueError` with none of them
+    (`[serialization.py:_verify_cached_download]`);
   - size is capped at `min(64 GiB, limits.max_archive_bytes)`, checked against both `Content-Length` and the streamed
     byte count;
   - TLS verification is always on.
 - `[_checkpoint_limits.py:CheckpointLimits]` fields must be positive `int`s. `[_checkpoint_limits.py:scan_array_stream]`
-  accepts only NPY header versions 1-3 and rejects Fortran order, object, structured and subarray dtypes. It enforces
-  rank, dimension, per-tensor and total byte limits, and requires every stored array to match the template's shape and
-  dtype with no trailing data.
+  accepts only NPY header versions 1-3 and rejects Fortran order, object, structured and subarray dtypes, dtype kinds
+  outside `biufcV` (such as datetime and string), and void dtypes other than 1 or 2 bytes wide. It enforces tensor
+  count, header byte, rank, dimension, per-tensor and total byte limits, and requires every stored array to match the
+  template's shape and dtype with no trailing data.
 - `[_io.py:validate_sha256]` requires exactly 64 hex characters. `[_io.py:read_limited]` and `[_io.py:copy_limited]`
   raise `ValueError` past `max_bytes`.
 - `[serialization.py:load_weights]` stages the weights in a spooled temporary file and re-hashes them, raising
@@ -132,8 +141,10 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
 
 - `[serialization.py:download]` makes a GET request to `repository` (HTTPS by default) and writes
   `~/.cache/equimo/{model}/{identifier}.tar.lz4` plus a JSON `.sha256` sidecar.
-  `[serialization.py:_verify_cached_download]` rewrites the sidecar only when it is missing or its recorded size and
-  modification time no longer match the archive, and warns if the cache is read-only.
+  `[serialization.py:_verify_cached_download]` rewrites the sidecar only when it is missing, its recorded size and
+  modification time no longer match the archive, or it is in the older plain-hex format, which records neither and is
+  rewritten as JSON after the archive is re-hashed (`[serialization.py:_read_checksum]`). It warns if the cache is
+  read-only.
 - `[serialization.py:_decompress_archive]` extracts to a sibling `<archive>.extracted/` directory with a `.complete`
   sentinel, under a file lock on `<archive>.extracted.lock`. `[serialization.py:_inspect_checkpoint]` calls it too, so
   `inspect_checkpoint` on an archive writes those files beside it.

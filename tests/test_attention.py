@@ -245,6 +245,28 @@ class TestAttentionLayers:
         assert get_attn("attention") is Attention
         assert get_attn_block("attentionblock") is AttentionBlock
 
+    @pytest.mark.parametrize(
+        "cls,expected_norms",
+        [
+            # prenorm, norm, the attention's depthwise conv, the MLP's two convs.
+            (ConvAttentionBlock, 5),
+            # The same five, plus the MBConv's pointwise conv.
+            (LowFormerBlock, 6),
+        ],
+    )
+    def test_conv_attention_blocks_cap_every_group_norm(self, cls, expected_norms):
+        block = cls(dim=64, norm_max_group=4, key=KEY)
+        norms = [
+            leaf
+            for leaf in jax.tree_util.tree_leaves(
+                block, is_leaf=lambda node: isinstance(node, eqx.nn.GroupNorm)
+            )
+            if isinstance(leaf, eqx.nn.GroupNorm)
+        ]
+
+        assert len(norms) == expected_norms
+        assert all(norm.groups == 4 for norm in norms)
+
     def test_standard_attention_reuses_core_implementation(self):
         assert Attention is CoreAttention
         assert AttentionBlock is CoreAttentionBlock

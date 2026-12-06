@@ -20,6 +20,10 @@ Query-segmentation training uses this operation internally.
 
 The function returns one loss per label; reductions and weighting belong to the caller. Labels outside `[0, classes)`
 give NaN instead of wrapping like indices. To ignore such entries, mask their losses, which leaves them zero gradients.
+A label on a `-inf` logit, such as a class masked out of the logits, gives an infinite loss with the finite gradient
+`softmax(logits) - one_hot(labels)`; a slice whose logits are all `-inf` gives NaN, which masking handles the same way.
+`+inf` logits, such as an overflow, share the probability evenly: a label on one of them gives `log(count)`, any other
+label an infinite loss, both with the gradient of that limiting softmax.
 
 ## Teacher-logit distillation
 

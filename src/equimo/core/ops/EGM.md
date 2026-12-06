@@ -55,7 +55,13 @@ All of the following are re-exported by `equimo.core.ops` ([`__init__.py`](./__i
   - It raises `ValueError` unless `labels` is an integer array with shape `logits.shape[:-1]`.
   - Labels outside `[0, classes)` give `NaN` loss. They are evaluated as class 0, so the gradient stays finite once
     those losses are masked, and negative labels never wrap around to another class.
-  - A slice with a single finite class gives zero loss and zero gradient.
+  - A slice whose only finite logit is the label's gives zero loss and zero gradient. A label on a `-inf` logit gives
+    `+inf` loss with the finite gradient `softmax(logits) - one_hot(labels)`; a slice whose logits are all `-inf` gives
+    `NaN`, and masking that loss leaves zero gradients.
+  - In a slice with `+inf` logits, those logits share the probability evenly: they are mapped to `0` and the others to
+    `-inf` through `[probability.py:_zero_with_unit_derivative]`, whose unit derivative keeps the gradient
+    `p - one_hot(labels)` for that limiting `p`. The loss is `log(count)` for a label on a `+inf` logit and `+inf`
+    otherwise.
 - `[probability.py:softmax_cross_entropy_with_logit_targets]`: raises `ValueError` if the two inputs have different
   shapes.
 - `[probability.py:_cross_entropy_with_logit_targets_jvp]`: this `custom_jvp` takes its tangent from
@@ -77,4 +83,7 @@ All of the following are re-exported by `equimo.core.ops` ([`__init__.py`](./__i
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_probability.py tests/test_scan.py tests/test_activation.py -q`
+- Run:
+  `devenv shell -- uv run pytest tests/test_probability.py tests/test_scan.py tests/test_activation.py tests/test_mamba.py -q`
+- `tests/test_mamba.py` exercises `non_causal_linear_attn` only through `Mamba2Mixer`, and its `h % n_groups` error has
+  no direct test.

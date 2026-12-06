@@ -49,6 +49,14 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
   weight's.
 - `TrainableReport.adapter_params` and `TrainableReport.mergeable` cover LoRA-FA, RandLoRA, FourierFT, OFT, DoRA, VeRA,
   and scale/shift leaves.
+- `download` and `load_weights` raise `ValueError` for a remote archive that has no trusted SHA-256 digest (no
+  `expected_sha256`, no digest pinned for the default repository, and no SHA-256 ETag from the server), before reading
+  its body, instead of accepting it unverified. A cached archive with no such digest and no checksum file is rejected
+  too. Pass `expected_sha256` for archives from other repositories.
+- `SentencePieceTokenizer` checks its file against a SHA-256 the same way: the digest pinned for `sentencepiece_tips`, a
+  new `expected_sha256` argument (also on `download`, and checked against a local `path`), or the server's SHA-256. A
+  tokenizer cached by an earlier version from another URL has no checksum file and needs `expected_sha256` or a new
+  download.
 
 ### Fixed
 
@@ -64,9 +72,20 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
   raises a `TypeError` of its own, and `ScaleShiftWrapper` keeps passing the key to a layer that takes no `inference`.
   Adapter blocks around built-in blocks, whose `key` has no default, now evaluate with `inference=True` and no key.
 - `load_delta` restores a scale/shift delta on a layer sized by a `scale` array, which `apply_scale_shift` accepts.
-- `apply_dora`, `apply_vera` and `apply_scale_shift` raise `ValueError`, like the other methods, when the target selects
-  no module to wrap (for example only `pos_embed`), instead of returning the model unchanged; pass
-  `TargetSpec(allow_empty=True)` to accept that.
+- `apply_dora`, `apply_vera`, `apply_scale_shift`, `apply_adapters`, `add_adapter` and `apply_adaptformer` raise
+  `ValueError`, like the other methods, when the target selects no module to wrap (for example only `pos_embed`),
+  instead of returning the model unchanged; pass `TargetSpec(allow_empty=True)` to accept that.
+- `OrthogonalLinear` (OFT/BOFT) and `FourierFTLinear` keep a bfloat16 or float16 adapter's dtype: the Cayley solve and
+  the inverse DFT still run in float32, and their effective or delta weights are cast back instead of being float32.
+- `softmax_cross_entropy_with_integer_labels` gives an infinite loss for a label on a `-inf` logit, with the finite
+  gradient `softmax(logits) - one_hot(labels)`, instead of a NaN loss and gradient. A slice whose logits are all `-inf`
+  still gives NaN. In a slice with `+inf` logits, those logits share the probability evenly, so the loss is `log(count)`
+  for a label on one of them and infinite otherwise, with the same gradient formula, instead of NaN.
+- `ConvAttentionBlock` applies `norm_max_group` to the GroupNorms in its `ConvAttention` and `DoubleConvBlock` MLP, not
+  only to its own norms, and `LowFormerBlock` passes it to its `ConvAttentionBlock` and `MBConv` instead of ignoring it.
+  `ConvAttention`, `DoubleConvBlock`, and `MBConv` take `norm_max_group`.
+- Downloads read the SHA-256 that Hugging Face sends as `X-Linked-Etag` on its redirect. Before, they read the CDN's
+  `ETag`, a different hash, so an archive with no pinned digest failed with a checksum mismatch.
 - `full_ft_llrd` and `partial_ft_last_k_blocks` run on models without a patch embedding.
 - `set_dropout_rate` and `set_stochastic_depth_rate` no longer resolve `exclude` on models without the modules they
   change.

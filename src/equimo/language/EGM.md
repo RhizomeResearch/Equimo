@@ -28,11 +28,11 @@ wrapper that fetches Equimo tokenizer files and a CLIP BPE tokenizer with a pack
   [models.py:CausalTextTransformer.features].
 - `sam31_text(pretrained=False, inference_mode=True, **kwargs)`: the 32-token, 1024-wide, 24-block text encoder with a
   projection to 256 and exact GELU, built from `_CAUSAL_TEXT_REGISTRY` [models.py:sam31_text]. `pretrained=True` with
-  any config override raises `ValueError` [src/equimo/core/factory.py:build_model_variant].
+  any config override raises `ValueError` [../core/factory.py:build_model_variant].
 - `global_avg_pooling(inputs, compatible_paddings, pooling_dims, epsilon=1e-8)` [models.py:global_avg_pooling].
-- `SentencePieceTokenizer(identifier=None, url=None, path=None, repository=DEFAULT_TOKENIZER_REPOSITORY)` with
-  `encode(input_text, max_length=64, lowercase=True) -> (token_ids, padding_mask)` and `download(url) -> Path`
-  [tokenizers.py:SentencePieceTokenizer].
+- `SentencePieceTokenizer(identifier=None, url=None, path=None, repository=DEFAULT_TOKENIZER_REPOSITORY, expected_sha256=None)`
+  with `encode(input_text, max_length=64, lowercase=True) -> (token_ids, padding_mask)` and
+  `download(url, expected_sha256=None) -> Path` [tokenizers.py:SentencePieceTokenizer].
 - `ClipBpeTokenizer(context_length=32, path=None)` with `encode(texts) -> (token_ids, padding_mask)`, both NumPy arrays
   of shape `(len(texts), context_length)`, `int32` and `bool` [tokenizers.py:ClipBpeTokenizer].
 - `DEFAULT_TOKENIZER_REPOSITORY`: Hugging Face `poiretclement/equimo` tokenizer folder pinned to
@@ -66,12 +66,19 @@ wrapper that fetches Equimo tokenizer files and a CLIP BPE tokenizer with a pack
   `https://`; a missing local path raises `FileNotFoundError` \[tokenizers.py:SentencePieceTokenizer.\_\_init\_\_,
   tokenizers.py:SentencePieceTokenizer.download\]. It never adds BOS/EOS tokens and pads or truncates to `max_length`
   with id `0` [tokenizers.py:SentencePieceTokenizer.encode].
+- A tokenizer file must match a trusted SHA-256, or `ValueError` is raised. A download uses `expected_sha256`, else the
+  `PRETRAINED_TOKENIZER_SHA256` entry for an identifier in `DEFAULT_TOKENIZER_REPOSITORY`, else the digest the server
+  sends (`[../_io.py:response_sha256]`), and raises before reading the body when none exists. A cached file uses
+  `expected_sha256`, else that pinned digest, else the `<basename>.sha256` file written beside it after a verified
+  download, and raises with none of them. `expected_sha256` is also checked against a local `path`
+  [tokenizers.py:SentencePieceTokenizer.\_\_init\_\_, tokenizers.py:SentencePieceTokenizer.download].
 
 ## Side Effects
 
 - `SentencePieceTokenizer.download` performs an HTTP GET with `requests` (60 s timeout) when the file is not cached and
-  writes it atomically to `~/.cache/equimo/tokenizers/<sha256(url)[:16]>/<basename>`, so each repository revision has
-  its own cache entry [tokenizers.py:SentencePieceTokenizer.download]. The constructor reads the model file from disk
+  writes it atomically to `~/.cache/equimo/tokenizers/<sha256(url)[:16]>/<basename>`, after its `<basename>.sha256`
+  checksum file, so each repository revision has its own cache entry [tokenizers.py:SentencePieceTokenizer.download]. A
+  cached file is hashed on every load. The constructor reads the model file from disk
   [tokenizers.py:SentencePieceTokenizer.\_\_init\_\_].
 - The constructor and `encode` lazily import `tensorflow` and `tensorflow_text`, raising `ImportError` that points to
   the `language` extra when missing [tokenizers.py:\_require_tensorflow_text]. The constructor checks this before any

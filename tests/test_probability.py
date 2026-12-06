@@ -185,6 +185,64 @@ def test_integer_labels_outside_classes_give_nan_with_maskable_gradients():
     assert jnp.all(jnp.isfinite(gradient))
 
 
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.bfloat16])
+def test_integer_label_on_a_masked_logit_gives_infinite_loss_and_finite_gradients(
+    dtype,
+):
+    logits = jnp.array([[0.0, 1.0, -jnp.inf], [-jnp.inf, 2.0, -jnp.inf]], dtype=dtype)
+    labels = jnp.array([2, 0])
+    expected_gradients = []
+    for row, label in zip(np.asarray(logits, np.float64), labels.tolist()):
+        p = _probabilities(row)
+        expected_gradients.append([float(pi) - (i == label) for i, pi in enumerate(p)])
+    evaluate = jax.vmap(jax.value_and_grad(softmax_cross_entropy_with_integer_labels))
+    for call in (evaluate, jax.jit(evaluate)):
+        loss, gradient = call(logits, labels)
+        assert loss.dtype == gradient.dtype == dtype
+        np.testing.assert_array_equal(loss, jnp.inf)
+        np.testing.assert_allclose(
+            np.asarray(gradient, float), expected_gradients, rtol=0.01, atol=0
+        )
+
+
+@pytest.mark.parametrize("dtype", [jnp.float32, jnp.bfloat16])
+def test_integer_labels_with_infinite_logits_take_the_limiting_distribution(dtype):
+    # The probability is shared evenly by the +inf logits.
+    inf = np.inf
+    logits = jnp.array(
+        [[inf, 1.0, 0.0], [inf, inf, 0.0], [inf, 1.0, 0.0], [inf, -inf, 0.0]],
+        dtype=dtype,
+    )
+    labels = jnp.array([0, 0, 1, 1])
+    probabilities = np.array([[1, 0, 0], [0.5, 0.5, 0], [1, 0, 0], [1, 0, 0]])
+    expected_losses = [0.0, np.log(2), inf, inf]
+    expected_gradients = probabilities - np.eye(3)[np.asarray(labels)]
+    evaluate = jax.vmap(jax.value_and_grad(softmax_cross_entropy_with_integer_labels))
+    for call in (evaluate, jax.jit(evaluate)):
+        loss, gradient = call(logits, labels)
+        assert loss.dtype == gradient.dtype == dtype
+        np.testing.assert_allclose(
+            np.asarray(loss, float), expected_losses, rtol=0.01, atol=0
+        )
+        np.testing.assert_array_equal(np.asarray(gradient, float), expected_gradients)
+
+
+def test_integer_label_with_every_logit_masked_gives_nan_with_maskable_gradients():
+    logits = jnp.array([[-jnp.inf] * 3, [2.0, 1.0, 0.0]])
+    labels = jnp.array([1, 1])
+    losses = softmax_cross_entropy_with_integer_labels(logits, labels)
+    np.testing.assert_array_equal(jnp.isnan(losses), [True, False])
+    gradient = jax.grad(
+        lambda z: jnp.where(
+            jnp.array([False, True]),
+            softmax_cross_entropy_with_integer_labels(z, labels),
+            0,
+        ).sum()
+    )(logits)
+    np.testing.assert_array_equal(gradient[0], 0)
+    assert jnp.all(jnp.isfinite(gradient))
+
+
 def test_loss_batching_and_curvature():
     x = jnp.array([[2.0, 1.0, 0.0], [0.0, 0.0, 0.0], [-100.0, 100.0, 0.0]])
     labels = jnp.array([0, 1, 0])

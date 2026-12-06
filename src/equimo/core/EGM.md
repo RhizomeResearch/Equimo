@@ -33,11 +33,12 @@ its submodule.
   `(path, leaf) -> Iterable[str]` type. `[tags.py:infer_block_depth]` returns the innermost index under `blocks` or
   `block`, `[tags.py:infer_depth]` returns that index or falls back to the index that follows `stages`,
   `[tags.py:infer_depth_from_tags]` returns the `N` of `block.N` (or `stage.N` with `axis="stage"`) tags and raises
-  `ValueError` when they name several indices, and `[tags.py:key_path_to_path]` converts a JAX key path to the path
-  form. `[tags.py:resolve_tagger]` returns an explicit tagger, else the tree's own `parameter_tags(path, leaf)` method
-  (how a model declares its tagger), else `None`; only the object passed is read, not wrappers or containers of models.
-  `equimo.finetune` re-exports `canonical_tags_for_path`, `CANONICAL_TAGS`, `infer_depth`, and `infer_depth_from_tags`;
-  `key_path_to_path` is available from `equimo.finetune.paths`.
+  `ValueError` when they name several indices or `axis` is neither `"block"` nor `"stage"`, and
+  `[tags.py:key_path_to_path]` converts a JAX key path to the path form. `[tags.py:resolve_tagger]` returns an explicit
+  tagger, else the tree's own `parameter_tags(path, leaf)` method (how a model declares its tagger), else `None`; only
+  the object passed is read, not wrappers or containers of models. `equimo.finetune` re-exports
+  `canonical_tags_for_path`, `CANONICAL_TAGS`, `infer_depth`, and `infer_depth_from_tags`; `key_path_to_path` is
+  available from `equimo.finetune.paths`.
 - `[parameters.py:tagged]`: `tagged(*tags, when=None, **field_kwargs)` declares an Equinox field whose leaves carry
   `tags`, optionally only when `when(module)` is true, and raises `ValueError` without tags. `[parameters.py:buffer]` is
   `tagged("buffer", ...)`: an array the module stores but never trains.
@@ -89,8 +90,10 @@ Subdirectories:
 
 - `[_prng.py:split_for_mode]`: `key=None` is accepted only when `inference is True`. Otherwise it raises `ValueError`.
   `inference=None` counts as stochastic. Forward passes therefore run without a key under static inference. Outside
-  inference, the convolution blocks in `equimo.vision.layers` additionally fall back to a fixed key through
-  `[_prng.py:default_key_for_mode]` ([../vision/layers/EGM.md](../vision/layers/EGM.md)).
+  inference, the convolution blocks in `equimo.vision.layers` ([../vision/layers/EGM.md](../vision/layers/EGM.md)), the
+  tabular MLP helper `[../tabular/layers/mlp.py:_call_mlp]` and PEFT prompt features on Equimo ViTs
+  (`[../finetune/peft/prompts.py:_equimo_vit_features]`) additionally fall back to a fixed key through
+  `[_prng.py:default_key_for_mode]`.
 - `[emamodel.py:update_ema_model]`: it averages only trainable leaves (`trainable_mask`). A model that declares its
   tagger has the buffers it names copied, not averaged; the tagger then runs on traced leaves. Other array leaves, such
   as integer indices and buffers, take the current value, and non-array leaves are kept. `current_params` must have the
@@ -132,7 +135,8 @@ Subdirectories:
 - Run:
   `devenv shell -- uv run pytest tests/test_emamodel.py tests/test_core_parameters.py tests/finetune/test_tags.py tests/test_model_factory.py tests/test_prng_free_inference.py tests/test_models.py::test_vit_intermediate_features_last_block_matches_features -q`
 - `tests/test_emamodel.py` covers `emamodel.py`, `tests/test_core_parameters.py` covers `parameters.py`,
-  `tests/test_model_factory.py` covers `factory.py`, and `tests/test_prng_free_inference.py` covers `_prng.py`.
+  `tests/test_model_factory.py` covers `factory.py`, and `tests/test_prng_free_inference.py` covers `split_for_mode`,
+  `fold_in_for_mode` and `site_key` in `_prng.py`; `split_optional_key` and `default_key_for_mode` have no direct test.
   `tags.py` is covered through `tests/finetune/test_tags.py`, and its `vector` rule through `weight_decay_mask` in
   `tests/test_core_parameters.py`. `intermediates.py` has no direct test: the ViT
   `intermediate_features(..., n_last_blocks=2)` test exercises it indirectly, and its `ValueError` cases are untested.

@@ -1970,6 +1970,7 @@ class ConvAttention(eqx.Module):
         fuse: bool = True,
         attention_type: Literal["softmax", "sigmoid"] = "softmax",
         norm_layer: str | type[eqx.Module] | None = "groupnorm",
+        norm_max_group: int = 32,
         **kwargs,
     ):
         key_qkv1, key_qkv2, key_oproj, key_upsampling = jr.split(key, 4)
@@ -1990,6 +1991,7 @@ class ConvAttention(eqx.Module):
                     groups=in_channels,
                     use_bias=False,
                     norm_layer=norm_layer,
+                    norm_max_group=norm_max_group,
                     act_layer=None,
                     key=key_qkv1,
                 ),
@@ -2120,6 +2122,7 @@ class ConvAttentionBlock(eqx.Module):
             att_stride=att_stride,
             fuse=fuse,
             attention_type=attention_type,
+            norm_max_group=norm_max_group,
             key=key_attn,
         )
 
@@ -2131,6 +2134,7 @@ class ConvAttentionBlock(eqx.Module):
             padding=0,
             drop_path=dr1,
             act_layer=act_layer,
+            norm_max_group=norm_max_group,
             key=key_mlp,
         )
 
@@ -2202,6 +2206,7 @@ class LowFormerBlock(eqx.Module):
         drop_path: float | List[float] = 0.0,
         act_layer: str | Callable = "hard_swish",
         norm_layer: str | type[eqx.Module] = "groupnorm",
+        norm_max_group: int = 32,
         expand_ratio: float = 4.0,
         mbconv_norm_layers: tuple = (None, None, eqx.nn.GroupNorm),
         mbconv_act_layers: tuple = (jax.nn.hard_swish, jax.nn.hard_swish, None),
@@ -2224,6 +2229,7 @@ class LowFormerBlock(eqx.Module):
             drop_path=drop_path,
             act_layer=act_layer,
             norm_layer=norm_layer,
+            norm_max_group=norm_max_group,
             key=key_context,
         )
         self.local_module = MBConv(
@@ -2231,6 +2237,7 @@ class LowFormerBlock(eqx.Module):
             out_channels=dim,
             expand_ratio=expand_ratio,
             norm_layer=mbconv_norm_layers,
+            norm_max_group=norm_max_group,
             act_layer=mbconv_act_layers,
             use_bias=(True, True, False),
             fuse=fuse_mbconv,

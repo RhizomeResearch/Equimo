@@ -1428,7 +1428,7 @@ def _cayley(skew_param: jax.Array, *, eps: float) -> jax.Array:
     dtype = jnp.promote_types(skew_param.dtype, jnp.float32)
     skew = (skew_param - skew_param.T).astype(dtype)
     eye = jnp.eye(skew.shape[0], dtype=dtype)
-    return jnp.linalg.solve(eye + skew, eye - skew)
+    return jnp.linalg.solve(eye + skew, eye - skew).astype(skew_param.dtype)
 
 
 def _layer_norm_state(norm: eqx.nn.LayerNorm) -> dict[str, Any]:
@@ -1466,6 +1466,11 @@ def _target_block_paths(
         _block_path(info.path) for info in resolve_target(model, target, tagger=tagger)
     }
     block_paths.discard(())
+    if not block_paths and not target.allow_empty:
+        raise ValueError(
+            "TargetSpec selected no module to wrap: none of its matched leaves "
+            "lies inside a block."
+        )
     return tuple(sorted(block_paths, key=path_to_str))
 
 

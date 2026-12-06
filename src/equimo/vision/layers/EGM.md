@@ -31,9 +31,10 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `get_ffn`, `register_ffn`, `get_mixer`, `register_mixer`, `get_norm`, `register_norm`, `DropPath`, `DropPathAdd`,
   `Mlp`, `SwiGlu`, `SwiGluFused`, `DINOHead`, `WeightNormLinear`, `BlockChunk`, `Residual`, `WindowedSequence`,
   `Mamba2Mixer`, `DyT`, `LayerNorm2d`, `LayerScale`, `RMSNorm2d`, and `RMSNormGated`. It holds no `_*_REGISTRY` dict.
-  Convolution classes, `get_conv`, `register_conv`, `update_ghostnet`, `finalize_ghostnet`, `MaskedKeyAttention`,
-  `ConvNeXtOverlapStem`, and the Haar functions are not re-exported; import them from their module or resolve registered
-  classes by name. `[__init__.py:__all__]`
+  Convolution classes, `get_conv`, `register_conv`, `update_ghostnet`, `finalize_ghostnet`, `upsample_twofold`,
+  `MaskedKeyAttention`, `ConvNeXtOverlapStem`, the Haar functions, and the position-encoding functions
+  `sine_coordinates`, `sine_position_encoding`, `fourier_encoding`, and `dense_fourier_encoding` are not re-exported;
+  import them from their module or resolve registered classes by name. `[__init__.py:__all__]`
 
 ### Attention (`attention.py`)
 
@@ -176,8 +177,12 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `[attention.py:RFAttentionBlock]`
 - Where a block exposes `norm_max_group`, GroupNorm group counts use
   `nearest_power_of_2_divisor(channels, norm_max_group)`; `HWDConv` has no such argument and uses 32, and the `SHSA`
-  pre-norm always uses one group. `[convolution.py:SingleConvBlock]`, `[patch.py:SEPatchMerging]`,
-  `[wavelet.py:HWDConv]`, `[attention.py:SHSA]`
+  pre-norm always uses one group. `ConvAttentionBlock` passes `norm_max_group` to its inner `ConvAttention` and
+  `DoubleConvBlock` MLP but applies `norm_layer` only to its `prenorm`, `postnorm`, and `norm`; following LowFormer, the
+  inner layers keep GroupNorm. `MBConv` passes it to each of its conv blocks, and `LowFormerBlock` to its
+  `ConvAttentionBlock` and `MBConv`. `[convolution.py:SingleConvBlock]`, `[convolution.py:DoubleConvBlock]`,
+  `[convolution.py:MBConv]`, `[patch.py:SEPatchMerging]`, `[wavelet.py:HWDConv]`, `[attention.py:SHSA]`,
+  `[attention.py:ConvAttentionBlock]`, `[attention.py:LowFormerBlock]`
 - Ghost blocks pick paths with a Python `if` when `inference` is a Python bool (required after `finalize_ghostnet`
   removes branches) and with `jax.lax.cond` otherwise; reparameterization fuses kernels only (no bias) and keeps the
   shared GroupNorms. `[convolution.py:GenericGhostModule]`, `[convolution.py:_update_ghostmodule]`
@@ -224,7 +229,10 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/test_attention.py tests/test_convolution.py tests/test_downsample.py tests/test_patch.py tests/test_posemb.py tests/test_squeeze_excite.py tests/test_wavelet.py tests/test_layer_registry_coverage.py tests/test_generic.py -q`
+  `devenv shell -- uv run pytest tests/test_attention.py tests/test_convolution.py tests/test_downsample.py tests/test_patch.py tests/test_posemb.py tests/test_squeeze_excite.py tests/test_wavelet.py tests/test_layer_registry_coverage.py tests/test_generic.py tests/test_eomt.py::test_scale_block_matches_its_transposed_convolution -q`
+- `upsample_twofold`, `MaskedKeyAttention`, and `ConvNeXtOverlapStem` have no direct test. EoMT's `ScaleBlock` test
+  checks `upsample_twofold` against the transposed convolution, but its `AssertionError` is untested;
+  `tests/test_conversion_optional.py` builds a `ConvNeXtOverlapStem` only when the `torch` extra is installed.
 - The computed position-embedding tables are also covered by
   `devenv shell -- uv run pytest tests/test_onnx_export.py::test_posemb_tables_export_as_constants tests/test_io.py tests/test_checkpoint_signature_stability.py -q`
   (constant export, which needs jax2onnx 0.19.0 or newer, and loading pre-2.8 checkpoints).

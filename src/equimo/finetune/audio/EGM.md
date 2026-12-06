@@ -39,9 +39,10 @@ AST-like audio encoders. Every function delegates to the generic machinery in th
   [recipes.py:linear_probe_ast] [recipes.py:adapter_ast] [recipes.py:lora_ast] [recipes.py:ctc_head]
 - `multilabel_tagging_head` and `ctc_head` are documented as raw-logit heads [recipes.py:multilabel_tagging_head]
   [recipes.py:ctc_head]
-- `lora_ast` resolves `target` with the canonical tagger that `apply_lora` defaults to, not the audio tagger, so
+- `lora_ast` passes no tagger, so `apply_lora` resolves `target` with the tagger the model declares through a
+  `parameter_tags` method, else the canonical one, not the audio tagger; on a model declaring none,
   `target=("audio.transformer.block",)` matches nothing and raises `ValueError` [recipes.py:lora_ast]
-  [../peft/lora.py:apply_lora] [../selectors.py:resolve_target]
+  [../peft/lora.py:apply_lora] [../tags.py:\_model_param_info] [../../core/tags.py:resolve_tagger]
 
 ## Side Effects
 

@@ -17,19 +17,25 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - Config and schema types: `TargetSpec`, `TrainableSpec` (modes `frozen`, `head`, `head_plus_norm`, `norm`, `bias`,
   `scale_shift`, `partial`, `surgical`, `full`, `peft`), `StatePolicy`, `WeightLayout`, `ProjectionSegment`,
   `ParamIdentity`, `FeatureSpec`, `CalibrationArtifact`, `AuxLossSpec`, `ModelLineage`, `LLRDConfig` (presets `uniform`,
-  `vit_base`, `vit_large_or_huge`, `audio_transformer`), `ParamInfo`, `GroupSpec`, `ParameterReport`, `TrainableReport`,
-  `FineTunePlan` (`combine()`), `FineTuneBundle`, `FineTuneBundleError` [config.py:TargetSpec] [config.py:TrainableSpec]
-  [config.py:FeatureSpec] [config.py:LLRDConfig] [config.py:FineTunePlan] [config.py:FineTuneBundle]
+  `vit_base`, `vit_large_or_huge`, `audio_transformer`), `ParamInfo`, `GroupSpec`, `ParameterReport`, `TrainableReport`
+  (`to_dict()` returns its JSON-compatible form), `FineTunePlan` (`combine()`), `FineTuneBundle`, `FineTuneBundleError`
+  [config.py:TargetSpec] [config.py:TrainableSpec] [config.py:FeatureSpec] [config.py:LLRDConfig]
+  [config.py:TrainableReport] [config.py:FineTunePlan] [config.py:FineTuneBundle]
 - Typing aliases `Path` (from `equimo.core.tags`), `PyTree`, `FilterSpec`, `LeafPredicate` [../core/tags.py:Path]
   [\_typing.py:PyTree], the `Literal` aliases `TrainableMode`, `DepthAxis`, and `TargetKind` [config.py:TrainableMode]
   [config.py:DepthAxis] [config.py:TargetKind], `CalibrationCollectorKind` and `CovarianceNormalization`
-  [calibration.py:CalibrationCollectorKind] [calibration.py:CovarianceNormalization], and the callable aliases
-  `LeafFilter` [paths.py:LeafFilter] and `SelectorPredicate` [selectors.py:SelectorPredicate]
+  [calibration.py:CalibrationCollectorKind] [calibration.py:CovarianceNormalization], the callable aliases `LeafFilter`
+  [paths.py:LeafFilter] and `SelectorPredicate` [selectors.py:SelectorPredicate], and the `Literal` aliases
+  `IdentityStability` (`ModelLineage.identity_stability`), `UnfreezePolicy`
+  (`ContinuedSSLAdaptationConfig.unfreeze_policy`), and `ActivationName` (the `activation` of `MLPHead`,
+  `ProjectionHead`, `ContrastiveProjectionHead`, and `DenseFeatureAdapter`), which are in no `__all__`
+  [config.py:IdentityStability] [continued_ssl.py:UnfreezePolicy] [heads.py:ActivationName]
 - Paths: `key_path_to_path`, `path_to_str`, `str_to_path`, `is_path_prefix`, `iter_param_leaves`, `iter_param_paths`,
   `extract_param_paths`, `make_path_tree`, `make_param_info_tree` [paths.py:path_to_str] [paths.py:str_to_path]
-- Tags: `CANONICAL_TAGS`, `Tagger`, `canonical_tags_for_path`, `infer_depth` (re-exported from `equimo.core.tags`),
-  `make_tag_tree`, `iter_param_infos`, `make_param_info`, `infer_role`, `merge_taggers`, `resolve_tagger`
-  [../core/tags.py:canonical_tags_for_path] [tags.py:make_param_info]
+- Tags: `CANONICAL_TAGS`, `Tagger`, `canonical_tags_for_path`, `infer_depth`, `infer_depth_from_tags`, and
+  `resolve_tagger` (re-exported from `equimo.core.tags`), `make_tag_tree`, `iter_param_infos`, `make_param_info`,
+  `infer_role`, `merge_taggers` [../core/tags.py:canonical_tags_for_path] [../core/tags.py:infer_depth_from_tags]
+  [../core/tags.py:resolve_tagger] [tags.py:make_param_info]
 - Selection: `resolve_target(model, target, *, allow_empty=False, tagger=None)`, `resolve_target_paths`, `is_linear`
   [selectors.py:resolve_target]
 - Masks and labels: `make_trainable_filter`, `resolve_trainable_paths`, `make_param_labels`,
@@ -57,14 +63,17 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - Pooling: `PoolName`, `CLSPool`, `MeanTokenPool`, `MeanPatchPool`, `CLSPatchMeanPool`, `MeanFramePool`,
   `AttentionPool`, `GeMPool`, `LastTokenPool`, `GlobalAveragePool`, `IdentityPool`, `pool_features`
   [pooling.py:pool_features] [pooling.py:AttentionPool]
-- Recipes: `HeadPlusNormConfig`, `PartialUnfreezeConfig`, `StagePolicy`, `FineTuneStage`, `LPFTRecipe`, `lpft`,
-  `prepare_lpft_stage1_model`, `prepare_lpft_stage2_model`, `head_plus_norm`, `full_ft_llrd`,
-  `partial_ft_last_k_blocks`, `partial_unfreeze`, `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`,
-  `lora_transformer_all_linear`, `vpt_deep`, `task_adapter_bank` [recipes.py:LPFTRecipe] [recipes.py:full_ft_llrd]
-  [recipes.py:task_adapter_bank]
-- Continued self-supervised adaptation: `ContinuedSSLAdaptationConfig`, `SupervisedAfterSSLConfig`, `ContinuedSSLPlan`,
-  `continued_ssl_trainable_spec`, `supervised_after_ssl_trainable_spec`, `continued_ssl_adaptation`,
-  `supervised_after_ssl` [continued_ssl.py:continued_ssl_adaptation] [continued_ssl.py:supervised_after_ssl]
+- Recipes: `HeadPlusNormConfig`, `PartialUnfreezeConfig`, `StagePolicy`, `FineTuneStage`, `LPFTRecipe` (`prepare_stage1`
+  and `prepare_stage2` return a `FineTuneStage`, `stage1_plan` and `stage2_plan` a `FineTunePlan`; the stage-2 methods
+  raise `ValueError` when `preserve_trained_head=False`), `lpft`, `prepare_lpft_stage1_model`,
+  `prepare_lpft_stage2_model`, `head_plus_norm`, `full_ft_llrd`, `partial_ft_last_k_blocks`, `partial_unfreeze`,
+  `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`, `lora_transformer_all_linear`, `vpt_deep`,
+  `task_adapter_bank` [recipes.py:LPFTRecipe] [recipes.py:full_ft_llrd] [recipes.py:task_adapter_bank]
+- Continued self-supervised adaptation: `ContinuedSSLAdaptationConfig`, `SupervisedAfterSSLConfig`, `ContinuedSSLPlan`
+  (`combine()` delegates to the wrapped `FineTunePlan`), `continued_ssl_trainable_spec`,
+  `supervised_after_ssl_trainable_spec`, `continued_ssl_adaptation`, `supervised_after_ssl`
+  [continued_ssl.py:ContinuedSSLPlan] [continued_ssl.py:continued_ssl_adaptation]
+  [continued_ssl.py:supervised_after_ssl]
 
 ### Losses, calibration, merging, and serialization
 
@@ -98,11 +107,12 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [\_serialization_codecs.py:supported_methods_text]
 - Package surface: `__init__.py` eagerly re-exports the symbols above and the PEFT exports, except
   `make_trainable_report`, `resolve_trainable_paths`, `make_labeled_param_info_tree`, `key_path_to_path`,
-  `is_path_prefix`, `Tagger`, `infer_role`, `make_param_info`, `merge_taggers`, `PoolName`, `TrainableMode`,
-  `DepthAxis`, `TargetKind`, `LeafFilter`, `SelectorPredicate`, `CalibrationCollectorKind`, and
-  `CovarianceNormalization`, which are public only through their modules. `__all__` lists the `audio`, `language`,
-  `recipes`, and `vision` submodules; `peft` is importable as `equimo.finetune.peft` but is not in `__all__`
-  [\_\_init\_\_.py:\_\_all\_\_]
+  `is_path_prefix`, `Tagger`, `infer_role`, `make_param_info`, `merge_taggers`, `resolve_tagger`, `PoolName`,
+  `TrainableMode`, `DepthAxis`, `TargetKind`, `LeafFilter`, `SelectorPredicate`, `CalibrationCollectorKind`,
+  `CovarianceNormalization`, `IdentityStability`, `UnfreezePolicy`, and `ActivationName`, which are public only through
+  their modules (`resolve_tagger` as `equimo.core.tags.resolve_tagger` or `equimo.finetune.tags.resolve_tagger`).
+  `__all__` lists the `audio`, `language`, `recipes`, and `vision` submodules; `peft` is importable as
+  `equimo.finetune.peft` but is not in `__all__` [\_\_init\_\_.py:\_\_all\_\_]
 
 ### Subpackages
 
@@ -174,12 +184,12 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [../core/tags.py:canonical_tags_for_path] [tags.py:make_param_info] [\_blocks.py:vision_block_depths]
   [\_blocks.py:model_block_depth] [continued_ssl.py:continued_ssl_trainable_spec] [recipes.py:partial_unfreeze]
 - `ParamInfo.depth` is the model's block depth, else the path depth (`infer_depth`), else the index of the tagger's
-  `block.N` tags, else of its `stage.N` tags, so models whose paths carry no index (flat dotted layer names) get depths
-  from their tagger; tags naming two indices raise `ValueError`. LLRD depth follows `LLRDConfig.depth_axis`: `block`
-  uses the model's block depth or the path's innermost block index, `stage` the first stage index, and both fall back to
-  the matching tag index only when the path has neither a block nor a stage index, because the canonical tagger writes
-  `block.N` from a stage index for stage-only paths; `module` has no tag form [tags.py:make_param_info]
-  [labels.py:\_llrd_depth]
+  `block.N` tags, else of its `stage.N` tags (`infer_depth_from_tags`), so models whose paths carry no index (flat
+  dotted layer names) get depths from their tagger; tags naming two indices raise `ValueError`. LLRD depth follows
+  `LLRDConfig.depth_axis`: `block` uses the model's block depth or the path's innermost block index, `stage` the first
+  stage index, and both fall back to the matching tag index only when the path has neither a block nor a stage index,
+  because the canonical tagger writes `block.N` from a stage index for stage-only paths; `module` has no tag form
+  [tags.py:make_param_info] [labels.py:\_llrd_depth]
 - Labels are `<base>_decay` or `<base>_no_decay`, and leaves sharing a label must agree on multiplier and weight decay.
   PEFT leaves use the method as base (`lora_A`, `vera`, ...); unless every multiplier below is 1.0, the base also names
   the location, as other leaves are labeled (`lora_A_block_03`, `lora_B_head`), so each label keeps one rate. LLRD
@@ -238,10 +248,14 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   selects, minus buffers and `peft.metadata` leaves, plus the bases of wrappers with `train_base=True`
   [surgery.py:extract_subtree] [masks.py:\_trainable_peft_base_paths]
 - `set_dropout_rate`, `disable_dropout`, `set_stochastic_depth_rate`, and `disable_stochastic_depth` return the model
-  unchanged, without resolving `exclude`, when it has no module of the types they change. `replace_head` reads input and
-  output widths from the head's first and last `eqx.nn.Linear` or `eqx.nn.Conv` layer, and checks `sample_features` on
-  axis 0 for a conv head and on the last axis otherwise [surgery.py:\_set_module_probability] [surgery.py:\_head_layer]
-  [surgery.py:\_validate_head_replacement]
+  unchanged, without resolving `exclude`, when it has no module of the types they change. `replace_head` and
+  `transfer_head` compare only the input widths of the old and new heads, read from each head's first `eqx.nn.Linear` or
+  `eqx.nn.Conv` layer, because a replacement head defines its own outputs; `replace_head` checks `sample_features` on
+  axis 0 for a conv head and on the last axis otherwise. Output widths, read from the last such layer, are checked only
+  against declared dimensions: `make_linear_probe` and `vision.make_dense_probe` compare a given head with their
+  `in_features` and `out_features` [surgery.py:\_set_module_probability] [surgery.py:\_head_layer]
+  [surgery.py:\_validate_head_replacement] [surgery.py:\_validate_declared_head_dimensions]
+  [feature_extraction.py:\_linear_probe_head] [vision/dense.py:make_dense_probe]
 - `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`, `lora_transformer_all_linear`,
   `task_adapter_bank`, and `inspect_trainables` take a `tagger` like the other recipes; `vpt_deep` does not, as
   `apply_prompts` uses none [recipes.py:lora_transformer] [inspection.py:inspect_trainables]
@@ -260,11 +274,16 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [merging.py:interpolate_models] [peft/\_compat.py:is_head_leaf] [peft/\_compat.py:hash_inexact_pytree]
 - Accepted but currently unused: `WiSEFTConfig.mask`, `UniformSoupConfig.mask`, `TaskVectorConfig.mask`,
   `BreadcrumbsConfig.require_same_base_hash`, `FisherMergeConfig.require_statistics`,
-  `RegMeanConfig.require_input_covariances`, `HeadPlusNormConfig.norm_types`, and `HeadPlusNormConfig.bn_stats_policy`.
-  Every built-in codec sets `DeltaCodec.merge_for_save`, and nothing calls it [merging.py:WiSEFTConfig]
-  [merging.py:UniformSoupConfig] [merging.py:TaskVectorConfig] [merging.py:BreadcrumbsConfig]
-  [merging.py:FisherMergeConfig] [merging.py:RegMeanConfig] [recipes.py:HeadPlusNormConfig]
-  [\_serialization_codecs.py:DeltaCodec]
+  `RegMeanConfig.require_input_covariances`, `HeadPlusNormConfig.norm_types`, `HeadPlusNormConfig.bn_stats_policy`,
+  `LPFTRecipe.external_ft_lr_scale_hint`, `L2SPConfig.anchor`, `L2SPConfig.library_variant`,
+  `L2SPConfig.coefficient_hint`, `L2SPConfig.sweep_hint`, `FeatureDistillationConfig.coefficient_hint`,
+  `DELTAAttentionConfig.attention`, `DELTAAttentionConfig.teacher`, `EWCConfig.coefficient_hint`, `EWCConfig.anchor`,
+  `MixoutConfig.anchor`, and `MixoutConfig.target`. Every built-in codec sets `DeltaCodec.merge_for_save`, and nothing
+  calls it [merging.py:WiSEFTConfig] [merging.py:UniformSoupConfig] [merging.py:TaskVectorConfig]
+  [merging.py:BreadcrumbsConfig] [merging.py:FisherMergeConfig] [merging.py:RegMeanConfig]
+  [recipes.py:HeadPlusNormConfig] [recipes.py:LPFTRecipe] [regularization.py:L2SPConfig]
+  [regularization.py:FeatureDistillationConfig] [regularization.py:DELTAAttentionConfig] [regularization.py:EWCConfig]
+  [regularization.py:MixoutConfig] [\_serialization_codecs.py:DeltaCodec]
 - Calibration collectors keep int32 counts and accumulate means and centered sums in float32 (float64 only with
   `jax_enable_x64`), combine with Chan's update only when every provenance field matches, and refuse to finalize with
   zero samples [calibration.py:initialize_calibration_collector] [calibration.py:combine_calibration_collectors]

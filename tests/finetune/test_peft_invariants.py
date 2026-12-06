@@ -508,6 +508,36 @@ def test_linear_wrappers_keep_activation_dtype_and_call_signature(name):
     assert all(jnp.all(jnp.isfinite(g)) for g in jtu.tree_leaves(grads))
 
 
+_BFLOAT16_DENSE_WEIGHTS = {
+    "orthogonal_effective": (_LINEAR_WRAPPERS["orthogonal"], "effective_weight"),
+    "orthogonal_delta": (_LINEAR_WRAPPERS["orthogonal"], "delta_weight"),
+    "boft_effective": (_LINEAR_WRAPPERS["boft"], "effective_weight"),
+    "fourierft_delta": (
+        lambda m: eqft.apply_fourierft(
+            m,
+            eqft.FourierFTConfig(
+                num_coefficients=4,
+                seed=0,
+                coefficient_dtype="bfloat16",
+                target=_PROJ,
+            ),
+        ),
+        "delta_weight",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("apply", "method"),
+    _BFLOAT16_DENSE_WEIGHTS.values(),
+    ids=_BFLOAT16_DENSE_WEIGHTS.keys(),
+)
+def test_bfloat16_dense_weights_keep_the_adapter_dtype(apply, method):
+    wrapper = _perturbed(apply(_proj_model(jnp.bfloat16))["attn"]["proj"])
+
+    assert getattr(wrapper, method)().dtype == jnp.bfloat16
+
+
 @pytest.mark.parametrize("name", ("dora_dense", "orthogonal", "boft"))
 def test_bfloat16_wrappers_are_identities_at_init(name):
     model = _proj_model(jnp.bfloat16)
@@ -828,6 +858,15 @@ _MODULE_WRAPPING_METHODS = {
     ),
     "orthogonal": lambda m, t: eqft.apply_orthogonal_adapters(
         m, eqft.OrthogonalAdapterConfig(target=t)
+    ),
+    "adapters": lambda m, t: eqft.apply_adapters(
+        m, eqft.AdapterConfig(target=t), key=jr.PRNGKey(0)
+    ),
+    "add_adapter": lambda m, t: eqft.add_adapter(
+        m, name="task", config=eqft.AdapterConfig(target=t), key=jr.PRNGKey(0)
+    ),
+    "adaptformer": lambda m, t: eqft.apply_adaptformer(
+        m, eqft.AdaptFormerConfig(target=t), key=jr.PRNGKey(0)
     ),
 }
 

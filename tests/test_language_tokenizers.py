@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import json
 from pathlib import Path
 
@@ -62,8 +63,16 @@ def test_sentencepiece_unknown_id_is_not_treated_as_padding():
 
 
 class _FakeResponse:
-    def __init__(self, content: bytes):
+    def __init__(self, content: bytes, headers=None, history=()):
         self.content = content
+        self.headers = headers or {}
+        self.history = list(history)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
 
     def raise_for_status(self):
         pass
@@ -85,7 +94,10 @@ def test_tokenizer_cache_is_keyed_by_full_url(tmp_path, monkeypatch):
         lambda url, **kwargs: _FakeResponse(contents[url]),
     )
 
-    paths = [_downloader().download(url) for url in contents]
+    paths = [
+        _downloader().download(url, expected_sha256=hashlib.sha256(content).hexdigest())
+        for url, content in contents.items()
+    ]
 
     assert paths[0] != paths[1]
     assert [path.read_bytes() for path in paths] == list(contents.values())
@@ -108,6 +120,87 @@ def test_missing_language_extra_fails_before_downloading(tmp_path, monkeypatch):
 
     with pytest.raises(ImportError, match="language extra missing"):
         SentencePieceTokenizer(identifier="tok")
+
+
+class _FakeSentencepieceTokenizer:
+    def __init__(self, model, **kwargs):
+        self.model = model
+
+
+@pytest.fixture
+def fake_tensorflow_text(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    module = type("tensorflow_text", (), {})
+    module.SentencepieceTokenizer = _FakeSentencepieceTokenizer
+    monkeypatch.setattr(
+        "equimo.language.tokenizers._require_tensorflow_text", lambda: (None, module)
+    )
+
+
+def _serve(monkeypatch, response):
+    requests_made = []
+
+    def get(url, **kwargs):
+        requests_made.append(url)
+        return response
+
+    monkeypatch.setattr("equimo.language.tokenizers.requests.get", get)
+    return requests_made
+
+
+def test_sentencepiece_download_checks_the_pinned_digest(
+    fake_tensorflow_text, monkeypatch
+):
+    _serve(monkeypatch, _FakeResponse(b"tampered"))
+
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        SentencePieceTokenizer(identifier="sentencepiece_tips")
+    assert not list(Path("~/.cache/equimo/tokenizers").expanduser().rglob("*.model"))
+
+
+def test_sentencepiece_download_without_a_trusted_digest_is_rejected(
+    fake_tensorflow_text, monkeypatch
+):
+    _serve(monkeypatch, _FakeResponse(b"model", headers={"ETag": '"not-a-digest"'}))
+
+    with pytest.raises(ValueError, match="expected_sha256"):
+        SentencePieceTokenizer(url="https://example.com/tokenizer.model")
+    assert not list(Path("~/.cache/equimo/tokenizers").expanduser().rglob("*.model"))
+
+
+def test_sentencepiece_download_verifies_and_reuses_its_cache(
+    fake_tensorflow_text, monkeypatch
+):
+    url = "https://example.com/tokenizer.model"
+    requests_made = _serve(monkeypatch, _FakeResponse(b"model"))
+
+    tokenizer = SentencePieceTokenizer(
+        url=url, expected_sha256=hashlib.sha256(b"model").hexdigest()
+    )
+    assert tokenizer.tokenizer.model == b"model"
+    assert SentencePieceTokenizer(url=url).tokenizer.model == b"model"
+    assert requests_made == [url]
+
+    (cached,) = Path("~/.cache/equimo/tokenizers").expanduser().rglob("*.model")
+    cached.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        SentencePieceTokenizer(url=url)
+
+
+def test_sentencepiece_download_reads_the_digest_from_the_redirect(
+    fake_tensorflow_text, monkeypatch
+):
+    redirect = _FakeResponse(
+        b"",
+        headers={"X-Linked-Etag": f'"{hashlib.sha256(b"model").hexdigest()}"'},
+    )
+    _serve(
+        monkeypatch,
+        _FakeResponse(b"model", headers={"ETag": f'"{"b" * 64}"'}, history=[redirect]),
+    )
+
+    tokenizer = SentencePieceTokenizer(url="https://example.com/tokenizer.model")
+    assert tokenizer.tokenizer.model == b"model"
 
 
 CLIP_START = 49406

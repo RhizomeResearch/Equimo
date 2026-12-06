@@ -31,6 +31,7 @@ from equimo._io import (
     copy_limited,
     file_lock,
     read_limited,
+    response_sha256,
     sha256_file,
     sha256_stream,
     validate_sha256,
@@ -414,6 +415,9 @@ def download(
         repository: Base URL of the repository.
         timeout: HTTP request timeout in seconds. Defaults to 60.
         expected_sha256: Optional trusted SHA-256 digest for the complete archive.
+            Without it, the digest pinned for the default repository or the
+            server's SHA-256 ETag is used, and the download fails if neither
+            exists.
         limits: Optional byte and array limits. The compressed-byte limit also
             applies when a cached archive is reused.
 
@@ -421,7 +425,8 @@ def download(
         Local path to the downloaded (and cached) archive.
 
     Raises:
-        ValueError: If *identifier* contains unsafe characters.
+        ValueError: If *identifier* contains unsafe characters, or if no
+            trusted digest is available or the archive does not match it.
         requests.HTTPError: If the server returns a 4xx or 5xx response.
     """
     limits = resolve_limits(limits)
@@ -448,8 +453,13 @@ def download(
     with atomic_file(path) as temporary:
         with requests.get(url, stream=True, timeout=timeout, verify=True) as res:
             res.raise_for_status()
-            header_checksum = _response_checksum(res.headers)
-            trusted_checksum = expected_sha256 or header_checksum
+            trusted_checksum = expected_sha256 or response_sha256(res)
+            if trusted_checksum is None:
+                raise ValueError(
+                    f"No trusted SHA-256 digest for {identifier!r}: the server sent "
+                    "no SHA-256 ETag and no digest is pinned for it. Pass "
+                    "expected_sha256."
+                )
             content_length = _response_content_length(res.headers)
             byte_limit = min(_MAX_DOWNLOAD_BYTES, limits.max_archive_bytes)
             if content_length is not None and content_length > byte_limit:
@@ -472,7 +482,7 @@ def download(
                     digest.update(chunk)
                     output.write(chunk)
             actual_checksum = digest.hexdigest()
-            if trusted_checksum is not None and actual_checksum != trusted_checksum:
+            if actual_checksum != trusted_checksum:
                 raise ValueError(
                     f"Downloaded archive checksum mismatch for {identifier!r}: "
                     f"expected {trusted_checksum}, got {actual_checksum}."
@@ -501,9 +511,15 @@ def _verify_cached_download(
         if cached_stat == (stat.st_size, stat.st_mtime_ns):
             return
 
-    actual_checksum = sha256_file(path)
     trusted_checksum = expected_sha256 or cached_checksum
-    if trusted_checksum is not None and actual_checksum != trusted_checksum:
+    if trusted_checksum is None:
+        raise ValueError(
+            f"No trusted SHA-256 digest for cached archive {path!s}: it has no "
+            "checksum file and no digest is pinned for it. Pass expected_sha256 "
+            "or delete the archive to download it again."
+        )
+    actual_checksum = sha256_file(path)
+    if actual_checksum != trusted_checksum:
         raise ValueError(
             f"Cached archive checksum mismatch for {path!s}: expected "
             f"{trusted_checksum}, got {actual_checksum}."
@@ -555,21 +571,6 @@ def _write_checksum(path: Path, checksum: str, archive_path: Path) -> None:
     }
     with atomic_file(path) as temporary:
         temporary.write_text(json.dumps(payload, sort_keys=True) + "\n")
-
-
-def _response_checksum(headers) -> str | None:
-    for name in ("X-Linked-Etag", "ETag"):
-        value = headers.get(name)
-        if not isinstance(value, str):
-            continue
-        value = value.strip().strip('"')
-        if value.startswith("sha256:"):
-            value = value.removeprefix("sha256:")
-        try:
-            return validate_sha256(value, label=name)
-        except ValueError:
-            continue
-    return None
 
 
 def _response_content_length(headers) -> int | None:
@@ -995,6 +996,8 @@ def load_weights(
             evaluation; ``False`` to keep training behaviour.
         expected_sha256: Optional trusted SHA-256 digest for a complete remote
             or local ``.tar.lz4`` archive. Not valid for directory inputs.
+            Required for a remote archive with no pinned digest whose server
+            sends no SHA-256 ETag.
         expected_weights_sha256: Optional trusted digest of ``weights.eqx``,
             checked even when an extraction cache is reused. Supports both
             versioned and legacy checkpoints.

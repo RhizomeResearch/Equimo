@@ -41,12 +41,15 @@ Public names are re-exported by `[__init__.py:__all__]`.
   probability), sampled BCE, and Dice costs on shared points. `[_loss.py:query_matching_costs]`
 - `prepare_query_loss(output, targets, *, key, config=QueryLossConfig()) -> QueryLossContext`: samples matching points,
   computes costs, matches queries, and samples loss points for final and auxiliary predictions. Matching points are
-  always uniform; `sampling_policy` selects only the loss points (per-query uncertainty points, or uniform points shared
-  by all queries). With `auxiliary_matching="reuse_final"`, auxiliaries reuse the final assignment and matching points
-  and sample only their own loss points. `[_loss.py:prepare_query_loss]`
+  always uniform; `sampling_policy` selects only the loss points, sampled per target slot as `(T, P, 2)`:
+  `"uncertainty"` samples each slot from the mask logits of its matched query, and `"uniform"` broadcasts one uniform
+  draw to every slot. With zero target capacity, `"uncertainty"` falls back to uniform sampling. Loss-point validity is
+  ANDed with the slot's `assignment.valid`. With `auxiliary_matching="reuse_final"`, auxiliaries reuse the final
+  assignment and matching points and sample only their own loss points. `[_loss.py:prepare_query_loss]`
 - `query_prediction_loss(prediction, targets, context, *, config=QueryLossConfig()) -> PredictionLoss`: terms for one
-  prediction before `loss_weights`; the classification term still applies `no_object_weight` per query.
-  `[_loss.py:query_prediction_loss]`
+  prediction before `loss_weights`; the classification term still applies `no_object_weight` per query. It raises
+  `ValueError` unless the assignment is `(T,)` and the mask points are `(T, loss_num_points, 2)` with
+  `(T, loss_num_points)` validity, where `T` is the target capacity. `[_loss.py:query_prediction_loss]`
 - `query_segmentation_loss(output, targets, context) -> QueryLossResult`: evaluates final and auxiliary losses with a
   retained context. `[_loss.py:query_segmentation_loss]`
 - `reduce_query_losses(result, *, axis=0, axis_name=None) -> QueryLossResult`: sums statistics over a local vmapped axis

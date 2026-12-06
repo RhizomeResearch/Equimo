@@ -57,15 +57,15 @@ names that are not re-exported there.
     `__call__(x (query, dim), context (key, kv_dim), *, values=None, rotary=None, key_rotary=None, key_mask=None, bias=None, key=None, inference=True) -> (query, dim)`.
     Unbatched; batch with `vmap`. `context` holds the keys and `values` defaults to it. `rotary` rotates the projected
     queries and `key_rotary` the projected keys, each unscaled. `key_mask` uses `True` for keys to attend to and `bias`
-    is an additive logit bias; both broadcast to `(heads, query, key)`. It has no dropout, so `key` and `inference` are
-    unused.
+    is an additive logit bias; both broadcast to `(heads, query, key)`. It has no dropout; `key` and `inference` go to
+    the four projections and reach only those replaced by layers that need them.
 - `[attention.py:AttentionBlock]`: pre-norm transformer block that computes
   `x + drop_path(ls1(postnorm(attn(prenorm(x)))))`, then `x + drop_path(ls2(mlp(norm(x))))`. `postnorm` is a norm only
   when `post_attention_norm=True`, and `Identity` otherwise.
   - Constructor:
     `AttentionBlock(dim, num_heads, *, key, mlp_ratio=4.0, drop_path=0.0, qkv_bias=True, proj_bias=True, qk_norm=False, attn_drop=0.0, proj_drop=0.0, act_layer="gelu", attn_layer="attention", ffn_layer="mlp", ffn_bias=True, ffn_norm=False, ffn_kwargs={}, norm_layer="layernorm", post_attention_norm=False, init_values=None, eps=1e-5)`.
-  - Call: `__call__(x (seqlen, dim), key, inference=None, *, mask=None, attn_mask=None, ffn_mask=None, rotary=...)`.
-    `key` has no default.
+  - Call: `__call__(x (seqlen, dim), key, inference=None, *, mask=None, attn_mask=None, ffn_mask=None, **kwargs)`. `key`
+    has no default. `rotary` is read from `**kwargs`.
   - Its sublayers are resolved by name through `get_attn`, `get_ffn`, `get_norm` and `get_act`.
 - `[attention.py:with_attention_implementation]`: returns the model with every module that has an `implementation` field
   switched to `"xla"` or `"cudnn"`. Parameters are unchanged.
@@ -134,6 +134,8 @@ names that are not re-exported there.
   - String layer types are resolved through `layer_resolver`, which defaults to `get_layer`. Its type,
     `[generic.py:LayerResolver]`, maps a name or class to a class and is not re-exported.
   - `intermediate_features(...)` returns `(x, selected block outputs)`.
+  - `__call__` and `intermediate_features` pass extra keywords to every block, which is how `rotary` and `mask` reach
+    them.
 - `[generic.py:make_transformer_block_chunk]`: builds a transformer `BlockChunk`, or returns `None` when `depth <= 0`.
   Not re-exported.
 - `[generic.py:count_chunk_blocks]`: total number of blocks in a sequence of chunks. Not re-exported.
@@ -187,7 +189,8 @@ names that are not re-exported there.
   the XLA path. Use `with_attention_implementation` to switch it afterwards.
 - `[attention.py:AttentionBlock.__call__]`: `attn_mask` and `ffn_mask` default to `mask`. A non-`None` `ffn_mask` is
   passed to the feed-forward layer, so it raises `TypeError` with `[ffn.py:SwiGlu.__call__]` or
-  `[ffn.py:SwiGluFused.__call__]`, which take no `mask`.
+  `[ffn.py:SwiGluFused.__call__]`, which take no `mask`. Of its other keywords it forwards only `rotary`, when not
+  `None`, to the attention layer, and silently drops the rest.
 
 ### PRNG keys and drop-path
 
@@ -200,8 +203,9 @@ names that are not re-exported there.
   `Mlp`, `SwiGlu`, `SwiGluFused`, `DINOHead` and `Mamba2Mixer`. `LinearStack` is not threaded.
 - `[attention.py:CrossAttention.__call__]` takes `key=None` and uses it only for projections that need it.
 - `[attention.py:Attention.__call__]`, `[attention.py:AttentionBlock.__call__]`, `[ffn.py:Mlp.__call__]`,
-  `[ffn.py:SwiGlu.__call__]`, `[generic.py:BlockChunk.__call__]` and `[generic.py:WindowedSequence.__call__]` split keys
-  with `equimo.core._prng.split_for_mode`.
+  `[ffn.py:SwiGlu.__call__]`, `[ffn.py:SwiGluFused.__call__]`, `[generic.py:Residual.__call__]`,
+  `[generic.py:BlockChunk.__call__]` and `[generic.py:WindowedSequence.__call__]` split keys with
+  `equimo.core._prng.split_for_mode`.
   - `key=None` is valid only under static `inference=True`. Otherwise `ValueError` is raised.
 - `[dropout.py:DropPath]`, `[dropout.py:DropPathAdd]`: both are declared `strict=True`. `inference=None` falls back to
   `self.inference`, and `p == 0` acts as inference. At `p == 1` in training, they return zeros and `x1` respectively
@@ -234,7 +238,8 @@ names that are not re-exported there.
 
 - `[mamba.py:Mamba2Mixer.__init__]`: `int(dim * expand)` must be a multiple of `head_dim`, or `ValueError` is raised.
 - `[mamba.py:Mamba2Mixer.__call__]`: computes `A = -exp(A_log)` and `softplus(dt + dt_bias)` in float32, then casts both
-  back to the input dtype. Its `key` and `inference` arguments are unused.
+  back to the input dtype. Its `key` and `inference` reach only `in_proj` (site 0) and `out_proj` (site 1), and only
+  when they are replaced by layers that need them.
 - `[generic.py:BlockChunk.__init__]`: requires `module` or `downsampler` (an `assert`). A `drop_path` sequence whose
   length is not `depth` raises `ValueError`. List-valued `module_kwargs` entries of length `depth` are spread across the
   blocks.
@@ -264,12 +269,12 @@ names that are not re-exported there.
   `_NORM_REGISTRY` also gives the leaves an instance holds directly the `norm` tag in `equimo.core.parameters` masks and
   fine-tuning tags, unless their field declares tags; the registry is read when the tags are computed.
 
-- `[generic.py:_core_layer_registries]`: imports the attention, dropout, ffn, mamba and norm modules lazily, the first
-  time it is called.
+- `[generic.py:_core_layer_registries]`: imports the attention, ffn and mamba modules when it is called rather than when
+  `generic.py` is imported, which already imports the dropout and norm modules.
 
-- Randomness comes only from keys the caller passes in: dropout in `[attention.py:Attention]` and `[ffn.py:Mlp]`,
-  `[dropout.py:DropPath]` / `[dropout.py:DropPathAdd]` masks, and parameter initialization in constructors such as
-  `[mamba.py:Mamba2Mixer.__init__]`.
+- Randomness comes only from keys the caller passes in: dropout in `[attention.py:Attention]`, `[ffn.py:Mlp]`,
+  `[ffn.py:SwiGlu]` and `[ffn.py:SwiGluFused]`, `[dropout.py:DropPath]` / `[dropout.py:DropPathAdd]` masks, and
+  parameter initialization in constructors such as `[mamba.py:Mamba2Mixer.__init__]`.
 
 - There is no I/O, no printing and no host callback.
 

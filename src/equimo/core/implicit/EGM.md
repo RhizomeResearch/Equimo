@@ -41,13 +41,15 @@ Re-exported by `equimo.core.implicit` ([`__init__.py`](./__init__.py)): `DEQBloc
 - `[_base.py:InputContext]`: alias of `Any`. It is the PyTree that `prepare` returns.
 - `[injectors.py:get_injector]` / `[injectors.py:register_injector]`: lookup and registration for injectors. Every
   constructor also accepts and ignores extra keywords. The registered names are:
-  - `add` (`[injectors.py:Add]`, no arguments)
+  - `add` (`[injectors.py:Add]`, no arguments, computes `z + x`, where `x` is `x_ctx[0]` when the context is a tuple and
+    `x_ctx` otherwise)
   - `proj_add` (`[injectors.py:ProjAdd]`, `ProjAdd(in_channels, out_channels, *, use_bias=True, key)`, a 1x1 `Conv2d`
     projection of `x`)
   - `prenorm_add` (`[injectors.py:PreNormAdd]`,
     `PreNormAdd(in_channels, out_channels, *, use_bias=True, norm_factory=..., key)`, computes `norm(z) + proj(x)`; the
     default norm is `LayerNorm2d`)
-  - `gated` (`[injectors.py:Gated]`, `Gated(channels, *, init_gate=0.5, key=None)`, a sigmoid-gated mix `(1-g)*z + g*x`)
+  - `gated` (`[injectors.py:Gated]`, `Gated(channels, *, init_gate=0.5, key=None)`, a sigmoid-gated mix `(1-g)*z + g*x`,
+    with `x` taken from `x_ctx` as for `add`)
   - `film` (`[injectors.py:FiLM]`, `FiLM(in_channels, out_channels, *, norm_factory=..., key)`, computes
     `(1+gamma)*norm(z) + beta`; the default norm is `LayerNorm2d`)
 - `[stabilizers.py:get_stabilizer]` / `[stabilizers.py:register_stabilizer]`: lookup and registration for stabilizers.

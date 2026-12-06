@@ -107,8 +107,13 @@ holds only a docstring; import subpackages explicitly (`equimo.vision.models`, `
   `[segmentation.py:resize_mask_logits]`
 - `panoptic_predictions` requires unique stuff classes in `[0, K)` and thresholds in `[0, 1]`.
   `[segmentation.py:panoptic_predictions]`
-- `merge_semantic_crops` checks on the host that crops stay inside the scaled image and cover every pixel (an uncovered
-  pixel would spread NaN through the final resize); origins must therefore be static.
+- `semantic_crop_origins` raises `ValueError` when a crop size is not positive or the scaled image is smaller than one
+  crop. `restore_panoptic_mask_logits` raises `ValueError` when a size is not positive or `resized_size` exceeds
+  `padded_size` on either axis. `[segmentation.py:semantic_crop_origins]`,
+  `[segmentation.py:restore_panoptic_mask_logits]`
+- `merge_semantic_crops` raises `ValueError` unless `crop_scores` is 4-D with one crop per origin and the scaled and
+  output sizes are positive. It checks on the host that crops stay inside the scaled image and cover every pixel (an
+  uncovered pixel would spread NaN through the final resize); origins must therefore be static.
   `[segmentation.py:merge_semantic_crops]`
 - `_anneal_mask_probabilities` requires equal nonempty start/end lists, each end after its start, and positive power;
   probabilities become exactly zero at the end step rather than when the float32 quotient reaches one.
@@ -149,4 +154,6 @@ holds only a docstring; import subpackages explicitly (`equimo.vision.models`, `
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/test_io.py tests/test_vision_ops.py tests/test_eomt.py tests/test_pmt.py tests/test_query_training.py tests/test_query_training_models.py tests/test_models.py tests/test_attention.py tests/test_convolution.py tests/test_segmentation_masks.py -q`
+  `devenv shell -- uv run pytest tests/test_io.py tests/test_vision_ops.py tests/test_eomt.py tests/test_pmt.py tests/test_query_training.py tests/test_query_training_models.py tests/test_models.py tests/test_attention.py tests/test_convolution.py tests/test_segmentation_masks.py tests/test_sam3.py::test_antialiased_resize_matches_torch tests/test_optional_dependencies.py::test_load_image_missing_pillow_names_extras_extra -q`
+- `tests/test_sam3.py::test_antialiased_resize_matches_torch` is the only test of `resize_bilinear_antialias`, and
+  `tests/test_optional_dependencies.py` covers the missing-Pillow `ImportError` of `load_image`.

@@ -15,7 +15,8 @@ Equimo's license.
   registered as `"sam3"` for `modality="vision"`, with fields `trunk`, `neck`, `detector`, `interactive`, `tracker`.
   `[model.py:Sam3]`
 - `sam31_multiplex(pretrained=False, inference_mode=True, **kwargs)`: the published configuration from `_SAM3_REGISTRY`.
-  `[model.py:sam31_multiplex]`
+  `kwargs` override the configuration only with `pretrained=False`; with `pretrained=True`, any override raises
+  `ValueError`. `[model.py:sam31_multiplex]`, `[../../../core/factory.py:build_model_variant]`
 - Endpoints, all taking `key=None, inference=True`:
   - `features(x (C, H, W)) -> (dim, G, G)`: the detector pyramid's low-resolution level; the `FeatureSpec` endpoint.
     `[model.py:Sam3.features]`
@@ -74,10 +75,10 @@ Equimo's license.
   `add_object(frame_index, frame, points, labels, *, object_id=None) -> PointTrack`. Frames are at the model's input
   size and `source_size` is the clip's `(height, width)`. `decisions` holds one `FrameDecision` per planned pass, and
   `policy` is the driver's `AssociationPolicy`. `remove_object` raises `ValueError` for an object that is not being
-  tracked, and hides the object from frames not yet returned. `push_frame` raises `ValueError` before `set_prompt`,
-  after `finish` and past `num_frames`; `add_object` raises `ValueError` for an ID already in use.
-  `[video.py:Sam3VideoTracker]`, `[video.py:Sam3VideoTracker.push_frame]`,
-  `[video.py:AssociationPolicy.reserve_object_id]`
+  tracked, and hides the object from frames not yet returned. The constructor raises `ValueError` when
+  `max_objects < 1`, through `AssociationPolicy`. `push_frame` raises `ValueError` before `set_prompt`, after `finish`
+  and past `num_frames`; `add_object` raises `ValueError` for an ID already in use. `[video.py:Sam3VideoTracker]`,
+  `[video.py:Sam3VideoTracker.push_frame]`, `[video.py:AssociationPolicy.reserve_object_id]`
 - `PointTrack`: `object_id`, `first_prediction` (the frame it was added on) and `push(frame) -> FramePrediction`. Its
   `scores` hold, on every frame, the sigmoid of its object-score logit on the frame it was added on.
   `[video.py:PointTrack]`
@@ -86,12 +87,16 @@ Equimo's license.
   the frame an object is removed). `[video.py:FramePrediction]`
 - `AssociationPolicy(*, num_slots, max_objects)`: NumPy-only decisions, with
   `plan_prompt_frame(candidates, keep, probabilities)` and `plan(FrameObservation) -> FrameDecision`, replayable from
-  recorded device outputs. `objects` maps each ID to a `TrackedObject` (`object_id`, `bucket`, `slot`, `birth_frame`,
-  `birth_score`, `unmatched_frames`, `matched_streak`, `last_occluded_frame`, `confirmed`). Also `num_buckets`,
-  `reserve_object_id(object_id=None)` (an ID for an object tracked outside the policy),
-  `remove_object(object_id) -> released_buckets` and `live_objects()` (active slots, by increasing ID).
+  recorded device outputs; it raises `ValueError` when `max_objects < 1`. `objects` maps each ID to a `TrackedObject`
+  (`object_id`, `bucket`, `slot`, `birth_frame`, `birth_score`, `unmatched_frames`, `matched_streak`,
+  `last_occluded_frame`, `confirmed`). Also `num_buckets`, `max_buckets` (`next_pow2(max_objects)`), the host copies
+  `slot_status`, `bucket_valid` and `state_group` of the device bookkeeping, `slot_object` (each slot's ID, -1 when
+  none), `reserve_object_id(object_id=None)` (an ID for an object tracked outside the policy),
+  `remove_object(object_id) -> released_buckets`, which adds the ID to `caller_removed`, and `live_objects()` (active
+  slots, by increasing ID). The driver reads `caller_removed` to hide those objects on frames not yet returned.
   `[video.py:AssociationPolicy]`, `[video.py:TrackedObject]`, `[video.py:AssociationPolicy.reserve_object_id]`,
-  `[video.py:AssociationPolicy.remove_object]`, `[video.py:AssociationPolicy.live_objects]`
+  `[video.py:AssociationPolicy.remove_object]`, `[video.py:AssociationPolicy.live_objects]`,
+  `[video.py:Sam3VideoTracker._render]`
 - Building blocks not in their module's `__all__`, reached through the fields of `Sam3`: `GeometryBlock`, `FusionBlock`,
   `FusionEncoder`, `BoxRelativeBias`, `ConceptDecoder`, `DotProductScoring`, `PixelStage`, `SegmentationHead`
   (`detector.py`); `PyramidLevel`, `FeaturePyramid`, `TriNeck` (`encoder.py`); `TwoWayBlock`, `MaskUpsampler`,

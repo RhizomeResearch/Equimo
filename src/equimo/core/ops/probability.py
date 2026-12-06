@@ -108,6 +108,17 @@ def inverse_sigmoid(x: jax.Array) -> jax.Array:
     return jnp.log(jnp.maximum(x, 1e-3) / jnp.maximum(1.0 - x, 1e-3))
 
 
+@jax.custom_jvp
+def _zero_with_unit_derivative(x: jax.Array) -> jax.Array:
+    return jnp.zeros_like(x)
+
+
+@_zero_with_unit_derivative.defjvp
+def _zero_with_unit_derivative_jvp(primals, tangents):
+    (x,), (dx,) = primals, tangents
+    return jnp.zeros_like(x), dx
+
+
 def softmax_cross_entropy_with_integer_labels(
     logits: jax.Array, labels: jax.Array
 ) -> jax.Array:
@@ -116,7 +127,12 @@ def softmax_cross_entropy_with_integer_labels(
     ``logits`` has shape ``(..., classes)`` and ``labels`` has shape ``(...)``.
     The result has shape ``(...)`` and the logits' dtype. Labels outside
     ``[0, classes)`` give NaN; masking those losses leaves zero gradients.
-    Computation uses at least float32 precision.
+    A label on a ``-inf`` logit gives an infinite loss with the finite gradient
+    ``softmax(logits) - one_hot(labels)``, and a slice whose logits are all
+    ``-inf`` gives NaN. In a slice with ``+inf`` logits, those logits share the
+    probability evenly, so the loss is ``log(count)`` for a label on one of them
+    and infinite otherwise, with the same gradient formula. Computation uses at
+    least float32 precision.
     """
     logits, labels = jnp.asarray(logits), jnp.asarray(labels)
     logits = logits.astype(jnp.result_type(logits.dtype, 0.0))
@@ -131,9 +147,23 @@ def softmax_cross_entropy_with_integer_labels(
     in_range = (labels >= 0) & (labels < logits.shape[-1])
     labels = jnp.where(in_range, labels, 0)
     working = logits.astype(jnp.result_type(logits.dtype, jnp.float32))
+    # The +inf logits of a slice share its probability evenly. Mapping them to
+    # zero and the other logits to -inf gives that distribution, and a unit
+    # derivative keeps the gradient softmax minus the one-hot label.
+    positive = working == jnp.inf
+    working = jnp.where(
+        jnp.any(positive, axis=-1, keepdims=True),
+        jnp.where(positive, _zero_with_unit_derivative(working), working - jnp.inf),
+        working,
+    )
     target = jnp.take_along_axis(working, labels[..., None], axis=-1)
+    # A label on a -inf logit has infinite loss. Subtracting a zero target
+    # instead keeps every intermediate finite, so the gradient is still
+    # softmax minus the one-hot label.
+    masked_target = target[..., 0] == -jnp.inf
+    shift = jnp.where(masked_target[..., None], 0, target)
     is_target = jnp.arange(logits.shape[-1]) == labels[..., None]
-    others = jnp.where(is_target, -jnp.inf, working - target)
+    others = jnp.where(is_target, -jnp.inf, working - shift)
     maximum = jax.lax.stop_gradient(jnp.max(others, axis=-1))
     empty = maximum == -jnp.inf
     maximum = jnp.where(empty, 0, maximum)
@@ -142,7 +172,10 @@ def softmax_cross_entropy_with_integer_labels(
     # avoid differentiating log(0) even in an unselected branch.
     log_total = maximum + jnp.log(jnp.where(empty, 1, total))
     loss = jnp.where(empty, 0, jax.nn.softplus(log_total))
-    return jnp.where(in_range, loss, jnp.nan).astype(logits.dtype)
+    loss = jnp.where(masked_target, log_total - target[..., 0], loss)
+    # With every logit at -inf the distribution is undefined.
+    valid = in_range & ~(masked_target & empty)
+    return jnp.where(valid, loss, jnp.nan).astype(logits.dtype)
 
 
 def _probability_difference(logits: jax.Array, target_logits: jax.Array) -> jax.Array:
