@@ -93,6 +93,32 @@ def test_bitfit_config_can_skip_linear_biases(tiny_vision_transformer):
     assert plan.trainable.head.bias is None
 
 
+class _CapitalizedConvModel(eqx.Module):
+    Conv_0: eqx.nn.Conv2d
+    DepthwiseConv: eqx.nn.Conv2d
+    conv1: eqx.nn.Conv2d
+    head: eqx.nn.Linear
+
+
+def test_bitfit_config_can_skip_conv_biases_whatever_their_case():
+    keys = jax.random.split(jax.random.PRNGKey(0), 4)
+    model = _CapitalizedConvModel(
+        eqx.nn.Conv2d(2, 2, 1, key=keys[0]),
+        eqx.nn.Conv2d(2, 2, 1, groups=2, key=keys[1]),
+        eqx.nn.Conv2d(2, 2, 1, key=keys[2]),
+        eqx.nn.Linear(2, 2, key=keys[3]),
+    )
+
+    plan = eqft.prepare_finetune(
+        model,
+        trainable=eqft.bitfit_trainable_spec(
+            eqft.BitFitConfig(include_conv_bias=False)
+        ),
+    )
+
+    assert set(plan.report.target_paths) == {"head.weight", "head.bias"}
+
+
 def test_bitfit_config_can_include_positional_parameters(tiny_vision_transformer):
     spec = eqft.bitfit_trainable_spec(
         eqft.BitFitConfig(

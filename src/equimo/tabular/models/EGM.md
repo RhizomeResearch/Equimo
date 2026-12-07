@@ -31,6 +31,10 @@ followed by test rows) and returns predictions for the test rows.
   - `decoder_layer` is built as `(num_outputs, dim * num_cls_tokens, ...)` with keywords `head_dim`, `num_heads`,
     `use_softmax_scaling`, `scaling_mlp_hidden_dim`, `mlp_ratio`, `act_layer`, and `key`, and is called as
     `(train_tokens, test_tokens, y[:n_train], n_train)`.
+  - Both label embeddings and the decoder are always called with `key=` (`None` only when the model got none) and
+    `inference=`, so custom layers, whether passed as classes or registered with `register_embedding` /
+    `register_decoder`, must accept both; the 2.8.1 signatures `(y)` and `(train, test, targets, n_train)` raise
+    `TypeError` [tabpfn.py:TabPFN.\_context_tokens, tabpfn.py:TabPFN.\_\_call\_\_].
 - Factories accepting `pretrained`, `inference_mode`, `key`, and config overrides: `tabpfn`, `tabpfn_regressor`,
   `tabpfn_v3_classifier_default`, `tabpfn_v3_classifier_binary`, `tabpfn_v3_classifier_multiclass`,
   `tabpfn_v3_classifier_ood`, `tabpfn_v3_regressor_default`, `tabpfn_v3_regressor_mediumdata`,
@@ -59,6 +63,11 @@ followed by test rows) and returns predictions for the test rows.
   [tabpfn.py:TabPFN.\_\_init\_\_].
 - Label embeddings are added only to training rows, both before the feature encoder (per column) and before the context
   blocks [tabpfn.py:TabPFN.features].
+- `features` and `intermediate_features` share the steps before the context blocks (preprocessor, `x_embed`, column
+  label embedding, feature encoder, column aggregator, context label embedding) through the private `_context_tokens`,
+  which also derives the keys: `x_embed` at site 0, the column label embedding at site 1, and the context label
+  embedding at site 2 of the model key. `__call__` gives the decoder site 3 \[tabpfn.py:TabPFN.\_context_tokens,
+  tabpfn.py:TabPFN.\_\_call\_\_\].
 - Regressor variants switch to `linearlabelembedding`, `regressiondecoder`, and no decoder softmax scaling
   [tabpfn.py:\_TABPFN_REGRESSOR_CFG].
 - `tabpfn` and `tabpfn_regressor` load the `tabpfn_v3_classifier_default` and `tabpfn_v3_regressor_default` checkpoints

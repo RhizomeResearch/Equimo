@@ -238,6 +238,56 @@ class TestPosEmbMLPSwinv2D:
         assert layer.relative_position_index.shape == (ws * ws, ws * ws)
 
 
+class _KeyedNoise(eqx.Module):
+    """Linear layer that adds key-dependent noise outside inference."""
+
+    linear: eqx.nn.Linear
+    _needs_key = True
+
+    def __call__(self, x, *, key=None, inference=None):
+        y = self.linear(x)
+        if inference is True or key is None:
+            return y
+        return y + jr.normal(key, y.shape, y.dtype)
+
+
+@pytest.mark.parametrize(
+    "layer, x, extra",
+    (
+        (
+            PosEmbMLPSwinv1D(DIM, rank=1, seq_len=SEQLEN, key=KEY),
+            jr.normal(KEY, (SEQLEN, DIM)),
+            (),
+        ),
+        (
+            PosEmbMLPSwinv1D(DIM, rank=2, seq_len=SEQLEN, key=KEY),
+            jr.normal(KEY, (SEQLEN, DIM)),
+            (),
+        ),
+        (
+            PosEmbMLPSwinv2D((4, 4), (4, 4), NUM_HEADS, 16, key=KEY),
+            jr.normal(KEY, (NUM_HEADS, 16, 16)),
+            (16,),
+        ),
+    ),
+    ids=("v1-rank1", "v1-rank2", "v2"),
+)
+def test_position_bias_mlp_passes_key_and_mode_to_replaced_layers(layer, x, extra):
+    noisy = eqx.tree_at(
+        lambda module: (module.cpb_mlp.layers[0], module.cpb_mlp.layers[2]),
+        layer,
+        (_KeyedNoise(layer.cpb_mlp.layers[0]), _KeyedNoise(layer.cpb_mlp.layers[2])),
+    )
+
+    first = noisy(x, *extra, key=jr.PRNGKey(1), inference=False)
+
+    assert not jnp.allclose(first, layer(x, *extra))
+    assert not jnp.allclose(first, noisy(x, *extra, key=jr.PRNGKey(2), inference=False))
+    assert jnp.array_equal(first, noisy(x, *extra, key=jr.PRNGKey(1), inference=False))
+    evaluated = noisy(x, *extra, key=jr.PRNGKey(1), inference=True)
+    assert jnp.allclose(evaluated, layer(x, *extra), rtol=1e-6, atol=1e-6)
+
+
 # RoPE
 
 

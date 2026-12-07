@@ -45,7 +45,7 @@
   },
   "lowformer_b0": {
     "model_class": "equimo.vision.models.lowformer.LowFormer",
-    "model_signature": "sha256:b981a4977e0cbae318368b3b6668ddf19a1d0b9b2a9a884082f426c98357608d"
+    "model_signature": "sha256:1675152a8ed485e75539b8c0ae18f9e57fee75886b8ec6d3460f32bb735d2fbc"
   },
   "mlla_tiny": {
     "model_class": "equimo.vision.models.mlla.Mlla",

@@ -25,46 +25,177 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
   `apply_task_vector`. In the merging functions it decides which leaves are heads (by their `head` tag).
 - A model can declare its tagger with a `parameter_tags(path, leaf)` method, read by `equimo.core.tags.resolve_tagger`.
   `buffer_mask`, `trainable_mask`, `weight_decay_mask`, and `update_ema_model` use it when no `tagger` is passed.
+- `LowFormer`, `ReduceFormer`, and `SHViT` take `norm_max_group` (default 32), which caps the group count of every
+  GroupNorm they build: stem, stage blocks, and downsamplers.
+- `lowformer_backbone_b15` builds LowFormer-B1.5.
+- `MBConv` takes `padding` for its spatial convolution (default `"SAME"`), and `fuse_threshold=None` fuses it at any
+  width.
 
 ### Changed
 
+- **Breaking:** A LoRA or DoRA wrapper with active dropout defaults to `inference=None` and raises `ValueError` when it
+  is called outside `inference=True` without a key; in 2.8.1 it defaulted to `inference=True` and skipped its dropout.
+  Built-in models forward their key and mode, but a wrapper whose caller does not (a custom model calling `layer(x)`,
+  `eqx.nn.Sequential`, or `eqx.nn.MLP`) raises on every call, also when the model is evaluated with `inference=True`,
+  and `eqx.nn.inference_mode` does not reach the wrappers. Pass `inference=True` where the wrapper is called; where that
+  is not possible, as for a model rebuilt from a saved delta, which keeps its dropout rate, evaluate
+  `eqft.disable_dropout(model)` or `eqft.merge_peft(model)`.
+- **Breaking:** `set_dropout_rate` and `disable_dropout` also set the dropout of every fine-tuning module that has one,
+  outside `exclude`: `LoRALinear` and `DoRALinear` wrappers (fused-QKV and PiSSA ones included), bottleneck adapters,
+  `AdapterFusion`, prefix tuning (wrappers and `PrefixTunedModel.config`, so a saved prefix bundle keeps the new rate),
+  prompt tuning, and the `MLPHead`, `AttentionPoolingClassifierHead`, and `DenseFeatureAdapter` heads. A rate above 0
+  therefore turns on dropout in modules built without it, which then need a key in training, and LP-FT stage 1
+  (`StagePolicy(disable_dropout=True)`) zeroes that dropout outside the head too.
+- **Breaking:** A fine-tuning head with dropout (`MLPHead`, `AttentionPoolingClassifierHead`, `DenseFeatureAdapter`,
+  ...) installed with `replace_head` receives the model's key and mode, so its dropout applies in training. Such a model
+  called outside inference without a key raises `ValueError` (`A PRNG key is required when MLPHead dropout is active`);
+  before, the head silently skipped its dropout. Heads without dropout compute the same program as before.
+- **Breaking:** The SAM 3 endpoints that take `key` and `inference` (`features`, `encode_image`, `detect`,
+  `predict_interactive`, `propagate`, `commit`) pass them to their attention, MLP, and linear layers, with a separate
+  key per ViTDet window, scoring layer, tracker bucket, and input mask. With `inference=False` they now need a key, even
+  without PEFT, as other models do; before, both arguments were ignored. Outputs with `inference=True` are unchanged.
+  LoRA and DoRA dropout there now applies in training, including in the layers of the `LinearStack` heads (box,
+  presence, IoU, object, mask-embedding, and pointer heads, `BoxRelativeBias.embed_x` and `embed_y`,
+  `ConceptDecoder.position_proj`, and `DotProductScoring.prompt_mlp`). `Sam3Tracker.commit_point_object` and
+  `commit_point_step` always run in inference, so they skip that dropout.
+- **Breaking:** `download` and `load_weights` raise `ValueError` for a remote archive that has no trusted SHA-256 digest
+  (no `expected_sha256`, no digest pinned for the default repository, and no SHA-256 ETag from the server), before
+  reading its body, instead of accepting it unverified; pass `expected_sha256` for archives from other repositories. A
+  cached archive that does not match `expected_sha256` or the pinned digest is downloaded again, so a wrong
+  `expected_sha256` for a good cache now costs a download (a network error offline) before the mismatch is raised, and
+  leaves the cache intact. Without either digest, a cached archive must match the checksum record of its verified
+  download and is rejected when it has none. Archives from repositories other than the default one are cached in a
+  directory per repository, so they are downloaded once more, and a trailing `/` on `repository` no longer puts `//` in
+  the URL.
+- **Breaking:** `SentencePieceTokenizer` checks its file against a SHA-256 the same way: the digest pinned for
+  `sentencepiece_tips`, a new `expected_sha256` argument (also on `download`, and checked against a local `path`), or
+  the server's SHA-256. A tokenizer cached by an earlier version from another URL has no checksum record and needs
+  `expected_sha256` or a new download. A cached tokenizer that does not match the given or pinned digest, or exceeds 64
+  MiB, is downloaded again when such a digest is available; without one, an oversized cached file raises `ValueError`
+  asking to delete it. Downloads are limited to 64 MiB, the tokenizer loads exactly the bytes it verified, and a
+  trailing `/` on `repository` is ignored.
+- **Breaking:** `apply_dora`, `apply_vera`, `apply_scale_shift`, `apply_adapters`, `add_adapter` and `apply_adaptformer`
+  raise `ValueError`, like the other methods, when the target selects no module to wrap (for example only `pos_embed`),
+  instead of returning the model unchanged; pass `TargetSpec(allow_empty=True)` to accept that.
+- **Breaking:** `HeadPlusNormConfig.trainable_spec()`, `bitfit_trainable_spec`, and `continued_ssl_trainable_spec` read
+  the leaves' resolved tags, the tagger's plus those their modules declare, so they can also select leaves known only
+  from their layer type, such as the `norm` leaves of `ln_final`. `partial_unfreeze` reads block depths and embedding
+  tags from them, so a tagger's `block.N` tags set its depths. Their plans can differ from earlier versions.
+- **Breaking:** `HeadPlusNormConfig.trainable_spec()` no longer takes a `tagger`: the tagger given to `prepare_finetune`
+  or `head_plus_norm`, plus the tags modules declare, decides which leaves are heads and norms.
+- **Breaking:** The canonical `conv`, `conv.depthwise`, and `conv.pointwise` tags match path parts in any case
+  (`Conv_0`, `DWConv`, `PWConv1`). Tags, selectors, BitFit, and `ScaleShiftConfig.convnet()` can therefore select
+  differently on models with such layer names, as imported graphs have; built-in models are unchanged. BitFit tells conv
+  biases by the resolved `conv` tag alone, so under a custom tagger only that tagger's `conv` tag counts; 2.8.1 also
+  took a bias under any path part containing `conv` as a conv bias.
+- **Breaking:** `LowFormer` is built as the official implementation, so its outputs change and its earlier checkpoints
+  no longer load:
+  - `LowFormerBlock` adds three residual branches: `ConvAttention` and a pointwise convolution, exact GELU, convolution
+    MLP, each after a single-group GroupNorm, then its local `MBConv`, fused below 256 channels. It previously added the
+    attention residual twice, used a GroupNorm `DoubleConvBlock` MLP, and capped its pre-norms by `norm_max_group`. It
+    takes `fuse_attention` (was `fuse_conv`), `fuse_mbconv` (default `True`), and `mlp_act_layer` (default
+    `"exactgelu"`); `mbconv_norm_layers` and `mbconv_act_layers` are gone, the MBConv following `norm_layer` and
+    `act_layer`.
+  - `ConvAttentionBlock` is removed.
+  - `ConvAttention` takes `head_dim_mul` (default 0.5): one head per 30 channels of `in_channels * head_dim_mul`, each
+    `head_dim_mul` times as wide as an even split, with each head's query, key and value channels contiguous. It crops
+    its upsampled output to odd input sizes.
+  - The `lowformer_backbone_b0`, `b1`, `b2`, and `b3` presets use the official widths, depths, and expansions, which for
+    B0 to B2 differ from the earlier ones. `lowformer_backbone_b2` is the official, unreleased B2, whose stages 1 and 2
+    are empty, so its features have 1/8 of the input resolution.
+  - `LowFormer` defaults `attention_type` to `"softmax"` and `fuse_mbconv` to `True`, and renames
+    `blocks_attention_expand_ratio` to `downsample_expand_ratio`, which now sets the expansion of every stage's first,
+    stride-2 MBConv. A `"conv"` stage of depth 0 keeps its input. The stem and stride-2 MBConvs pad symmetrically, as
+    PyTorch does, and every stage MBConv drops its biases. `norm_layer` still stands in for the official BatchNorm, and
+    the head stays one linear layer on the averaged features. The presets run at 224 pixels, which most did not.
+- **Breaking:** `norm_max_group` reaches every GroupNorm of the blocks that take it: `LowFormerBlock` passes it to its
+  `ConvAttention` and `MBConv`, `RFAttentionBlock` to its `RFAttention` and `MBConv`, `PWSEDownsampler` to all its
+  GroupNorms, and SHViT's `BasicBlock` to its `DoubleConvBlock` FFN and `SHSA` mixer; before, those ignored it.
+  `ConvAttention`, `DoubleConvBlock`, `MBConv`, `DSConv`, `RFAttention`, `RFAttentionBlock`, and `PWSEDownsampler` take
+  `norm_max_group`, where several of them accepted it through `**kwargs` and dropped it, as `LowFormer`, `ReduceFormer`,
+  and `SHViT` did. With the default 32 nothing changes. A model built with another value computes different outputs, and
+  its 2.8.1 checkpoints still load without error, since group counts are not part of the checkpoint.
+- **Breaking:** Prefix tuning projects queries, keys, and values through the wrapped attention's own projection, so
+  `PMDAttention` keeps its trainable query and value biases and `MaskedKeyAttention` drops its key bias, as their
+  unwrapped forward passes do. Prefix deltas trained with 2.8.1 on PMT decoders and LingBot ViTs still load without
+  error and compute different outputs.
+- **Breaking:** Core `Attention.__call__` calls `_project_qkv(x, key=..., inference=...)`, so a subclass that overrides
+  `_project_qkv(self, x)`, as 2.8.1's `MaskedKeyAttention` did, raises `TypeError`; the override must accept
+  keyword-only `key` and `inference` and hand them to the projection it calls.
+- **Breaking:** `TabPFN` always calls its label embeddings and decoder with keyword `key` (`None` only when the model
+  got none) and `inference`, so custom ones, passed as classes or registered with `register_embedding` or
+  `register_decoder`, must accept both and forward them to any layer that may be replaced. Layers with the 2.8.1
+  signatures `(y)` and `(train, test, targets, n_train)` raise `TypeError`.
 - Every `tagger` parameter in `equimo.finetune` defaults to `None`: the tagger the model declares, else
   `canonical_tags_for_path` (else the `head`/`classifier` path rule in the merging functions), so a model that declares
   its tagger needs no `tagger=` argument.
 - Model and layer forward passes hand their `key` and `inference` to the linear layers they call, for layers that ask
-  for them (such as fine-tuning wrappers with dropout); models without such layers compute the same program as before.
-  `Attention._project_qkv` takes keyword-only `key` and `inference`, so a subclass overriding it must accept them. The
-  tabular `Attention.cross`, `CrossAttention`, `InContextAttention`, label embeddings and decoders, `MaskEmbedding`, and
-  the PMD laterals take keyword-only `key` and `inference`, and the tabular blocks pass them to their attention.
+  for them (such as fine-tuning wrappers with dropout), FasterViT's position-bias MLPs included; models without such
+  layers compute the same program as before. These take new keyword-only `key` and `inference` arguments: in
+  `equimo.core`, `LinearStack`; in `equimo.tabular`, `Attention.cross`, `CrossAttention`, `InContextAttention`, and the
+  built-in label embeddings and decoders; in `equimo.vision`, EoMT's `MaskEmbedding`, the PMD laterals, the
+  `VisionParcae` injections, and `PosEmbMLPSwinv1D` and `PosEmbMLPSwinv2D`; in `equimo.finetune`, `LinearHead`,
+  `MultiLabelHead`, `CTCHead`, and `AdapterFusion.attention_weights`. The tabular blocks pass them to their attention.
 - Leaves a tagger tags `buffer` are buffers: masks exclude them, `weight_decay_mask` never decays them, and PEFT methods
   do not wrap a layer whose rewritten weight (or bias, for IA3 and scale/shift) is one. A target selecting only such
   layers raises `ValueError`.
-- `HeadPlusNormConfig.trainable_spec`, `partial_unfreeze`, `bitfit_trainable_spec`, and `continued_ssl_trainable_spec`
-  read the leaves' resolved tags, so they now also select norm leaves known only from their layer type (such as
-  `ln_final`), and their plans can differ from earlier versions. `HeadPlusNormConfig.trainable_spec` no longer takes a
-  `tagger`: the one given to `prepare_finetune` applies.
 - PEFT linear wrappers return the dtype of their input and accept `key` and `inference` keywords. LoRA-FA updates, DoRA
-  row norms, and the OFT Cayley solve are computed in at least float32. `RandLoRALinear.delta_weight`,
-  `FourierFTLinear.delta_weight`, and `OrthogonalLinear.effective_weight` return the adapter's dtype instead of the base
+  row norms, and the OFT Cayley solve are computed in at least float32. `RandLoRALinear.delta_weight` and
+  `FourierFTLinear.delta_weight` return the adapter's dtype instead of the base weight's, and
+  `OrthogonalLinear.effective_weight` returns the promoted dtype of the base weight and the adapter instead of the base
   weight's.
 - `TrainableReport.adapter_params` and `TrainableReport.mergeable` cover LoRA-FA, RandLoRA, FourierFT, OFT, DoRA, VeRA,
-  and scale/shift leaves.
-- `download` and `load_weights` raise `ValueError` for a remote archive that has no trusted SHA-256 digest (no
-  `expected_sha256`, no digest pinned for the default repository, and no SHA-256 ETag from the server), before reading
-  its body, instead of accepting it unverified. A cached archive with no such digest and no checksum file is rejected
-  too. Pass `expected_sha256` for archives from other repositories.
-- `SentencePieceTokenizer` checks its file against a SHA-256 the same way: the digest pinned for `sentencepiece_tips`, a
-  new `expected_sha256` argument (also on `download`, and checked against a local `path`), or the server's SHA-256. A
-  tokenizer cached by an earlier version from another URL has no checksum file and needs `expected_sha256` or a new
-  download.
+  and scale/shift leaves. `mergeable` is also false when `merge_peft` would reject the model's wrappers, flags, or
+  bases: a wrapper built with `mergeable=False`, scale/shift on a base that cannot fold it (such as the Conv patch
+  embedding that `ScaleShiftConfig.paper_lian2022_vit()` targets), or scale/shift on a bias-free layer, whose shift
+  folds only while it is zero.
+- `merge_scale_shift` and `merge_peft` under tracing (`jax.jit`, `eqx.filter_eval_shape`) raise `ValueError` for a
+  scale/shift on a bias-free layer, since a traced shift cannot be known to be zero, instead of
+  `jax.errors.TracerBoolConversionError`. An eager zero shift still folds.
 
 ### Fixed
 
-- `LoRAConfig(dropout=...)` and `DoRAConfig(dropout=...)` apply dropout in training inside built-in models, which call
-  the wrapped layers without a key; before, it was silently skipped. A LoRA or DoRA wrapper with active dropout now
-  defaults to `inference=None` and raises `ValueError` when called outside `inference=True` without a key, including
-  under hosts that do not forward the mode (SAM 3, `eqx.nn.Sequential`, custom models, an outer PEFT wrapper) and
-  evaluation that relies on `eqx.nn.inference_mode` alone: pass `inference=True` or set `dropout=0` there.
+- LoRA and DoRA dropout applies in training wherever Equimo calls the wrapped layer with its key and mode: inside
+  built-in models (PartialFormer's query-attention projection and the linear injection of `VisionParcae` included), the
+  fine-tuning heads, bottleneck adapters, AdaptFormer and AdapterFusion, TabPFN, and under another PEFT wrapper on the
+  same layer (IA3, VeRA, scale/shift, LoRA-FA, RandLoRA, FourierFT, AdaLoRA, OFT). Before, it was silently skipped.
+- TabPFN's feature encoder and column aggregator draw drop-path decisions and dropout masks per column and per row
+  instead of reusing one key across the table. Training outputs for a given key change; inference outputs do not.
+- `LinearProbe`, `extract_features(pool="attention")`, and `extract_features` with a `FeatureSpec` give the model or
+  endpoint, the probe head, and attention pooling independent keys instead of one shared key. Pooling keeps the caller's
+  key, so pooled features and evaluation outputs are unchanged; training-mode draws of the model and head change.
+- LoRA, DoRA, IA3, and scale/shift on the `qkv` of `MaskedKeyAttention` (LingBot ViTs and
+  `attn_layer="maskedkeyattention"`), which the default `LoRAConfig` and `ScaleShiftConfig` target, no longer fail with
+  `AttributeError` on the first forward pass, and merging them keeps the outputs. The layer accepts leading batch axes.
+- IA3 with projection segments, as on a fused `qkv` by default, no longer fails with `AttributeError` when LoRA, DoRA,
+  VeRA, or scale/shift wraps the same layer afterwards.
+- `merge_lora`, `unmerge_lora`, and `strip_lora` fold LoRA-family wrappers (LoRA, LoRA-FA, RandLoRA, FourierFT, AdaLoRA)
+  stacked on one layer, innermost first, and `merge_lora_fa`, `merge_randlora`, and `merge_fourierft` fold through
+  LoRA-family wrappers below theirs. The per-method merges (`merge_lora`, `merge_ia3`, `merge_vera`,
+  `merge_scale_shift`, ...) raise a `ValueError` pointing to `merge_peft` when a wrapper's base is a wrapper of a method
+  they do not fold through.
+- `l2_sp_loss` leaves the trainable leaves of every PEFT method (VeRA, LoRA-FA, RandLoRA, FourierFT, OFT, and AdaLoRA
+  included) out of its shared penalty, and `adapter_norm_loss` penalizes all of them by default. The new-head penalty
+  (`beta > 0`) takes only leaves whose tags include `head`, no longer every path containing `head` (such as `iou_head`
+  or `memory_heads`). Loss values change for such models.
+- `lora_config_to_dict` records `target.expected_logical_ids`, so continued-SSL plan metadata keeps it.
+- `LoRAFAConfig` with `A_init="orthonormal_rows"` (the default) raises `ValueError` for a rank above the layer's input
+  width instead of failing in the forward pass.
+- `Sam3Tracker.empty_state`, and so `propagate` and `commit`, work when LoRA wraps `pointer_time_proj`.
+- SAM 3 `detect` no longer fails with `AttributeError` when a PEFT method wraps the layers of `BoxRelativeBias.embed_x`
+  or `embed_y`.
+- `VisionParcae.recurrent_spectral_norm`, `recurrent_contraction_factor`, and `C_spectral_norm` work when a PEFT method
+  wraps the injection adapter or `C`, and report the merged map, the wrapper's update included.
+- A PartialFormer `BlockChunk` hands a downsampler with dropout its own key instead of the chunk's, and
+  `ReduceFormer.features` and `intermediates` give the stem block a key of its own instead of the stem conv's. Training
+  outputs for a given key change where those layers draw randomness; inference outputs do not.
+- `RFAttention` with several scales initialises each scale's aggregation conv from its own key instead of one shared
+  key. Random initialisation changes for multi-scale modules only; single-scale ones and pretrained weights do not.
+- `load_weights` and `inspect_checkpoint` read a `.tar.lz4` checkpoint archive through one open handle and hash the
+  bytes they extract or check, instead of hashing the archive and then reading it again. `load_weights` checks its
+  trusted digest against those very bytes before the extraction is committed or an existing one is reused, so an archive
+  replaced or modified after its digest was checked is rejected with `Checkpoint archive checksum mismatch` and leaves
+  no extraction.
 - `apply_lora` and `apply_dora` use the fused-QKV wrappers for layers tagged `attention.qkv`, not only for paths with a
   `qkv` part, and PEFT targets skip loose arrays instead of raising `TypeError`.
 - Wrappers around arbitrary layers (`ScaleShiftWrapper`, adapter blocks, prefix-tuned and prompted models, heads) read
@@ -72,18 +203,10 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
   raises a `TypeError` of its own, and `ScaleShiftWrapper` keeps passing the key to a layer that takes no `inference`.
   Adapter blocks around built-in blocks, whose `key` has no default, now evaluate with `inference=True` and no key.
 - `load_delta` restores a scale/shift delta on a layer sized by a `scale` array, which `apply_scale_shift` accepts.
-- `apply_dora`, `apply_vera`, `apply_scale_shift`, `apply_adapters`, `add_adapter` and `apply_adaptformer` raise
-  `ValueError`, like the other methods, when the target selects no module to wrap (for example only `pos_embed`),
-  instead of returning the model unchanged; pass `TargetSpec(allow_empty=True)` to accept that.
-- `OrthogonalLinear` (OFT/BOFT) and `FourierFTLinear` keep a bfloat16 or float16 adapter's dtype: the Cayley solve and
-  the inverse DFT still run in float32, and their effective or delta weights are cast back instead of being float32.
 - `softmax_cross_entropy_with_integer_labels` gives an infinite loss for a label on a `-inf` logit, with the finite
   gradient `softmax(logits) - one_hot(labels)`, instead of a NaN loss and gradient. A slice whose logits are all `-inf`
   still gives NaN. In a slice with `+inf` logits, those logits share the probability evenly, so the loss is `log(count)`
   for a label on one of them and infinite otherwise, with the same gradient formula, instead of NaN.
-- `ConvAttentionBlock` applies `norm_max_group` to the GroupNorms in its `ConvAttention` and `DoubleConvBlock` MLP, not
-  only to its own norms, and `LowFormerBlock` passes it to its `ConvAttentionBlock` and `MBConv` instead of ignoring it.
-  `ConvAttention`, `DoubleConvBlock`, and `MBConv` take `norm_max_group`.
 - Downloads read the SHA-256 that Hugging Face sends as `X-Linked-Etag` on its redirect. Before, they read the CDN's
   `ETag`, a different hash, so an archive with no pinned digest failed with a checksum mismatch.
 - `full_ft_llrd` and `partial_ft_last_k_blocks` run on models without a patch embedding.
@@ -173,9 +296,6 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
 - `FasterViT` runs models with three or more stages. Their window stages previously raised `ValueError` on every forward
   endpoint.
 - `SHViT.__call__` pools before its final norm. It previously raised `ValueError` with the default `norm_layer`.
-- `LowFormer` drops the stem entry of `att_strides`, so each stage uses its own stride and the presets run at 224
-  pixels. The last attention stage of every preset changes shape: its checkpoints saved by earlier versions no longer
-  load.
 - `FeatureSpec(pooling="attention")` returns the feature dtype instead of float32 for low-precision features.
 - `apply_eva_lora` skips targets it already wrapped instead of raising for missing activation artifacts.
 - `MllaBlock` (used by `Mlla` and `Vssd`) applies its output projection to the gated attention output and keeps the

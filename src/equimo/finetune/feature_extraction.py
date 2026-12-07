@@ -12,7 +12,7 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-from equimo.core._prng import split_optional_key
+from equimo.core._prng import site_key, split_optional_key
 from equimo.core.ops import softmax
 
 from ._blocks import prefix_token_count
@@ -142,6 +142,8 @@ class LinearProbe(eqx.Module):
         inference: bool | None = True,
         **kwargs,
     ):
+        # extract_features keeps ``key`` for pooling and site 0 for the model.
+        key_head = site_key(key, 1, inference=inference)
         features = extract_features(
             self.backbone,
             *args,
@@ -153,7 +155,7 @@ class LinearProbe(eqx.Module):
         )
         if isinstance(features, FeatureResult):
             features = features.features
-        return _call_head(self.head, features, key=key, inference=inference)
+        return _call_head(self.head, features, key=key_head, inference=inference)
 
 
 class AttentionPoolingProbe(eqx.Module):
@@ -259,12 +261,15 @@ def extract_features(
             observed_preprocessing_fingerprint=observed_preprocessing_fingerprint,
         )
 
+    # Attention pooling draws its query from ``key`` whatever the mode, so
+    # training and evaluation pool alike; the model gets a key of its own.
+    key_model = site_key(key, 0, inference=inference)
     unpooled = pool is None or (isinstance(pool, str) and pool == "none")
     if not unpooled and hasattr(model, "forward_features"):
         features = call_with_mode(
             model.forward_features,
             *args,
-            key=key,
+            key=key_model,
             inference=inference,
             **kwargs,
         )
@@ -272,7 +277,7 @@ def extract_features(
         features = call_with_mode(
             model.features,
             *args,
-            key=key,
+            key=key_model,
             inference=inference,
             **kwargs,
         )
@@ -280,7 +285,7 @@ def extract_features(
         features = call_with_mode(
             model.forward_features,
             *args,
-            key=key,
+            key=key_model,
             inference=inference,
             **kwargs,
         )
@@ -288,7 +293,7 @@ def extract_features(
         features = call_with_mode(
             model,
             *args,
-            key=key,
+            key=key_model,
             inference=inference,
             **kwargs,
         )
@@ -347,10 +352,12 @@ def _extract_with_policy(
     endpoint = _resolve_feature_endpoint(model, policy.spec.endpoint)
     endpoint_kwargs = _merge_endpoint_options(policy.spec, kwargs)
     mask = _resolve_spec_mask(endpoint, args, endpoint_kwargs, policy.spec.mask_field)
+    # As in extract_features: ``key`` draws the pooling queries in every mode.
+    key_endpoint = site_key(key, 0, inference=inference)
     features = call_with_mode(
         endpoint,
         *args,
-        key=key,
+        key=key_endpoint,
         inference=inference,
         **endpoint_kwargs,
     )
@@ -358,6 +365,7 @@ def _extract_with_policy(
     features = _aggregate_feature_layers(features, policy)
     if _keeps_separate_levels(policy.spec):
         levels = cast(tuple[jax.Array, ...], features)
+        # Not split_optional_key: each level's query must not depend on the mode.
         level_keys = (
             (None,) * len(levels) if key is None else tuple(jr.split(key, len(levels)))
         )

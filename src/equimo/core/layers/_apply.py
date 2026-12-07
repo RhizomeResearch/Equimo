@@ -62,6 +62,26 @@ def _apply_module_last_dim(
     return _apply_keyed(module, x, key=key, inference=inference, site=site)
 
 
+def _apply_layers(
+    module: eqx.Module,
+    x: jax.Array,
+    *,
+    key: Any = None,
+    inference: bool | None = None,
+) -> jax.Array:
+    """Apply *module* over the last axis of *x*, an ``eqx.nn.Sequential`` layer
+    by layer, layer *i* at site *i* of *key*.
+
+    ``eqx.nn.Sequential`` would call its layers without the key and mode that
+    a replaced layer (a fine-tuning wrapper with dropout) needs.
+    """
+
+    layers = module.layers if isinstance(module, eqx.nn.Sequential) else (module,)
+    for site, layer in enumerate(layers):
+        x = _apply_linear(layer, x, key=key, inference=inference, site=site)
+    return x
+
+
 def _needs_key(module: Any) -> bool:
     return bool(getattr(module, "_needs_key", False))
 

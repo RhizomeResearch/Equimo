@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+from collections.abc import Callable
 from typing import Any
 
 import equinox as eqx
@@ -25,7 +27,14 @@ from .inspection import make_trainable_report
 from .labels import make_labeled_param_info_tree
 from .masks import make_trainable_filter, resolve_trainable_paths
 from .paths import is_path_prefix
+from .peft import _common
+from .heads import AttentionPoolingClassifierHead, DenseFeatureAdapter, MLPHead
+from .peft.adapters import AdapterFusion, BottleneckAdapter
 from .peft.base import get_path, iter_wrappers
+from .peft.dora import DoRALinear
+from .peft.lora import LoRALinear
+from .peft.prefix import PrefixAttention, PrefixTunedModel
+from .peft.prompts import PromptedModel
 from .selectors import resolve_target
 from .tags import Tagger
 
@@ -126,7 +135,7 @@ def set_stochastic_depth_rate(
     return _set_module_probability(
         model,
         rate,
-        module_types=(DropPath, DropPathAdd),
+        setters={DropPath: _set_field("p"), DropPathAdd: _set_field("p")},
         exclude=exclude,
         tagger=tagger,
     )
@@ -150,12 +159,19 @@ def set_dropout_rate(
     exclude: str | TargetSpec | Path | None = None,
     tagger: Tagger | None = None,
 ) -> PyTree:
-    """Return ``model`` with Equinox dropout module rates set to ``rate``."""
+    """Return ``model`` with its dropout rates set to ``rate``.
+
+    Sets the rate of every ``eqx.nn.Dropout`` module and the dropout of every
+    fine-tuning module that has one outside *exclude*: LoRA and DoRA wrappers,
+    bottleneck adapters, adapter fusion, prefix and prompt tuning, and the
+    ``MLPHead``, ``AttentionPoolingClassifierHead`` and ``DenseFeatureAdapter``
+    heads.
+    """
 
     return _set_module_probability(
         model,
         rate,
-        module_types=(eqx.nn.Dropout,),
+        setters=_DROPOUT_RATES,
         exclude=exclude,
         tagger=tagger,
     )
@@ -167,7 +183,11 @@ def disable_dropout(
     exclude: str | TargetSpec | Path | None = None,
     tagger: Tagger | None = None,
 ) -> PyTree:
-    """Return ``model`` with Equinox dropout modules disabled."""
+    """Return ``model`` with the dropout :func:`set_dropout_rate` sets disabled.
+
+    A model whose PEFT wrappers keep no dropout then evaluates without a key
+    even where its layers do not pass ``inference=True`` on to them.
+    """
 
     return set_dropout_rate(model, 0.0, exclude=exclude, tagger=tagger)
 
@@ -188,29 +208,68 @@ def extract_subtree(
     return plan.trainable
 
 
+def _set_field(name: str) -> Callable[[Any, float], Any]:
+    def set_rate(module: Any, rate: float) -> Any:
+        # Fine-tuning dropout rates are static fields, which tree_at cannot set.
+        return _common.replace_fields(module, **{name: rate})
+
+    return set_rate
+
+
+def _set_prompt_dropout(module: PromptedModel, rate: float) -> PromptedModel:
+    config = dataclasses.replace(module.config, prompt_dropout=rate)
+    return _common.replace_fields(module, config=config)
+
+
+def _set_prefix_config_dropout(
+    module: PrefixTunedModel, rate: float
+) -> PrefixTunedModel:
+    # Loading a prefix bundle rebuilds its PrefixAttention wrappers from the
+    # saved config, so the config must carry the rate too.
+    config = dataclasses.replace(module.config, prefix_dropout=rate)
+    return _common.replace_fields(module, config=config)
+
+
+# Each module type with a dropout rate, and how to set it.
+_DROPOUT_RATES: dict[type[Any], Callable[[Any, float], Any]] = {
+    eqx.nn.Dropout: _set_field("p"),
+    LoRALinear: _set_field("dropout"),
+    DoRALinear: _set_field("dropout"),
+    BottleneckAdapter: _set_field("dropout"),
+    AdapterFusion: _set_field("dropout"),
+    PrefixAttention: _set_field("prefix_dropout"),
+    PrefixTunedModel: _set_prefix_config_dropout,
+    PromptedModel: _set_prompt_dropout,
+    MLPHead: _set_field("dropout"),
+    AttentionPoolingClassifierHead: _set_field("dropout"),
+    DenseFeatureAdapter: _set_field("dropout"),
+}
+
+
 def _set_module_probability(
     model: PyTree,
     rate: float,
     *,
-    module_types: tuple[type[Any], ...],
+    setters: dict[type[Any], Callable[[Any, float], Any]],
     exclude: str | TargetSpec | Path | None,
     tagger: Tagger | None,
 ) -> PyTree:
-    modules = iter_wrappers(model, module_types)
-    if not modules:
+    if not iter_wrappers(model, tuple(setters)):
         # Nothing to change, so an exclusion naming no module is not an error.
         return model
     exclude_path = _resolve_exclude_path(model, exclude, tagger=tagger)
     updated = model
-    for path, module in modules:
-        if exclude_path is not None and is_path_prefix(exclude_path, path):
-            continue
-        replacement = eqx.tree_at(lambda item: item.p, module, float(rate))
-        updated = eqx.tree_at(
-            lambda tree, module_path=path: get_path(tree, module_path),
-            updated,
-            replacement,
-        )
+    # One type at a time, so a wrapper nested in another type's is reached.
+    for module_type, set_rate in setters.items():
+        for path, module in iter_wrappers(updated, module_type):
+            if exclude_path is not None and is_path_prefix(exclude_path, path):
+                continue
+            replacement = set_rate(module, float(rate))
+            updated = eqx.tree_at(
+                lambda tree, module_path=path: get_path(tree, module_path),
+                updated,
+                replacement,
+            )
     return updated
 
 

@@ -2,6 +2,7 @@ import gzip
 import hashlib
 import html
 import importlib.resources
+import io
 import math
 from collections.abc import Sequence
 from pathlib import Path
@@ -11,13 +12,28 @@ from urllib.parse import urlparse
 import numpy as np
 import requests
 
-from equimo._io import atomic_file, response_sha256, validate_sha256
-from equimo._pretrained import DEFAULT_REPOSITORY_REVISION, PRETRAINED_TOKENIZER_SHA256
+from equimo._io import (
+    atomic_file,
+    copy_response,
+    require_sha256,
+    response_sha256,
+    validate_sha256,
+    verify_cached_file,
+    write_sha256_record,
+)
+from equimo._pretrained import (
+    DEFAULT_REPOSITORY_REVISION,
+    PRETRAINED_TOKENIZER_SHA256,
+    pinned_sha256,
+)
 
 DEFAULT_TOKENIZER_REPOSITORY = (
     "https://huggingface.co/poiretclement/equimo/resolve/"
     f"{DEFAULT_REPOSITORY_REVISION}/models/tokenizers"
 )
+
+# SentencePiece models are a few megabytes at most.
+_MAX_TOKENIZER_BYTES = 64 * 1024 * 1024
 
 _CLIP_VOCABULARY_FILE = "bpe_simple_vocab_16e6.txt.gz"
 # The vocabulary file lists more merges than the 49,408 tokens CLIP uses:
@@ -31,13 +47,55 @@ _CLIP_TOKEN_PATTERN = (
 )
 
 
-def _check_sha256(content: bytes, expected: str, source: object) -> None:
-    actual = hashlib.sha256(content).hexdigest()
-    if actual != expected:
-        raise ValueError(
-            f"Tokenizer checksum mismatch for {source}: expected {expected}, "
-            f"got {actual}."
+def _fetch_tokenizer(url: str, expected_sha256: Optional[str]) -> tuple[Path, bytes]:
+    """Return the cached path of the tokenizer at *url* and the bytes verified there."""
+    if not (url.startswith("http://") or url.startswith("https://")):
+        raise ValueError("Tokenizer URL must start with http:// or https://.")
+    if expected_sha256 is not None:
+        expected_sha256 = validate_sha256(expected_sha256, label="expected_sha256")
+
+    fname = Path(urlparse(url).path).name
+    # Key the cache by the full URL so a pinned repository revision never reuses
+    # a same-named file downloaded from another revision or host.
+    url_digest = hashlib.sha256(url.encode()).hexdigest()[:16]
+    model_file_path = (
+        Path("~/.cache/equimo/tokenizers").expanduser() / url_digest / fname
+    )
+
+    if model_file_path.exists():
+        with model_file_path.open("rb") as handle:
+            content = handle.read(_MAX_TOKENIZER_BYTES + 1)
+        if len(content) <= _MAX_TOKENIZER_BYTES:
+            if verify_cached_file(model_file_path, expected_sha256, content=content):
+                return model_file_path, content
+        elif expected_sha256 is None:
+            # With a trusted digest an oversized file is stale like any other
+            # mismatch; without one, nothing says what should replace it.
+            raise ValueError(
+                f"Cached tokenizer {model_file_path!s} exceeds the "
+                f"{_MAX_TOKENIZER_BYTES}-byte size limit. Delete the file to "
+                "download it again."
+            )
+
+    with requests.get(url, stream=True, timeout=60) as response:
+        response.raise_for_status()
+        trusted_checksum = expected_sha256 or response_sha256(response)
+        if trusted_checksum is None:
+            raise ValueError(
+                f"No trusted SHA-256 digest for {url}: the server sent no "
+                "SHA-256 ETag. Pass expected_sha256."
+            )
+        buffer = io.BytesIO()
+        actual_checksum = copy_response(
+            response, buffer, _MAX_TOKENIZER_BYTES, label=f"Download for {url}"
         )
+    require_sha256(actual_checksum, trusted_checksum, label=f"Tokenizer {url}")
+    content = buffer.getvalue()
+
+    with atomic_file(model_file_path) as temporary:
+        temporary.write_bytes(content)
+        write_sha256_record(model_file_path, actual_checksum, source=temporary)
+    return model_file_path, content
 
 
 def _require_tensorflow_text():
@@ -89,15 +147,17 @@ class SentencePieceTokenizer:
         _, tensorflow_text = _require_tensorflow_text()
 
         if identifier:
+            repository = repository.rstrip("/")
             url = f"{repository}/{identifier}.model"
-            if (
-                expected_sha256 is None
-                and repository.rstrip("/") == DEFAULT_TOKENIZER_REPOSITORY
-            ):
-                expected_sha256 = PRETRAINED_TOKENIZER_SHA256.get(identifier)
+            if expected_sha256 is None:
+                expected_sha256 = pinned_sha256(
+                    PRETRAINED_TOKENIZER_SHA256,
+                    identifier,
+                    repository,
+                    default_repository=DEFAULT_TOKENIZER_REPOSITORY,
+                )
         if url:
-            model_file_path = self.download(url, expected_sha256=expected_sha256)
-            model = model_file_path.read_bytes()
+            _, model = _fetch_tokenizer(url, expected_sha256)
         else:
             assert path
             model_file_path = Path(path).expanduser()
@@ -105,10 +165,10 @@ class SentencePieceTokenizer:
                 raise FileNotFoundError(f"Tokenizer file not found: {path}")
             model = model_file_path.read_bytes()
             if expected_sha256 is not None:
-                _check_sha256(
-                    model,
+                require_sha256(
+                    hashlib.sha256(model).hexdigest(),
                     validate_sha256(expected_sha256, label="expected_sha256"),
-                    model_file_path,
+                    label=f"Tokenizer {model_file_path!s}",
                 )
         self.tokenizer = tensorflow_text.SentencepieceTokenizer(
             model=model, add_eos=False, add_bos=False
@@ -118,56 +178,11 @@ class SentencePieceTokenizer:
         """Download and cache the tokenizer file at *url*.
 
         The file must match ``expected_sha256`` or, without it, the SHA-256 the
-        server sends as its ETag; a cached file must match ``expected_sha256``
-        or the digest recorded when it was downloaded.
+        server sends as its ETag. A cached file that does not match
+        ``expected_sha256`` is downloaded again; without it, the cached file
+        must match the digest recorded when it was downloaded.
         """
-        if not (url.startswith("http://") or url.startswith("https://")):
-            raise ValueError("Tokenizer URL must start with http:// or https://.")
-        if expected_sha256 is not None:
-            expected_sha256 = validate_sha256(expected_sha256, label="expected_sha256")
-
-        fname = Path(urlparse(url).path).name
-        # Key the cache by the full URL so a pinned repository revision never reuses
-        # a same-named file downloaded from another revision or host.
-        url_digest = hashlib.sha256(url.encode()).hexdigest()[:16]
-        model_file_path = (
-            Path("~/.cache/equimo/tokenizers").expanduser() / url_digest / fname
-        )
-        checksum_path = model_file_path.with_name(f"{fname}.sha256")
-
-        if model_file_path.exists():
-            trusted_checksum = expected_sha256
-            if trusted_checksum is None and checksum_path.exists():
-                trusted_checksum = validate_sha256(
-                    checksum_path.read_text().strip(),
-                    label=f"Checksum file {checksum_path!s}",
-                )
-            if trusted_checksum is None:
-                raise ValueError(
-                    f"No trusted SHA-256 digest for cached tokenizer "
-                    f"{model_file_path!s}: it has no checksum file. Pass "
-                    "expected_sha256 or delete the file to download it again."
-                )
-            _check_sha256(model_file_path.read_bytes(), trusted_checksum, url)
-            return model_file_path
-
-        with requests.get(url, stream=True, timeout=60) as response:
-            response.raise_for_status()
-            trusted_checksum = expected_sha256 or response_sha256(response)
-            if trusted_checksum is None:
-                raise ValueError(
-                    f"No trusted SHA-256 digest for {url}: the server sent no "
-                    "SHA-256 ETag. Pass expected_sha256."
-                )
-            content = response.content
-        _check_sha256(content, trusted_checksum, url)
-
-        # The checksum file goes first, so an interrupted write leaves no
-        # cached tokenizer without one.
-        with atomic_file(checksum_path) as temporary:
-            temporary.write_text(f"{trusted_checksum}\n")
-        with atomic_file(model_file_path) as temporary:
-            temporary.write_bytes(content)
+        model_file_path, _ = _fetch_tokenizer(url, expected_sha256)
         return model_file_path
 
     def encode(self, input_text, max_length: int = 64, lowercase: bool = True):

@@ -40,9 +40,15 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 
 - `Attention`, `AttentionBlock`: imported from `equimo.core.layers.attention` and registered here as `attention` and
   `attentionblock`. `[attention.py:Attention]`, `[attention.py:AttentionBlock]`
-- `MaskedKeyAttention`: core `Attention` whose `_project_qkv` zeroes the key slice of the fused qkv bias. It reads the
-  plain `qkv` linear's bias, so that projection cannot be replaced by a fine-tuning wrapper.
-  `[attention.py:MaskedKeyAttention]`
+- `MaskedKeyAttention`: core `Attention` whose `_project_qkv(x, *, key=None, inference=None)` zeroes the key slice of
+  the fused qkv bias and accepts leading batch axes. A PEFT wrapper on `qkv` is supported: the key bias is dropped from
+  the innermost linear found through the `base` chain, and the projection goes through `_apply_module_last_dim`, so the
+  wrapper's update and key/inference handling apply as in core `Attention`. When `qkv` is wrapped, the wrapper's
+  response to a zero input (taken with `inference=True`, so no key is needed) is also subtracted from the keys, so keys
+  carry no constant term: a scale/shift's shift never reaches them, and `merge_peft` or `merge_scale_shift` keep the
+  outputs. For LoRA, DoRA, IA3, VeRA and OFT that response is zero; for other non-affine wrappers it removes their
+  zero-input constant from the keys too. An unwrapped `qkv` skips that extra call. `[attention.py:MaskedKeyAttention]`,
+  `[attention.py:MaskedKeyAttention._project_qkv]`, `[attention.py:_without_key_bias]`
 - Token-sequence (`[seqlen, dim]`) attention: `WindowedAttention` (Swin-v2 MLP relative position bias), `MMSA` (mixed
   multi-head self-attention with head-mixing projections), `SQA` (single-query attention,
   `__call__(x, q, key, inference)`), `LinearAngularAttention` (Castling-ViT, optional sparse softmax term),
@@ -50,14 +56,16 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `[attention.py:MMSA]`, `[attention.py:SQA]`, `[attention.py:LinearAngularAttention]`, `[attention.py:LinearAttention]`
 - Channel-first (`[C, H, W]`) attention: `SHSA` (SHViT single-head attention on the first `pdim` channels), `SHMA`
   (iFormer single-head multi-scale attention with optional windowing), `RFAttention` (ReduceFormer ReLU linear
-  attention), `ConvAttention` (LowFormer attention on a strided grid with transposed-conv upsampling).
+  attention), `ConvAttention` (LowFormer attention on a strided grid with transposed-conv upsampling,
+  `head_dim_mul`-narrowed heads with contiguous query, key and value channels, output cropped to the input size).
   `[attention.py:SHSA]`, `[attention.py:SHMA]`, `[attention.py:RFAttention]`, `[attention.py:ConvAttention]`
 - Blocks: `HATBlock` (FasterViT window plus carrier tokens; `__call__(x, carrier_tokens, key, inference) -> (x, ct)`,
   where `ct` is the carrier-token branch output from before the joint attention, or `carrier_tokens` when
   `sr_ratio == 1`), `SHMABlock`, `MllaBlock`, `PartialFormerBlock` (`__call__(x, qa, inference, key) -> (x, qa)`),
-  `RFAttentionBlock`, `ConvAttentionBlock`, `LowFormerBlock`. `[attention.py:HATBlock]`, `[attention.py:SHMABlock]`,
-  `[attention.py:MllaBlock]`, `[attention.py:PartialFormerBlock]`, `[attention.py:RFAttentionBlock]`,
-  `[attention.py:ConvAttentionBlock]`, `[attention.py:LowFormerBlock]`
+  `RFAttentionBlock`, `LowFormerBlock` (official LowFormer block: residual `ConvAttention` and pointwise GELU MLP after
+  single-group GroupNorms, then a residual local `MBConv`, fused below 256 channels). `[attention.py:HATBlock]`,
+  `[attention.py:SHMABlock]`, `[attention.py:MllaBlock]`, `[attention.py:PartialFormerBlock]`,
+  `[attention.py:RFAttentionBlock]`, `[attention.py:LowFormerBlock]`
 - `Mamba2Mixer` (from `equimo.core.layers.mamba`) is also reachable as attention name `mamba2mixer`.
   `[attention.py:_ATTN_REGISTRY]`
 
@@ -96,7 +104,14 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 
 - `LearnedPosEmbed`: learned table with three prefix-token modes and `resample(new_size, ...)` interpolation;
   `__call__(x, *, cls_token, reg_tokens, dynamic_img_size, interpolation)`. `[posemb.py:LearnedPosEmbed]`
-- `PosEmbMLPSwinv1D`, `PosEmbMLPSwinv2D` (Swin-v2 continuous relative position bias). `[posemb.py:PosEmbMLPSwinv2D]`
+- `PosEmbMLPSwinv1D`, `PosEmbMLPSwinv2D` (Swin-v2 continuous relative position bias), called as
+  `PosEmbMLPSwinv1D(x, *, key=None, inference=None)` and
+  `PosEmbMLPSwinv2D(x, local_window_size, *, key=None, inference=None)`. They apply the layers of `cpb_mlp` one by one
+  through `_apply_layers`, layer `i` at site `i`, so a replaced layer (a PEFT wrapper with dropout) gets the key and
+  mode; the coordinate tables stay static constants, and programs without such layers are unchanged. `WindowedAttention`
+  passes them site 2 of its key (sites 0 and 1 are its `qkv` and `proj`), and `HATBlock` passes sites 0 and 1 of its key
+  to `pos_embed` and `hat_pos_embed`. `[../../core/layers/_apply.py:_apply_layers]`, `[posemb.py:PosEmbMLPSwinv2D]`,
+  `[attention.py:WindowedAttention]`, `[attention.py:HATBlock]`
 - RoPE: `RoPE(shape, base)` (interleaved), `DinoRoPE` (`get_factors(H, W, key, inference) -> RotaryFactors`,
   `split_half` layout), `VisionRoPE(strategy="period" | "mode", ...)` with `layout`,
   `get_factors(H, W, num_prefix_tokens, key, inference)` and `__call__`,
@@ -145,9 +160,9 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   substitutes a key only when `dropout.p > 0`. `[convolution.py:SingleConvBlock]`, `[convolution.py:MBConv]`,
   `[convolution.py:FasterNetBlock]`
 - Key and `inference` defaults are not uniform. `WindowedAttention`, `MMSA`, `HATBlock`, `SHMA`, `SHMABlock`, `SQA`,
-  `LinearAngularAttention`, `RFAttention`, `RFAttentionBlock`, `ConvAttention`, `ConvAttentionBlock`, `LowFormerBlock`,
-  `PWSEDownsampler`, and `PosCNN2D` take `key` with no default, so a keyless `inference=True` call raises `TypeError`.
-  `SHSA`, `LinearAttention`, `MllaBlock` and `PartialFormerBlock` default `key=None`. `HWDConv` takes a required keyword
+  `LinearAngularAttention`, `RFAttention`, `RFAttentionBlock`, `PWSEDownsampler`, and `PosCNN2D` take `key` with no
+  default, so a keyless `inference=True` call raises `TypeError`. `SHSA`, `LinearAttention`, `MllaBlock`,
+  `PartialFormerBlock`, `ConvAttention` and `LowFormerBlock` default `key=None`. `HWDConv` takes a required keyword
   `key`; `PosCNN2D` and `HWDConv` default `inference=False`. `VisionRoPE` and `CompositeVisionRoPE` default
   `key=None, inference=True`, while `DinoRoPE.get_factors` requires a keyword `key` and defaults `inference=False`.
   `[attention.py:WindowedAttention]`, `[attention.py:MMSA]`, `[downsample.py:PWSEDownsampler]`, `[posemb.py:PosCNN2D]`,
@@ -170,19 +185,26 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `dynamic_img_pad`. With `dynamic_img_pad` it pads right/bottom by `(p - H % p) % p`. Its geometry fields are static.
   `[patch.py:PatchEmbedding]`
 - `MBConv`, `DSConv`, and `UIB` enable the residual only when `residual=True` (default `False`), `stride == 1`, and
-  `in_channels == out_channels`; tuple arguments must have length 3 (`MBConv`) or 2 (`DSConv`).
-  `[convolution.py:MBConv]`, `[convolution.py:DSConv]`, `[convolution.py:UIB]`
+  `in_channels == out_channels`; tuple arguments must have length 3 (`MBConv`) or 2 (`DSConv`). `MBConv` fuses when
+  `fuse` is set and `in_channels <= fuse_threshold` (always with `fuse_threshold=None`), and `padding` (default
+  `"SAME"`) applies to its spatial conv only. `[convolution.py:MBConv]`, `[convolution.py:DSConv]`,
+  `[convolution.py:UIB]`
 - `DoubleConvBlock` adds its residual only at `stride == 1`. `[convolution.py:DoubleConvBlock]`
 - `RFAttentionBlock(residual=False)` computes the context branch and discards it, returning the local branch alone.
   `[attention.py:RFAttentionBlock]`
 - Where a block exposes `norm_max_group`, GroupNorm group counts use
-  `nearest_power_of_2_divisor(channels, norm_max_group)`; `HWDConv` has no such argument and uses 32, and the `SHSA`
-  pre-norm always uses one group. `ConvAttentionBlock` passes `norm_max_group` to its inner `ConvAttention` and
-  `DoubleConvBlock` MLP but applies `norm_layer` only to its `prenorm`, `postnorm`, and `norm`; following LowFormer, the
-  inner layers keep GroupNorm. `MBConv` passes it to each of its conv blocks, and `LowFormerBlock` to its
-  `ConvAttentionBlock` and `MBConv`. `[convolution.py:SingleConvBlock]`, `[convolution.py:DoubleConvBlock]`,
-  `[convolution.py:MBConv]`, `[patch.py:SEPatchMerging]`, `[wavelet.py:HWDConv]`, `[attention.py:SHSA]`,
-  `[attention.py:ConvAttentionBlock]`, `[attention.py:LowFormerBlock]`
+  `nearest_power_of_2_divisor(channels, norm_max_group)`; `HWDConv` has no such argument and uses 32, and the `SHSA` and
+  `LowFormerBlock` pre-norms always use one group. `MBConv` and `DSConv` pass it to each of their conv blocks,
+  `PWSEDownsampler` to its two depthwise convs, two `DoubleConvBlock`s and `SEPatchMerging`, `RFAttention` to its output
+  projection, `RFAttentionBlock` to its `RFAttention` and local `MBConv`, and `LowFormerBlock` to its `ConvAttention`
+  and `MBConv`. `ConvNormDownsampler`, `GenericGhostModule`, `GhostBottleneck`, `FreeNetBlock`, `UIB`, `SHMA` and
+  `SHMABlock` take no `norm_max_group` and keep 32. `[convolution.py:SingleConvBlock]`,
+  `[convolution.py:DoubleConvBlock]`, `[convolution.py:DSConv]`, `[convolution.py:MBConv]`,
+  `[downsample.py:PWSEDownsampler]`, `[patch.py:SEPatchMerging]`, `[wavelet.py:HWDConv]`, `[attention.py:SHSA]`,
+  `[attention.py:RFAttention]`, `[attention.py:RFAttentionBlock]`, `[attention.py:LowFormerBlock]`
+- `RFAttention` initialises the aggregation conv of its first scale from `key_aggreg` and that of scale `i >= 1` from
+  `jr.fold_in(key_aggreg, i)`, so each scale starts from its own weights and single-scale modules initialise as before.
+  `[attention.py:RFAttention]`
 - Ghost blocks pick paths with a Python `if` when `inference` is a Python bool (required after `finalize_ghostnet`
   removes branches) and with `jax.lax.cond` otherwise; reparameterization fuses kernels only (no bias) and keeps the
   shared GroupNorms. `[convolution.py:GenericGhostModule]`, `[convolution.py:_update_ghostmodule]`
@@ -230,7 +252,9 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 
 - Run:
   `devenv shell -- uv run pytest tests/test_attention.py tests/test_convolution.py tests/test_downsample.py tests/test_patch.py tests/test_posemb.py tests/test_squeeze_excite.py tests/test_wavelet.py tests/test_layer_registry_coverage.py tests/test_generic.py tests/test_eomt.py::test_scale_block_matches_its_transposed_convolution -q`
-- `upsample_twofold`, `MaskedKeyAttention`, and `ConvNeXtOverlapStem` have no direct test. EoMT's `ScaleBlock` test
+- `upsample_twofold` and `ConvNeXtOverlapStem` have no direct test. `MaskedKeyAttention` is covered by
+  `tests/test_attention.py::TestAttentionLayers::test_masked_key_attention_drops_only_the_key_bias`, and PEFT on its
+  `qkv` by the `masked_key` tests in `tests/finetune/test_real_model_strategy_coverage.py`. EoMT's `ScaleBlock` test
   checks `upsample_twofold` against the transposed convolution, but its `AssertionError` is untested;
   `tests/test_conversion_optional.py` builds a `ConvNeXtOverlapStem` only when the `torch` extra is installed.
 - The computed position-embedding tables are also covered by

@@ -31,7 +31,12 @@ from ._compat import (
     linear_bias as _linear_bias,
     linear_weight as _linear_weight,
 )
-from .base import get_path, iter_wrappers, map_wrappers
+from .base import (
+    get_path,
+    iter_wrappers,
+    map_wrappers,
+    map_wrappers_innermost_first,
+)
 from . import _common
 
 
@@ -269,6 +274,10 @@ class LoRALinear(eqx.Module):
     @property
     def _needs_key(self) -> bool:
         # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return self._dropout_active or _common.needs_key(self.base)
+
+    @property
+    def _dropout_active(self) -> bool:
         return self.dropout > 0.0 and not self.merged
 
     def __call__(
@@ -278,11 +287,14 @@ class LoRALinear(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = None,
     ) -> jax.Array:
-        y = self.base(x)
+        dropout_key, base_key = _common.wrapper_keys(
+            key, dropout=self._dropout_active, base=self.base, inference=inference
+        )
+        y = _common.call_base(self.base, x, key=base_key, inference=inference)
         if self.merged:
             return _common.as_activation(y, x)
         x_drop = (
-            _common.wrapper_dropout(x, self.dropout, key)
+            _common.wrapper_dropout(x, self.dropout, dropout_key)
             if self.dropout > 0.0 and not inference
             else x
         )
@@ -314,26 +326,6 @@ class LoRALinear(eqx.Module):
         """Return a module with the LoRA delta removed from ``base.weight``."""
 
         return _unmerge_additive_lora(self)
-
-    def _replace(self, *, base: eqx.Module, merged: bool):
-        return self.__class__(
-            base,
-            rank=self.rank,
-            alpha=self.alpha,
-            scaling=self.scaling_mode,
-            dropout=self.dropout,
-            train_base=self.train_base,
-            mergeable=self.mergeable,
-            fan_in_fan_out=self.fan_in_fan_out,
-            key=jr.PRNGKey(0),
-            lora_A=self.lora_A,
-            lora_B=self.lora_B,
-            rank_mask=self.rank_mask,
-            base_weight_delta=self.base_weight_delta,
-            merged=merged,
-            projection_segments=self.projection_segments,
-            metadata=self.metadata,
-        )
 
 
 class LoRAMergedLinear(LoRALinear):
@@ -426,6 +418,11 @@ class LoRAFALinear(eqx.Module):
     def scaling(self) -> float:
         return _scaling(self.scaling_mode, self.alpha, self.rank)
 
+    @property
+    def _needs_key(self) -> bool:
+        # A base that needs the key and mode gets them through this wrapper.
+        return _common.needs_key(self.base)
+
     def __call__(
         self,
         x: jax.Array,
@@ -433,8 +430,7 @@ class LoRAFALinear(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = None,
     ) -> jax.Array:
-        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
-        y = self.base(x)
+        y = _common.call_base(self.base, x, key=key, inference=inference)
         if self.merged:
             return _common.as_activation(y, x)
         if not self.custom_vjp:
@@ -477,25 +473,6 @@ class LoRAFALinear(eqx.Module):
         """Return a module with the LoRA-FA delta removed from ``base.weight``."""
 
         return _unmerge_additive_lora(self)
-
-    def _replace(self, *, base: eqx.Module, merged: bool):
-        return LoRAFALinear(
-            base,
-            rank=self.rank,
-            alpha=self.alpha,
-            scaling=self.scaling_mode,
-            A_init="orthonormal_rows",
-            gradient_mode=self.gradient_mode,
-            gram_ridge=self.gram_ridge,
-            custom_vjp=self.custom_vjp,
-            train_base=self.train_base,
-            mergeable=self.mergeable,
-            key=jr.PRNGKey(0),
-            frozen_A=self.frozen_A,
-            lora_fa_B=self.lora_fa_B,
-            correction_matrix=self.correction_matrix,
-            merged=merged,
-        )
 
 
 class RandLoRALinear(eqx.Module):
@@ -588,6 +565,11 @@ class RandLoRALinear(eqx.Module):
     def scaling(self) -> float:
         return _scaling(self.scaling_mode, self.alpha, self.rank)
 
+    @property
+    def _needs_key(self) -> bool:
+        # A base that needs the key and mode gets them through this wrapper.
+        return _common.needs_key(self.base)
+
     def __call__(
         self,
         x: jax.Array,
@@ -595,8 +577,7 @@ class RandLoRALinear(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = None,
     ) -> jax.Array:
-        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
-        y = self.base(x)
+        y = _common.call_base(self.base, x, key=key, inference=inference)
         if self.merged:
             return _common.as_activation(y, x)
         if x.ndim == 1:
@@ -623,26 +604,6 @@ class RandLoRALinear(eqx.Module):
         """Return a module with the RandLoRA delta removed from ``base.weight``."""
 
         return _unmerge_additive_lora(self)
-
-    def _replace(self, *, base: eqx.Module, merged: bool):
-        return RandLoRALinear(
-            base,
-            rank=self.rank,
-            basis_count=self.basis_count,
-            alpha=self.alpha,
-            scaling=self.scaling_mode,
-            init_scale=1.0,
-            train_base=self.train_base,
-            mergeable=self.mergeable,
-            key=jr.PRNGKey(0),
-            seed=self.seed,
-            random_A=self.random_A,
-            random_B=self.random_B,
-            basis_scales=self.basis_scales,
-            merged=merged,
-            projection_segments=self.projection_segments,
-            metadata=self.metadata,
-        )
 
 
 class FourierFTLinear(eqx.Module):
@@ -708,6 +669,11 @@ class FourierFTLinear(eqx.Module):
             else coefficients_imag
         )
 
+    @property
+    def _needs_key(self) -> bool:
+        # A base that needs the key and mode gets them through this wrapper.
+        return _common.needs_key(self.base)
+
     def __call__(
         self,
         x: jax.Array,
@@ -715,8 +681,7 @@ class FourierFTLinear(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = None,
     ) -> jax.Array:
-        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
-        y = self.base(x)
+        y = _common.call_base(self.base, x, key=key, inference=inference)
         if self.merged:
             return _common.as_activation(y, x)
         return _common.as_activation(y + self.delta_weight() @ x, x)
@@ -756,22 +721,6 @@ class FourierFTLinear(eqx.Module):
         """Return a module with the FourierFT delta removed from ``base.weight``."""
 
         return _unmerge_additive_lora(self)
-
-    def _replace(self, *, base: eqx.Module, merged: bool):
-        return FourierFTLinear(
-            base,
-            frequency_indices=self.frequency_indices,
-            coefficient_dtype=str(self.coefficients_real.dtype),
-            reconstruction=self.reconstruction,
-            frequency_selection=self.frequency_selection,
-            seed=self.seed,
-            scale=self.scale,
-            train_base=self.train_base,
-            mergeable=self.mergeable,
-            coefficients_real=self.coefficients_real,
-            coefficients_imag=self.coefficients_imag,
-            merged=merged,
-        )
 
 
 class AdaLoRAModule(eqx.Module):
@@ -831,6 +780,11 @@ class AdaLoRAModule(eqx.Module):
         self.mergeable = mergeable
         self.merged = merged
 
+    @property
+    def _needs_key(self) -> bool:
+        # A base that needs the key and mode gets them through this wrapper.
+        return _common.needs_key(self.base)
+
     def __call__(
         self,
         x: jax.Array,
@@ -838,8 +792,7 @@ class AdaLoRAModule(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = None,
     ) -> jax.Array:
-        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
-        y = self.base(x)
+        y = _common.call_base(self.base, x, key=key, inference=inference)
         if not self.merged:
             y = y + self.delta_weight() @ x
         return _common.as_activation(y, x)
@@ -867,22 +820,17 @@ class AdaLoRAModule(eqx.Module):
 
         return _unmerge_additive_lora(self)
 
-    def _replace(self, *, base: eqx.Module, merged: bool):
-        rank = int(self.singular.shape[0])
-        return AdaLoRAModule(
-            base,
-            rank=rank,
-            alpha=self.scaling * rank,
-            train_base=self.train_base,
-            mergeable=self.mergeable,
-            key=jr.PRNGKey(0),
-            P=self.P,
-            singular=self.singular,
-            Q=self.Q,
-            final_mask=self.final_mask,
-            metadata=self.metadata,
-            merged=merged,
-        )
+
+# Wrappers that add a weight delta to their base's output, with the method tag
+# their trainable leaves carry. Merges, strips and merge_peft read them here.
+_LORA_FAMILY_TAGS: dict[type, str] = {
+    LoRALinear: "lora",
+    LoRAFALinear: "lora_fa",
+    RandLoRALinear: "randlora",
+    FourierFTLinear: "fourierft",
+    AdaLoRAModule: "adalora",
+}
+_LORA_FAMILY_WRAPPERS: tuple[type, ...] = tuple(_LORA_FAMILY_TAGS)
 
 
 def apply_lora(
@@ -1245,17 +1193,16 @@ def merge_lora(model: PyTree, *, unwrap: bool = False) -> PyTree:
 
     With *unwrap*, every wrapper is replaced by its base module carrying the
     merged weight (already merged wrappers included), so the model holds no
-    PEFT wrapper of these types.
+    PEFT wrapper of these types. Stacked LoRA-family wrappers merge innermost
+    first; a wrapper over another method's wrapper raises ``ValueError``
+    (:func:`equimo.finetune.merge_peft` folds such stacks).
 
     PiSSA wrappers unwrap to the residual base plus the trained update.
     """
 
-    fn = _common.merge_or_unwrap(unwrap)
-    merged = map_wrappers(model, LoRALinear, fn)
-    merged = map_wrappers(merged, LoRAFALinear, fn)
-    merged = map_wrappers(merged, RandLoRALinear, fn)
-    merged = map_wrappers(merged, FourierFTLinear, fn)
-    return map_wrappers(merged, AdaLoRAModule, fn)
+    return map_wrappers_innermost_first(
+        model, _LORA_FAMILY_WRAPPERS, _common.merge_or_unwrap(unwrap)
+    )
 
 
 def merge_lora_fa(model: PyTree, *, unwrap: bool = False) -> PyTree:
@@ -1295,11 +1242,9 @@ def unmerge_randlora(model: PyTree) -> PyTree:
 def unmerge_lora(model: PyTree) -> PyTree:
     """Unmerge every supported merged LoRA-family module in ``model``."""
 
-    unmerged = map_wrappers(model, LoRALinear, lambda module: module.unmerge())
-    unmerged = map_wrappers(unmerged, LoRAFALinear, lambda module: module.unmerge())
-    unmerged = map_wrappers(unmerged, RandLoRALinear, lambda module: module.unmerge())
-    unmerged = map_wrappers(unmerged, FourierFTLinear, lambda module: module.unmerge())
-    return map_wrappers(unmerged, AdaLoRAModule, lambda module: module.unmerge())
+    return map_wrappers_innermost_first(
+        model, _LORA_FAMILY_WRAPPERS, lambda module: module.unmerge()
+    )
 
 
 def extract_lora_delta(
@@ -1458,41 +1403,42 @@ def extract_lora_delta(
     )
 
 
-def _merge_additive_lora(
-    module: LoRALinear
-    | LoRAFALinear
-    | RandLoRALinear
-    | FourierFTLinear
-    | AdaLoRAModule,
-    method_name: str,
-):
+_AdditiveWrapper = (
+    LoRALinear | LoRAFALinear | RandLoRALinear | FourierFTLinear | AdaLoRAModule
+)
+
+
+def _merge_additive_lora(module: _AdditiveWrapper, method_name: str):
     if not module.mergeable:
         raise ValueError(f"This {method_name} module is not mergeable.")
     if module.merged:
         raise ValueError(f"{method_name} module is already merged.")
-    base = eqx.tree_at(
-        lambda m: m.weight,
-        module.base,
-        module.base.weight + module.delta_weight().astype(module.base.weight.dtype),
-    )
-    return module._replace(base=base, merged=True)
+    return _fold_delta(module, method_name, merged=True)
 
 
-def _unmerge_additive_lora(
-    module: LoRALinear
-    | LoRAFALinear
-    | RandLoRALinear
-    | FourierFTLinear
-    | AdaLoRAModule,
-):
+def _unmerge_additive_lora(module: _AdditiveWrapper):
     if not module.merged:
         return module
-    base = eqx.tree_at(
-        lambda m: m.weight,
-        module.base,
-        module.base.weight - module.delta_weight().astype(module.base.weight.dtype),
+    return _fold_delta(module, type(module).__name__, merged=False)
+
+
+def _fold_delta(module: _AdditiveWrapper, method_name: str, *, merged: bool):
+    # LoRA-family wrappers add their delta to their base's output, so a stack
+    # of them computes the innermost linear plus every delta, whichever of
+    # them are merged: each folds into that linear's weight.
+    path: Path = ("base",)
+    while isinstance(get_path(module, path), _LORA_FAMILY_WRAPPERS):
+        path = (*path, "base")
+    linear = get_path(module, path)
+    _common.require_linear_base(linear, method_name)
+    weight = _linear_weight(linear)
+    delta = module.delta_weight().astype(weight.dtype)
+    updated = eqx.tree_at(
+        lambda tree: get_path(tree, path).weight,
+        module,
+        weight + delta if merged else weight - delta,
     )
-    return module._replace(base=base, merged=False)
+    return _common.replace_fields(updated, merged=merged)
 
 
 def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
@@ -1650,17 +1596,17 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
 
 
 def strip_lora(model: PyTree) -> PyTree:
-    """Replace LoRA wrappers with their unmerged base linears."""
+    """Replace LoRA-family wrappers with their unmerged base linears."""
 
-    stripped = map_wrappers(unmerge_lora(model), LoRALinear, _restore_base_weight)
-    for wrapper_type in (
-        RandLoRALinear,
-        LoRAFALinear,
-        FourierFTLinear,
-        AdaLoRAModule,
-    ):
-        stripped = map_wrappers(stripped, wrapper_type, lambda module: module.base)
-    return stripped
+    return map_wrappers_innermost_first(
+        unmerge_lora(model),
+        _LORA_FAMILY_WRAPPERS,
+        lambda module: (
+            _restore_base_weight(module)
+            if isinstance(module, LoRALinear)
+            else module.base
+        ),
+    )
 
 
 def iter_lora_modules(model: PyTree) -> tuple[tuple[Path, LoRALinear], ...]:
@@ -2049,6 +1995,12 @@ def _init_lora_fa_A(
     if init != "orthonormal_rows":
         raise ValueError(
             "LoRAFAConfig.A_init must be 'gaussian' or 'orthonormal_rows'."
+        )
+    if rank > in_features:
+        # Only in_features rows can be orthonormal; QR would return fewer.
+        raise ValueError(
+            f"LoRA-FA orthonormal_rows needs rank <= {in_features} (the input "
+            f"width), got rank={rank}; lower the rank or use A_init='gaussian'."
         )
     matrix = jr.normal(key, (in_features, rank), dtype=jnp.float32)
     q, _ = jnp.linalg.qr(matrix, mode="reduced")
@@ -2440,23 +2392,7 @@ def lora_config_to_dict(config: LoRAConfig) -> dict[str, Any]:
     """Serialize a LoRA config without callable selector fields."""
 
     data = asdict(config)
-    target = config.target
-    data["target"] = {
-        "tags_all": target.tags_all,
-        "tags_any": target.tags_any,
-        "include": target.include,
-        "exclude": target.exclude,
-        "min_depth": target.min_depth,
-        "max_depth": target.max_depth,
-        "target_kind": target.target_kind,
-        "allow_empty": target.allow_empty,
-        "predicate": None
-        if target.predicate is None
-        else getattr(target.predicate, "__name__", "<callable>"),
-        "info_predicate": None
-        if target.info_predicate is None
-        else getattr(target.info_predicate, "__name__", "<callable>"),
-    }
+    data["target"] = _common.target_spec_to_dict(config.target)
     return data
 
 

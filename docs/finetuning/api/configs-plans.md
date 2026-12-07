@@ -380,6 +380,10 @@ class equimo.finetune.TrainableReport(total_params: 'int' = 0, trainable_params:
 Defined in `equimo.finetune.config`.
 
 > Summary of trainable and frozen parameter leaves.
+>
+> `mergeable` is true when the trainable leaves belong to PEFT methods whose updates fold into weights, none to one
+> whose computation does not, and `merge_peft` accepts the model's wrappers, flags, and bases whatever their values. A
+> scale/shift on a bias-free layer is therefore not mergeable: it folds only while its shift stays zero.
 
 <!-- equimo.finetune:TrainableSpec -->
 

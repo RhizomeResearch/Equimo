@@ -298,10 +298,25 @@ class LinearStack(eqx.Module):
         )
         self.act = get_act(act_layer)
 
-    def __call__(self, x: Float[Array, "... in_features"]) -> Array:
-        for layer in self.layers[:-1]:
-            x = self.act(_apply_module_last_dim(layer, x))
-        return _apply_module_last_dim(self.layers[-1], x)
+    def __call__(
+        self,
+        x: Float[Array, "... in_features"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
+    ) -> Array:
+        """Apply the stack; ``key`` and ``inference`` reach only layers that need them.
+
+        Layer ``i`` uses site ``i`` of *key* (see
+        :func:`equimo.core.layers._apply._apply_linear`), so a caller hands
+        each stack its own key.
+        """
+        mode = {"key": key, "inference": inference}
+        for site, layer in enumerate(self.layers[:-1]):
+            x = self.act(_apply_module_last_dim(layer, x, site=site, **mode))
+        return _apply_module_last_dim(
+            self.layers[-1], x, site=len(self.layers) - 1, **mode
+        )
 
 
 @register_ffn()

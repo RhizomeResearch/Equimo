@@ -222,6 +222,50 @@ def test_head_plus_norm_recipe_uses_custom_tagger(tiny_vision_transformer):
     assert plan.param_info.head.weight.label == "head_no_decay"
 
 
+def _token_leaves_as_head_and_norm_tagger(path, leaf):
+    tags = set(eqft.canonical_tags_for_path(path, leaf))
+    if path == ("pos_embed",):
+        tags.add("head")
+    if path == ("cls_token",):
+        tags.add("norm")
+    return frozenset(tags)
+
+
+@pytest.mark.parametrize(
+    ("config", "tagger", "expected"),
+    (
+        (
+            eqft.HeadPlusNormConfig(
+                train_head=False,
+                train_norm=False,
+                include_positional_parameters=True,
+            ),
+            _head_weight_as_position_tagger,
+            {"pos_embed", "head.weight"},
+        ),
+        (
+            # Without scales and biases, a norm-tagged leaf trains only when
+            # its name is neither, as the tagged class token's is.
+            eqft.HeadPlusNormConfig(
+                train_norm_scale=False,
+                train_norm_bias=False,
+            ),
+            _token_leaves_as_head_and_norm_tagger,
+            {"pos_embed", "cls_token", "head.weight", "head.bias"},
+        ),
+    ),
+    ids=("position", "head_and_norm"),
+)
+def test_head_plus_norm_spec_selects_by_the_tagger_given_to_prepare_finetune(
+    tiny_vision_transformer, config, tagger, expected
+):
+    plan = eqft.prepare_finetune(
+        tiny_vision_transformer, trainable=config.trainable_spec(), tagger=tagger
+    )
+
+    assert set(plan.report.target_paths) == expected
+
+
 def test_partial_unfreeze_config_controls_span_and_embeddings(tiny_vision_transformer):
     plan = eqft.partial_unfreeze(
         tiny_vision_transformer,

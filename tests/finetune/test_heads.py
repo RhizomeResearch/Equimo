@@ -11,6 +11,8 @@ import jax.random as jr
 import pytest
 
 import equimo.finetune as eqft
+from equimo.finetune.peft._common import apply_last_axis
+from equimo.vision.models.vit import VisionTransformer
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 
@@ -172,3 +174,129 @@ def test_attention_pooling_classifier_head_requires_dropout_key():
 
     with pytest.raises(ValueError, match="dropout"):
         head(jnp.ones((5, 4)), inference=False)
+
+
+def _lora_on_every_linear(module):
+    wrapped = eqft.apply_lora(
+        module,
+        eqft.LoRAConfig(
+            rank=2, dropout=0.5, target=eqft.TargetSpec(predicate=eqft.is_linear)
+        ),
+        key=jr.PRNGKey(10),
+    )
+    return jax.tree.map(
+        lambda node: (
+            eqx.tree_at(
+                lambda wrapper: wrapper.lora_B, node, jnp.full_like(node.lora_B, 0.1)
+            )
+            if isinstance(node, eqft.LoRALinear)
+            else node
+        ),
+        wrapped,
+        is_leaf=lambda node: isinstance(node, eqft.LoRALinear),
+    )
+
+
+_HEADS = {
+    "LinearHead": lambda key: eqft.LinearHead(4, 3, key=key),
+    "MultiLabelHead": lambda key: eqft.MultiLabelHead(4, 3, key=key),
+    "CTCHead": lambda key: eqft.CTCHead(4, 3, key=key),
+    "MLPHead": lambda key: eqft.MLPHead(4, 3, key=key),
+    "ProjectionHead": lambda key: eqft.ProjectionHead(4, 3, key=key),
+    "ContrastiveProjectionHead": lambda key: eqft.ContrastiveProjectionHead(
+        4, 3, key=key
+    ),
+    "DenseFeatureAdapter": lambda key: eqft.DenseFeatureAdapter(4, 3, key=key),
+    "AttentionPoolingClassifierHead": lambda key: eqft.AttentionPoolingClassifierHead(
+        4, 3, key=key, embed_dim=4, num_heads=2
+    ),
+    "LayerNormReadoutHead": lambda key: eqft.LayerNormReadoutHead(
+        4, eqft.MLPHead(4, 3, key=key)
+    ),
+}
+
+
+@pytest.mark.parametrize("make_head", _HEADS.values(), ids=_HEADS.keys())
+def test_heads_hand_their_key_and_mode_to_wrapped_linears(make_head):
+    head = _lora_on_every_linear(make_head(jr.PRNGKey(9)))
+    x = jnp.linspace(-1.0, 1.0, 12).reshape(3, 4)
+
+    evaluated = head(x, inference=True)
+    first, second = (head(x, key=jr.PRNGKey(seed), inference=False) for seed in (1, 2))
+
+    assert head._needs_key
+    assert jnp.allclose(evaluated, eqft.merge_peft(head)(x, inference=True), atol=1e-5)
+    assert not jnp.allclose(first, second)
+
+
+@pytest.mark.parametrize("make_head", _HEADS.values(), ids=_HEADS.keys())
+def test_heads_without_dropout_need_no_key(make_head):
+    assert not make_head(jr.PRNGKey(9))._needs_key
+
+
+def test_model_heads_with_dropout_get_the_model_key_and_mode():
+    model = VisionTransformer(
+        img_size=16,
+        in_channels=3,
+        dim=8,
+        patch_size=8,
+        num_heads=2,
+        depths=[1],
+        num_classes=3,
+        key=jr.PRNGKey(0),
+    )
+    model = eqft.replace_head(
+        model, eqft.MLPHead(8, 3, key=jr.PRNGKey(1), hidden_dim=16, dropout=0.5)
+    )
+    image = jr.normal(jr.PRNGKey(2), (3, 16, 16))
+
+    first, second = (
+        model(image, key=jr.PRNGKey(seed), inference=False) for seed in (3, 4)
+    )
+
+    assert not jnp.allclose(first, second)
+    assert jnp.array_equal(
+        model(image, key=jr.PRNGKey(3), inference=True),
+        model(image, key=jr.PRNGKey(4), inference=True),
+    )
+
+
+@pytest.mark.parametrize("inference", (None, False, True))
+def test_layer_norm_readout_head_passes_the_mode_on_unchanged(inference):
+    inner = eqft.MLPHead(4, 3, key=jr.PRNGKey(1), hidden_dim=16, dropout=0.5)
+    head = eqft.LayerNormReadoutHead(4, inner)
+    x = jnp.linspace(-1.0, 1.0, 4)
+    key = jr.PRNGKey(2)
+
+    assert jnp.array_equal(
+        head(x, key=key, inference=inference),
+        inner(head.norm(x), key=key, inference=inference),
+    )
+
+
+class _KeyedNoise(eqx.Module):
+    """Vector layer whose output is drawn from its key alone."""
+
+    _needs_key = True
+
+    def __call__(self, x, *, key, inference=None):
+        del inference
+        return jr.uniform(key, x.shape)
+
+
+class _MinusKeyedNoise(eqx.Module):
+    """Head subtracting its own keyed draw from its input, as a first layer would."""
+
+    def __call__(self, x, *, key, inference=None):
+        return x - apply_last_axis(_KeyedNoise(), x, key=key, inference=inference)
+
+
+def test_layer_norm_readout_head_draws_norm_and_head_randomness_independently():
+    head = eqx.tree_at(
+        lambda h: h.norm,
+        eqft.LayerNormReadoutHead(4, _MinusKeyedNoise()),
+        _KeyedNoise(),
+    )
+    out = head(jnp.ones(4), key=jr.PRNGKey(0), inference=False)
+
+    assert not jnp.allclose(out, 0.0)

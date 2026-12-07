@@ -15,6 +15,8 @@ from equimo.core.layers import DropPath, Mamba2Mixer, Mlp, RotaryFactors
 from equimo.core.layers import get_layer as get_core_layer
 from equimo.core.layers.norm import LayerScale
 from equimo.vision.layers import get_layer as get_vision_layer
+from equimo.vision.models.partialformer import BlockChunk as PartialFormerChunk
+from equimo.vision.models.reduceformer import ReduceFormer
 from equimo.vision.layers.attention import (
     Attention,
     WindowedAttention,
@@ -32,8 +34,8 @@ from equimo.vision.layers.attention import (
     RFAttention,
     RFAttentionBlock,
     ConvAttention,
-    ConvAttentionBlock,
     LowFormerBlock,
+    MaskedKeyAttention,
     get_attn,
     get_attn_block,
 )
@@ -93,6 +95,53 @@ def test_partialformer_restores_ranked_patches(patch_size, ratio, dtype):
         assert jnp.array_equal(qa_out, jnp.zeros_like(qa))
     grad = jax.grad(lambda x: call(x)[0].astype(jnp.float32).sum())(x)
     assert jnp.array_equal(grad, 1 + multipliers)
+
+
+def test_partialformer_chunk_gives_a_stochastic_downsampler_its_own_key():
+    seen_keys = []
+
+    class _KeyRecordingDownsampler(eqx.Module):
+        def __init__(self, in_dim, key):
+            del in_dim, key
+
+        def __call__(self, x, *, inference, key):
+            seen_keys.append(key)
+            return x
+
+    chunk = PartialFormerChunk(
+        0,
+        dim=4,
+        downsampler=_KeyRecordingDownsampler,
+        downsampler_contains_dropout=True,
+        key=KEY,
+    )
+    parent_key = jr.PRNGKey(7)
+    chunk(jnp.ones((16, 4)), jnp.ones((1, 4)), key=parent_key, inference=False)
+
+    (downsampler_key,) = seen_keys
+    # The parent key is split for the chunk's other stochastic layers, and a
+    # downsampler splitting it again would draw those same subkeys.
+    assert not jnp.array_equal(downsampler_key, parent_key)
+
+
+def test_reduceformer_stem_conv_and_stem_block_draw_different_keys():
+    seen_keys = []
+
+    class _KeyRecorder(eqx.Module):
+        def __call__(self, x, *, inference, key):
+            seen_keys.append(key)
+            return x
+
+    model = ReduceFormer(
+        3, [8, 16], [1, 1], ["conv", "conv"], dropout=0.5, num_classes=None, key=KEY
+    )
+    model = eqx.tree_at(
+        lambda m: (m.conv_stem, m.block_stem), model, (_KeyRecorder(), _KeyRecorder())
+    )
+    model.features(jnp.ones((8, 8, 8)), key=jr.PRNGKey(7), inference=False)
+
+    conv_stem_key, block_stem_key = seen_keys
+    assert not jnp.array_equal(conv_stem_key, block_stem_key)
 
 
 class TestAttentionLayers:
@@ -164,7 +213,6 @@ class TestAttentionLayers:
                 },
             ),
             (RFAttentionBlock, {"in_channels": DIM}),
-            (ConvAttentionBlock, {"dim": DIM}),
             (LowFormerBlock, {"dim": DIM}),
         ],
     )
@@ -172,7 +220,7 @@ class TestAttentionLayers:
         key = KEY
         model = cls(**kwargs, key=key)
 
-        if cls in (SHMABlock, RFAttentionBlock, LowFormerBlock, ConvAttentionBlock):
+        if cls in (SHMABlock, RFAttentionBlock, LowFormerBlock):
             x = jr.normal(key, (DIM, H, W))
         else:
             x = jr.normal(key, (SEQLEN, DIM))
@@ -246,26 +294,78 @@ class TestAttentionLayers:
         assert get_attn_block("attentionblock") is AttentionBlock
 
     @pytest.mark.parametrize(
-        "cls,expected_norms",
+        "make_block,expected_groups",
         [
-            # prenorm, norm, the attention's depthwise conv, the MLP's two convs.
-            (ConvAttentionBlock, 5),
-            # The same five, plus the MBConv's pointwise conv.
-            (LowFormerBlock, 6),
+            # The attention and MLP pre-norms use one group, as in LowFormer;
+            # the attention's depthwise conv and both convs of the fused
+            # MBConv are capped.
+            (
+                lambda: LowFormerBlock(dim=64, norm_max_group=4, key=KEY),
+                [1, 1, 4, 4, 4],
+            ),
+            # Only the unfused MBConv's pointwise conv is normalized at 256
+            # channels.
+            (lambda: LowFormerBlock(dim=256, norm_max_group=4, key=KEY), [1, 1, 4, 4]),
+            # The output projection.
+            (lambda: RFAttention(64, 64, norm_max_group=4, key=KEY), [4]),
+            # The output projection, plus the MBConv's pointwise conv.
+            (lambda: RFAttentionBlock(64, norm_max_group=4, key=KEY), [4, 4]),
         ],
+        ids=["lowformer-block", "lowformer-block-unfused", "rf-attention", "rf-block"],
     )
-    def test_conv_attention_blocks_cap_every_group_norm(self, cls, expected_norms):
-        block = cls(dim=64, norm_max_group=4, key=KEY)
-        norms = [
-            leaf
+    def test_cap_every_group_norm(self, make_block, expected_groups):
+        block = make_block()
+        groups = sorted(
+            leaf.groups
             for leaf in jax.tree_util.tree_leaves(
                 block, is_leaf=lambda node: isinstance(node, eqx.nn.GroupNorm)
             )
             if isinstance(leaf, eqx.nn.GroupNorm)
-        ]
+        )
 
-        assert len(norms) == expected_norms
-        assert all(norm.groups == 4 for norm in norms)
+        assert groups == expected_groups
+
+    @pytest.mark.parametrize(
+        "dim,num_heads,head_dim",
+        [(20, 1, 10), (64, 1, 32), (128, 2, 32), (160, 2, 40), (256, 4, 32)],
+    )
+    def test_conv_attention_heads_follow_lowformer(self, dim, num_heads, head_dim):
+        # One head per 30 channels of the halved width, each half as wide as
+        # an even split of the input.
+        attn = ConvAttention(dim, key=KEY)
+
+        assert (attn.num_heads, attn.head_dim) == (num_heads, head_dim)
+        assert attn.qkv.layers[1].out_channels == 3 * num_heads * head_dim
+
+    def test_conv_attention_keeps_each_heads_qkv_contiguous(self):
+        attn = ConvAttention(128, att_kernel=3, att_stride=1, fuse=True, key=KEY)
+        x = jr.normal(KEY, (128, 6, 6))
+        heads, head_dim = attn.num_heads, attn.head_dim
+
+        # LowFormer reshapes the projection to (heads, 3 * head_dim, pixels)
+        # and splits each head's rows into its query, key and value.
+        qkv = attn.qkv(x).reshape(heads, 3 * head_dim, 36)
+        q, k, v = (part.transpose(0, 2, 1) for part in jnp.split(qkv, 3, axis=1))
+        weights = jax.nn.softmax(q @ k.transpose(0, 2, 1) / head_dim**0.5, axis=-1)
+        values = (weights @ v).transpose(0, 2, 1).reshape(heads * head_dim, 6, 6)
+        expected = attn.upsample(values)
+
+        assert jnp.allclose(attn(x, inference=True), expected, atol=1e-5)
+
+    @pytest.mark.parametrize("att_stride", [1, 2])
+    def test_conv_attention_keeps_odd_input_sizes(self, att_stride):
+        attn = ConvAttention(
+            32, att_kernel=5, att_stride=att_stride, fuse=False, key=KEY
+        )
+
+        assert attn(jr.normal(KEY, (32, 7, 9)), inference=True).shape == (32, 7, 9)
+
+    def test_rf_attention_initialises_each_scale_independently(self):
+        attn = RFAttention(DIM, DIM, scales=(3, 3), key=KEY)
+        first, second = attn.aggreg
+
+        assert first.weight.shape == second.weight.shape
+        assert not jnp.allclose(first.weight, second.weight)
 
     def test_standard_attention_reuses_core_implementation(self):
         assert Attention is CoreAttention
@@ -322,6 +422,27 @@ class TestAttentionLayers:
         assert jnp.all(jnp.isfinite(inference_output))
         assert jnp.all(jnp.isfinite(training_output))
         assert not jnp.array_equal(inference_output, training_output)
+
+    @pytest.mark.parametrize("batch_shape", [(), (2,)])
+    def test_masked_key_attention_drops_only_the_key_bias(self, batch_shape):
+        # With normalized keys, a key bias changes the attention weights.
+        model = MaskedKeyAttention(DIM, NUM_HEADS, qk_norm=True, key=KEY)
+        bias = jr.normal(jr.PRNGKey(1), (3 * DIM,))
+        model = eqx.tree_at(lambda m: m.qkv.bias, model, bias)
+        expected_model = CoreAttention(DIM, NUM_HEADS, qk_norm=True, key=KEY)
+        expected_model = eqx.tree_at(
+            lambda m: m.qkv.bias, expected_model, bias.at[DIM : 2 * DIM].set(0.0)
+        )
+        biased_model = eqx.tree_at(lambda m: m.qkv.bias, expected_model, bias)
+        x = jr.normal(jr.PRNGKey(2), (*batch_shape, SEQLEN, DIM))
+
+        out = model(x, key=None, inference=True)
+
+        assert out.shape == x.shape
+        assert jnp.allclose(out, expected_model(x, key=None, inference=True), atol=1e-6)
+        assert not jnp.allclose(
+            out, biased_model(x, key=None, inference=True), atol=1e-3
+        )
 
     def test_standard_attention_batched_matches_vmap(self):
         model = Attention(DIM, NUM_HEADS, qk_norm=True, key=KEY)

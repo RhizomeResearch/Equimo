@@ -6,7 +6,7 @@ import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from equimo.core._prng import split_for_mode, split_optional_key
+from equimo.core._prng import fold_in_for_mode, split_for_mode, split_optional_key
 from equimo.core.layers.dropout import DropPathAdd
 from equimo.core.layers.generic import BlockChunk
 from equimo.core.layers.norm import get_norm
@@ -454,15 +454,19 @@ class FeatureDistributionEncoder(eqx.Module):
     ) -> Float[Array, "rows columns dim"]:
         x_columns = x.transpose(1, 0, 2)
 
-        def encode_column(column: Float[Array, "rows dim"]) -> Float[Array, "rows dim"]:
+        def encode_column(
+            column: Float[Array, "rows dim"], index: Array
+        ) -> Float[Array, "rows dim"]:
+            # Each column draws its own dropout masks and drop-path decisions.
             return self.blocks(
                 column,
                 n_train=n_train,
                 inference=inference,
-                key=key,
+                key=fold_in_for_mode(key, index, inference=inference),
             )
 
-        return jax.vmap(encode_column)(x_columns).transpose(1, 0, 2)
+        indices = jnp.arange(x_columns.shape[0])
+        return jax.vmap(encode_column)(x_columns, indices).transpose(1, 0, 2)
 
 
 @register_layer()
@@ -564,4 +568,9 @@ class ColumnAggregator(eqx.Module):
         key: PRNGKeyArray,
         inference: bool | None = None,
     ) -> Float[Array, "rows cls dim"]:
-        return jax.vmap(lambda row: self._row(row, key=key, inference=inference))(x)
+        def encode_row(row: Float[Array, "columns dim"], index: Array) -> Array:
+            # Each row draws its own dropout masks and drop-path decisions.
+            row_key = fold_in_for_mode(key, index, inference=inference)
+            return self._row(row, key=row_key, inference=inference)
+
+        return jax.vmap(encode_row)(x, jnp.arange(x.shape[0]))

@@ -151,9 +151,17 @@ class TestConvolutionLayers:
         assert outs[0].shape == (OUT_CHANNELS, H, W)
         assert jnp.array_equal(outs[0], outs[1])
 
-    @pytest.mark.parametrize("fuse,expected_norms", [(False, 3), (True, 2)])
-    def test_mbconv_caps_every_group_norm(self, fuse, expected_norms):
-        block = MBConv(64, 64, norm_max_group=4, fuse=fuse, key=KEY)
+    @pytest.mark.parametrize(
+        "make_block,expected_norms",
+        [
+            (lambda: MBConv(64, 64, norm_max_group=4, fuse=False, key=KEY), 3),
+            (lambda: MBConv(64, 64, norm_max_group=4, fuse=True, key=KEY), 2),
+            (lambda: DSConv(64, 64, norm_max_group=4, key=KEY), 2),
+        ],
+        ids=["mbconv", "fused-mbconv", "dsconv"],
+    )
+    def test_caps_every_group_norm(self, make_block, expected_norms):
+        block = make_block()
         norms = [
             leaf
             for leaf in jax.tree_util.tree_leaves(

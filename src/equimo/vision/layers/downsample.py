@@ -180,6 +180,7 @@ class PWSEDownsampler(eqx.Module):
         *,
         key: PRNGKeyArray,
         drop_path: float = 0.0,
+        norm_max_group: int = 32,
         **kwargs,
     ):
         """Initialize PWSEDownsampler.
@@ -189,6 +190,7 @@ class PWSEDownsampler(eqx.Module):
             out_channels: Number of output spatial channels.
             key: PRNG key for initialization.
             drop_path: Drop path rate applied inside conv blocks.
+            norm_max_group: Maximum group count for every GroupNorm.
             **kwargs: Ignored; present for drop-in use via the registry.
         """
         key_conv1, key_conv2, key_conv3, key_conv4, key_pm = jr.split(key, 5)
@@ -201,6 +203,7 @@ class PWSEDownsampler(eqx.Module):
                 stride=1,
                 padding=1,
                 groups=in_channels,
+                norm_max_group=norm_max_group,
                 key=key_conv1,
             ),
             drop_path=drop_path,
@@ -213,11 +216,13 @@ class PWSEDownsampler(eqx.Module):
             kernel_size=1,
             stride=1,
             padding=0,
+            norm_max_group=norm_max_group,
             key=key_conv2,
         )
         self.patch_merging = SEPatchMerging(
             in_channels=in_channels,
             out_channels=out_channels,
+            norm_max_group=norm_max_group,
             key=key_pm,
         )
         self.conv3 = Residual(
@@ -229,6 +234,7 @@ class PWSEDownsampler(eqx.Module):
                 stride=1,
                 padding=1,
                 groups=out_channels,
+                norm_max_group=norm_max_group,
                 key=key_conv3,
             ),
             drop_path=drop_path,
@@ -241,6 +247,7 @@ class PWSEDownsampler(eqx.Module):
             kernel_size=1,
             stride=1,
             padding=0,
+            norm_max_group=norm_max_group,
             key=key_conv4,
         )
 

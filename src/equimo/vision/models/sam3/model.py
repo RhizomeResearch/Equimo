@@ -39,8 +39,11 @@ class Sam3(eqx.Module):
     """SAM 3.1 image encoder, concept detector, interactive head and tracker.
 
     Every endpoint runs on one unbatched sample; batch with ``jax.vmap``. The
-    port has no dropout, so ``key`` and ``inference`` only follow the endpoint
-    convention. Text comes in as features from the separate text model.
+    port has no dropout of its own: ``key`` and ``inference`` reach the
+    attention and feed-forward layers, so layers that need them, such as
+    fine-tuning wrappers with dropout, receive them. As in other models, a
+    pass with ``inference=False`` needs a ``key``. Text comes in as features
+    from the separate text model.
     """
 
     trunk: ViTDetTrunk
@@ -134,7 +137,7 @@ class Sam3(eqx.Module):
         inference: bool = True,
     ) -> Float[Array, "dim grid grid"]:
         """Return the detector-level feature map at the trunk's resolution."""
-        return self.neck.detector.levels[2](self.trunk(x))
+        return self.neck.detector.levels[2](self.trunk(x, key=key, inference=inference))
 
     def encode_image(
         self,
@@ -149,7 +152,9 @@ class Sam3(eqx.Module):
         ``checkpoint_trunk`` rematerializes the trunk blocks under autodiff,
         trading compute for the memory fine-tuning through the trunk needs.
         """
-        return self.neck(self.trunk(x, checkpoint=checkpoint_trunk))
+        return self.neck(
+            self.trunk(x, key=key, inference=inference, checkpoint=checkpoint_trunk)
+        )
 
     def detect(
         self,
@@ -159,7 +164,7 @@ class Sam3(eqx.Module):
         inference: bool = True,
     ) -> DetectorOutput:
         """Find every instance of the prompted concept."""
-        return self.detector(features, prompt)
+        return self.detector(features, prompt, key=key, inference=inference)
 
     def predict_interactive(
         self,
@@ -169,7 +174,7 @@ class Sam3(eqx.Module):
         inference: bool = True,
     ) -> InteractiveOutput:
         """Segment one object from points, a box or a mask."""
-        return self.interactive(features, prompt)
+        return self.interactive(features, prompt, key=key, inference=inference)
 
     def propagate(
         self,
@@ -187,7 +192,12 @@ class Sam3(eqx.Module):
         scales the temporal encoding of object pointers.
         """
         return self.tracker.propagate(
-            state, features, frame_index, num_frames=num_frames
+            state,
+            features,
+            frame_index,
+            num_frames=num_frames,
+            key=key,
+            inference=inference,
         )
 
     def associate(
@@ -211,7 +221,15 @@ class Sam3(eqx.Module):
         inference: bool = True,
     ) -> TrackerState:
         """Apply the host's plan and store the frame's memory (experimental)."""
-        return self.tracker.commit(self.interactive, state, features, tracks, plan)
+        return self.tracker.commit(
+            self.interactive,
+            state,
+            features,
+            tracks,
+            plan,
+            key=key,
+            inference=inference,
+        )
 
 
 _SAM31_BASE_CFG: dict = {

@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
@@ -14,6 +15,7 @@ from equimo.timeseries.models import t0_alpha
 from equimo.core.layers.rotary import apply_rotary
 from equimo.vision.models.mlla import Mlla
 from equimo.vision.models.partialformer import PartialFormer
+from equimo.vision.models.shvit import BasicBlock as SHViTBlock
 from equimo.vision.layers.posemb import VisionRoPE
 from equimo.vision.models.vit import dinov3_vits16_pretrain_lvd1689m
 from equimo.utils import make_drop_path_schedule
@@ -338,14 +340,107 @@ def test_shvit_classification(norm_layer):
     assert model(IMG_64, inference=True).shape == (NUM_CLASSES,)
 
 
+def test_shvit_block_caps_every_group_norm():
+    block = SHViTBlock(
+        dim=64, qk_dim=16, pdim=16, block_type="s", norm_max_group=4, key=KEY
+    )
+
+    # The depthwise conv, the attention's output, the FFN's two convs, and the
+    # attention's pre-norm, which normalizes its channels as one group.
+    assert _group_norm_groups(block) == [1, 4, 4, 4, 4]
+
+
 # LowFormer
+
+
+def _group_norm_groups(module):
+    return sorted(
+        leaf.groups
+        for leaf in jax.tree.leaves(
+            module, is_leaf=lambda node: isinstance(node, eqx.nn.GroupNorm)
+        )
+        if isinstance(leaf, eqx.nn.GroupNorm)
+    )
+
+
+@pytest.mark.parametrize(
+    ("build", "expected"),
+    [
+        (
+            lambda: em.SHViT(
+                in_channels=3,
+                dim=[64, 128],
+                pdim=[16, 32],
+                qk_dim=[16, 16],
+                depths=[1, 1],
+                block_type=["s", "s"],
+                norm_max_group=4,
+                num_classes=0,
+                key=KEY,
+            ),
+            # SHSA's pre-norm uses a single group, as in the SHViT paper.
+            {1, 4},
+        ),
+        (
+            lambda: em.ReduceFormer(
+                in_channels=3,
+                widths=[16, 32],
+                depths=[1, 1],
+                block_types=["conv", "attention"],
+                head_dim=8,
+                norm_max_group=4,
+                num_classes=0,
+                key=KEY,
+            ),
+            {4},
+        ),
+        (
+            lambda: em.LowFormer(
+                in_channels=3,
+                widths=[8, 16, 32],
+                depths=[1, 1, 1],
+                att_strides=[1, 1, 1],
+                block_types=["conv", "conv", "attention"],
+                norm_max_group=4,
+                num_classes=0,
+                key=KEY,
+            ),
+            # The attention and MLP pre-norms use a single group, as in the
+            # LowFormer paper.
+            {1, 4},
+        ),
+    ],
+    ids=["shvit", "reduceformer", "lowformer"],
+)
+def test_models_cap_every_group_norm(build, expected):
+    assert set(_group_norm_groups(build())) == expected
+
+
+@pytest.mark.parametrize(
+    ("variant", "expected"),
+    [
+        ("lowformer_backbone_b0", (256, 2, 2)),
+        ("lowformer_backbone_b1", (256, 2, 2)),
+        ("lowformer_backbone_b15", (320, 2, 2)),
+        # The official B2 has no blocks in stages 1 and 2, so it keeps their
+        # resolution.
+        ("lowformer_backbone_b2", (384, 8, 8)),
+        ("lowformer_backbone_b3", (512, 2, 2)),
+    ],
+)
+def test_lowformer_presets_follow_the_official_layout(variant, expected):
+    model = eqx.filter_eval_shape(getattr(em, variant), num_classes=0, key=KEY)
+
+    features = eqx.filter_eval_shape(
+        lambda m, x: m.features(x, inference=True), model, jnp.zeros((3, 64, 64))
+    )
+
+    assert features.shape == expected
 
 
 def test_lowformer_preset_runs_at_224_pixels():
     key = jr.PRNGKey(0)
-    model = em.lowformer_backbone_b0(
-        in_channels=3, num_classes=NUM_CLASSES, attention_type="softmax", key=key
-    )
+    model = em.lowformer_backbone_b0(num_classes=NUM_CLASSES, key=key)
 
     y_hat = model(jnp.zeros((3, 224, 224)), inference=True)
 

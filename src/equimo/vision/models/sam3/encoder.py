@@ -9,6 +9,7 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Float, PRNGKeyArray
 
+from equimo.core._prng import fold_in_for_mode, split_optional_key
 from equimo.core.layers.attention import CrossAttention
 from equimo.core.layers.ffn import Mlp
 from equimo.core.layers.norm import layer_norm
@@ -66,19 +67,41 @@ class ViTDetBlock(eqx.Module):
         self.window_size = window_size
 
     def _forward(
-        self, x: Float[Array, "tokens dim"], rotary: RotaryFactors
+        self,
+        x: Float[Array, "tokens dim"],
+        rotary: RotaryFactors,
+        *,
+        key: PRNGKeyArray | None,
+        inference: bool,
     ) -> Float[Array, "tokens dim"]:
+        key_attn, key_mlp = split_optional_key(key, 2, inference=inference)
         normed = layer_norm(self.norm1, x)
-        x = x + self.attn(normed, normed, rotary=rotary, key_rotary=rotary)
-        return x + self.mlp(layer_norm(self.norm2, x), None, inference=True)
+        x = x + self.attn(
+            normed,
+            normed,
+            rotary=rotary,
+            key_rotary=rotary,
+            key=key_attn,
+            inference=inference,
+        )
+        return x + self.mlp(layer_norm(self.norm2, x), key_mlp, inference=inference)
 
     def __call__(
-        self, x: Float[Array, "dim grid grid"]
+        self,
+        x: Float[Array, "dim grid grid"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "dim grid grid"]:
         dim, grid, _ = x.shape
         if self.window_size == 0:
             rotary = self.rope.width_first_factors(grid)
-            out = self._forward(rearrange(x, "c h w -> (h w) c"), rotary)
+            out = self._forward(
+                rearrange(x, "c h w -> (h w) c"),
+                rotary,
+                key=key,
+                inference=inference,
+            )
             return jnp.moveaxis(out.reshape(grid, grid, dim), -1, 0)
 
         rotary = self.rope.width_first_factors(self.window_size)
@@ -88,7 +111,13 @@ class ViTDetBlock(eqx.Module):
             h=self.window_size,
             w=self.window_size,
         )
-        out = jax.vmap(self._forward, in_axes=(0, None))(tokens, rotary)
+
+        def one_window(window: jax.Array, index: jax.Array) -> jax.Array:
+            # Each window draws its own dropout masks.
+            window_key = fold_in_for_mode(key, index, inference=inference)
+            return self._forward(window, rotary, key=window_key, inference=inference)
+
+        out = jax.vmap(one_window)(tokens, jnp.arange(tokens.shape[0]))
         return rearrange(
             out,
             "(m n) (h w) c -> c (m h) (n w)",
@@ -159,7 +188,12 @@ class ViTDetTrunk(eqx.Module):
         self.table_size = window_size
 
     def __call__(
-        self, x: Float[Array, "channels height width"], *, checkpoint: bool = False
+        self,
+        x: Float[Array, "channels height width"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
+        checkpoint: bool = False,
     ) -> Float[Array, "embed_dim grid grid"]:
         """Run the trunk; ``checkpoint`` rematerializes each block under autodiff."""
         patches = self.patch_embed(x)
@@ -174,8 +208,10 @@ class ViTDetTrunk(eqx.Module):
         )
         tokens = layer_norm(self.ln_pre, tokens)
         out = jnp.moveaxis(tokens.reshape(grid, grid, dim), -1, 0)
-        for block in self.blocks:
-            out = eqx.filter_checkpoint(block)(out) if checkpoint else block(out)
+        block_keys = split_optional_key(key, len(self.blocks), inference=inference)
+        for block, block_key in zip(self.blocks, block_keys):
+            run = eqx.filter_checkpoint(block) if checkpoint else block
+            out = run(out, key=block_key, inference=inference)
         return out
 
 

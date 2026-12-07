@@ -4,8 +4,10 @@ import hashlib
 import io
 import json
 import struct
+import types
 import warnings
 from dataclasses import replace
+from pathlib import Path
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -13,6 +15,7 @@ import jax.random as jr
 import numpy as np
 import pytest
 
+from equimo._io import write_sha256_record
 from equimo.serialization import (
     CheckpointLimits,
     inspect_checkpoint,
@@ -67,17 +70,103 @@ def read_checkpoint(path, *, operation, **kwargs):
     return load_weights(ScaledLinear(), path=path, **kwargs)
 
 
-def test_local_archive_digest_is_checked_before_extraction(tmp_path, monkeypatch):
-    archive = save_model(tmp_path / "model", ScaledLinear(), CONFIG)
+def record_sha256(monkeypatch):
+    """Return a callable listing the digests Equimo's I/O computed, one per hash."""
+    hashes = []
 
-    def unexpected_extraction(*args, **kwargs):
-        pytest.fail("Unverified archive reached extraction")
+    def sha256(data=b""):
+        hashes.append(hashlib.sha256(data))
+        return hashes[-1]
 
+    recording = types.SimpleNamespace(sha256=sha256)
+    monkeypatch.setattr("equimo._io.hashlib", recording)
+    monkeypatch.setattr("equimo.serialization.hashlib", recording)
+    return lambda: [hash_.hexdigest() for hash_ in hashes]
+
+
+def extraction_of(archive):
+    return archive.with_name(f"{archive.name}.extracted")
+
+
+def cache_download(tmp_path, monkeypatch, archive):
+    """Cache *archive* as the verified download of ``scaled_test`` and return it."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    cached = Path("~/.cache/equimo/scaled/scaled_test.tar.lz4").expanduser()
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(archive.read_bytes())
+    write_sha256_record(cached, digest(archive))
     monkeypatch.setattr(
-        "equimo.serialization._decompress_archive", unexpected_extraction
+        "equimo.serialization.requests.get",
+        lambda *args, **kwargs: pytest.fail("Cached archive was downloaded"),
     )
+    return cached
+
+
+@pytest.mark.parametrize("cached", (False, True))
+def test_local_archive_with_another_digest_is_not_extracted(tmp_path, cached):
+    archive = save_model(tmp_path / "model", ScaledLinear(), CONFIG)
+    if cached:
+        inspect_checkpoint(archive)
+        sentinel = (extraction_of(archive) / ".complete").read_text()
     with pytest.raises(ValueError, match="archive checksum mismatch"):
         load_weights(ScaledLinear(), path=archive, expected_sha256="0" * 64)
+    if cached:
+        assert (extraction_of(archive) / ".complete").read_text() == sentinel
+    else:
+        assert not extraction_of(archive).exists()
+    assert list(tmp_path.glob(".*.tmp")) == []
+
+
+@pytest.mark.parametrize("source", ("local", "download", "recorded download"))
+def test_archive_replaced_after_its_digest_is_known_is_not_extracted(
+    tmp_path, monkeypatch, source
+):
+    archive = save_model(tmp_path / "scaled_test", ScaledLinear(), CONFIG)
+    replacement = save_model(tmp_path / "other", ScaledLinear(seed=2), CONFIG)
+    kwargs = {"expected_sha256": digest(archive)}
+    if source == "local":
+        kwargs["path"] = archive
+    else:
+        archive = cache_download(tmp_path, monkeypatch, archive)
+        kwargs["identifier"] = "scaled_test"
+        if source == "recorded download":
+            del kwargs["expected_sha256"]
+
+    from equimo import serialization
+
+    decompress = serialization._decompress_archive
+
+    def replaced_before_extraction(path, **options):
+        path.write_bytes(replacement.read_bytes())
+        return decompress(path, **options)
+
+    monkeypatch.setattr(
+        serialization, "_decompress_archive", replaced_before_extraction
+    )
+    with pytest.raises(ValueError, match="archive checksum mismatch"):
+        load_weights(ScaledLinear(), **kwargs)
+    assert not extraction_of(archive).exists()
+
+
+@pytest.mark.parametrize("trusted", (False, True))
+@pytest.mark.parametrize("source", ("local", "download"))
+def test_loading_an_archive_hashes_it_and_its_weights_once(
+    tmp_path, monkeypatch, trusted, source
+):
+    archive = save_model(tmp_path / "scaled_test", ScaledLinear(), CONFIG)
+    weights = make_checkpoint(tmp_path / "directory") / "weights.eqx"
+    kwargs = {"expected_sha256": digest(archive)} if trusted else {}
+    if source == "local":
+        kwargs["path"] = archive
+    else:
+        cache_download(tmp_path, monkeypatch, archive)
+        kwargs["identifier"] = "scaled_test"
+    computed = record_sha256(monkeypatch)
+    # The first load extracts the archive and the second reuses the extraction.
+    for loads in (1, 2):
+        load_weights(ScaledLinear(seed=1), **kwargs)
+        assert computed().count(digest(archive)) == loads
+        assert computed().count(digest(weights)) == loads
 
 
 def test_local_archive_accepts_correct_digest_without_network(tmp_path, monkeypatch):
@@ -86,7 +175,7 @@ def test_local_archive_accepts_correct_digest_without_network(tmp_path, monkeypa
     def unexpected_download(*args, **kwargs):
         pytest.fail("Local loading attempted a download")
 
-    monkeypatch.setattr("equimo.serialization.download", unexpected_download)
+    monkeypatch.setattr("equimo.serialization._download", unexpected_download)
     loaded = load_weights(
         ScaledLinear(seed=1), path=archive, expected_sha256=digest(archive)
     )
@@ -307,23 +396,22 @@ def test_declared_oversized_tensor_rejected_before_allocation(tmp_path, monkeypa
         load_weights(ScaledLinear(), path=path)
 
 
-def test_reader_rechecks_bytes_after_inspection(tmp_path, monkeypatch):
+def test_loading_deserializes_the_inspected_bytes(tmp_path, monkeypatch):
     path = make_checkpoint(tmp_path / "model")
+    replacement = make_checkpoint(tmp_path / "other", model=ScaledLinear(seed=2))
     from equimo import serialization
 
     inspect = serialization._inspect_checkpoint
 
     def changed_after_inspection(*args, **kwargs):
         result = inspect(*args, **kwargs)
-        weights = path / "weights.eqx"
-        payload = bytearray(weights.read_bytes())
-        payload[-1] ^= 1
-        weights.write_bytes(payload)
+        for name in ("weights.eqx", "metadata.json"):
+            (path / name).write_bytes((replacement / name).read_bytes())
         return result
 
     monkeypatch.setattr(serialization, "_inspect_checkpoint", changed_after_inspection)
-    with pytest.raises(ValueError, match="changed during loading"):
-        load_weights(ScaledLinear(), path=path)
+    loaded = load_weights(ScaledLinear(seed=1), path=path)
+    np.testing.assert_array_equal(loaded(jnp.ones(3)), ScaledLinear()(jnp.ones(3)))
 
 
 @pytest.mark.parametrize("field", ("max_member_count", "max_expanded_bytes"))

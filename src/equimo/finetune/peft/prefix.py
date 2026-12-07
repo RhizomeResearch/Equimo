@@ -483,7 +483,13 @@ def _project_qkv(
     key: jax.Array | None,
     inference: bool | None,
 ):
-    qkv = _apply_module_last_dim(module.qkv, x, key=key, inference=inference)
+    project = getattr(module, "_project_qkv", None)
+    if project is None:
+        qkv = _apply_module_last_dim(module.qkv, x, key=key, inference=inference)
+    else:
+        # Subclasses such as PMDAttention and MaskedKeyAttention change the
+        # qkv biases there.
+        qkv = project(x, key=key, inference=inference)
     qkv = qkv.reshape(*x.shape[:-1], 3, num_heads, head_dim)
     q, k, v = jnp.moveaxis(qkv, -3, 0)
     return tuple(jnp.swapaxes(value, -3, -2) for value in (q, k, v))

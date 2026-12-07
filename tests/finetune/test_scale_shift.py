@@ -109,7 +109,9 @@ def _affine_cases():
         (eqx.nn.LayerNorm(4), "feature", vector),
         (eqx.nn.RMSNorm(4), "channel", vector),
         (DyT(4), "feature", vector),
+        (DyT(4), "channel", vector),
         (SimpleNorm(4), "feature", vector),
+        (SimpleNorm(4), "channel", vector),
         (eqx.nn.Conv2d(4, 4, 3, padding=1, key=key), "channel", image),
         (eqx.nn.GroupNorm(2, 4), "channel", image),
         (LayerNorm2d(4), "channel", image),
@@ -168,6 +170,26 @@ def test_merge_scale_shift_refuses_layers_it_cannot_fold(base, axis, shift, matc
 
     with pytest.raises(ValueError, match=match):
         eqft.merge_scale_shift(wrapper)
+
+
+@pytest.mark.parametrize("merge", (eqft.merge_peft, eqft.merge_scale_shift))
+@pytest.mark.parametrize(
+    "transform", (eqx.filter_eval_shape, lambda f, m: eqx.filter_jit(f)(m))
+)
+def test_merge_scale_shift_refuses_a_traced_shift_into_a_bias_free_layer(
+    merge, transform
+):
+    base = eqx.nn.Linear(4, 4, use_bias=False, key=jr.PRNGKey(0))
+    wrapper = eqft.ScaleShiftWrapper(base, eqft.ScaleShift(4))
+    biased = eqft.ScaleShiftWrapper(
+        eqx.nn.Linear(4, 4, key=jr.PRNGKey(0)), eqft.ScaleShift(4)
+    )
+
+    # Eagerly the zero shift folds; traced, its value is unknown, so it may not.
+    assert isinstance(merge(wrapper), eqx.nn.Linear)
+    with pytest.raises(ValueError, match="bias-free Linear"):
+        transform(merge, wrapper)
+    assert isinstance(transform(merge, biased), eqx.nn.Linear)
 
 
 def test_merge_scale_shift_folds_registered_affine_types():

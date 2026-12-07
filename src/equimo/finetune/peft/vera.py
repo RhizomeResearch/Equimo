@@ -121,6 +121,11 @@ class VeRALinear(eqx.Module):
             else vera_output_scale
         )
 
+    @property
+    def _needs_key(self) -> bool:
+        # A base that needs the key and mode gets them through this wrapper.
+        return _common.needs_key(self.base)
+
     def __call__(
         self,
         x: jax.Array,
@@ -128,12 +133,12 @@ class VeRALinear(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = None,
     ) -> jax.Array:
-        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
         vera_A = jax.lax.stop_gradient(self.vera_A)
         vera_B = jax.lax.stop_gradient(self.vera_B)
         hidden = (vera_A @ x) * self.vera_input_scale
         update = (vera_B @ hidden) * self.vera_output_scale
-        return _common.as_activation(self.base(x) + update, x)
+        y = _common.call_base(self.base, x, key=key, inference=inference)
+        return _common.as_activation(y + update, x)
 
     def delta_weight(self) -> jax.Array:
         """Return the dense VeRA delta in base weight layout."""
@@ -217,6 +222,7 @@ def merge_vera(model: PyTree) -> PyTree:
 def _fold_vera(module: VeRALinear) -> eqx.Module:
     if not module.mergeable:
         raise ValueError("This VeRA module is not mergeable.")
+    _common.require_linear_base(module.base, "VeRA")
     return eqx.tree_at(
         lambda linear: linear.weight,
         module.base,

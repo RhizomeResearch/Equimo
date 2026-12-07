@@ -8,7 +8,9 @@ import jax.random as jr
 import pytest
 
 import equimo.finetune as eqft
-from equimo.core.layers import RotaryFactors
+from equimo.core.layers import Attention, RotaryFactors
+from equimo.vision.layers.attention import MaskedKeyAttention
+from equimo.vision.models.pmd import PMDAttention
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 
@@ -147,3 +149,55 @@ def test_prefixes_receive_gradients(tiny_vision_transformer):
     grads = eqx.filter_grad(loss_fn)(prefixed.prefixes)
 
     assert any(jnp.any(grad != 0) for grad in grads)
+
+
+def test_prefix_attention_keeps_the_query_and_value_biases_of_its_base():
+    base = PMDAttention(8, 2, key=jr.PRNGKey(0))
+    base = eqx.tree_at(
+        lambda module: (module.query_bias, module.value_bias),
+        base,
+        (jnp.linspace(-1.0, 1.0, 8), jnp.linspace(2.0, -2.0, 8)),
+    )
+    # With no prefix tokens the wrapper must compute exactly the base attention.
+    wrapped = eqft.PrefixAttention(base, jnp.zeros((2, 2, 0, 4)))
+    x = jr.normal(jr.PRNGKey(1), (5, 8))
+
+    assert jnp.allclose(
+        wrapped(x, inference=True), base(x, None, inference=True), atol=1e-6
+    )
+
+
+def test_prefix_attention_keeps_the_masked_key_bias_of_its_base():
+    masked = MaskedKeyAttention(8, 2, key=jr.PRNGKey(0))
+    bias = masked.qkv.bias
+    plain = eqx.tree_at(
+        lambda module: module.qkv.bias,
+        Attention(8, 2, key=jr.PRNGKey(0)),
+        bias.at[8:16].set(0.0),
+    )
+    state = jr.normal(jr.PRNGKey(2), (2, 2, 3, 4))
+    x = jr.normal(jr.PRNGKey(1), (5, 8))
+
+    # A masked key bias is the same as a fused projection with a zero key bias.
+    assert jnp.allclose(
+        eqft.PrefixAttention(masked, state)(x, inference=True),
+        eqft.PrefixAttention(plain, state)(x, inference=True),
+        atol=1e-6,
+    )
+
+
+def test_set_dropout_rate_survives_a_prefix_bundle_round_trip(
+    tiny_vision_transformer, tmp_path
+):
+    prefixed = eqft.apply_prefixes(
+        tiny_vision_transformer,
+        eqft.PrefixConfig(num_prefix_tokens=2, prefix_dropout=0.1),
+        key=jr.PRNGKey(0),
+    )
+    path = tmp_path / "prefix.eqft"
+
+    eqft.save_delta(eqft.set_dropout_rate(prefixed, 0.3), path, method="prefix")
+    loaded = eqft.load_delta(tiny_vision_transformer, path)
+
+    assert loaded.config.prefix_dropout == 0.3
+    assert loaded.base.blocks[0].attn.prefix_dropout == 0.3

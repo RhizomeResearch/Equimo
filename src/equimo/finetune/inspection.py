@@ -6,6 +6,7 @@ from collections import defaultdict
 from dataclasses import asdict
 from typing import Any
 
+import equinox as eqx
 import jax.tree_util as jtu
 
 from ._typing import PyTree
@@ -18,7 +19,7 @@ from .config import (
 )
 from .paths import iter_param_leaves, key_path_to_path, path_to_str
 from .peft._compat import hash_json
-from .peft.merge import _MERGEABLE_PEFT_TAGS, _UNMERGEABLE_PEFT_TAGS
+from .peft.merge import _MERGEABLE_PEFT_TAGS, _UNMERGEABLE_PEFT_TAGS, merge_peft
 from .tags import Tagger
 
 
@@ -127,7 +128,7 @@ def make_trainable_report(model: PyTree, param_info: PyTree) -> TrainableReport:
         frozen_by_label=dict(frozen_by_label),
         adapter_params=adapter_params,
         head_params=head_params,
-        mergeable=_is_mergeable_plan(trainable_infos),
+        mergeable=_is_mergeable_plan(model, trainable_infos),
         estimated_delta_size_bytes=estimated_delta_size_bytes,
         target_paths=tuple(target_paths),
         parameters=tuple(parameters),
@@ -224,10 +225,20 @@ def _is_adapter_leaf(info: ParamInfo) -> bool:
     return not info.tags.isdisjoint(_MERGEABLE_PEFT_TAGS | _UNMERGEABLE_PEFT_TAGS)
 
 
-def _is_mergeable_plan(infos: list[ParamInfo]) -> bool:
+def _is_mergeable_plan(model: PyTree, infos: list[ParamInfo]) -> bool:
     if any(not info.tags.isdisjoint(_UNMERGEABLE_PEFT_TAGS) for info in infos):
         return False
-    return any(not info.tags.isdisjoint(_MERGEABLE_PEFT_TAGS) for info in infos)
+    if not any(not info.tags.isdisjoint(_MERGEABLE_PEFT_TAGS) for info in infos):
+        return False
+    # Whether a wrapper folds depends on its flags and base, which tags do not
+    # carry; tracing the merge checks them without computing any weight. Traced
+    # values are unknown, so a fold that needs one, such as a shift into a
+    # bias-free layer, refuses as it would for any value training could reach.
+    try:
+        eqx.filter_eval_shape(merge_peft, model)
+    except ValueError:
+        return False
+    return True
 
 
 __all__ = (

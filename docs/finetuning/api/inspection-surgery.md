@@ -32,7 +32,10 @@ equimo.finetune.disable_dropout(model: 'PyTree', *, exclude: 'str | TargetSpec |
 
 Defined in `equimo.finetune.surgery`.
 
-> Return `model` with Equinox dropout modules disabled.
+> Return `model` with the dropout :func:`set_dropout_rate` sets disabled.
+>
+> A model whose PEFT wrappers keep no dropout then evaluates without a key even where its layers do not pass
+> `inference=True` on to them.
 
 <!-- equimo.finetune:disable_stochastic_depth -->
 
@@ -130,7 +133,11 @@ equimo.finetune.set_dropout_rate(model: 'PyTree', rate: 'float', *, exclude: 'st
 
 Defined in `equimo.finetune.surgery`.
 
-> Return `model` with Equinox dropout module rates set to `rate`.
+> Return `model` with its dropout rates set to `rate`.
+>
+> Sets the rate of every `eqx.nn.Dropout` module and the dropout of every fine-tuning module that has one outside
+> *exclude*: LoRA and DoRA wrappers, bottleneck adapters, adapter fusion, prefix and prompt tuning, and the `MLPHead`,
+> `AttentionPoolingClassifierHead` and `DenseFeatureAdapter` heads.
 
 <!-- equimo.finetune:set_stochastic_depth_rate -->
 

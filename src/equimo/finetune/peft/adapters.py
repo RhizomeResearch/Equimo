@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal, cast
+from typing import Any, ClassVar, Literal
 
 import equinox as eqx
 import jax
@@ -197,19 +196,33 @@ class AdapterFusion(eqx.Module):
         self.dropout = dropout
         self.num_adapters = num_adapters
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return self.dropout > 0.0 or _common.needs_key(self.query, self.key, self.value)
+
     def attention_weights(
         self,
         x: jax.Array,
         adapter_outputs: tuple[jax.Array, ...],
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = True,
     ) -> jax.Array:
-        """Return Q/K attention weights over ``adapter_outputs``."""
+        """Return Q/K attention weights over ``adapter_outputs``.
+
+        *key* and *inference* reach projections that need them.
+        """
 
         if not adapter_outputs:
             raise ValueError("AdapterFusion requires at least one adapter output.")
-        query = _common.apply_last_axis(self.query, x)
+        query = _common.apply_last_axis(self.query, x, key=key, inference=inference)
         keys = jnp.stack(
             tuple(
-                _common.apply_last_axis(self.key, output) for output in adapter_outputs
+                _common.apply_last_axis(
+                    self.key, output, key=key, inference=inference, site=1 + index
+                )
+                for index, output in enumerate(adapter_outputs)
             ),
             axis=-2,
         )
@@ -227,13 +240,18 @@ class AdapterFusion(eqx.Module):
     ) -> jax.Array:
         if not adapter_outputs:
             raise ValueError("AdapterFusion requires at least one adapter output.")
-        weights = self.attention_weights(x, adapter_outputs)
+        weights = self.attention_weights(
+            x, adapter_outputs, key=key, inference=inference
+        )
         if self.dropout > 0.0 and not inference:
             weights = _common.dropout(weights, self.dropout, key, name="adapter fusion")
+        sites = 1 + len(adapter_outputs)
         values = jnp.stack(
             tuple(
-                _common.apply_last_axis(self.value, output)
-                for output in adapter_outputs
+                _common.apply_last_axis(
+                    self.value, output, key=key, inference=inference, site=sites + index
+                )
+                for index, output in enumerate(adapter_outputs)
             ),
             axis=-2,
         )
@@ -295,6 +313,11 @@ class BottleneckAdapter(eqx.Module):
         self.activation = activation
         self.dropout = dropout
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return self.dropout > 0.0 or _common.needs_key(self.norm, self.down, self.up)
+
     def __call__(
         self,
         x: jax.Array,
@@ -302,14 +325,21 @@ class BottleneckAdapter(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = True,
     ) -> jax.Array:
-        y = _common.apply_last_axis(self.norm, x) if self.norm is not None else x
-        y = _common.apply_last_axis(self.down, y)
+        y = (
+            _common.apply_last_axis(self.norm, x, key=key, inference=inference)
+            if self.norm is not None
+            else x
+        )
+        y = _common.apply_last_axis(self.down, y, key=key, inference=inference, site=1)
         y = _common.activation(self.activation)(y)
         if self.dropout > 0.0 and not inference:
             y = _common.dropout(y, self.dropout, key, name="adapter")
         # Adapter parameters stay float32; return in the activation dtype so a
         # low-precision residual stream is not promoted.
-        out = _common.apply_last_axis(self.up, y) * self.residual_scale
+        out = (
+            _common.apply_last_axis(self.up, y, key=key, inference=inference, site=2)
+            * self.residual_scale
+        )
         return out.astype(x.dtype)
 
 
@@ -351,6 +381,11 @@ class AdaptFormerAdapter(eqx.Module):
         )
         self.scale_trainable = scale_trainable
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.adapter)
+
     def __call__(
         self,
         x: jax.Array,
@@ -375,6 +410,11 @@ class SerialAdapterBlock(eqx.Module):
     adapter_fusion: AdapterFusion | None = None
     train_base: bool = eqx.field(static=True, default=False)
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.base, *self.adapters, self.adapter_fusion)
+
     def __call__(
         self,
         x: jax.Array,
@@ -398,6 +438,11 @@ class OutputAdapterModule(eqx.Module):
     adapter_fusion: AdapterFusion | None = None
     train_base: bool = eqx.field(static=True, default=False)
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.base, *self.adapters, self.adapter_fusion)
+
     def __call__(
         self,
         x: jax.Array,
@@ -418,6 +463,11 @@ class ParallelAdapterBlock(eqx.Module):
     adapter: BottleneckAdapter
     train_base: bool = eqx.field(static=True, default=False)
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.base, self.adapter)
+
     def __call__(
         self,
         x: jax.Array,
@@ -436,6 +486,11 @@ class AdaptFormerBlock(eqx.Module):
 
     base: eqx.Module
     adapter: AdaptFormerAdapter
+
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.base, self.adapter)
 
     def __call__(
         self,
@@ -514,6 +569,11 @@ class OrthogonalLinear(eqx.Module):
         self.unmerged_weight = unmerged_weight
         self.merged = merged
 
+    @property
+    def _needs_key(self) -> bool:
+        # A base that needs the key and mode gets them through this wrapper.
+        return _common.needs_key(self.base)
+
     def __call__(
         self,
         x: jax.Array,
@@ -521,17 +581,20 @@ class OrthogonalLinear(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = None,
     ) -> jax.Array:
-        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
-        return _common.as_activation(self._forward(x), x)
+        return _common.as_activation(self._forward(x, key, inference), x)
 
-    def _forward(self, x: jax.Array) -> jax.Array:
+    def _forward(
+        self, x: jax.Array, key: jax.Array | None, inference: bool | None
+    ) -> jax.Array:
         if self.merged:
-            return _call_module(self.base, x)
+            return _common.call_base(self.base, x, key=key, inference=inference)
         if self.parameterization == "butterfly_cayley":
             if self.side == "input":
-                return _call_module(
+                return _common.call_base(
                     self.base,
                     _apply_boft_to_last_axis(x, self.skew, eps=self.eps),
+                    key=key,
+                    inference=inference,
                 )
             y = _linear_call(_linear_weight(self.base), None, x)
             y = _apply_boft_to_last_axis(y, self.skew, eps=self.eps)
@@ -1745,12 +1808,6 @@ def _identity_linear(linear: eqx.nn.Linear) -> eqx.nn.Linear:
     if linear.bias is not None:
         linear = eqx.tree_at(lambda m: m.bias, linear, jnp.zeros_like(linear.bias))
     return linear
-
-
-def _call_module(module: eqx.Module, x: jax.Array) -> jax.Array:
-    if not callable(module):
-        raise TypeError(f"{type(module).__name__} is not callable.")
-    return cast(Callable[[jax.Array], jax.Array], module)(x)
 
 
 __all__ = (

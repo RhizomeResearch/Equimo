@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import equimo.finetune as eqft
+import equinox as eqx
+import jax.numpy as jnp
 import jax.random as jr
 import pytest
 from equimo.finetune.peft.base import iter_wrappers
 from equimo.finetune.peft.merge import _MERGEABLE, _UNMERGEABLE
+from equimo.vision.models import VisionTransformer
 
 
 def test_report_counts(tiny_vision_transformer):
@@ -108,6 +111,86 @@ def test_report_counts_every_peft_method_and_its_mergeability(
 
     assert plan.report.adapter_params == plan.report.trainable_params > 0
     assert plan.report.mergeable is mergeable
+
+
+@pytest.mark.parametrize(
+    "apply",
+    (
+        lambda m: eqft.apply_lora(
+            m, eqft.LoRAConfig(rank=2, mergeable=False), key=jr.PRNGKey(0)
+        ),
+        lambda m: eqft.apply_ia3(m, eqft.IA3Config(mergeable=False)),
+        lambda m: eqft.apply_scale_shift(m, eqft.ScaleShiftConfig(mergeable=False)),
+    ),
+    ids=("lora", "ia3", "scale_shift"),
+)
+def test_report_marks_plans_with_wrappers_built_unmergeable_not_mergeable(
+    apply, tiny_vision_transformer
+):
+    plan = eqft.prepare_finetune(
+        apply(tiny_vision_transformer),
+        trainable=eqft.TrainableSpec(mode="peft", train_head=False),
+    )
+
+    assert plan.report.mergeable is False
+
+
+def test_report_marks_scale_shift_on_a_conv_patch_embedding_not_mergeable():
+    model = VisionTransformer(
+        img_size=16,
+        in_channels=3,
+        dim=16,
+        patch_size=8,
+        num_heads=[2],
+        depths=[1],
+        num_classes=2,
+        key=jr.PRNGKey(0),
+    )
+    # The preset also scales the patch embedding's conv along the feature axis.
+    ssf = eqft.apply_scale_shift(
+        model, eqft.ScaleShiftConfig.paper_lian2022_vit(), key=jr.PRNGKey(1)
+    )
+    plan = eqft.prepare_finetune(
+        ssf, trainable=eqft.TrainableSpec(mode="peft", train_head=False)
+    )
+
+    with pytest.raises(ValueError, match="'feature'-axis"):
+        eqft.merge_peft(ssf)
+    assert plan.report.mergeable is False
+
+
+def test_report_marks_trainable_shift_into_a_bias_free_layer_not_mergeable():
+    model = VisionTransformer(
+        img_size=16,
+        in_channels=3,
+        dim=16,
+        patch_size=8,
+        num_heads=[2],
+        depths=[1],
+        num_classes=2,
+        qkv_bias=False,
+        key=jr.PRNGKey(0),
+    )
+    ss = eqft.apply_scale_shift(model, eqft.ScaleShiftConfig())
+    plan = eqft.prepare_finetune(
+        ss, trainable=eqft.TrainableSpec(mode="peft", train_head=False)
+    )
+    # The bias-free qkv projection has nowhere to put a shift once training
+    # moves it off zero.
+    wrapper = next(
+        wrapper
+        for _, wrapper in iter_wrappers(ss, (eqft.ScaleShiftWrapper,))
+        if isinstance(wrapper.base, eqx.nn.Linear) and wrapper.base.bias is None
+    )
+    trained = eqx.tree_at(
+        lambda m: m.scale_shift.shift,
+        wrapper,
+        jnp.ones_like(wrapper.scale_shift.shift),
+    )
+
+    with pytest.raises(ValueError, match="bias-free"):
+        eqft.merge_peft(trained)
+    assert plan.report.mergeable is False
 
 
 _PEFT_APPLIERS = (

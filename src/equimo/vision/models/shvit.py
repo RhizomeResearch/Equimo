@@ -80,6 +80,7 @@ class BasicBlock(eqx.Module):
                     dim,
                     qk_dim,
                     pdim,
+                    norm_max_group=norm_max_group,
                     key=key_shsa,
                 ),
                 drop_path=drop_path,
@@ -95,6 +96,7 @@ class BasicBlock(eqx.Module):
             kernel_size=1,
             stride=1,
             padding=0,
+            norm_max_group=norm_max_group,
             key=key_conv2,
         )
 
@@ -123,6 +125,7 @@ class SHViT(eqx.Module):
     A vision transformer that processes images through a simplified architecture
     combining convolutions and self-attention mechanisms. Features progressive
     spatial reduction and channel expansion through multiple stages.
+    ``norm_max_group`` caps the group count of every channel GroupNorm.
 
     Attributes:
         patch_embed: Initial patch embedding through conv layers
@@ -150,6 +153,7 @@ class SHViT(eqx.Module):
         key: PRNGKeyArray,
         act_layer: str | Callable = "relu",
         norm_layer: str | type[eqx.Module] = "layernorm",
+        norm_max_group: int = 32,
         drop_path_rate: float = 0.0,
         drop_path_uniform: bool = False,
         num_classes: int | None = 1000,
@@ -174,6 +178,7 @@ class SHViT(eqx.Module):
                     stride=2,
                     padding=1,
                     act_layer=act_layer,
+                    norm_max_group=norm_max_group,
                     key=key_conv1,
                 ),
                 SingleConvBlock(
@@ -183,6 +188,7 @@ class SHViT(eqx.Module):
                     stride=2,
                     padding=1,
                     act_layer=act_layer,
+                    norm_max_group=norm_max_group,
                     key=key_conv2,
                 ),
                 SingleConvBlock(
@@ -192,6 +198,7 @@ class SHViT(eqx.Module):
                     stride=2,
                     padding=1,
                     act_layer=act_layer,
+                    norm_max_group=norm_max_group,
                     key=key_conv3,
                 ),
                 SingleConvBlock(
@@ -201,6 +208,7 @@ class SHViT(eqx.Module):
                     stride=2,
                     padding=1,
                     act_layer=lambda x: x,
+                    norm_max_group=norm_max_group,
                     key=key_conv4,
                 ),
             ]
@@ -225,10 +233,15 @@ class SHViT(eqx.Module):
                     "pdim": pdims[i],
                     "block_type": block_types[i],
                     "act_layer": act_layer,
+                    "norm_max_group": norm_max_group,
                 },
                 downsampler="pwsedownsampler" if i < len(depths) - 1 else None,
                 downsampler_kwargs=(
-                    {"in_channels": dims[i], "out_channels": dims[i + 1]}
+                    {
+                        "in_channels": dims[i],
+                        "out_channels": dims[i + 1],
+                        "norm_max_group": norm_max_group,
+                    }
                     if i < len(depths) - 1
                     else {}
                 ),

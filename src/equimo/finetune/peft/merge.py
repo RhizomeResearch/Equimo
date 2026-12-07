@@ -9,23 +9,11 @@ import equinox as eqx
 from .._typing import PyTree
 from ..paths import path_to_str
 from . import _common
-from .adapters import (
-    AdaptFormerBlock,
-    OrthogonalLinear,
-    OutputAdapterModule,
-    ParallelAdapterBlock,
-    SerialAdapterBlock,
-)
-from .base import iter_wrappers, map_wrappers
+from .adapters import _ADAPTER_BLOCKS, OrthogonalLinear
+from .base import iter_wrappers, map_wrappers_innermost_first
 from .dora import DoRALinear, _fold_dora
 from .ia3 import IA3Linear, _fold_ia3
-from .lora import (
-    AdaLoRAModule,
-    FourierFTLinear,
-    LoRAFALinear,
-    LoRALinear,
-    RandLoRALinear,
-)
+from .lora import _LORA_FAMILY_TAGS
 from .prefix import PrefixAttention, PrefixTunedModel
 from .prompts import PromptedModel
 from .scale_shift import ScaleShiftWrapper, _fold_scale_shift
@@ -34,11 +22,10 @@ from .vera import VeRALinear, _fold_vera
 # Each PEFT wrapper, the tag its trainable leaves carry, and how it folds into
 # the module it wraps. Inspection reads the tags to tell whether a plan merges.
 _MERGEABLE: tuple[tuple[type, str, Callable[[eqx.Module], eqx.Module]], ...] = (
-    (LoRALinear, "lora", _common.unwrap_merged),
-    (LoRAFALinear, "lora_fa", _common.unwrap_merged),
-    (RandLoRALinear, "randlora", _common.unwrap_merged),
-    (FourierFTLinear, "fourierft", _common.unwrap_merged),
-    (AdaLoRAModule, "adalora", _common.unwrap_merged),
+    *(
+        (wrapper, tag, _common.unwrap_merged)
+        for wrapper, tag in _LORA_FAMILY_TAGS.items()
+    ),
     (OrthogonalLinear, "orthogonal", _common.unwrap_merged),
     (DoRALinear, "dora", _fold_dora),
     (IA3Linear, "ia3", _fold_ia3),
@@ -47,10 +34,7 @@ _MERGEABLE: tuple[tuple[type, str, Callable[[eqx.Module], eqx.Module]], ...] = (
 )
 # Wrappers that add computation no weight can absorb.
 _UNMERGEABLE: tuple[tuple[type, str], ...] = (
-    (SerialAdapterBlock, "adapter"),
-    (OutputAdapterModule, "adapter"),
-    (ParallelAdapterBlock, "adapter"),
-    (AdaptFormerBlock, "adapter"),
+    *((block, "adapter") for block in _ADAPTER_BLOCKS),
     (PromptedModel, "prompt"),
     (PrefixTunedModel, "prefix"),
     (PrefixAttention, "prefix"),
@@ -85,13 +69,10 @@ def merge_peft(model: PyTree) -> PyTree:
             f"Cannot merge {type(wrapper).__name__} at {path_to_str(path)!r}: "
             "its computation does not fold into weights; strip it instead."
         )
-    return map_wrappers(model, MERGEABLE_PEFT_WRAPPERS, _fold)
+    return map_wrappers_innermost_first(model, MERGEABLE_PEFT_WRAPPERS, _fold)
 
 
 def _fold(wrapper: eqx.Module) -> eqx.Module:
-    base = wrapper.base
-    if isinstance(base, MERGEABLE_PEFT_WRAPPERS):
-        wrapper = eqx.tree_at(lambda module: module.base, wrapper, _fold(base))
     fold = next(_FOLDS[cls] for cls in type(wrapper).__mro__ if cls in _FOLDS)
     return fold(wrapper)
 

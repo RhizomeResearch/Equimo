@@ -231,11 +231,21 @@ def _make_identity_or_padded_linear(
     return linear
 
 
-def _apply_linear_sequence(
-    linear: eqx.nn.Linear,
-    x: Float[Array, "seq in_dim"],
-) -> Float[Array, "seq out_dim"]:
-    return jax.vmap(linear)(x)
+def _spectral_norm_at_zero(
+    fn: Callable[[Float[Array, " in_dim"]], Float[Array, " out_dim"]],
+    in_dim: int,
+) -> Array:
+    """Largest singular value of the Jacobian of *fn* at a zero input.
+
+    Fine-tuning wrappers replace a linear without keeping a ``weight``; the
+    Jacobian of the inference-mode forward pass is the weight of a plain
+    linear and the merged weight of an affine wrapper around one.
+    """
+    # Default GPU matmuls round operands below float32, which would perturb
+    # the weights read back through the identity tangents.
+    with jax.default_matmul_precision("float32"):
+        jacobian = jax.jacfwd(fn)(jnp.zeros((in_dim,), jnp.float32))
+    return jnp.linalg.svd(jacobian.astype(jnp.float32), compute_uv=False)[0]
 
 
 def _apply_norm_sequence(
@@ -296,7 +306,11 @@ class VisionParcaeDiagonalInjection(eqx.Module):
         self,
         x_t: Float[Array, "seq state_dim"],
         e: Float[Array, "seq input_dim"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: Optional[bool] = None,
     ) -> Float[Array, "seq state_dim"]:
+        del key, inference  # Nothing here is stochastic.
         dtype = x_t.dtype
         dt = jax.nn.softplus(self.dt_bias).astype(dtype)
         A = jnp.exp(self.A_log).astype(dtype)
@@ -350,7 +364,11 @@ class VisionParcaeDiagonalExactZOHInjection(VisionParcaeDiagonalInjection):
         self,
         x_t: Float[Array, "seq state_dim"],
         e: Float[Array, "seq input_dim"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: Optional[bool] = None,
     ) -> Float[Array, "seq state_dim"]:
+        del key, inference  # Nothing here is stochastic.
         dtype = x_t.dtype
         compute_dtype = jnp.result_type(self.dt_bias, self.A_log, jnp.float32)
         dt = jax.nn.softplus(self.dt_bias.astype(compute_dtype))
@@ -394,15 +412,30 @@ class VisionParcaeLinearInjection(eqx.Module):
         self,
         x_t: Float[Array, "seq state_dim"],
         e: Float[Array, "seq input_dim"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: Optional[bool] = None,
     ) -> Float[Array, "seq state_dim"]:
-        return _apply_linear_sequence(self.adapter, jnp.concatenate([x_t, e], axis=-1))
+        """Project ``[x_t, e]``; the adapter uses site 0 of *key*."""
+        return _apply_linear(
+            self.adapter,
+            jnp.concatenate([x_t, e], axis=-1),
+            key=key,
+            inference=inference,
+        )
 
     def spectral_norm(self) -> Array:
-        # Recurrent-state slice of W[state, input] is the linearized A term.
-        return jnp.linalg.svd(
-            self.adapter.weight[:, : self.state_dim].astype(jnp.float32),
-            compute_uv=False,
-        )[0]
+        """Spectral norm of the map from recurrent state to next state.
+
+        This is the recurrent-state slice of the projection, the linearized A
+        term, including the update of a fine-tuning wrapper on ``adapter``.
+        """
+
+        def step(x_t: Float[Array, " state_dim"]) -> Float[Array, " state_dim"]:
+            e = jnp.zeros((1, self.input_dim), x_t.dtype)
+            return self(x_t[None], e, inference=True)[0]
+
+        return _spectral_norm_at_zero(step, self.state_dim)
 
     def contraction_factor(self) -> Array:
         return self.spectral_norm()
@@ -427,7 +460,11 @@ class VisionParcaeAdditiveInjection(eqx.Module):
         self,
         x_t: Float[Array, "seq state_dim"],
         e: Float[Array, "seq input_dim"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: Optional[bool] = None,
     ) -> Float[Array, "seq state_dim"]:
+        del key, inference  # Nothing here is stochastic.
         return x_t + e
 
     def spectral_norm(self) -> Array:
@@ -1295,7 +1332,9 @@ class VisionParcae(eqx.Module):
         checkpoint: bool = False,
         **kwargs,
     ) -> Float[Array, "seq recurrent_dim"]:
-        h = self.adapter(h, e)
+        # The injection derives site keys from *key* and the chunk splits it,
+        # so the two never share a key.
+        h = self.adapter(h, e, key=key, inference=inference)
         h = self._run_chunk(
             self.core_block,
             h,
@@ -1637,9 +1676,14 @@ class VisionParcae(eqx.Module):
         return jnp.asarray(jnp.nan, dtype=jnp.float32)
 
     def C_spectral_norm(self) -> Array:
-        """Spectral norm of the recurrent-state readout projection ``C``."""
+        """Spectral norm of the recurrent-state readout projection ``C``.
 
-        return jnp.linalg.svd(self.C.weight.astype(jnp.float32), compute_uv=False)[0]
+        Includes the update of a fine-tuning wrapper on ``C``.
+        """
+
+        return _spectral_norm_at_zero(
+            lambda h: _apply_linear(self.C, h, inference=True), self.recurrent_dim
+        )
 
     def weight_decay_mask(self) -> "VisionParcae":
         """Return a pytree mask for AdamW-style decoupled weight decay.
@@ -1725,7 +1769,7 @@ class VisionParcae(eqx.Module):
             pool_type=self.global_pool,
             reduce_include_prefix=False,
         )
-        # Site 0 of the same key is the features' C projection.
+        # Site 0 of the same key is the C projection above.
         return _apply_linear(self.head, x, key=key, inference=inference, site=1)
 
     def __call__(

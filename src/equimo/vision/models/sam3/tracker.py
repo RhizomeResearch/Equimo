@@ -9,6 +9,8 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Bool, Float, Int, Int8, PRNGKeyArray
 
+from equimo.core._prng import fold_in_for_mode, site_key, split_optional_key
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.layers.attention import CrossAttention, _fused_attention
 from equimo.core.layers.ffn import LinearStack, Mlp
 from equimo.core.layers.norm import LayerNorm2d, layer_norm
@@ -104,12 +106,16 @@ def _attend_packed_memory(
     rotary: RotaryFactors,
     key_rotary: RotaryFactors,
     key_lengths: Int[Array, ""],
+    *,
+    key: PRNGKeyArray | None,
+    inference: bool,
 ) -> Float[Array, "query dim"]:
     """Attend to memory whose valid keys are packed first.
 
     ``queries`` and ``keys`` are already projected. cuDNN takes the key count
     directly. Without it, queries run in blocks, because float32 logits against
-    every key do not fit in memory.
+    every key do not fit in memory. *key* is the attention's own key, used at
+    the sites :class:`CrossAttention` gives its value and output projections.
     """
 
     def split_heads(tokens: jax.Array) -> jax.Array:
@@ -120,13 +126,14 @@ def _attend_packed_memory(
 
     q = apply_rotary(split_heads(queries), rotary)
     k = apply_rotary(split_heads(keys), key_rotary)
-    v = split_heads(jax.vmap(attention.v)(values))
+    mode = {"key": key, "inference": inference}
+    v = split_heads(_apply_linear(attention.v, values, site=2, **mode))
     if attention.implementation == "cudnn":
         out = _fused_attention(q, k, v, key_value_seq_lengths=key_lengths)
     else:
         out = _chunked_attention(q, k, v, key_lengths)
     out = jnp.swapaxes(out, 0, 1).reshape(queries.shape[0], attention.internal_dim)
-    return jax.vmap(attention.proj)(out)
+    return _apply_linear(attention.proj, out, site=3, **mode)
 
 
 def _memory_key_rotary(
@@ -191,6 +198,9 @@ class MemoryEncoder(eqx.Module):
         self,
         features: Float[Array, "dim grid grid"],
         masks: Float[Array, "channels height width"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "dim grid grid"]:
         """Return the memory for slot masks and conditioning flags in ``masks``."""
         grid = features.shape[-1]
@@ -204,8 +214,9 @@ class MemoryEncoder(eqx.Module):
         for conv, norm in zip(self.mask_convs, self.mask_norms):
             x = jax.nn.gelu(norm(conv(x)), approximate=False)
         out = self.feature_proj(features) + self.mask_proj(x)
-        for block in self.fuser:
-            out = block(out, inference=True)
+        block_keys = split_optional_key(key, len(self.fuser), inference=inference)
+        for block, block_key in zip(self.fuser, block_keys):
+            out = block(out, key=block_key, inference=inference)
         return out
 
 
@@ -248,21 +259,42 @@ class MemoryAttentionBlock(eqx.Module):
         rotary: RotaryFactors,
         key_rotary: RotaryFactors,
         key_lengths: Int[Array, ""],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "tokens dim"]:
+        key_attn, key_cross, key_mlp = split_optional_key(key, 3, inference=inference)
         normed = layer_norm(self.norm1, x)
-        x = x + self.attn(normed, normed, rotary=rotary, key_rotary=rotary)
-        queries = jax.vmap(self.image_q)(image) + jax.vmap(self.cross_attn.q)(
-            layer_norm(self.norm2, x)
+        x = x + self.attn(
+            normed,
+            normed,
+            rotary=rotary,
+            key_rotary=rotary,
+            key=key_attn,
+            inference=inference,
+        )
+        # The cross-attention's own projections use its sites: q 0, k 1.
+        own = {"key": key, "inference": inference}
+        cross = {"key": key_cross, "inference": inference}
+        queries = _apply_linear(self.image_q, image, site=0, **own) + _apply_linear(
+            self.cross_attn.q, layer_norm(self.norm2, x), site=0, **cross
         )
         keys = (
-            jax.vmap(self.image_k)(memory_image)
-            + jax.vmap(self.cross_attn.k)(memory)
+            _apply_linear(self.image_k, memory_image, site=1, **own)
+            + _apply_linear(self.cross_attn.k, memory, site=1, **cross)
             + memory_image_pos
         )
         x = x + _attend_packed_memory(
-            self.cross_attn, queries, keys, memory, rotary, key_rotary, key_lengths
+            self.cross_attn,
+            queries,
+            keys,
+            memory,
+            rotary,
+            key_rotary,
+            key_lengths,
+            **cross,
         )
-        return x + self.mlp(layer_norm(self.norm3, x), None, inference=True)
+        return x + self.mlp(layer_norm(self.norm3, x), key_mlp, inference=inference)
 
 
 class MemoryAttention(eqx.Module):
@@ -306,6 +338,8 @@ class MemoryAttention(eqx.Module):
         *,
         num_spatial_keys: Int[Array, ""],
         key_lengths: Int[Array, ""],
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "tokens dim"]:
         """Attend to memory whose valid keys are packed at the front.
 
@@ -320,7 +354,8 @@ class MemoryAttention(eqx.Module):
         rotary = self.rope.width_first_factors(grid)
         key_rotary = _memory_key_rotary(rotary, memory.shape[0], num_spatial_keys, grid)
         out = x + _MEMORY_INPUT_POSITION_SCALE * x_pos.astype(x.dtype)
-        for block in self.blocks:
+        block_keys = split_optional_key(key, len(self.blocks), inference=inference)
+        for block, block_key in zip(self.blocks, block_keys):
             out = block(
                 out,
                 x,
@@ -330,6 +365,8 @@ class MemoryAttention(eqx.Module):
                 rotary,
                 key_rotary,
                 key_lengths,
+                key=block_key,
+                inference=inference,
             )
         return layer_norm(self.norm, out)
 
@@ -815,7 +852,7 @@ class Sam3Tracker(eqx.Module):
 
     def empty_state(self, num_buckets: int = 1) -> TrackerState:
         """Return a state of ``num_buckets`` cleared buckets."""
-        dim = self.pointer_time_proj.out_features
+        dim = self.memory_time_embed.shape[-1]
         dtype = self.memory_time_embed.dtype
         grid = self.image_position.grid
         slots = self.mask_decoder.num_slots
@@ -843,6 +880,9 @@ class Sam3Tracker(eqx.Module):
         bucket: TrackerState,
         frame_index: Int[Array, ""],
         pointer_divisor: int,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> tuple[jax.Array, jax.Array, jax.Array, Int[Array, ""], Int[Array, ""]]:
         """Pack one bucket's memory, valid entries first.
 
@@ -876,7 +916,13 @@ class Sam3Tracker(eqx.Module):
         time_encoding = _pointer_time_encoding(distance / pointer_divisor, dim).astype(
             dtype
         )
-        pointer_time = jax.vmap(self.pointer_time_proj)(time_encoding)
+        pointer_time = _apply_linear(
+            self.pointer_time_proj,
+            time_encoding,
+            key=key,
+            inference=inference,
+            site=0,
+        )
         object_pointers = jnp.concatenate((bucket.cond_pointers, bucket.pointers))
         pointer_position = jnp.broadcast_to(
             pointer_time[:, None, :], object_pointers.shape
@@ -912,6 +958,8 @@ class Sam3Tracker(eqx.Module):
         frame_index: Int[Array, ""],
         *,
         num_frames: int | None = None,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> TrackOutput:
         """Track every bucket into the frame whose features are given."""
         high, middle, low = features.propagation
@@ -929,14 +977,25 @@ class Sam3Tracker(eqx.Module):
         image_pos = self.image_position(low.dtype)
         high_res = self.mask_decoder.upsampler.project((high, middle))
 
-        def one_bucket(bucket: TrackerState) -> TrackOutput:
+        def one_bucket(bucket: TrackerState, index: jax.Array) -> TrackOutput:
+            # Each bucket draws its own dropout masks.
+            bucket_key = fold_in_for_mode(key, index, inference=inference)
+            key_bank, key_attention, key_decoder = split_optional_key(
+                bucket_key, 3, inference=inference
+            )
             (
                 memory_image,
                 memory,
                 memory_image_pos,
                 num_spatial_keys,
                 key_lengths,
-            ) = self._memory_bank(bucket, frame_index, pointer_divisor)
+            ) = self._memory_bank(
+                bucket,
+                frame_index,
+                pointer_divisor,
+                key=key_bank,
+                inference=inference,
+            )
             attended = self.memory_attention(
                 tokens,
                 token_pos,
@@ -945,6 +1004,8 @@ class Sam3Tracker(eqx.Module):
                 memory_image_pos,
                 num_spatial_keys=num_spatial_keys,
                 key_lengths=key_lengths,
+                key=key_attention,
+                inference=inference,
             )
             active = bucket.slot_status == SLOT_ACTIVE
             out = self.mask_decoder(
@@ -952,16 +1013,28 @@ class Sam3Tracker(eqx.Module):
                 image_pos,
                 high_res,
                 active,
+                key=key_decoder,
+                inference=inference,
             )
             best = jnp.argmax(out.iou.astype(jnp.float32), axis=-1)[:, None]
             tokens_best = jnp.take_along_axis(out.mask_tokens, best[..., None], axis=1)[
                 :, 0
             ]
-            pointers = self.pointer_proj(tokens_best)
+            pointers = self.pointer_proj(
+                tokens_best,
+                key=site_key(bucket_key, 1, inference=inference),
+                inference=inference,
+            )
             pointers = jnp.where(
                 (out.object_score_logits > 0)[:, None],
                 pointers,
-                jax.vmap(self.no_object_pointer)(pointers),
+                _apply_linear(
+                    self.no_object_pointer,
+                    pointers,
+                    key=bucket_key,
+                    inference=inference,
+                    site=0,
+                ),
             )
             return TrackOutput(
                 mask_logits=jnp.take_along_axis(
@@ -972,7 +1045,7 @@ class Sam3Tracker(eqx.Module):
                 pointers=jnp.where(active[:, None], pointers, 0).astype(pointers.dtype),
             )
 
-        return jax.vmap(one_bucket)(state)
+        return jax.vmap(one_bucket)(state, jnp.arange(state.bucket_valid.shape[0]))
 
     def _encode_memory(
         self,
@@ -981,25 +1054,66 @@ class Sam3Tracker(eqx.Module):
         present: Bool[Array, " slots"],
         conditioning: Bool[Array, " slots"],
         appearing: Bool[Array, " slots"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "dim grid grid"]:
         """Encode one bucket. Absent slots get a zero mask channel and flag."""
         signal = 2.0 * jax.nn.sigmoid(mask_logits.astype(jnp.float32)) - 1.0
         signal = jnp.where(present[:, None, None], signal, 0.0)
         flags = jnp.broadcast_to(conditioning[:, None, None], signal.shape)
         memory = self.memory_encoder(
-            low, jnp.concatenate((signal, flags.astype(jnp.float32)), axis=0)
+            low,
+            jnp.concatenate((signal, flags.astype(jnp.float32)), axis=0),
+            key=key,
+            inference=inference,
         )
         absent = jnp.sum(~appearing[:, None] * self.no_object_memory, axis=0)
         return memory + absent[:, None, None].astype(memory.dtype)
+
+    def _encode_memories(
+        self,
+        low: Float[Array, "dim grid grid"],
+        mask_logits: Float[Array, "buckets slots height width"],
+        present: Bool[Array, "buckets slots"],
+        conditioning: Bool[Array, "buckets slots"],
+        appearing: Bool[Array, "buckets slots"],
+        *,
+        key: PRNGKeyArray | None,
+        inference: bool,
+    ) -> Float[Array, "buckets dim grid grid"]:
+        """Encode every bucket of one frame, each with its own key."""
+
+        def one_bucket(index: jax.Array, *bucket: jax.Array) -> jax.Array:
+            return self._encode_memory(
+                low,
+                *bucket,
+                key=fold_in_for_mode(key, index, inference=inference),
+                inference=inference,
+            )
+
+        return jax.vmap(one_bucket)(
+            jnp.arange(mask_logits.shape[0]),
+            mask_logits,
+            present,
+            conditioning,
+            appearing,
+        )
 
     def decode_object(
         self,
         interactive: InteractiveHead,
         features: ImageFeatures,
         prompt: InteractivePrompt,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> tuple[Float[Array, "height width"], Float[Array, " dim"], Float[Array, ""]]:
         """Return the prompted object's mask logits, pointer and object score."""
-        output, tokens = interactive.predict_with_tokens(features, prompt)
+        key_decode, key_pointer = split_optional_key(key, 2, inference=inference)
+        output, tokens = interactive.predict_with_tokens(
+            features, prompt, key=key_decode, inference=inference
+        )
         score = output.object_score_logit
         appearing = score > 0
         # Multimask prompts point from the selected token; every other prompt
@@ -1007,10 +1121,21 @@ class Sam3Tracker(eqx.Module):
         num_labels = jnp.sum(prompt.point_labels != -1) + 2 * prompt.has_box
         multimask = (num_labels <= 1) & ~prompt.has_mask
         token = tokens[jnp.where(multimask, output.selected, 0)]
-        pointer = self.interactive_pointer_proj(token)
+        pointer = self.interactive_pointer_proj(
+            token,
+            key=site_key(key_pointer, 1, inference=inference),
+            inference=inference,
+        )
+        no_object = _apply_linear(
+            self.no_object_pointer,
+            pointer,
+            key=key_pointer,
+            inference=inference,
+            site=0,
+        )
         return (
             jnp.where(appearing, output.mask_logits[output.selected], _NO_OBJECT_LOGIT),
-            jnp.where(appearing, pointer, self.no_object_pointer(pointer)),
+            jnp.where(appearing, pointer, no_object),
             score,
         )
 
@@ -1020,28 +1145,46 @@ class Sam3Tracker(eqx.Module):
         features: ImageFeatures,
         masks: Bool[Array, "buckets slots height width"],
         dtype: jnp.dtype,
+        *,
+        key: PRNGKeyArray | None,
+        inference: bool,
     ) -> tuple[Float[Array, "buckets slots dim"], Float[Array, "buckets slots"]]:
         """Return the pointer and object score of each input mask.
 
         The score only says whether the mask has any pixel.
         """
 
-        def one_mask(mask: jax.Array) -> tuple[jax.Array, jax.Array]:
+        def one_mask(mask: jax.Array, index: jax.Array) -> tuple[jax.Array, jax.Array]:
+            # Each input mask gets its own key.
+            mask_key = fold_in_for_mode(key, index, inference=inference)
+            key_decode, key_pointer = split_optional_key(
+                mask_key, 2, inference=inference
+            )
             prompt_mask = self.interactive_mask_downsample(mask[None].astype(dtype))[0]
             prompt = InteractivePrompt.create(
                 mask_input=prompt_mask, mask_size=prompt_mask.shape[-1]
             )
-            _, pointer, _ = self.decode_object(interactive, features, prompt)
+            _, pointer, _ = self.decode_object(
+                interactive, features, prompt, key=key_decode, inference=inference
+            )
             appearing = jnp.any(mask)
             score = jnp.where(
                 appearing, _MASK_INPUT_SCORE_LOGIT, -_MASK_INPUT_SCORE_LOGIT
             )
+            no_object = _apply_linear(
+                self.no_object_pointer,
+                pointer,
+                key=key_pointer,
+                inference=inference,
+                site=0,
+            )
             return (
-                jnp.where(appearing, pointer, self.no_object_pointer(pointer)),
+                jnp.where(appearing, pointer, no_object),
                 score.astype(jnp.float32),
             )
 
-        return jax.vmap(jax.vmap(one_mask))(masks)
+        indices = jnp.arange(masks.shape[0] * masks.shape[1]).reshape(masks.shape[:2])
+        return jax.vmap(jax.vmap(one_mask))(masks, indices)
 
     def commit(
         self,
@@ -1050,6 +1193,9 @@ class Sam3Tracker(eqx.Module):
         features: ImageFeatures,
         tracks: TrackOutput,
         plan: CommitPlan,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> TrackerState:
         """Apply the host's plan to one frame and store its memory.
 
@@ -1068,6 +1214,9 @@ class Sam3Tracker(eqx.Module):
         remove = plan.remove & occupied
         present = occupied | add
         no_object = jnp.asarray(_NO_OBJECT_LOGIT, jnp.float32)
+        key_memory, key_inputs, key_reencode = split_optional_key(
+            key, 3, inference=inference
+        )
 
         keep_tracked = (plan.recondition_masks > 0) == (tracks.mask_logits > 0)
         reconditioned_logits = jnp.where(
@@ -1087,8 +1236,14 @@ class Sam3Tracker(eqx.Module):
             plan.object_ids,
         )
         appearing = occupied & jnp.any(memory_logits > 0, axis=(-2, -1))
-        memory = jax.vmap(self._encode_memory, in_axes=(None, 0, 0, 0, 0))(
-            low, memory_logits, occupied, plan.conditioning, appearing
+        memory = self._encode_memories(
+            low,
+            memory_logits,
+            occupied,
+            plan.conditioning,
+            appearing,
+            key=key_memory,
+            inference=inference,
         )
 
         def binary_at_memory_size(masks: jax.Array) -> jax.Array:
@@ -1106,6 +1261,8 @@ class Sam3Tracker(eqx.Module):
                     binary_at_memory_size(plan.recondition_masks),
                 ),
                 low.dtype,
+                key=key_inputs,
+                inference=inference,
             )
 
         def no_selected_outputs() -> tuple[jax.Array, jax.Array]:
@@ -1146,8 +1303,14 @@ class Sam3Tracker(eqx.Module):
                 buckets,
             ).reshape(buckets, slots, image_size, image_size)
             scores = jnp.where(selected, new_scores, tracks.object_score_logits)
-            encoded = jax.vmap(self._encode_memory, in_axes=(None, 0, 0, 0, 0))(
-                low, high, present, plan.conditioning, present & (scores > 0)
+            encoded = self._encode_memories(
+                low,
+                high,
+                present,
+                plan.conditioning,
+                present & (scores > 0),
+                key=key_reencode,
+                inference=inference,
             )
             return encoded, new_low
 
@@ -1253,12 +1416,14 @@ class Sam3Tracker(eqx.Module):
         image_size = self.image_position.image_size
         occupied = state.slot_status == SLOT_ACTIVE
         high = resize_bilinear(tracks.mask_logits, (image_size, image_size))
-        memory = jax.vmap(self._encode_memory, in_axes=(None, 0, 0, 0, 0))(
+        memory = self._encode_memories(
             low,
             high,
             occupied,
             jnp.zeros_like(occupied),
             occupied & (tracks.object_score_logits > 0),
+            key=None,
+            inference=True,
         )
         return jax.vmap(_store_frame, in_axes=(0, None, None, 0, 0, 0, 0, 0, 0, 0))(
             state,

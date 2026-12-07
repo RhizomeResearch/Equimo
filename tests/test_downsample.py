@@ -121,6 +121,20 @@ class TestPWSEDownsampler:
         out2 = ds(x, jr.PRNGKey(2), inference=False)
         assert not jnp.allclose(out1, out2)
 
+    def test_caps_every_group_norm(self):
+        ds = PWSEDownsampler(IN_CHANNELS, OUT_CHANNELS, norm_max_group=4, key=KEY)
+        norms = [
+            leaf
+            for leaf in jax.tree_util.tree_leaves(
+                ds, is_leaf=lambda node: isinstance(node, eqx.nn.GroupNorm)
+            )
+            if isinstance(leaf, eqx.nn.GroupNorm)
+        ]
+
+        # Two depthwise convs, two double convs and three in the patch merging.
+        assert len(norms) == 9
+        assert all(norm.groups == 4 for norm in norms)
+
     def test_kwargs_ignored(self):
         ds = PWSEDownsampler(IN_CHANNELS, OUT_CHANNELS, key=KEY, unknown_kwarg=True)
         x = jr.normal(KEY, (IN_CHANNELS, H, W))

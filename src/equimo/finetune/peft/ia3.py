@@ -13,6 +13,7 @@ from .._typing import Path, PyTree
 from ..config import ProjectionSegment, TargetSpec
 from ..paths import path_to_str
 from ..tags import Tagger
+from ._compat import linear_weight as _linear_weight
 from .base import get_path, iter_wrappers, map_wrappers
 from . import _common
 
@@ -65,9 +66,12 @@ class IA3Linear(eqx.Module):
     def scale_vector(self) -> jax.Array:
         """Return a full output-channel scale vector for this wrapped linear."""
 
+        return self._scale_vector(_linear_weight(self.base).shape[0])
+
+    def _scale_vector(self, out_features: int) -> jax.Array:
         if not self.projection_segments:
             return self.ia3
-        scale = jnp.ones((self.base.out_features,), dtype=self.ia3.dtype)
+        scale = jnp.ones((out_features,), dtype=self.ia3.dtype)
         offset = 0
         for segment in self.projection_segments:
             width = segment.stop - segment.start
@@ -77,6 +81,11 @@ class IA3Linear(eqx.Module):
             offset += width
         return scale
 
+    @property
+    def _needs_key(self) -> bool:
+        # A base that needs the key and mode gets them through this wrapper.
+        return _common.needs_key(self.base)
+
     def __call__(
         self,
         x: jax.Array,
@@ -84,8 +93,9 @@ class IA3Linear(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = None,
     ) -> jax.Array:
-        del key, inference  # Accepted like every PEFT wrapper; no dropout here.
-        return _common.as_activation(self.base(x) * self.scale_vector(), x)
+        y = _common.call_base(self.base, x, key=key, inference=inference)
+        # Another method may wrap the base, so the width comes from its output.
+        return _common.as_activation(y * self._scale_vector(y.shape[-1]), x)
 
 
 def _ia3_dim(
@@ -162,6 +172,7 @@ def merge_ia3(model: PyTree) -> PyTree:
 def _fold_ia3(wrapper: IA3Linear) -> eqx.Module:
     if not wrapper.mergeable:
         raise ValueError("This IA3 module is not mergeable.")
+    _common.require_linear_base(wrapper.base, "IA3")
     scale = wrapper.scale_vector().astype(wrapper.base.weight.dtype)
     base = eqx.tree_at(
         lambda linear: linear.weight,

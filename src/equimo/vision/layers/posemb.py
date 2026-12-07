@@ -12,6 +12,7 @@ from einops import rearrange
 from jaxtyping import Array, Float, Integer, PRNGKeyArray
 
 from equimo.core._prng import default_key_for_mode, split_for_mode
+from equimo.core.layers._apply import _apply_layers
 from equimo.core.layers._registry import make_get, make_register
 from equimo.core.layers.rotary import (
     RotaryFactors,
@@ -350,13 +351,21 @@ class PosEmbMLPSwinv1D(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "..."],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "..."]:
+        """Add the position embedding to *x*.
+
+        ``key`` and ``inference`` reach only ``cpb_mlp`` layers replaced by
+        layers that need them (see :mod:`equimo.core.layers._apply`).
+        """
         if self.rank == 1:
             table = self.relative_coords_table
         else:
             table = rearrange(self.relative_coords_table, "c h w -> (h w) c")
 
-        pos_emb = jax.vmap(self.cpb_mlp)(table)
+        pos_emb = _apply_layers(self.cpb_mlp, table, key=key, inference=inference)
 
         return x + pos_emb.astype(x.dtype)
 
@@ -483,12 +492,22 @@ class PosEmbMLPSwinv2D(eqx.Module):
         return jnp.sum(relative_coords, axis=-1)
 
     def __call__(
-        self, x: Float[Array, "..."], local_window_size: int
+        self,
+        x: Float[Array, "..."],
+        local_window_size: int,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "..."]:
+        """Add the relative position bias to attention logits *x*.
+
+        ``key`` and ``inference`` reach only ``cpb_mlp`` layers replaced by
+        layers that need them (see :mod:`equimo.core.layers._apply`).
+        """
         coords_table = self.relative_coords_table
         position_index = self.relative_position_index
-        relative_position_bias_table = jax.vmap(jax.vmap(jax.vmap(self.cpb_mlp)))(
-            coords_table
+        relative_position_bias_table = _apply_layers(
+            self.cpb_mlp, coords_table, key=key, inference=inference
         ).reshape(-1, self.num_heads)
         relative_position_bias = relative_position_bias_table[
             position_index.reshape(-1)

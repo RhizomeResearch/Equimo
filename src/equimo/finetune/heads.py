@@ -55,8 +55,19 @@ class LinearHead(eqx.Module):
             bias_init=bias_init,
         )
 
-    def __call__(self, x: jax.Array) -> jax.Array:
-        return _common.apply_last_axis(self.linear, x)
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.linear)
+
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = True,
+    ) -> jax.Array:
+        return _common.apply_last_axis(self.linear, x, key=key, inference=inference)
 
 
 class LayerNormReadoutHead(eqx.Module):
@@ -69,6 +80,11 @@ class LayerNormReadoutHead(eqx.Module):
         self.norm = eqx.nn.LayerNorm(in_features)
         self.head = head
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.norm, self.head)
+
     def __call__(
         self,
         x: jax.Array,
@@ -76,7 +92,12 @@ class LayerNormReadoutHead(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = True,
     ) -> jax.Array:
-        x = _common.apply_last_axis(self.norm, x)
+        norm_key = None
+        if _common.needs_key(self.norm):
+            # The head numbers its call sites from 0 too, so a shared key
+            # would hand the norm and the head's first layer the same draw.
+            norm_key, key = split_optional_key(key, 2, inference=inference)
+        x = _common.apply_last_axis(self.norm, x, key=norm_key, inference=inference)
         return _call_head(self.head, x, key=key, inference=inference)
 
 
@@ -103,8 +124,19 @@ class MultiLabelHead(eqx.Module):
             bias_init=bias_init,
         )
 
-    def __call__(self, x: jax.Array) -> jax.Array:
-        return self.head(x)
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.head)
+
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = True,
+    ) -> jax.Array:
+        return self.head(x, key=key, inference=inference)
 
 
 class MLPHead(eqx.Module):
@@ -146,6 +178,11 @@ class MLPHead(eqx.Module):
         self.activation = activation
         self.dropout = dropout
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return self.dropout > 0.0 or _common.needs_key(*self.layers)
+
     def __call__(
         self,
         x: jax.Array,
@@ -157,7 +194,9 @@ class MLPHead(eqx.Module):
             key, max(len(self.layers) - 1, 1), inference=inference
         )
         for index, layer in enumerate(self.layers):
-            x = _common.apply_last_axis(layer, x)
+            x = _common.apply_last_axis(
+                layer, x, key=key, inference=inference, site=index
+            )
             if index == len(self.layers) - 1:
                 continue
             x = _common.activation(self.activation)(x)
@@ -242,6 +281,13 @@ class AttentionPoolingClassifierHead(eqx.Module):
         self.head_dim = embed_dim // num_heads
         self.dropout = float(dropout)
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return self.dropout > 0.0 or _common.needs_key(
+            self.input_proj, self.norm, self.kv, self.classifier
+        )
+
     def __call__(
         self,
         tokens: jax.Array,
@@ -257,11 +303,13 @@ class AttentionPoolingClassifierHead(eqx.Module):
             )
 
         n_tokens = tokens.shape[0]
-        z = _common.apply_last_axis(self.input_proj, tokens)
-        z = _common.apply_last_axis(self.norm, z)
+        z = _common.apply_last_axis(
+            self.input_proj, tokens, key=key, inference=inference
+        )
+        z = _common.apply_last_axis(self.norm, z, key=key, inference=inference, site=1)
 
         q = self.query_token.reshape(self.num_heads, self.head_dim).astype(z.dtype)
-        kv = _common.apply_last_axis(self.kv, z)
+        kv = _common.apply_last_axis(self.kv, z, key=key, inference=inference, site=2)
         kv = kv.reshape(n_tokens, 2, self.num_heads, self.head_dim)
         k = jnp.transpose(kv[:, 0, :, :], (1, 0, 2))
         v = jnp.transpose(kv[:, 1, :, :], (1, 0, 2))
@@ -288,7 +336,9 @@ class AttentionPoolingClassifierHead(eqx.Module):
                 pooled, self.dropout, key, name="AttentionPoolingClassifierHead"
             )
 
-        return self.classifier(pooled)
+        return _common.apply_last_axis(
+            self.classifier, pooled, key=key, inference=inference, site=3
+        )
 
 
 class ProjectionHead(eqx.Module):
@@ -316,6 +366,11 @@ class ProjectionHead(eqx.Module):
             activation=activation,
             dropout=dropout,
         )
+
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.head)
 
     def __call__(
         self,
@@ -359,6 +414,11 @@ class ContrastiveProjectionHead(eqx.Module):
         self.l2_normalize = l2_normalize
         self.eps = eps
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.projection)
+
     def __call__(
         self,
         x: jax.Array,
@@ -391,8 +451,19 @@ class CTCHead(eqx.Module):
         self.head = LinearHead(in_features, vocab_size, key=key, bias=bias)
         self.blank_id = blank_id
 
-    def __call__(self, x: jax.Array) -> jax.Array:
-        return self.head(x)
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return _common.needs_key(self.head)
+
+    def __call__(
+        self,
+        x: jax.Array,
+        *,
+        key: jax.Array | None = None,
+        inference: bool | None = True,
+    ) -> jax.Array:
+        return self.head(x, key=key, inference=inference)
 
 
 class DenseFeatureAdapter(eqx.Module):
@@ -428,6 +499,11 @@ class DenseFeatureAdapter(eqx.Module):
         self.activation = activation
         self.dropout = dropout
 
+    @property
+    def _needs_key(self) -> bool:
+        # Hosts then forward their key and mode (equimo.core.layers._apply).
+        return self.dropout > 0.0 or _common.needs_key(self.projection)
+
     def __call__(
         self,
         x: jax.Array,
@@ -435,7 +511,7 @@ class DenseFeatureAdapter(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = True,
     ) -> jax.Array:
-        y = _common.apply_last_axis(self.projection, x)
+        y = _common.apply_last_axis(self.projection, x, key=key, inference=inference)
         y = _common.activation(self.activation)(y)
         if self.dropout > 0.0 and not inference:
             y = _common.dropout(y, self.dropout, key, name="DenseFeatureAdapter")
@@ -477,7 +553,11 @@ def _call_head(
     if not callable(head):
         raise TypeError(f"{type(head).__name__} is not callable.")
     callable_head = cast(Callable[..., jax.Array], head)
-    return _common.call_with_mode(callable_head, x, key=key, inference=inference)
+    # Hand on inference=None too: the heads read it as training mode, while
+    # their own default is inference.
+    return _common.call_with_mode(
+        callable_head, x, key=key, inference=inference, keep_none=True
+    )
 
 
 def _logit(p: float) -> float:

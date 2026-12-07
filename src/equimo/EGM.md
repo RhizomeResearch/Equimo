@@ -65,12 +65,17 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
     imports only `CheckpointLimits` and `[_checkpoint_limits.py:resolve_limits]`.
   - `[_io.py:atomic_file]`, `sha256_file`, `sha256_stream`, `validate_sha256`, `read_limited` and `copy_limited` are
     used by `serialization.py` and `finetune/serialization.py`. `serialization.py` also uses `[_io.py:atomic_directory]`
-    and `[_io.py:file_lock]`. `[_io.py:response_sha256]` is used by `serialization.download` and
-    `language/tokenizers.py`, which also uses `atomic_file` and `validate_sha256`.
+    and `[_io.py:file_lock]`. Downloads of archives (`serialization.download`) and tokenizers (`language/tokenizers.py`)
+    share the cache-trust helpers: `[_io.py:response_sha256]` reads the server's digest, `[_io.py:copy_response]`
+    streams a body under a byte limit while hashing it, `[_io.py:require_sha256]` raises the
+    `<label> checksum mismatch: expected X, got Y.` error, and `[_io.py:verify_cached_file]`,
+    `[_io.py:read_sha256_record]`, `[_io.py:write_sha256_record]` and `[_io.py:sha256_record_path]` check and keep the
+    `.sha256` record beside a cached file.
   - `[_pretrained.py:PRETRAINED_ARCHIVE_SHA256]` maps about 130 pretrained identifiers to archive digests. It is used by
     `serialization.download` and `vision/models/convnext.py`. `[_pretrained.py:PRETRAINED_TOKENIZER_SHA256]` maps
-    tokenizer identifiers to file digests for `language/tokenizers.py`. `[_pretrained.py:DEFAULT_REPOSITORY_REVISION]`
-    is used by `serialization.py` and `language/tokenizers.py`.
+    tokenizer identifiers to file digests for `language/tokenizers.py`. `[_pretrained.py:pinned_sha256]` looks a digest
+    up only for the default repository (a trailing `/` ignored), for `serialization.py` and `language/tokenizers.py`.
+    `[_pretrained.py:DEFAULT_REPOSITORY_REVISION]` is used by `serialization.py` and `language/tokenizers.py`.
   - `[_legacy_layouts.py:legacy_leaves_with_path]`, `legacy_layout` and `restore_layout` describe pre-2.8 layouts.
     `serialization.py` imports all three. `finetune/peft/_compat.py` (bundle hashes) and `vision/_encoder_identity.py`
     (PMT encoder digests) import `legacy_leaves_with_path` and `[_legacy_layouts.py:computed_value_settings]`, and
@@ -89,9 +94,18 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
 - Checkpoint format (`[serialization.py:_CHECKPOINT_FORMAT]`, `[serialization.py:_CHECKPOINT_FORMAT_VERSION]`):
   - an archive holds exactly `metadata.json` and `weights.eqx`, with format `equimo.model.checkpoint` version 1;
     `[serialization.py:_write_deterministic_archive]` writes them in that order, but extraction does not check the order
-    (`[serialization.py:_extract_model_archive_stream]`);
+    (`[serialization.py:_extract_model_archive]`);
   - unexpected, duplicate, non-file, oversized and truncated members are rejected
-    (`[serialization.py:_extract_model_archive_stream]`);
+    (`[serialization.py:_extract_model_archive]`);
+  - the archive is read through one open handle, and each read hashes the bytes it consumes: the pass that extracts it,
+    or, when the sentinel of an existing extraction matches the archive's size and modification time, one read that also
+    applies a lowered expanded-byte limit, after which the sentinel's digest must equal the hash for the extraction to
+    be reused. The archive is thus hashed once per load, except when such a sentinel's digest differs from the hash, in
+    which case the extracting pass reads and hashes it again. A trusted digest (`expected_sha256`, the pinned one, or
+    the one the download or its checksum record verified; `load_weights` passes one, `inspect_checkpoint` none) must
+    match each hash before the extraction is committed or reused, so the bytes extracted are the bytes verified;
+    otherwise it raises `ValueError` (`Checkpoint archive checksum mismatch`) and leaves no extraction
+    (`[serialization.py:_decompress_archive]`, `[serialization.py:_OpenArchive]`);
   - `inspect_checkpoint` rejects schema-less v2-alpha (legacy) checkpoints unless `allow_legacy=True`, while
     `load_weights` always allows them and emits a `RuntimeWarning` when neither the weights nor the archive checksum
     could be verified (`[serialization.py:_inspect_checkpoint_directory]`, `[serialization.py:load_weights]`);
@@ -115,11 +129,17 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
     for the default repository, otherwise the SHA-256 the server sends, read by `[_io.py:response_sha256]` from an
     `X-Linked-Etag` on any redirect or the final response (Hugging Face sends it on the redirect to its CDN, whose own
     `ETag` is another 64-digit hash), then from the final response's `ETag`;
-  - a mismatch raises `ValueError`;
+  - a mismatch raises `ValueError` (`[_io.py:require_sha256]`), and leaves an existing cached archive and its record
+    untouched;
   - when none of the three yields a digest (another `repository` or an unpinned identifier, and no SHA-256 ETag), it
-    raises `ValueError` before reading the body; a cached archive is trusted through `expected_sha256`, the pinned
-    digest or its `.sha256` sidecar, and raises `ValueError` with none of them
-    (`[serialization.py:_verify_cached_download]`);
+    raises `ValueError` before reading the body;
+  - a cached archive is checked by `[_io.py:verify_cached_file]`: one that does not match `expected_sha256` or the
+    pinned digest is downloaded again, so a wrong `expected_sha256` for a good cache costs a full download (or a network
+    error offline) before the mismatch is raised. Without either digest it must match its `.sha256` record: a mismatch
+    raises `ValueError` (`Cached file checksum mismatch ... Delete the file to download it again.`), and a missing
+    record raises `ValueError`
+    (`No trusted SHA-256 digest for cached file ... Pass expected_sha256 or delete the file to download it again.`);
+  - a trailing `/` on `repository` is ignored;
   - size is capped at `min(64 GiB, limits.max_archive_bytes)`, checked against both `Content-Length` and the streamed
     byte count;
   - TLS verification is always on.
@@ -140,14 +160,20 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
 ### Side effects
 
 - `[serialization.py:download]` makes a GET request to `repository` (HTTPS by default) and writes
-  `~/.cache/equimo/{model}/{identifier}.tar.lz4` plus a JSON `.sha256` sidecar.
-  `[serialization.py:_verify_cached_download]` rewrites the sidecar only when it is missing, its recorded size and
-  modification time no longer match the archive, or it is in the older plain-hex format, which records neither and is
-  rewritten as JSON after the archive is re-hashed (`[serialization.py:_read_checksum]`). It warns if the cache is
+  `~/.cache/equimo/{model}/{identifier}.tar.lz4` for the default repository, and
+  `~/.cache/equimo/{model}/{sha256(repository)[:16]}/{identifier}.tar.lz4` for any other, plus a JSON `.sha256` record
+  (`{sha256, size, mtime_ns}`). The record is written from the staged file, after the checksum passes and before the
+  archive is renamed into place, and writing it first deletes the cached file it replaces
+  (`[_io.py:write_sha256_record]`). An interruption before that point leaves any cached archive and its old record
+  untouched; one after it leaves a record without a file, and the next call downloads again. Either way no cached file
+  sits beside a record of another file. `[_io.py:verify_cached_file]` rewrites the record only when a verified file has
+  none, its recorded size and modification time no longer match, or it is in the older plain-hex format, which records
+  neither and is rewritten as JSON after the file is re-hashed (`[_io.py:read_sha256_record]`). It warns if the cache is
   read-only.
 - `[serialization.py:_decompress_archive]` extracts to a sibling `<archive>.extracted/` directory with a `.complete`
-  sentinel, under a file lock on `<archive>.extracted.lock`. `[serialization.py:_inspect_checkpoint]` calls it too, so
-  `inspect_checkpoint` on an archive writes those files beside it.
+  sentinel recording the archive's `archive_size`, `archive_mtime_ns`, and `archive_sha256`, under a file lock on
+  `<archive>.extracted.lock`. `[serialization.py:_inspect_checkpoint]` calls it too, so `inspect_checkpoint` on an
+  archive writes those files beside it.
 - `[_io.py:atomic_file]`/`[_io.py:atomic_directory]` write through hidden temporaries in the target's parent directory
   and commit with `os.replace`. `[serialization.py:save_model]` uses `atomic_directory` when `compression=False`. With
   `compression=True` it first writes `weights.eqx` and `metadata.json` to a system `tempfile.TemporaryDirectory()`, and

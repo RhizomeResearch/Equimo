@@ -7,8 +7,8 @@ import jax.random as jr
 from einops import rearrange, reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from equimo.core._prng import split_for_mode
-from equimo.core.layers._apply import _apply_linear
+from equimo.core._prng import site_key, split_for_mode
+from equimo.core.layers._apply import _apply_linear, _apply_module_last_dim
 from equimo.core.layers.activation import get_act
 from equimo.core.layers.attention import Attention, AttentionBlock
 from equimo.core.layers.dropout import DropPathAdd, split_drop_path
@@ -51,7 +51,15 @@ register_attn_block()(AttentionBlock)
 
 @register_attn()
 class MaskedKeyAttention(Attention):
-    """Self-attention with no additive key bias in a fused QKV projection."""
+    """Self-attention with no additive key bias in a fused QKV projection.
+
+    When a fine-tuning wrapper replaces ``qkv``, the key bias is dropped from
+    the linear it wraps, and the wrapper applies its update as usual. A
+    constant the wrapper adds on top, such as a scale/shift's shift, is
+    removed from the keys too: the keys hold the wrapper's response to a zero
+    input subtracted out, so merging the wrapper, which folds that constant
+    into the bias, leaves the outputs unchanged.
+    """
 
     def _project_qkv(
         self,
@@ -60,16 +68,33 @@ class MaskedKeyAttention(Attention):
         key: PRNGKeyArray | None = None,
         inference: bool | None = None,
     ) -> jax.Array:
-        if self.qkv.bias is None:
-            return super()._project_qkv(x, key=key, inference=inference)
-        # Reads the bias of a plain linear, so the projection cannot be replaced.
-        bias = self.qkv.bias
-        width = self.dim
-        masked = jnp.concatenate(
-            (bias[:width], jnp.zeros_like(bias[width : 2 * width]), bias[2 * width :])
+        qkv = _without_key_bias(self.qkv, self.dim)
+        y = _apply_module_last_dim(qkv, x, key=key, inference=inference)
+        if not hasattr(qkv, "base"):
+            return y
+        # Taken in inference mode, the constant needs no key and does not
+        # depend on dropout.
+        constant = _apply_module_last_dim(
+            qkv, jnp.zeros((1, x.shape[-1]), x.dtype), inference=True
+        )[0]
+        keys = slice(self.dim, 2 * self.dim)
+        return y.at[..., keys].subtract(constant[keys].astype(y.dtype))
+
+
+def _without_key_bias(module: eqx.Module, width: int) -> eqx.Module:
+    # Fine-tuning wrappers keep the projection they replace as ``base``, so
+    # masking the innermost linear's bias keeps each wrapper's own update.
+    if hasattr(module, "base"):
+        return eqx.tree_at(
+            lambda wrapper: wrapper.base, module, _without_key_bias(module.base, width)
         )
-        qkv = eqx.tree_at(lambda linear: linear.bias, self.qkv, masked)
-        return jax.vmap(qkv)(x)
+    bias = getattr(module, "bias", None)
+    if bias is None:
+        return module
+    masked = jnp.concatenate(
+        (bias[:width], jnp.zeros_like(bias[width : 2 * width]), bias[2 * width :])
+    )
+    return eqx.tree_at(lambda linear: linear.bias, module, masked)
 
 
 @register_attn()
@@ -169,7 +194,12 @@ class WindowedAttention(eqx.Module):
         attn = jnp.einsum("hqd,hkd->hqk", q, k).astype(jnp.float32) / jnp.sqrt(
             self.head_dim
         )
-        attn = self.pos_emb_funct(attn, self.resolution**2)
+        attn = self.pos_emb_funct(
+            attn,
+            self.resolution**2,
+            key=site_key(key, 2, inference=inference),
+            inference=inference,
+        )
         attn = jax.nn.softmax(attn, axis=-1).astype(x.dtype)
         attn = self.attn_drop(attn, inference=inference, key=key1)
 
@@ -379,7 +409,9 @@ class HATBlock(eqx.Module):
         )
 
         s, n = x.shape
-        x = self.pos_embed(x)
+        x = self.pos_embed(
+            x, key=site_key(key, 0, inference=inference), inference=inference
+        )
         ct = carrier_tokens
 
         if self.sr_ratio > 1:
@@ -404,7 +436,9 @@ class HATBlock(eqx.Module):
             )
 
             # positional bias for carrier tokens
-            ct = self.hat_pos_embed(ct)
+            ct = self.hat_pos_embed(
+                ct, key=site_key(key, 1, inference=inference), inference=inference
+            )
 
             # attention plus mlp
             ct = self.hat_drop_path(
@@ -1776,6 +1810,7 @@ class RFAttention(eqx.Module):
         kernel_func: Callable = jax.nn.relu,
         proj_drop: float = 0.0,
         norm_layer: str | type[eqx.Module] = "groupnorm",
+        norm_max_group: int = 32,
         norm_kwargs: dict = {},
         eps: float = 1e-15,
         **kwargs,
@@ -1796,6 +1831,11 @@ class RFAttention(eqx.Module):
             use_bias=use_bias,
             key=key_qkv,
         )
+        # The first scale keeps ``key_aggreg``, so single-scale modules (the
+        # default) initialise as before for a given key.
+        aggreg_keys = [key_aggreg] + [
+            jr.fold_in(key_aggreg, i) for i in range(1, len(scales))
+        ]
         self.aggreg = tuple(
             eqx.nn.Conv2d(
                 in_channels=3 * total_dim,
@@ -1803,18 +1843,18 @@ class RFAttention(eqx.Module):
                 kernel_size=scale,
                 padding="SAME",
                 groups=3 * total_dim,
-                key=key_aggreg,
+                key=aggreg_key,
                 use_bias=use_bias,
             )
-            for scale in scales
+            for scale, aggreg_key in zip(scales, aggreg_keys)
         )
-        # TODO: test different normalizations
         self.proj = SingleConvBlock(
             in_channels=self.total_dim,
             out_channels=out_channels,
             kernel_size=1,
             use_bias=use_bias,
             norm_layer=norm_layer,
+            norm_max_group=norm_max_group,
             norm_kwargs=norm_kwargs,
             dropout=proj_drop,
             key=key_proj,
@@ -1879,6 +1919,7 @@ class RFAttentionBlock(eqx.Module):
         heads_ratio: float = 1.0,
         scales: Sequence[int] = (5,),
         rfattn_norm_layer: str | type[eqx.Module] = "groupnorm",
+        norm_max_group: int = 32,
         norm_kwargs: dict = {},
         expand_ratio: float = 4.0,
         mbconv_norm_layers: tuple = (None, None, "groupnorm"),
@@ -1903,6 +1944,7 @@ class RFAttentionBlock(eqx.Module):
             heads_ratio=heads_ratio,
             scales=scales,
             norm_layer=rfattn_norm_layer,
+            norm_max_group=norm_max_group,
             norm_kwargs=norm_kwargs,
             proj_drop=context_drop,
             key=key_context,
@@ -1912,6 +1954,7 @@ class RFAttentionBlock(eqx.Module):
             out_channels=in_channels,
             expand_ratio=expand_ratio,
             norm_layer=mbconv_norm_layers,
+            norm_max_group=norm_max_group,
             act_layer=mbconv_act_layers,
             use_bias=(True, True, False),
             fuse=fuse_mbconv,
@@ -1936,7 +1979,6 @@ class RFAttentionBlock(eqx.Module):
             key, 4, inference=inference
         )
 
-        # TODO: some prenorm?
         x1 = self.context_module(x, inference=inference, key=key_context)
         if self.residual:
             x1 = self.drop_path1(x, self.ls1(x1), inference=inference, key=key_dr1)
@@ -1950,7 +1992,21 @@ class RFAttentionBlock(eqx.Module):
 
 @register_attn()
 class ConvAttention(eqx.Module):
-    """Lightweight ConvAttention from LowFormer."""
+    """Convolutional attention from LowFormer [1].
+
+    A strided depthwise convolution (followed by ``norm_layer``) and a
+    pointwise convolution compute queries, keys and values on a downsampled
+    map; a transposed convolution brings the attended values back to the
+    input resolution. As in the official implementation, a head is
+    ``head_dim_mul`` times narrower than ``in_channels / num_heads``, with one
+    head per 30 channels of ``in_channels * head_dim_mul``, and each head's
+    query, key and value channels are contiguous.
+
+    References:
+        [1]: Nottebaum, M., Dunnhofer, M., & Micheloni, C. (2025). LowFormer:
+        Hardware Efficient Design for Convolutional Transformer Backbones.
+        WACV. https://doi.org/10.48550/arXiv.2409.03460
+    """
 
     num_heads: int = eqx.field(static=True)
     head_dim: int = eqx.field(static=True)
@@ -1967,6 +2023,7 @@ class ConvAttention(eqx.Module):
         key: PRNGKeyArray,
         att_kernel: int = 7,
         att_stride: int = 4,
+        head_dim_mul: float = 0.5,
         fuse: bool = True,
         attention_type: Literal["softmax", "sigmoid"] = "softmax",
         norm_layer: str | type[eqx.Module] | None = "groupnorm",
@@ -1976,9 +2033,9 @@ class ConvAttention(eqx.Module):
         key_qkv1, key_qkv2, key_oproj, key_upsampling = jr.split(key, 4)
 
         self.attention_type = attention_type
-        self.num_heads = int(max(1, in_channels // 30))
-        self.head_dim = in_channels // self.num_heads
-        total_dim = int(self.head_dim * self.num_heads * 3)
+        self.num_heads = max(1, int(in_channels * head_dim_mul // 30))
+        self.head_dim = int(in_channels // self.num_heads * head_dim_mul)
+        inner_dim = self.head_dim * self.num_heads
 
         self.qkv = eqx.nn.Sequential(
             [
@@ -1997,7 +2054,7 @@ class ConvAttention(eqx.Module):
                 ),
                 eqx.nn.Conv2d(
                     in_channels=in_channels,
-                    out_channels=total_dim,
+                    out_channels=3 * inner_dim,
                     kernel_size=1,
                     stride=1,
                     padding=0,
@@ -2007,51 +2064,47 @@ class ConvAttention(eqx.Module):
             ]
         )
 
+        kernel_size = 3 if att_stride == 1 else att_stride * 2
+        padding = 1 if att_stride == 1 else att_stride // 2
         if fuse:
             self.out_proj = eqx.nn.Identity()
             self.upsample = eqx.nn.ConvTranspose2d(
-                in_channels=self.head_dim * self.num_heads,
-                out_channels=in_channels,
-                kernel_size=3 if att_stride == 1 else (att_stride * 2),
+                inner_dim,
+                in_channels,
+                kernel_size=kernel_size,
                 stride=att_stride,
-                padding=1 if att_stride == 1 else (att_stride // 2),
+                padding=padding,
                 key=key_upsampling,
             )
         else:
             self.out_proj = eqx.nn.Conv2d(
-                self.head_dim * self.num_heads,
-                in_channels,
-                kernel_size=1,
-                stride=1,
-                padding=0,
-                key=key_oproj,
+                inner_dim, in_channels, kernel_size=1, key=key_oproj
             )
             self.upsample = eqx.nn.ConvTranspose2d(
-                in_channels=in_channels,
-                out_channels=in_channels,
-                kernel_size=3 if att_stride == 1 else (att_stride * 2),
+                in_channels,
+                in_channels,
+                kernel_size=kernel_size,
                 stride=att_stride,
-                padding=1 if att_stride == 1 else (att_stride // 2),
+                padding=padding,
                 groups=in_channels,
                 key=key_upsampling,
             )
 
     def __call__(
         self,
-        x: Float[Array, "seqlen height width"],
-        key: PRNGKeyArray,
+        x: Float[Array, "channels height width"],
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
-    ) -> Float[Array, "seqlen height width"]:
+    ) -> Float[Array, "channels height width"]:
+        qkv = self.qkv(x)
+        _, h, w = qkv.shape
         q, k, v = rearrange(
-            self.qkv(x),
-            "(n h d) s1 s2 -> n h (s1 s2) d",
+            qkv,
+            "(h n d) s1 s2 -> n h (s1 s2) d",
             n=3,
             h=self.num_heads,
             d=self.head_dim,
         )
-
-        _, s, _ = q.shape
-        h = w = int(s**0.5)
 
         attn_logits = (q @ rearrange(k, "h s d -> h d s")).astype(jnp.float32)
         attn_logits /= self.head_dim**0.5
@@ -2066,213 +2119,123 @@ class ConvAttention(eqx.Module):
         out = self.out_proj(rearrange(v, "h (s1 s2) d -> (h d) s1 s2", s1=h, s2=w))
         out = self.upsample(out)
 
-        return out
-
-
-@register_attn_block()
-class ConvAttentionBlock(eqx.Module):
-    """LowFormer convolutional-attention block with residual MLP mixing."""
-
-    prenorm: eqx.Module
-    postnorm: eqx.Module
-    norm: eqx.Module
-    attn: eqx.Module
-    mlp: eqx.Module
-    ls1: LayerScale | eqx.nn.Identity
-    ls2: LayerScale | eqx.nn.Identity
-    drop_path1: DropPathAdd
-    drop_path2: DropPathAdd
-
-    def __init__(
-        self,
-        dim: int,
-        *,
-        key: PRNGKeyArray,
-        mlp_ratio: float = 4.0,
-        att_stride: int = 1,
-        attention_type: Literal["softmax", "sigmoid"] = "softmax",
-        fuse: bool = True,  # TODO: verify
-        drop_path: float | List[float] = 0.0,
-        act_layer: str | Callable = "gelu",  # TODO: try hardswish
-        norm_layer: str | type[eqx.Module] = "groupnorm",
-        norm_max_group: int = 32,
-        post_attention_norm: bool = False,
-        init_values: float | None = None,
-        eps: float = 1e-5,
-        **kwargs,
-    ):
-        key_attn, key_mlp = jr.split(key, 2)
-        act_layer = get_act(act_layer)
-        norm_layer = get_norm(norm_layer)
-
-        dr1, dr2 = split_drop_path(drop_path)
-
-        num_groups = nearest_power_of_2_divisor(dim, norm_max_group)
-        self.prenorm = norm_layer(num_groups, dim, eps=eps)
-        self.postnorm = (
-            norm_layer(num_groups, dim, eps=eps)
-            if post_attention_norm
-            else eqx.nn.Identity()
-        )
-        self.norm = norm_layer(num_groups, dim, eps=eps)
-
-        self.attn = ConvAttention(
-            in_channels=dim,
-            att_kernel=5 if att_stride > 1 else 3,
-            att_stride=att_stride,
-            fuse=fuse,
-            attention_type=attention_type,
-            norm_max_group=norm_max_group,
-            key=key_attn,
-        )
-
-        self.mlp = DoubleConvBlock(
-            channels=dim,
-            hidden_channels=int(dim * mlp_ratio),
-            kernel_size=1,
-            stride=1,
-            padding=0,
-            drop_path=dr1,
-            act_layer=act_layer,
-            norm_max_group=norm_max_group,
-            key=key_mlp,
-        )
-
-        self.drop_path1 = DropPathAdd(dr1)
-        self.drop_path2 = DropPathAdd(dr2)
-        self.ls1 = maybe_layer_scale(dim, axis=0, init_values=init_values)
-        self.ls2 = maybe_layer_scale(dim, axis=0, init_values=init_values)
-
-    def __call__(
-        self,
-        x: Float[Array, "dim height width"],
-        key: PRNGKeyArray,
-        inference: Optional[bool] = None,
-    ) -> Float[Array, "dim height width"]:
-        key_attn, key_mlp, key_dr1, key_dr2 = split_for_mode(
-            key, 4, inference=inference
-        )
-
-        x = self.drop_path1(
-            x,
-            self.ls1(
-                self.postnorm(
-                    self.attn(
-                        self.prenorm(x),
-                        inference=inference,
-                        key=key_attn,
-                    )
-                )
-            ),
-            inference=inference,
-            key=key_dr1,
-        )
-        x = self.drop_path2(
-            x,
-            self.ls2(
-                self.mlp(
-                    jax.vmap(self.norm)(x) if x.ndim == 2 else self.norm(x),
-                    inference=inference,
-                    key=key_mlp,
-                )
-            ),
-            inference=inference,
-            key=key_dr2,
-        )
-
-        return x
+        # An odd input size upsamples one pixel too far.
+        return out[:, : x.shape[1], : x.shape[2]]
 
 
 @register_attn_block()
 class LowFormerBlock(eqx.Module):
-    """LowFormer stage block with context attention and local MBConv mixing."""
+    """LowFormer stage block [1].
 
-    context_module: ConvAttentionBlock
-    local_module: MBConv
-    drop_path1: DropPathAdd
-    drop_path2: DropPathAdd
+    Three residual branches, as in the official implementation:
+    ``ConvAttention`` after a single-group ``GroupNorm``, a pointwise MLP
+    (convolution, exact GELU, convolution) after another, and a local
+    ``MBConv``. The MBConv is fused below 256 channels when ``fuse_mbconv`` is
+    set. ``norm_layer`` (with ``norm_max_group``) is Equimo's stand-in for the
+    BatchNorm of the attention's depthwise convolution and of the MBConv.
+
+    References:
+        [1]: Nottebaum, M., Dunnhofer, M., & Micheloni, C. (2025). LowFormer:
+        Hardware Efficient Design for Convolutional Transformer Backbones.
+        WACV. https://doi.org/10.48550/arXiv.2409.03460
+    """
+
+    attn_norm: eqx.nn.GroupNorm
+    attn: ConvAttention
+    mlp_norm: eqx.nn.GroupNorm
+    mlp_fc1: eqx.nn.Conv2d
+    mlp_act: Callable
+    mlp_fc2: eqx.nn.Conv2d
+    local: MBConv
     ls1: LayerScale | eqx.nn.Identity
     ls2: LayerScale | eqx.nn.Identity
+    ls3: LayerScale | eqx.nn.Identity
+    drop_path1: DropPathAdd
+    drop_path2: DropPathAdd
+    drop_path3: DropPathAdd
 
     def __init__(
         self,
         dim: int,
         *,
-        key,
-        mlp_ratio: float = 4.0,
+        key: PRNGKeyArray,
         att_stride: int = 1,
+        mlp_ratio: float = 4.0,
+        expand_ratio: float = 4.0,
         attention_type: Literal["softmax", "sigmoid"] = "softmax",
-        fuse_conv: bool = True,
-        drop_path: float | List[float] = 0.0,
+        fuse_attention: bool = True,
+        fuse_mbconv: bool = True,
+        drop_path: float = 0.0,
         act_layer: str | Callable = "hard_swish",
+        mlp_act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "groupnorm",
         norm_max_group: int = 32,
-        expand_ratio: float = 4.0,
-        mbconv_norm_layers: tuple = (None, None, eqx.nn.GroupNorm),
-        mbconv_act_layers: tuple = (jax.nn.hard_swish, jax.nn.hard_swish, None),
-        fuse_mbconv: bool = False,
         init_values: float | None = None,
+        eps: float = 1e-5,
         **kwargs,
     ):
-        key_context, key_local = jr.split(key, 2)
-        act_layer = get_act(act_layer)
-        norm_layer = get_norm(norm_layer)
+        key_attn, key_fc1, key_fc2, key_local = jr.split(key, 4)
+        hidden_dim = int(dim * mlp_ratio)
 
-        dr1, dr2 = split_drop_path(drop_path)
-
-        self.context_module = ConvAttentionBlock(
-            dim=dim,
-            mlp_ratio=mlp_ratio,
+        self.attn_norm = eqx.nn.GroupNorm(1, dim, eps=eps)
+        self.attn = ConvAttention(
+            in_channels=dim,
+            att_kernel=5 if att_stride > 1 else 3,
             att_stride=att_stride,
+            fuse=fuse_attention,
             attention_type=attention_type,
-            fuse=fuse_conv,
-            drop_path=drop_path,
-            act_layer=act_layer,
             norm_layer=norm_layer,
             norm_max_group=norm_max_group,
-            key=key_context,
+            key=key_attn,
         )
-        self.local_module = MBConv(
+        self.mlp_norm = eqx.nn.GroupNorm(1, dim, eps=eps)
+        self.mlp_fc1 = eqx.nn.Conv2d(dim, hidden_dim, kernel_size=1, key=key_fc1)
+        self.mlp_act = get_act(mlp_act_layer)
+        self.mlp_fc2 = eqx.nn.Conv2d(hidden_dim, dim, kernel_size=1, key=key_fc2)
+
+        fused = fuse_mbconv and dim < 256
+        self.local = MBConv(
             in_channels=dim,
             out_channels=dim,
             expand_ratio=expand_ratio,
-            norm_layer=mbconv_norm_layers,
+            # A fused MBConv normalizes both its convolutions; an unfused one
+            # only its last.
+            norm_layer=(norm_layer, None, norm_layer)
+            if fused
+            else (None, None, norm_layer),
             norm_max_group=norm_max_group,
-            act_layer=mbconv_act_layers,
+            act_layer=(act_layer, act_layer, None),
             use_bias=(True, True, False),
-            fuse=fuse_mbconv,
+            fuse=fused,
+            fuse_threshold=None,
             key=key_local,
         )
 
-        self.drop_path1 = DropPathAdd(dr1)
-        self.drop_path2 = DropPathAdd(dr2)
         self.ls1 = maybe_layer_scale(dim, axis=0, init_values=init_values)
         self.ls2 = maybe_layer_scale(dim, axis=0, init_values=init_values)
+        self.ls3 = maybe_layer_scale(dim, axis=0, init_values=init_values)
+        self.drop_path1 = DropPathAdd(drop_path)
+        self.drop_path2 = DropPathAdd(drop_path)
+        self.drop_path3 = DropPathAdd(drop_path)
 
     def __call__(
         self,
         x: Float[Array, "dim height width"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
-    ):
-        key_context, key_local, key_dr1, key_dr2 = split_for_mode(
-            key, 4, inference=inference
+    ) -> Float[Array, "dim height width"]:
+        key_attn, key_local, key_dr1, key_dr2, key_dr3 = split_for_mode(
+            key, 5, inference=inference
         )
 
-        x = self.drop_path1(
-            x,
-            self.ls1(self.context_module(x, inference=inference, key=key_context)),
-            inference=inference,
-            key=key_dr1,
-        )
-        x = self.drop_path2(
-            x,
-            self.ls2(self.local_module(x, inference=inference, key=key_local)),
-            inference=inference,
-            key=key_dr2,
-        )
+        attn = self.attn(self.attn_norm(x), inference=inference, key=key_attn)
+        x = self.drop_path1(x, self.ls1(attn), inference=inference, key=key_dr1)
 
-        return x
+        mlp = self.mlp_fc2(self.mlp_act(self.mlp_fc1(self.mlp_norm(x))))
+        x = self.drop_path2(x, self.ls2(mlp), inference=inference, key=key_dr2)
+
+        local = self.local(x, inference=inference, key=key_local)
+        return self.drop_path3(x, self.ls3(local), inference=inference, key=key_dr3)
 
 
 _ATTN_REGISTRY["mamba2mixer"] = Mamba2Mixer

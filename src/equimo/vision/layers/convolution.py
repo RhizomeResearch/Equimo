@@ -759,6 +759,14 @@ class C3k2(eqx.Module):
 class MBConv(eqx.Module):
     """MobileNet Conv Block with optional fusing from [1].
 
+    ``fuse`` replaces the pointwise expansion and depthwise convolution by one
+    ``kernel_size`` convolution when ``in_channels`` is at most
+    ``fuse_threshold`` (always when it is ``None``). ``padding`` applies to the
+    ``kernel_size`` convolution. ``"SAME"`` pads a
+    stride-2 convolution only after the input, while PyTorch's symmetric
+    ``kernel_size // 2`` also pads before it, which shifts every output by one
+    input pixel.
+
     References:
         [1]: Nottebaum, M., Dunnhofer, M., & Micheloni, C. (2024). LowFormer:
         Hardware Efficient Design for Convolutional Transformer Backbones (No.
@@ -786,6 +794,7 @@ class MBConv(eqx.Module):
         mid_channels: int | None = None,
         kernel_size: int = 3,
         stride: int = 1,
+        padding: int | str = "SAME",
         use_bias: tuple[bool, ...] | bool = False,
         expand_ratio: float = 6.0,
         norm_layer: tuple[str | type[eqx.Module] | None, ...]
@@ -796,7 +805,7 @@ class MBConv(eqx.Module):
         act_layer: tuple[str | Callable | None, ...] | str | Callable | None = "relu6",
         se: bool = False,
         fuse: bool = False,
-        fuse_threshold: int = 256,
+        fuse_threshold: int | None = 256,
         fuse_group: bool = False,
         fused_conv_groups: int = 1,
         dropout: float = 0.0,
@@ -838,7 +847,7 @@ class MBConv(eqx.Module):
             if mid_channels is not None
             else round(in_channels * expand_ratio)
         )
-        self.fused = fuse and in_channels <= fuse_threshold
+        self.fused = fuse and (fuse_threshold is None or in_channels <= fuse_threshold)
 
         self.inverted_conv = (
             SingleConvBlock(
@@ -867,7 +876,7 @@ class MBConv(eqx.Module):
                 norm_max_group=norm_max_group,
                 act_layer=None,
                 use_bias=use_bias[1],
-                padding="SAME",
+                padding=padding,
                 key=key_depth,
             )
             if not self.fused
@@ -886,7 +895,7 @@ class MBConv(eqx.Module):
                 norm_max_group=norm_max_group,
                 act_layer=None,
                 use_bias=use_bias[0],
-                padding="SAME",
+                padding=padding,
                 key=key_depth,
             )
             if self.fused
@@ -986,6 +995,7 @@ class DSConv(eqx.Module):
         | str
         | type[eqx.Module]
         | None = "groupnorm",
+        norm_max_group: int = 32,
         act_layer: tuple[str | Callable | None, ...] | str | Callable | None = "relu6",
         residual: bool = False,
         init_values: float | None = None,
@@ -1028,6 +1038,7 @@ class DSConv(eqx.Module):
             stride=stride,
             groups=in_channels,
             norm_layer=norm_layer[0],
+            norm_max_group=norm_max_group,
             act_layer=act_layer[0],
             use_bias=use_bias[0],
             padding="SAME",
@@ -1039,6 +1050,7 @@ class DSConv(eqx.Module):
             kernel_size=1,
             stride=1,
             norm_layer=norm_layer[1],
+            norm_max_group=norm_max_group,
             act_layer=act_layer[1],
             use_bias=use_bias[1],
             padding="SAME",

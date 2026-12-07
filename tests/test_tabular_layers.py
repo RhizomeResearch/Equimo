@@ -281,3 +281,62 @@ def test_tabular_mlp_helper_preserves_leading_dimensions():
         x,
         jr.PRNGKey(2),
     )
+
+
+class _KeyedNoise(eqx.Module):
+    """Linear layer that adds key-dependent noise outside inference."""
+
+    linear: eqx.nn.Linear
+    _needs_key = True
+
+    def __call__(self, x, *, key=None, inference=None):
+        y = self.linear(x)
+        if inference is True or key is None:
+            return y
+        return y + jr.normal(key, y.shape, y.dtype)
+
+
+def _with_keyed_noise(module):
+    return jax.tree.map(
+        lambda node: _KeyedNoise(node) if isinstance(node, eqx.nn.Linear) else node,
+        module,
+        is_leaf=lambda node: isinstance(node, eqx.nn.Linear),
+    )
+
+
+@pytest.mark.parametrize(
+    "build, varied_axis",
+    (
+        (
+            lambda key: layers.FeatureDistributionEncoder(
+                8, 2, 1, num_inducing_points=2, key=key
+            ),
+            1,
+        ),
+        (lambda key: layers.ColumnAggregator(8, 2, 2, num_cls_tokens=2, key=key), 0),
+    ),
+    ids=("columns", "rows"),
+)
+def test_vmapped_tabular_layers_draw_a_key_per_slice(build, varied_axis):
+    module = build(jr.PRNGKey(0))
+    call = (
+        (lambda m, x, **mode: m(x, 3, **mode))
+        if isinstance(module, layers.FeatureDistributionEncoder)
+        else (lambda m, x, **mode: m(x, **mode))
+    )
+    # Five rows and three columns, identical along the vmapped axis.
+    slice_shape = [5, 3, 8]
+    slice_shape[varied_axis] = 1
+    x = jnp.repeat(jr.normal(jr.PRNGKey(1), slice_shape), 3, axis=varied_axis)
+    noisy = _with_keyed_noise(module)
+
+    trained = jnp.moveaxis(
+        call(noisy, x, key=jr.PRNGKey(2), inference=False), varied_axis, 0
+    )
+    evaluated = call(noisy, x, key=jr.PRNGKey(2), inference=True)
+
+    assert not jnp.allclose(trained[0], trained[1])
+    assert not jnp.allclose(trained[1], trained[2])
+    assert jnp.array_equal(evaluated, call(module, x, key=None, inference=True))
+    evaluated = jnp.moveaxis(evaluated, varied_axis, 0)
+    assert jnp.allclose(evaluated[0], evaluated[1])

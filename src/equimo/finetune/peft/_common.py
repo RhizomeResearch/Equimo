@@ -13,12 +13,79 @@ import jax.numpy as jnp
 import jax.random as jr
 
 
+from ...core._prng import split_optional_key
+from ...core.layers._apply import _apply_module_last_dim, _needs_key
 from .._typing import Path, PyTree
 from ..config import ParamInfo, ProjectionSegment, TargetSpec
 from ..paths import path_to_str
 from ..selectors import _select_target
 from ..tags import Tagger, iter_param_infos
+from ._compat import is_linear_like
 from .base import get_path
+
+
+def needs_key(*modules: Any) -> bool:
+    """Return whether any of *modules* needs the forward pass's key and mode.
+
+    Modules that contain layers set ``_needs_key`` from this, so the model
+    layer calling them (:mod:`equimo.core.layers._apply`) hands them the key
+    and mode to pass on.
+    """
+    return any(_needs_key(module) for module in modules)
+
+
+def call_base(base: Any, x: jax.Array, *, key: Any, inference: bool | None):
+    """Call a wrapper's *base*, handing it the key and mode when it needs them.
+
+    Any other base is called exactly as it was before it was wrapped, so
+    wrapping adds no key requirement and changes no traced program.
+    """
+    if _needs_key(base):
+        return base(x, key=key, inference=inference)
+    return base(x)
+
+
+def wrapper_keys(
+    key: Any, *, dropout: bool, base: Any, inference: bool | None
+) -> tuple[Any, Any]:
+    """Return the keys of a wrapper's own *dropout* and of its *base*.
+
+    The key is split only when both use one, so each part keeps the key it
+    would get alone.
+    """
+    if not _needs_key(base):
+        return key, None
+    if not dropout:
+        return None, key
+    return split_optional_key(key, 2, inference=inference)
+
+
+def require_linear_base(base: Any, method_name: str) -> None:
+    """Raise ``ValueError`` unless *base* has a linear weight to fold into.
+
+    It lacks one when it is another method's wrapper, a stack that only
+    :func:`equimo.finetune.merge_peft` folds, innermost first.
+    """
+    if not is_linear_like(base):
+        raise ValueError(
+            f"Cannot merge {method_name} into a {type(base).__name__}, which "
+            "has no linear weight; merge_peft folds stacked wrappers of "
+            "different methods innermost first."
+        )
+
+
+def replace_fields(module: eqx.Module, **fields: Any) -> eqx.Module:
+    """Return a copy of *module* with *fields* replaced, static ones included.
+
+    ``eqx.tree_at`` cannot replace static fields, and re-running a wrapper's
+    ``__init__`` would re-validate a base that may itself be wrapped, so the
+    instance is rebuilt as Equinox's unflattening does.
+    """
+    replaced = object.__new__(type(module))
+    replaced.__dict__.update(module.__dict__)
+    for name, value in fields.items():
+        object.__setattr__(replaced, name, value)
+    return replaced
 
 
 def dropout(
@@ -38,13 +105,13 @@ def wrapper_dropout(x: jax.Array, rate: float, key: jax.Array | None) -> jax.Arr
         raise ValueError(
             "A PEFT wrapper with active dropout was called without a PRNG key "
             "outside inference: the layer or wrapper calling it did not forward "
-            "key and inference. Pass inference=True to evaluate, or set "
-            "dropout=0 for this target."
+            "key and inference. Pass inference=True to evaluate, or remove the "
+            "dropout with equimo.finetune.disable_dropout."
         )
     return dropout(x, rate, key, name="PEFT wrapper")
 
 
-def call_with_mode(fn, *args, key, inference, **kwargs):
+def call_with_mode(fn, *args, key, inference, keep_none=False, **kwargs):
     """Call *fn*, passing ``key`` and ``inference`` only where it accepts them.
 
     Wrappers sit around layers of any signature: ``eqx.nn.Linear`` takes a
@@ -54,12 +121,13 @@ def call_with_mode(fn, *args, key, inference, **kwargs):
 
     ``key`` is passed even when it is ``None``, because many layers declare it
     without a default. ``inference=None`` is not passed, so a layer keeps its
-    own default mode. Neither is passed when *args* already fill it.
+    own default mode, unless *keep_none* asks for it (heads read ``None`` as
+    training). Neither is passed when *args* already fill it.
     """
     call_kwargs = dict(kwargs)
     if accepts_keyword(fn, "key", args):
         call_kwargs["key"] = key
-    if inference is not None and accepts_keyword(fn, "inference", args):
+    if (inference is not None or keep_none) and accepts_keyword(fn, "inference", args):
         call_kwargs["inference"] = inference
     return fn(*args, **call_kwargs)
 
@@ -98,15 +166,23 @@ def as_activation(y: jax.Array, x: jax.Array) -> jax.Array:
 
 
 def apply_last_axis(
-    module: Callable[[jax.Array], jax.Array], x: jax.Array
+    module: Any,
+    x: jax.Array,
+    *,
+    key: Any = None,
+    inference: bool | None = None,
+    site: int = 0,
 ) -> jax.Array:
-    """Apply a vector-to-vector module over the last axis of ``x``."""
-    if x.ndim == 1:
+    """Apply a vector module over the last axis of ``x``, as model layers do.
+
+    A module that needs the key and mode gets them as in
+    :func:`equimo.core.layers._apply._apply_module_last_dim`, with *site*
+    numbering the call within the calling method; any other module is called
+    directly on a vector.
+    """
+    if x.ndim == 1 and not _needs_key(module):
         return module(x)
-    leading_shape = x.shape[:-1]
-    x_flat = x.reshape((-1, x.shape[-1]))
-    y_flat = jax.vmap(module)(x_flat)
-    return y_flat.reshape((*leading_shape, y_flat.shape[-1]))
+    return _apply_module_last_dim(module, x, key=key, inference=inference, site=site)
 
 
 def activation(name: str) -> Callable[[jax.Array], jax.Array]:
@@ -256,6 +332,28 @@ def _check_base_is_free(model: PyTree, path: Path, own: type | None) -> None:
         f"{path_to_str(wrapper_path)!r}, which reads its base's weight. "
         f"Apply {name} after the other methods."
     )
+
+
+def target_spec_to_dict(target: TargetSpec) -> dict[str, Any]:
+    """Return *target* as plain data, with callables recorded by name."""
+
+    return {
+        "tags_all": target.tags_all,
+        "tags_any": target.tags_any,
+        "include": target.include,
+        "exclude": target.exclude,
+        "min_depth": target.min_depth,
+        "max_depth": target.max_depth,
+        "target_kind": target.target_kind,
+        "allow_empty": target.allow_empty,
+        "expected_logical_ids": target.expected_logical_ids,
+        "predicate": None
+        if target.predicate is None
+        else getattr(target.predicate, "__name__", "<callable>"),
+        "info_predicate": None
+        if target.info_predicate is None
+        else getattr(target.info_predicate, "__name__", "<callable>"),
+    }
 
 
 def target_mentions_qkv_segment(target: TargetSpec) -> bool:

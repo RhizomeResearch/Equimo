@@ -7,13 +7,10 @@ from typing import Literal
 
 import equinox as eqx
 import jax
+import jax.core
 import jax.numpy as jnp
 import jax.random as jr
 
-from .._typing import Path, PyTree
-from ..config import TargetSpec
-from ..tags import Tagger
-from . import _common
 from equimo.core.layers.norm import (
     DyT,
     LayerNorm2d,
@@ -22,6 +19,10 @@ from equimo.core.layers.norm import (
     SimpleNorm2d,
 )
 
+from .._typing import Path, PyTree
+from ..config import TargetSpec
+from ..tags import Tagger
+from . import _common
 from .base import get_path, iter_wrappers, map_wrappers
 
 
@@ -172,6 +173,11 @@ class ScaleShiftWrapper(eqx.Module):
     scale_shift: ScaleShift
     mergeable: bool = eqx.field(static=True, default=True)
 
+    @property
+    def _needs_key(self) -> bool:
+        # A base that needs the key and mode gets them through this wrapper.
+        return _common.needs_key(self.base)
+
     def __call__(
         self,
         x: jax.Array,
@@ -229,7 +235,9 @@ def merge_scale_shift(model: PyTree) -> PyTree:
     """Fold scale/shift wrappers into their affine-output base modules.
 
     A base folds when its type was declared with :func:`register_affine_output`;
-    any other base raises ``ValueError``.
+    any other base raises ``ValueError``. A base without a bias takes only a
+    shift that is concretely zero, so a nonzero shift, or any shift under
+    tracing (``jax.jit``, ``eqx.filter_eval_shape``), raises ``ValueError``.
     """
 
     return map_wrappers(model, ScaleShiftWrapper, _fold_scale_shift)
@@ -265,8 +273,8 @@ for _module_type, _axis in (
     (eqx.nn.RMSNorm, None),
     (eqx.nn.Conv, "channel"),
     (eqx.nn.GroupNorm, "channel"),
-    (DyT, "feature"),
-    (SimpleNorm, "feature"),
+    (DyT, None),
+    (SimpleNorm, None),
     (LayerNorm2d, "channel"),
     (RMSNorm2d, "channel"),
     (SimpleNorm2d, "channel"),
@@ -285,7 +293,8 @@ def _fold_scale_shift(wrapper: ScaleShiftWrapper) -> eqx.Module:
     if not registered:
         raise ValueError(
             f"Cannot merge scale/shift into {name}: register its type with "
-            "register_affine_output if it ends with out * weight + bias."
+            "register_affine_output if it ends with out * weight + bias, or "
+            "fold it with merge_peft if it is another method's PEFT wrapper."
         )
     axis = _AFFINE_OUTPUTS[registered[0]]
     if axis is not None and wrapper.scale_shift.axis != axis:
@@ -309,6 +318,13 @@ def _fold_scale_shift(wrapper: ScaleShiftWrapper) -> eqx.Module:
     if bias is not None:
         bias = bias * _channels_first(scale, bias) + _channels_first(shift, bias)
         return eqx.tree_at(lambda module: module.bias, merged, bias)
+    # Only a shift known to be zero folds into a bias-free layer, and a traced
+    # shift may hold any value training reaches.
+    if isinstance(shift, jax.core.Tracer):
+        raise ValueError(
+            f"Cannot merge a traced shift into a bias-free {name}: only a "
+            "concrete zero shift folds without a bias."
+        )
     if bool(jnp.any(shift != 0)):
         raise ValueError(f"Cannot merge a nonzero shift into a bias-free {name}.")
     return merged

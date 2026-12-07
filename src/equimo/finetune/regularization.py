@@ -17,7 +17,11 @@ from equimo.core._prng import split_for_mode
 from ._typing import Path, PyTree
 from .config import AuxLossSpec
 from .paths import iter_param_leaves, path_to_str
+from .peft.merge import _MERGEABLE_PEFT_TAGS, _UNMERGEABLE_PEFT_TAGS
 from .tags import Tagger, iter_param_infos, resolve_tagger
+
+# The tags that the trainable leaves of every PEFT method carry.
+_PEFT_TAGS = tuple(sorted(_MERGEABLE_PEFT_TAGS | _UNMERGEABLE_PEFT_TAGS))
 
 
 @dataclass(frozen=True)
@@ -119,8 +123,8 @@ def l2_sp_loss(
     )
     new_pairs = tuple(
         _norm_leaf(leaf)
-        for path, leaf, _, tags in entries
-        if _include_l2_new_path(path, tags, resolved_config)
+        for _, leaf, _, tags in entries
+        if _include_l2_new_path(tags, resolved_config)
     )
     if not shared_pairs and not new_pairs:
         return jnp.asarray(0.0)
@@ -136,22 +140,14 @@ def l2_sp_loss(
 def adapter_norm_loss(
     model: PyTree,
     *,
-    tags: tuple[str, ...] = (
-        "adapter",
-        "lora",
-        "dora",
-        "prompt",
-        "prefix",
-        "ia3",
-        "scale_shift",
-        "vera",
-    ),
+    tags: tuple[str, ...] = _PEFT_TAGS,
     reduction: Literal["mean", "sum"] = "mean",
     coefficient: float | None = None,
     tagger: Tagger | None = None,
 ) -> jax.Array:
     """Return an optionally scaled norm penalty over adapter/PEFT leaves.
 
+    *tags* defaults to the tags of every PEFT method's trainable leaves.
     Leaves are described by *tagger*, else the tagger *model* declares, plus
     the tags their modules give them: those decide which leaves carry *tags*
     and which are buffers.
@@ -610,20 +606,10 @@ def _include_l2_path(tags: frozenset[str], config: L2SPConfig) -> bool:
         )
     if config.shared_mask == "all":
         return True
-    excluded = {
-        "head",
-        "lora",
-        "dora",
-        "adapter",
-        "prompt",
-        "prefix",
-        "ia3",
-        "scale_shift",
-    }
-    return tags.isdisjoint(excluded)
+    return "head" not in tags and tags.isdisjoint(_PEFT_TAGS)
 
 
-def _include_l2_new_path(path: Path, tags: frozenset[str], config: L2SPConfig) -> bool:
+def _include_l2_new_path(tags: frozenset[str], config: L2SPConfig) -> bool:
     if config.beta == 0.0:
         return False
     if config.new_mask not in {"none", "head", "newly_initialized", "all"}:
@@ -634,8 +620,7 @@ def _include_l2_new_path(path: Path, tags: frozenset[str], config: L2SPConfig) -
         return False
     if config.new_mask == "all":
         return True
-    path_parts = {str(part).strip("[]'\"") for part in path}
-    return "head" in tags or "head" in path_parts or "head" in path_to_str(path)
+    return "head" in tags
 
 
 def _trainable_entries(

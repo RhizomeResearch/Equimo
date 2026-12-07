@@ -62,23 +62,35 @@ wrapper that fetches Equimo tokenizer files and a CLIP BPE tokenizer with a pack
 - Block keys are split with `split_for_mode`, so a missing key is allowed only under `inference=True`
   [models.py:TransformerEncoderStack.\_\_call\_\_].
 - The tokenizer requires at least one of `identifier`, `url`, or `path` (`ValueError`); `identifier` takes precedence
-  and builds `{repository}/{identifier}.model`, and `url` takes precedence over `path`; URLs must use `http://` or
-  `https://`; a missing local path raises `FileNotFoundError` \[tokenizers.py:SentencePieceTokenizer.\_\_init\_\_,
+  and builds `{repository}/{identifier}.model` (a trailing `/` on `repository` ignored, so it still maps to the pinned
+  digest), and `url` takes precedence over `path`; URLs must use `http://` or `https://`; a missing local path raises
+  `FileNotFoundError` \[tokenizers.py:SentencePieceTokenizer.\_\_init\_\_,
   tokenizers.py:SentencePieceTokenizer.download\]. It never adds BOS/EOS tokens and pads or truncates to `max_length`
   with id `0` [tokenizers.py:SentencePieceTokenizer.encode].
 - A tokenizer file must match a trusted SHA-256, or `ValueError` is raised. A download uses `expected_sha256`, else the
   `PRETRAINED_TOKENIZER_SHA256` entry for an identifier in `DEFAULT_TOKENIZER_REPOSITORY`, else the digest the server
-  sends (`[../_io.py:response_sha256]`), and raises before reading the body when none exists. A cached file uses
-  `expected_sha256`, else that pinned digest, else the `<basename>.sha256` file written beside it after a verified
-  download, and raises with none of them. `expected_sha256` is also checked against a local `path`
-  [tokenizers.py:SentencePieceTokenizer.\_\_init\_\_, tokenizers.py:SentencePieceTokenizer.download].
+  sends (`[../_io.py:response_sha256]`), and raises before reading the body when none exists. A cached file that does
+  not match `expected_sha256` or that pinned digest is downloaded again; without either, it must match the
+  `<basename>.sha256` record written beside it after a verified download, and raises on a mismatch
+  (`Cached file checksum mismatch ... Delete the file to download it again.`) or with no record
+  (`No trusted SHA-256 digest for cached file ... Pass expected_sha256 or delete the file to download it again.`)
+  [../\_io.py:verify_cached_file]. A cached file verified with a digest and lacking a current record gets one, so later
+  calls need no digest. Mismatches read `Tokenizer <url> checksum mismatch: expected X, got Y.` (`Tokenizer <path>` for
+  a local `path`, against which `expected_sha256` is also checked) \[tokenizers.py:SentencePieceTokenizer.\_\_init\_\_,
+  tokenizers.py:\_fetch_tokenizer\].
+- Downloads and cached files are limited to 64 MiB \[tokenizers.py:\_MAX_TOKENIZER_BYTES\]: an oversized download raises
+  `ValueError` (`Download for <url> exceeds the N-byte size limit.`, `[../_io.py:copy_response]`), and an oversized
+  cached file is downloaded again when a trusted digest is given or pinned, and raises otherwise. The tokenizer loads
+  exactly the bytes it verified, read once [tokenizers.py:\_fetch_tokenizer]; `download` still returns the cached `Path`
+  [tokenizers.py:SentencePieceTokenizer.download].
 
 ## Side Effects
 
 - `SentencePieceTokenizer.download` performs an HTTP GET with `requests` (60 s timeout) when the file is not cached and
-  writes it atomically to `~/.cache/equimo/tokenizers/<sha256(url)[:16]>/<basename>`, after its `<basename>.sha256`
-  checksum file, so each repository revision has its own cache entry [tokenizers.py:SentencePieceTokenizer.download]. A
-  cached file is hashed on every load. The constructor reads the model file from disk
+  writes it atomically to `~/.cache/equimo/tokenizers/<sha256(url)[:16]>/<basename>`, after its JSON `<basename>.sha256`
+  record (`{sha256, size, mtime_ns}`, the same as archives; older plain-hex records are still read), so each repository
+  revision has its own cache entry [tokenizers.py:\_fetch_tokenizer] [../\_io.py:write_sha256_record]. A cached file is
+  read and hashed on every load. The constructor reads a local `path` from disk
   [tokenizers.py:SentencePieceTokenizer.\_\_init\_\_].
 - The constructor and `encode` lazily import `tensorflow` and `tensorflow_text`, raising `ImportError` that points to
   the `language` extra when missing [tokenizers.py:\_require_tensorflow_text]. The constructor checks this before any

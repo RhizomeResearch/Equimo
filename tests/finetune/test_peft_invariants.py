@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import partial
+from typing import ClassVar
 
 import equinox as eqx
 import jax
@@ -13,6 +14,7 @@ import jax.tree_util as jtu
 import pytest
 
 import equimo.finetune as eqft
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.parameters import buffer_mask
 from equimo.finetune.peft.base import get_path
 
@@ -630,6 +632,176 @@ def test_merge_peft_folds_stacked_wrappers_innermost_first(order):
     assert jnp.allclose(
         merged["attn"]["proj"](x), trained["attn"]["proj"](x), atol=1e-5
     )
+
+
+def test_segmented_ia3_runs_over_a_base_another_method_wrapped(
+    tiny_vision_transformer,
+):
+    # The default IA3 target scales the k and v rows of the fused qkv layer.
+    model = eqft.apply_ia3(tiny_vision_transformer)
+    model = eqft.apply_lora(model, eqft.LoRAConfig(rank=2), key=jr.PRNGKey(0))
+    model = eqx.tree_at(
+        lambda m: m.blocks[0].attn.qkv.base.lora_B,
+        model,
+        jnp.full_like(model.blocks[0].attn.qkv.base.lora_B, 0.1),
+    )
+    x = jnp.ones((2, 3), dtype=jnp.float32)
+
+    assert isinstance(model.blocks[0].attn.qkv, eqft.IA3Linear)
+    assert model.blocks[0].attn.qkv.projection_segments
+    assert isinstance(model.blocks[0].attn.qkv.base, eqft.LoRAMergedLinear)
+    assert jnp.allclose(model(x), eqft.merge_peft(model)(x), atol=1e-5)
+
+
+_DROPOUT_BASES = {
+    "lora": lambda m: eqft.apply_lora(
+        m, eqft.LoRAConfig(rank=2, dropout=0.5, target=_PROJ), key=jr.PRNGKey(4)
+    ),
+    "dora": lambda m: eqft.apply_dora(
+        m, eqft.DoRAConfig(rank=2, dropout=0.5, target=_PROJ), key=jr.PRNGKey(4)
+    ),
+}
+_OUTER_WRAPPERS = (
+    "ia3",
+    "vera",
+    "scale_shift",
+    "lora",
+    "lora_fa_corrected",
+    "randlora",
+    "fourierft",
+    "adalora",
+)
+
+
+# LoRA never wraps a layer inside a LoRA wrapper, so that pair cannot be built.
+_STACKED_DROPOUT_PAIRS = [
+    (outer, inner)
+    for outer in _OUTER_WRAPPERS
+    for inner in sorted(_DROPOUT_BASES)
+    if (outer, inner) != ("lora", "lora")
+]
+
+
+@pytest.mark.parametrize(("outer", "inner"), _STACKED_DROPOUT_PAIRS)
+def test_stacked_wrappers_hand_a_dropout_base_the_key_and_mode(outer, inner):
+    model = _trained(_MERGE_CASES[outer], _proj_model())
+    model = _trained(_DROPOUT_BASES[inner], model)
+    wrapper = model["attn"]["proj"]
+    x = jnp.linspace(-1.0, 1.0, 4)
+    expected = eqft.merge_peft(model)["attn"]["proj"](x)
+
+    assert wrapper._needs_key
+    assert jnp.allclose(wrapper(x, inference=True), expected, atol=1e-5)
+    with pytest.raises(ValueError, match="did not forward key"):
+        wrapper(x)
+    first, second = (
+        wrapper(x, key=jr.PRNGKey(seed), inference=False) for seed in (1, 2)
+    )
+    assert not jnp.allclose(first, second)
+    # Model layers route the key and mode through the stack.
+    batch = jnp.stack([x, x])
+    evaluated = _apply_linear(wrapper, batch, key=jr.PRNGKey(1), inference=True)
+    trained = _apply_linear(wrapper, batch, key=jr.PRNGKey(1), inference=False)
+    assert jnp.allclose(evaluated, expected, atol=1e-5)
+    assert not jnp.allclose(trained[0], trained[1])
+
+
+@pytest.mark.parametrize("name", sorted(_MERGE_CASES))
+def test_wrappers_without_dropout_need_no_key(name):
+    wrapper = _MERGE_CASES[name](_proj_model())["attn"]["proj"]
+
+    assert not getattr(wrapper, "_needs_key", False)
+    assert wrapper(jnp.ones(4)).shape == (6,)
+
+
+class _KeyedLinear(eqx.Module):
+    weight: jax.Array
+    bias: jax.Array | None
+    calls: list = eqx.field(static=True)
+    _needs_key: ClassVar[bool] = True
+
+    def __call__(self, x, *, key=None, inference=None):
+        self.calls.append((key, inference))
+        return self.weight @ x
+
+
+def test_wrapper_dropout_and_its_base_get_different_keys():
+    calls = []
+    base = _KeyedLinear(jnp.ones((6, 4)), None, calls)
+    wrapper = eqft.LoRALinear(
+        base,
+        rank=2,
+        alpha=2.0,
+        scaling="alpha_over_r",
+        dropout=0.5,
+        train_base=False,
+        mergeable=True,
+        key=jr.PRNGKey(0),
+    )
+    key = jr.PRNGKey(1)
+
+    wrapper(jnp.ones(4), key=key, inference=False)
+    wrapper(jnp.ones(4), inference=True)
+
+    assert calls[0][0] is not None
+    assert not jnp.array_equal(jr.key_data(calls[0][0]), jr.key_data(key))
+    assert calls[0][1] is False
+    assert calls[1] == (None, True)
+
+
+@pytest.mark.parametrize(
+    "order",
+    (
+        ("lora", "randlora"),
+        ("randlora", "lora"),
+        ("lora_fa_corrected", "lora"),
+        ("adalora", "fourierft"),
+        ("pissa", "randlora"),
+    ),
+)
+def test_merge_lora_folds_stacked_lora_family_wrappers(order):
+    model = _proj_model()
+    trained = model
+    for name in order:
+        trained = _trained(_MERGE_CASES[name], trained)
+    x = jnp.linspace(-1.0, 1.0, 4)
+    expected = trained["attn"]["proj"](x)
+
+    merged = eqft.merge_lora(trained)
+    unmerged = eqft.unmerge_lora(merged)
+    unwrapped = eqft.merge_lora(trained, unwrap=True)
+    unwrapped_merged = eqft.merge_lora(merged, unwrap=True)
+    stripped = eqft.strip_lora(trained)
+
+    assert jnp.allclose(merged["attn"]["proj"](x), expected, atol=1e-5)
+    assert jtu.tree_structure(unmerged) == jtu.tree_structure(trained)
+    assert all(
+        jnp.allclose(a, b, atol=1e-5)
+        for a, b in zip(jtu.tree_leaves(unmerged), jtu.tree_leaves(trained))
+    )
+    for result in (unwrapped, unwrapped_merged):
+        assert jtu.tree_structure(result) == jtu.tree_structure(model)
+        assert jnp.allclose(result["attn"]["proj"](x), expected, atol=1e-5)
+    assert jtu.tree_structure(stripped) == jtu.tree_structure(model)
+
+
+@pytest.mark.parametrize(
+    ("order", "merge"),
+    (
+        (("lora", "ia3"), eqft.merge_lora),
+        (("lora", "vera"), partial(eqft.merge_lora, unwrap=True)),
+        (("ia3", "lora"), eqft.merge_ia3),
+        (("vera", "lora"), eqft.merge_vera),
+        (("scale_shift", "lora"), eqft.merge_scale_shift),
+    ),
+)
+def test_method_merges_send_stacks_of_other_methods_to_merge_peft(order, merge):
+    trained = _proj_model()
+    for name in order:
+        trained = _trained(_MERGE_CASES[name], trained)
+
+    with pytest.raises(ValueError, match="merge_peft"):
+        merge(trained)
 
 
 @pytest.mark.parametrize(

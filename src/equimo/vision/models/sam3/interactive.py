@@ -9,6 +9,7 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray
 
+from equimo.core._prng import split_optional_key
 from equimo.core.layers.attention import CrossAttention
 from equimo.core.layers.ffn import LinearStack, Mlp
 from equimo.core.layers.norm import LayerNorm2d, layer_norm
@@ -277,25 +278,56 @@ class TwoWayBlock(eqx.Module):
         token_pos: Float[Array, "tokens dim"],
         image_pos: Float[Array, "keys dim"],
         valid: Bool[Array, " tokens"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> tuple[Float[Array, "tokens dim"], Float[Array, "keys dim"]]:
+        key_attn, key_to_image, key_to_token, key_mlp = split_optional_key(
+            key, 4, inference=inference
+        )
         if self.use_token_position:
             positioned = tokens + token_pos
             tokens = layer_norm(
                 self.norm1,
                 tokens
-                + self.attn(positioned, positioned, values=tokens, key_mask=valid),
+                + self.attn(
+                    positioned,
+                    positioned,
+                    values=tokens,
+                    key_mask=valid,
+                    key=key_attn,
+                    inference=inference,
+                ),
             )
         else:
-            tokens = layer_norm(self.norm1, self.attn(tokens, tokens, key_mask=valid))
+            tokens = layer_norm(
+                self.norm1,
+                self.attn(
+                    tokens, tokens, key_mask=valid, key=key_attn, inference=inference
+                ),
+            )
         token_to_image, image_to_token = self.cross_attn
         tokens = layer_norm(
             self.norm2,
             tokens
-            + token_to_image(tokens + token_pos, image + image_pos, values=image),
+            + token_to_image(
+                tokens + token_pos,
+                image + image_pos,
+                values=image,
+                key=key_to_image,
+                inference=inference,
+            ),
         )
-        tokens = layer_norm(self.norm3, tokens + self.mlp(tokens, None, inference=True))
+        tokens = layer_norm(
+            self.norm3, tokens + self.mlp(tokens, key_mlp, inference=inference)
+        )
         attended = image_to_token(
-            image + image_pos, tokens + token_pos, values=tokens, key_mask=valid
+            image + image_pos,
+            tokens + token_pos,
+            values=tokens,
+            key_mask=valid,
+            key=key_to_token,
+            inference=inference,
         )
         return tokens, layer_norm(self.norm4, image + attended)
 
@@ -338,12 +370,32 @@ class TwoWayTransformer(eqx.Module):
         image: Float[Array, "keys dim"],
         image_pos: Float[Array, "keys dim"],
         valid: Bool[Array, " tokens"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> tuple[Float[Array, "tokens dim"], Float[Array, "keys dim"]]:
         """Return the updated tokens and image; the input tokens are the positions."""
+        key_final, *block_keys = split_optional_key(
+            key, len(self.blocks) + 1, inference=inference
+        )
         token_pos = tokens
-        for block in self.blocks:
-            tokens, image = block(tokens, image, token_pos, image_pos, valid)
-        attended = self.cross_attn(tokens + token_pos, image + image_pos, values=image)
+        for block, block_key in zip(self.blocks, block_keys):
+            tokens, image = block(
+                tokens,
+                image,
+                token_pos,
+                image_pos,
+                valid,
+                key=block_key,
+                inference=inference,
+            )
+        attended = self.cross_attn(
+            tokens + token_pos,
+            image + image_pos,
+            values=image,
+            key=key_final,
+            inference=inference,
+        )
         return layer_norm(self.norm, tokens + attended), image
 
 
@@ -440,6 +492,9 @@ class MaskDecoder(eqx.Module):
         sparse_valid: Bool[Array, " tokens"],
         dense: Float[Array, "dim grid grid"],
         high_res: tuple[jax.Array, jax.Array],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
         """Return mask logits (float32), IoU, the object score and the mask tokens."""
         dtype = image.dtype
@@ -456,18 +511,26 @@ class MaskDecoder(eqx.Module):
         valid = jnp.concatenate(
             (jnp.ones(2 + _INTERACTIVE_MASK_TOKENS, bool), sparse_valid)
         )
+        key_transformer, key_iou, key_object, *mask_keys = split_optional_key(
+            key, 3 + len(self.mask_embed), inference=inference
+        )
         tokens, attended = self.transformer(
             tokens,
             rearrange(image + dense, "c h w -> (h w) c"),
             rearrange(image_pos, "c h w -> (h w) c"),
             valid,
+            key=key_transformer,
+            inference=inference,
         )
         pixels = self.upsampler(
             rearrange(attended, "(h w) c -> c h w", h=grid, w=grid), high_res
         )
         mask_tokens = tokens[2 : 2 + _INTERACTIVE_MASK_TOKENS]
         embeddings = jnp.stack(
-            [mlp(token) for mlp, token in zip(self.mask_embed, mask_tokens)]
+            [
+                mlp(token, key=mask_key, inference=inference)
+                for mlp, token, mask_key in zip(self.mask_embed, mask_tokens, mask_keys)
+            ]
         )
         masks = jnp.einsum(
             "qc,chw->qhw",
@@ -476,8 +539,8 @@ class MaskDecoder(eqx.Module):
         )
         return (
             masks,
-            self.iou_head(tokens[1]),
-            self.object_head(tokens[0])[0],
+            self.iou_head(tokens[1], key=key_iou, inference=inference),
+            self.object_head(tokens[0], key=key_object, inference=inference)[0],
             mask_tokens,
         )
 
@@ -548,6 +611,9 @@ class MultiplexMaskDecoder(eqx.Module):
         image_pos: Float[Array, "dim grid grid"],
         high_res: tuple[jax.Array, jax.Array],
         slot_valid: Bool[Array, " slots"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> MultiplexOutput:
         dtype = image.dtype
         grid = image.shape[-1]
@@ -566,11 +632,16 @@ class MultiplexMaskDecoder(eqx.Module):
             ),
             axis=0,
         ).astype(dtype)
+        key_transformer, key_iou, key_object, *mask_keys = split_optional_key(
+            key, 3 + len(self.mask_embed), inference=inference
+        )
         tokens, attended = self.transformer(
             tokens,
             rearrange(image, "c h w -> (h w) c"),
             rearrange(image_pos, "c h w -> (h w) c"),
             jnp.ones(tokens.shape[0], bool),
+            key=key_transformer,
+            inference=inference,
         )
         pixels = self.upsampler(
             rearrange(attended, "(h w) c -> c h w", h=grid, w=grid), high_res
@@ -582,10 +653,15 @@ class MultiplexMaskDecoder(eqx.Module):
             self.num_slots, _MASKS_PER_SLOT, tokens.shape[-1]
         )
         embeddings = jnp.stack(
-            [mlp(slots[:, index]) for index, mlp in enumerate(self.mask_embed)],
+            [
+                mlp(slots[:, index], key=mask_key, inference=inference)
+                for index, (mlp, mask_key) in enumerate(zip(self.mask_embed, mask_keys))
+            ],
             axis=1,
         )
-        object_scores = self.object_head(object_tokens)[:, 0]
+        object_scores = self.object_head(
+            object_tokens, key=key_object, inference=inference
+        )[:, 0]
         masks = jnp.einsum(
             "smc,chw->smhw",
             embeddings.astype(jnp.float32),
@@ -596,7 +672,7 @@ class MultiplexMaskDecoder(eqx.Module):
         )
         return MultiplexOutput(
             mask_logits=masks,
-            iou=self.iou_head(iou_tokens),
+            iou=self.iou_head(iou_tokens, key=key_iou, inference=inference),
             object_score_logits=object_scores,
             mask_tokens=slots,
         )
@@ -649,12 +725,24 @@ class InteractiveHead(eqx.Module):
         self.no_memory_embed = jr.normal(key_memory, (dim,))
 
     def __call__(
-        self, features: ImageFeatures, prompt: InteractivePrompt
+        self,
+        features: ImageFeatures,
+        prompt: InteractivePrompt,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> InteractiveOutput:
-        return self.predict_with_tokens(features, prompt)[0]
+        return self.predict_with_tokens(features, prompt, key=key, inference=inference)[
+            0
+        ]
 
     def predict_with_tokens(
-        self, features: ImageFeatures, prompt: InteractivePrompt
+        self,
+        features: ImageFeatures,
+        prompt: InteractivePrompt,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> tuple[InteractiveOutput, Float[Array, "masks dim"]]:
         """Return the output and the mask tokens the tracker builds pointers from."""
         high, middle, low = features.interactive
@@ -667,6 +755,8 @@ class InteractiveHead(eqx.Module):
             valid,
             dense,
             self.mask_decoder.upsampler.project((high, middle)),
+            key=key,
+            inference=inference,
         )
         num_labels = jnp.sum(prompt.point_labels != -1) + 2 * prompt.has_box
         output = InteractiveOutput(

@@ -8,6 +8,7 @@ import jax.numpy as jnp
 import jax.random as jr
 
 import equimo.finetune as eqft
+from equimo.finetune.peft.lora import lora_config_to_dict
 
 
 class TinyExternalLinear(eqx.Module):
@@ -257,3 +258,18 @@ def test_lora_fan_in_fan_out_external_linear_merges_in_base_layout():
 
     assert jnp.allclose(trained(x), merged(x), atol=1e-6)
     assert merged.qlinear.base.weight.shape == model.qlinear.weight.shape
+
+
+def test_lora_config_to_dict_keeps_every_target_field():
+    target = eqft.TargetSpec(
+        include=("blocks.*",),
+        expected_logical_ids=("blocks.0.attn.proj.weight",),
+        predicate=eqft.is_linear,
+    )
+
+    data = lora_config_to_dict(eqft.LoRAConfig(target=target))
+
+    assert data["target"]["expected_logical_ids"] == ("blocks.0.attn.proj.weight",)
+    assert data["target"]["include"] == ("blocks.*",)
+    assert data["target"]["predicate"] == "is_linear"
+    assert data["target"]["info_predicate"] is None

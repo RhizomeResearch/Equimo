@@ -223,6 +223,40 @@ def test_conv_stage_tags_for_convnext_like(tiny_convnext_like):
 
 
 @pytest.mark.parametrize(
+    ("part", "is_conv"),
+    (
+        ("conv1", True),
+        ("Conv_0", True),
+        ("Conv2d_1", True),
+        ("DepthwiseConv", True),
+        ("ConvNorm", True),
+        ("CONV", True),
+        ("Linear_0", False),
+        ("cnv", False),
+    ),
+)
+def test_conv_tag_matches_conv_in_any_case(part, is_conv):
+    tags = eqft.canonical_tags_for_path((part, "bias"))
+
+    assert ("conv" in tags) is is_conv
+
+
+@pytest.mark.parametrize(
+    ("part", "tag"),
+    (
+        ("dwconv", "conv.depthwise"),
+        ("DWConv", "conv.depthwise"),
+        ("Depthwise_Conv", "conv.depthwise"),
+        ("pwconv1", "conv.pointwise"),
+        ("PWConv1", "conv.pointwise"),
+        ("Pointwise_Conv", "conv.pointwise"),
+    ),
+)
+def test_conv_kind_tags_match_in_any_case(part, tag):
+    assert {"conv", tag} <= eqft.canonical_tags_for_path((part, "weight"))
+
+
+@pytest.mark.parametrize(
     ("tags", "axis", "expected"),
     (
         ((), "block", None),

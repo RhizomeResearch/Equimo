@@ -1,15 +1,17 @@
-"""Small, shared helpers for durable and bounded checkpoint I/O."""
+"""Small, shared helpers for durable, bounded and verified downloads and checkpoint I/O."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import contextmanager, suppress
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import tempfile
 from typing import Iterator, Protocol
+import warnings
 
 
 _COPY_CHUNK_SIZE = 1024 * 1024
@@ -32,11 +34,32 @@ class _SeekableBinaryReader(_BinaryReader, Protocol):
 def sha256_file(path: Path) -> str:
     """Return the lowercase SHA-256 digest of *path*."""
 
-    digest = hashlib.sha256()
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(_COPY_CHUNK_SIZE), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return HashingReader(handle).hexdigest()
+
+
+class HashingReader:
+    """Read a binary stream while hashing every byte read from it.
+
+    Whatever consumes the stream through this reader and the digest it returns
+    then cover the same bytes, even if the underlying file changes meanwhile.
+    """
+
+    def __init__(self, source: _BinaryReader):
+        self._source = source
+        self._digest = hashlib.sha256()
+
+    def read(self, size: int = -1, /) -> bytes:
+        data = self._source.read(size)
+        self._digest.update(data)
+        return data
+
+    def hexdigest(self) -> str:
+        """Read the rest of the stream and return the SHA-256 of all of it."""
+
+        while self.read(_COPY_CHUNK_SIZE):
+            pass
+        return self._digest.hexdigest()
 
 
 def sha256_stream(handle: _SeekableBinaryReader) -> str:
@@ -44,11 +67,9 @@ def sha256_stream(handle: _SeekableBinaryReader) -> str:
 
     position = handle.tell()
     handle.seek(0)
-    digest = hashlib.sha256()
-    for chunk in iter(lambda: handle.read(_COPY_CHUNK_SIZE), b""):
-        digest.update(chunk)
+    digest = HashingReader(handle).hexdigest()
     handle.seek(position)
-    return digest.hexdigest()
+    return digest
 
 
 def validate_sha256(value: str, *, label: str) -> str:
@@ -62,12 +83,154 @@ def validate_sha256(value: str, *, label: str) -> str:
     return value
 
 
+def require_sha256(actual: str, expected: str, *, label: str) -> None:
+    """Raise when the *actual* digest of *label* differs from the trusted one."""
+
+    if actual != expected:
+        raise ValueError(
+            f"{label} checksum mismatch: expected {expected}, got {actual}."
+        )
+
+
+def sha256_record_path(path: Path) -> Path:
+    """Return the file that records the verified SHA-256 of *path*."""
+
+    return path.with_name(f"{path.name}.sha256")
+
+
+def read_sha256_record(path: Path) -> tuple[str, tuple[int, int] | None]:
+    """Return the digest in a checksum record and the size and mtime it covers.
+
+    A record holding only a hexadecimal digest has no size and mtime, so the
+    file it covers is hashed again before it is trusted.
+    """
+
+    payload = path.read_text().strip()
+    try:
+        record = json.loads(payload)
+    except json.JSONDecodeError:
+        return validate_sha256(payload, label=f"Checksum file {path!s}"), None
+    if not isinstance(record, dict):
+        raise ValueError(f"Checksum file {path!s} must contain a JSON object.")
+    checksum = record.get("sha256")
+    size = record.get("size")
+    mtime_ns = record.get("mtime_ns")
+    if (
+        not isinstance(checksum, str)
+        or not isinstance(size, int)
+        or not isinstance(mtime_ns, int)
+        or size < 0
+        or mtime_ns < 0
+    ):
+        raise ValueError(
+            f"Checksum file {path!s} contains invalid verification metadata."
+        )
+    return (
+        validate_sha256(checksum, label=f"Checksum file {path!s}"),
+        (size, mtime_ns),
+    )
+
+
+def write_sha256_record(
+    path: Path, checksum: str, *, source: Path | None = None
+) -> None:
+    """Record the SHA-256, size and mtime of *path* beside it.
+
+    Pass the staged file that will replace *path* as *source* to write the
+    record before committing it: a rename keeps the size and mtime, and an
+    interrupted write then never leaves a cached file without its record.
+    The file *path* still holds is deleted first, so an interruption before
+    the commit cannot leave it beside a record that describes *source*.
+    """
+
+    if source is None:
+        stat = path.stat()
+    else:
+        stat = source.stat()
+        path.unlink(missing_ok=True)
+    payload = {
+        "sha256": checksum,
+        "size": stat.st_size,
+        "mtime_ns": stat.st_mtime_ns,
+    }
+    with atomic_file(sha256_record_path(path)) as temporary:
+        temporary.write_text(json.dumps(payload, sort_keys=True) + "\n")
+
+
+def verify_cached_file(
+    path: Path, expected_sha256: str | None, *, content: bytes | None = None
+) -> str | None:
+    """Check a cached download against a trusted SHA-256.
+
+    *expected_sha256* is a digest trusted independently of the cache, given by
+    the caller or pinned for the file. A file that does not match it is stale,
+    and ``None`` tells the caller to download it again. Without it, the file
+    must match the digest recorded when it was downloaded; a missing record or
+    a mismatch raises, since nothing else says what the file should be.
+
+    A file whose size and mtime match its record is not hashed again, unless
+    *content*, the bytes the caller read from it and will use, is given: those
+    bytes are then hashed. A verified file without a current record gets one.
+
+    Returns:
+        The trusted digest the file matched, so a caller that reads the file
+        again can check those bytes against it, or ``None`` if it is stale.
+    """
+
+    record_path = sha256_record_path(path)
+    recorded: str | None = None
+    recorded_stat: tuple[int, int] | None = None
+    if record_path.exists():
+        recorded, recorded_stat = read_sha256_record(record_path)
+    trusted = expected_sha256 or recorded
+    if trusted is None:
+        raise ValueError(
+            f"No trusted SHA-256 digest for cached file {path!s}: it has no "
+            "checksum file and no digest is pinned for it. Pass expected_sha256 "
+            "or delete the file to download it again."
+        )
+
+    stat = path.stat()
+    current_stat = (stat.st_size, stat.st_mtime_ns)
+    if content is None and recorded_stat == current_stat:
+        return trusted if recorded == trusted else None
+
+    actual = (
+        sha256_file(path) if content is None else hashlib.sha256(content).hexdigest()
+    )
+    if actual != trusted:
+        if expected_sha256 is not None:
+            return None
+        raise ValueError(
+            f"Cached file checksum mismatch for {path!s}: expected {trusted}, "
+            f"got {actual}. Delete the file to download it again."
+        )
+    if recorded != actual or recorded_stat != current_stat:
+        try:
+            write_sha256_record(path, actual)
+        except OSError as error:
+            warnings.warn(
+                f"Could not record a checksum for cached file {path!s}: {error}. "
+                "The file remains loadable from this read-only cache.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+    return trusted
+
+
 class _HttpResponse(Protocol):
     @property
     def headers(self) -> Mapping[str, str]: ...
 
     @property
     def history(self) -> Sequence[_HttpResponse]: ...
+
+
+class _StreamingResponse(Protocol):
+    @property
+    def headers(self) -> Mapping[str, str]: ...
+
+    def iter_content(self, chunk_size: int) -> Iterable[bytes]: ...
 
 
 def response_sha256(response: _HttpResponse) -> str | None:
@@ -92,6 +255,42 @@ def response_sha256(response: _HttpResponse) -> str | None:
             except ValueError:
                 continue
     return None
+
+
+def copy_response(
+    response: _StreamingResponse,
+    destination: _BinaryWriter,
+    max_bytes: int,
+    *,
+    label: str,
+) -> str:
+    """Copy a streamed response body within *max_bytes* and return its SHA-256."""
+
+    content_length = _content_length(response.headers)
+    if content_length is not None and content_length > max_bytes:
+        raise ValueError(f"{label} exceeds the {max_bytes}-byte size limit.")
+    digest = hashlib.sha256()
+    total = 0
+    for chunk in response.iter_content(chunk_size=65_536):
+        if not chunk:
+            continue
+        total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"{label} exceeds the {max_bytes}-byte size limit.")
+        digest.update(chunk)
+        destination.write(chunk)
+    return digest.hexdigest()
+
+
+def _content_length(headers: Mapping[str, str]) -> int | None:
+    value = headers.get("Content-Length")
+    if not isinstance(value, str):
+        return None
+    try:
+        content_length = int(value)
+    except ValueError:
+        return None
+    return content_length if content_length >= 0 else None
 
 
 @contextmanager

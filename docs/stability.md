@@ -70,8 +70,11 @@ changed one of them raises `FineTuneBundleError`.
 Each Equimo release pins its built-in Hugging Face model repository to an immutable revision and embeds the Git LFS
 SHA-256 of every uploaded archive. An explicit archive SHA-256 can also be supplied to `load_weights` for deployments
 that maintain their own digest manifest. A remote archive must match a trusted digest: the explicit one, the pinned one,
-or the SHA-256 the server sends as its ETag. With none of them, `load_weights` raises instead of downloading, and it
-also rejects a cached archive that has neither a digest nor a checksum file from an earlier download.
+or the SHA-256 the server sends as its ETag. With none of them, `load_weights` raises instead of downloading. A cached
+archive that does not match the explicit or pinned digest is downloaded again; without either, it must match the
+checksum file written by its verified download, and `load_weights` rejects a cached archive that has none. Archives from
+repositories other than the built-in one are cached per repository. `SentencePieceTokenizer` files follow the same
+rules.
 
 ## Supported environments
 

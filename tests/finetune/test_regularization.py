@@ -8,6 +8,7 @@ import pytest
 import equinox as eqx
 
 import equimo.finetune as eqft
+from equimo.finetune.paths import key_path_to_path
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 
@@ -87,6 +88,84 @@ def test_adapter_and_task_vector_norm_penalties(tiny_vision_transformer):
         tiny_vision_transformer.head.weight.size,
         dtype=jnp.float32,
     )
+
+
+_ATTENTION_PROJECTIONS = eqft.TargetSpec(tags_any=("attention.proj",))
+
+
+@pytest.mark.parametrize(
+    "apply_peft",
+    (
+        lambda model: eqft.apply_lora_fa(
+            model, eqft.LoRAFAConfig(rank=2), key=jax.random.PRNGKey(0)
+        ),
+        lambda model: eqft.apply_randlora(
+            model, eqft.RandLoRAConfig(), key=jax.random.PRNGKey(0)
+        ),
+        lambda model: eqft.apply_vera(
+            model, eqft.VeRAConfig(), key=jax.random.PRNGKey(0)
+        ),
+        lambda model: eqft.apply_fourierft(
+            model,
+            eqft.FourierFTConfig(num_coefficients=4, target=_ATTENTION_PROJECTIONS),
+            key=jax.random.PRNGKey(0),
+        ),
+        lambda model: eqft.apply_adalora(
+            model,
+            eqft.AdaLoRAConfig(target=_ATTENTION_PROJECTIONS),
+            key=jax.random.PRNGKey(0),
+        ),
+        lambda model: eqft.apply_orthogonal_adapters(
+            model, eqft.OrthogonalAdapterConfig(target=_ATTENTION_PROJECTIONS)
+        ),
+    ),
+    ids=("lora_fa", "randlora", "vera", "fourierft", "adalora", "orthogonal"),
+)
+def test_regularizers_treat_every_peft_method_as_adapters(
+    tiny_vision_transformer, apply_peft
+):
+    model = apply_peft(tiny_vision_transformer)
+    plan = eqft.prepare_finetune(
+        model, trainable=eqft.TrainableSpec(mode="peft", train_head=False)
+    )
+    adapter_paths = {path for path, _ in eqft.iter_param_leaves(plan.trainable)}
+    assert adapter_paths
+    # Every adapter leaf moves away from the reference; nothing else does.
+    tuned = jax.tree_util.tree_map_with_path(
+        lambda key_path, leaf: (
+            leaf + 1.0 if key_path_to_path(key_path) in adapter_paths else leaf
+        ),
+        model,
+    )
+    expected_norm = sum(
+        jnp.sum(jnp.square(leaf))
+        for path, leaf in eqft.iter_param_leaves(tuned)
+        if path in adapter_paths
+    )
+
+    l2_sp = eqft.l2_sp_loss(
+        tuned, model, config=eqft.L2SPConfig(shared_mask="backbone")
+    )
+    adapter_norm = eqft.adapter_norm_loss(tuned, reduction="sum")
+
+    assert l2_sp == jnp.asarray(0.0)
+    assert jnp.allclose(adapter_norm, expected_norm, rtol=1e-6)
+
+
+def test_l2_sp_new_head_penalty_reads_head_tags_not_field_names():
+    class _MemoryHeads(eqx.Module):
+        memory_heads: jax.Array
+        head: jax.Array
+
+    model = _MemoryHeads(jnp.ones(3), jnp.array([3.0, 4.0]))
+    reference = _MemoryHeads(jnp.zeros(3), jnp.zeros(2))
+    config = eqft.L2SPConfig(alpha=0.0, beta=2.0, new_mask="head")
+
+    # Only the tagged head is new: beta / 2 * (3**2 + 4**2).
+    assert jnp.allclose(eqft.l2_sp_loss(model, reference, config=config), 25.0)
+    assert eqft.l2_sp_loss(
+        model, reference, config=config, tagger=lambda path, leaf: frozenset()
+    ) == jnp.asarray(0.0)
 
 
 def test_ewc_loss_uses_supplied_fisher_diagonal():

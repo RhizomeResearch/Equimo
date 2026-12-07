@@ -336,7 +336,7 @@ model = em.dinov2_vitb14(pretrained=True)
 | `ConvNeXt`                    | `convnext_*`, `eupe_convnext_tiny/small/base`                                                                                                                                            |
 | `AttNet`                      | `attnet_{xxs,xs,s,t1,t2,t3,t4}`                                                                                                                                                          |
 | `IFormer`                     | `iformer_{t,s,m,m_faster,l,l_faster}`                                                                                                                                                    |
-| `LowFormer`                   | `lowformer_backbone_{b0,b1,b2,b3}`                                                                                                                                                       |
+| `LowFormer`                   | `lowformer_backbone_{b0,b1,b15,b2,b3}`                                                                                                                                                   |
 | `ReduceFormer`                | `reduceformer_backbone_{b1,b2,b3}`                                                                                                                                                       |
 | `MobileNetv3`                 | `mobilenetv3_{small,large}`                                                                                                                                                              |
 | `AudioSpectrogramTransformer` | `ast_{tiny,small,base}_patch16_224`, `ast_base_patch16_384`, `ast_base_patch16_audioset_10_10_0_4593`, `ast_base_patch16_speechcommands_v2_10_10_0_9812`                                 |
@@ -346,9 +346,6 @@ model = em.dinov2_vitb14(pretrained=True)
 The LingBot-Vision `lingbot_vit{s,b,l,g}16` constructors accept `pretrained=True` to load the corresponding checkpoint
 from Equimo's Hugging Face repository. The source checkpoints and converted weights are subject to the
 [LingBot-Vision license](LICENSES/pretrained/README.md#lingbot-vision).
-
-> `LowFormer` requires `attention_type` (`"softmax"` or `"sigmoid"`) which has no sensible default and must be supplied
-> by the caller.
 
 ### Extending the variant registry
 

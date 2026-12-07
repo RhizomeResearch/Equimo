@@ -48,7 +48,8 @@ class HeadPlusNormConfig:
         """Return a trainability mask matching this head-plus-norm preset.
 
         The mask reads each leaf's resolved tags, so the tagger given to
-        ``prepare_finetune`` decides which leaves are heads and norms.
+        ``prepare_finetune`` and the tags modules declare decide which leaves
+        are heads and norms.
         """
 
         if not any(

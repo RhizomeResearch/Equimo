@@ -317,14 +317,15 @@ def _add_conv_stage_tags(parts: tuple[str, ...], tags: set[str]) -> None:
             tags.add("stage.block")
         if "downsample" in parts:
             tags.add("stage.downsample")
-    conv_parts = {part for part in parts if "conv" in part}
-    if conv_parts:
+    # Imported graphs name layers like ``Conv_0``, ``DWConv`` or ``PWConv1``.
+    lowered = tuple(part.lower() for part in parts)
+    if any("conv" in part for part in lowered):
         tags.add("conv")
-    if any(part in {"dwconv", "depthwise_conv", "depthwise"} for part in parts):
+    if any(part in {"dwconv", "depthwise_conv", "depthwise"} for part in lowered):
         tags.add("conv.depthwise")
     if any(
         part.startswith("pwconv") or part in {"pointwise_conv", "pointwise"}
-        for part in parts
+        for part in lowered
     ):
         tags.add("conv.pointwise")
 

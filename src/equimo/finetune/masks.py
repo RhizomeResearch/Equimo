@@ -10,6 +10,7 @@ import jax.tree_util as jtu
 from ._typing import Path, PyTree
 from .config import ParamInfo, TargetSpec, TrainableSpec
 from .paths import key_path_to_path
+from .peft.merge import _MERGEABLE_PEFT_TAGS, _UNMERGEABLE_PEFT_TAGS
 from .selectors import _check_expected_ids, resolve_target
 from .tags import Tagger, iter_param_infos
 
@@ -88,18 +89,7 @@ def _base_trainable_paths(
     if mode == "peft":
         if spec.target is not None:
             return _target_paths(model, spec.target, tagger=tagger)
-        tags = {
-            "peft",
-            "lora",
-            "dora",
-            "adapter",
-            "randlora",
-            "prompt",
-            "prefix",
-            "ia3",
-            "scale_shift",
-            "vera",
-        }
+        tags = {"peft", *_MERGEABLE_PEFT_TAGS, *_UNMERGEABLE_PEFT_TAGS}
         if spec.method_name is not None:
             tags.add(spec.method_name)
             tags.add(f"peft.{spec.method_name}")

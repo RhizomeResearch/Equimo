@@ -1,5 +1,7 @@
 """Trusted digests for archives and tokenizer files at the pinned pretrained repository revision."""
 
+from collections.abc import Mapping
+
 DEFAULT_REPOSITORY_REVISION = "7a35573518c22d2e16a3ca38cd90a74d5a788d73"
 
 PRETRAINED_ARCHIVE_SHA256 = {
@@ -140,3 +142,16 @@ PRETRAINED_ARCHIVE_SHA256 = {
 PRETRAINED_TOKENIZER_SHA256 = {
     "sentencepiece_tips": "4c40e7723348d5d9a3d3c2bdcec5120d97fb29edfe1bf118b4494bce02fc7624",
 }
+
+
+def pinned_sha256(
+    digests: Mapping[str, str],
+    identifier: str,
+    repository: str,
+    *,
+    default_repository: str,
+) -> str | None:
+    """Return the digest pinned for *identifier* if *repository* is the default one."""
+    if repository.rstrip("/") != default_repository:
+        return None
+    return digests.get(identifier)

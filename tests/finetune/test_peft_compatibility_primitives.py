@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
+import equimo.finetune as eqft
 import equimo.finetune.merging as merging
 import equimo.finetune.serialization as serialization
 from equimo.finetune import FineTuneBundleError
 from equimo.finetune.peft import adapters, lora
+from equimo.vision.layers.posemb import DinoRoPE
 
 from fixtures import TinyVisionTransformer
 
@@ -54,6 +57,60 @@ def test_logical_id_hashes_are_stable():
     assert (
         merging._logical_id_table_hash(model, include_head=False)
         == "bdfb47f3bf7e419bcf88cb229f040c12f10227c25f8da02a806cf11ddfda0e64"
+    )
+
+
+class _RoPEDecoderModel(eqx.Module):
+    decoder: DinoRoPE
+    head: DinoRoPE
+    weight: jax.Array
+
+
+def _rope_decoder_model(*, decoder_base: float, head_base: float):
+    return _RoPEDecoderModel(
+        DinoRoPE(16, num_heads=2, base=decoder_base),
+        DinoRoPE(16, num_heads=2, base=head_base),
+        jnp.ones(3),
+    )
+
+
+def _decoder_is_head(path, leaf):
+    tags = eqft.canonical_tags_for_path(path, leaf) - {"head"}
+    return tags | {"head"} if path[0] == "decoder" else tags
+
+
+@pytest.mark.parametrize(
+    ("other", "same_hash"),
+    (
+        # The tagger gives the decoder to the head, so its settings are left out.
+        (_rope_decoder_model(decoder_base=10.0, head_base=100.0), True),
+        # The ``head`` field is not the head for the tagger, so they count.
+        (_rope_decoder_model(decoder_base=100.0, head_base=10.0), False),
+    ),
+)
+def test_checkpoint_hash_reads_the_head_of_computed_settings_from_the_tagger(
+    other, same_hash
+):
+    model = _rope_decoder_model(decoder_base=100.0, head_base=100.0)
+
+    def checkpoint_hash(tree):
+        return merging._checkpoint_hash(
+            tree, include_head=False, tagger=_decoder_is_head
+        )
+
+    assert (checkpoint_hash(model) == checkpoint_hash(other)) is same_hash
+
+
+def test_checkpoint_hash_of_computed_settings_is_stable_without_a_tagger():
+    model = _rope_decoder_model(decoder_base=100.0, head_base=10.0)
+
+    assert (
+        merging._checkpoint_hash(model, include_head=True)
+        == "b235fa14784f248c8ed3e30b22c8f94059b887747229d3d9211cf9be2d718cc6"
+    )
+    assert (
+        merging._checkpoint_hash(model, include_head=False)
+        == "378bebefa40a71c11d0cd1b876743be6550371d6a79f14cb70e754727534906f"
     )
 
 

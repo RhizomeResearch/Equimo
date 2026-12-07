@@ -11,6 +11,8 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray
 
+from equimo.core._prng import fold_in_for_mode, site_key, split_optional_key
+from equimo.core.layers._apply import _apply_linear
 from equimo.core.layers.attention import CrossAttention
 from equimo.core.layers.ffn import LinearStack, Mlp
 from equimo.core.layers.norm import layer_norm
@@ -235,12 +237,26 @@ class GeometryBlock(eqx.Module):
         valid: Bool[Array, " tokens"],
         image: Float[Array, "keys dim"],
         image_pos: Float[Array, "keys dim"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "tokens dim"]:
+        key_attn, key_cross, key_mlp = split_optional_key(key, 3, inference=inference)
         normed = layer_norm(self.norm1, tokens)
-        tokens = tokens + self.attn(normed, normed, key_mask=valid)
+        tokens = tokens + self.attn(
+            normed, normed, key_mask=valid, key=key_attn, inference=inference
+        )
         normed = layer_norm(self.norm2, tokens)
-        tokens = tokens + self.cross_attn(normed, image + image_pos, values=image)
-        return tokens + self.mlp(layer_norm(self.norm3, tokens), None, inference=True)
+        tokens = tokens + self.cross_attn(
+            normed,
+            image + image_pos,
+            values=image,
+            key=key_cross,
+            inference=inference,
+        )
+        return tokens + self.mlp(
+            layer_norm(self.norm3, tokens), key_mlp, inference=inference
+        )
 
 
 class GeometryEncoder(eqx.Module):
@@ -310,6 +326,9 @@ class GeometryEncoder(eqx.Module):
         image_pos: Float[Array, "keys dim"],
         grid: int,
         prompt: ConceptPrompt,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> tuple[Float[Array, "tokens dim"], Bool[Array, " tokens"]]:
         """Return the tokens of points, boxes and the class token, then the valid mask.
 
@@ -317,6 +336,7 @@ class GeometryEncoder(eqx.Module):
         and the class token, so padded slots stay inside the sequence.
         """
         dtype = image_tokens.dtype
+        mode = {"key": key, "inference": inference}
         image_map = rearrange(
             layer_norm(self.image_norm, image_tokens),
             "(h w) c -> c h w",
@@ -334,9 +354,14 @@ class GeometryEncoder(eqx.Module):
             axis=-1,
         )
         point_tokens = (
-            jax.vmap(self.point_direct)(points.astype(dtype))
-            + jax.vmap(self.point_pool)(grid_sample(image_map, points * 2.0 - 1.0))
-            + jax.vmap(self.point_position)(position.astype(dtype))
+            _apply_linear(self.point_direct, points.astype(dtype), site=0, **mode)
+            + _apply_linear(
+                self.point_pool,
+                grid_sample(image_map, points * 2.0 - 1.0),
+                site=1,
+                **mode,
+            )
+            + _apply_linear(self.point_position, position.astype(dtype), site=2, **mode)
             + self.label_embed[prompt.point_labels].astype(dtype)
         )
 
@@ -354,9 +379,9 @@ class GeometryEncoder(eqx.Module):
             axis=-1,
         )
         box_tokens = (
-            jax.vmap(self.box_direct)(boxes.astype(dtype))
+            _apply_linear(self.box_direct, boxes.astype(dtype), site=3, **mode)
             + jax.vmap(self.box_pool)(pooled).reshape(pooled.shape[0], -1)
-            + jax.vmap(self.box_position)(position.astype(dtype))
+            + _apply_linear(self.box_position, position.astype(dtype), site=4, **mode)
             + self.label_embed[prompt.box_labels].astype(dtype)
         )
 
@@ -370,9 +395,19 @@ class GeometryEncoder(eqx.Module):
                 jnp.ones(1, bool),
             )
         )
-        tokens = layer_norm(self.final_norm, jax.vmap(self.final_proj)(tokens))
-        for block in self.blocks:
-            tokens = block(tokens, valid, image_tokens, image_pos)
+        tokens = layer_norm(
+            self.final_norm, _apply_linear(self.final_proj, tokens, site=5, **mode)
+        )
+        block_keys = split_optional_key(key, len(self.blocks), inference=inference)
+        for block, block_key in zip(self.blocks, block_keys):
+            tokens = block(
+                tokens,
+                valid,
+                image_tokens,
+                image_pos,
+                key=block_key,
+                inference=inference,
+            )
         return layer_norm(self.norm, tokens), valid
 
 
@@ -403,14 +438,24 @@ class FusionBlock(eqx.Module):
         pos: Float[Array, "tokens dim"],
         prompt: Float[Array, "prompt dim"],
         prompt_valid: Bool[Array, " prompt"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "tokens dim"]:
+        key_attn, key_cross, key_mlp = split_optional_key(key, 3, inference=inference)
         normed = layer_norm(self.norm1, x)
         positioned = normed + pos
-        x = x + self.attn(positioned, positioned, values=normed)
-        x = x + self.cross_attn(
-            layer_norm(self.norm2, x), prompt, key_mask=prompt_valid
+        x = x + self.attn(
+            positioned, positioned, values=normed, key=key_attn, inference=inference
         )
-        return x + self.mlp(layer_norm(self.norm3, x), None, inference=True)
+        x = x + self.cross_attn(
+            layer_norm(self.norm2, x),
+            prompt,
+            key_mask=prompt_valid,
+            key=key_cross,
+            inference=inference,
+        )
+        return x + self.mlp(layer_norm(self.norm3, x), key_mlp, inference=inference)
 
 
 class FusionEncoder(eqx.Module):
@@ -438,10 +483,23 @@ class FusionEncoder(eqx.Module):
         pos: Float[Array, "tokens dim"],
         prompt: Float[Array, "prompt dim"],
         prompt_valid: Bool[Array, " prompt"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "tokens dim"]:
-        for block in self.blocks:
-            x = block(x, pos, prompt, prompt_valid)
+        block_keys = split_optional_key(key, len(self.blocks), inference=inference)
+        for block, block_key in zip(self.blocks, block_keys):
+            x = block(x, pos, prompt, prompt_valid, key=block_key, inference=inference)
         return x
+
+
+def _parameter_dtype(module: eqx.Module) -> jnp.dtype:
+    """Return the dtype of *module*'s first floating-point parameter.
+
+    For a linear layer that is its weight, also once a fine-tuning wrapper,
+    which has no ``weight`` of its own, holds the layer as its first field.
+    """
+    return jax.tree.leaves(eqx.filter(module, eqx.is_inexact_array))[0].dtype
 
 
 class BoxRelativeBias(eqx.Module):
@@ -460,7 +518,12 @@ class BoxRelativeBias(eqx.Module):
         self.embed_y = LinearStack(2, dim, num_heads, 2, key=key_y)
 
     def __call__(
-        self, boxes: Float[Array, "queries 4"], grid: int
+        self,
+        boxes: Float[Array, "queries 4"],
+        grid: int,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "heads queries keys"]:
         with jax.ensure_compile_time_eval():
             cells = jnp.arange(grid, dtype=jnp.float32) / grid
@@ -479,8 +542,16 @@ class BoxRelativeBias(eqx.Module):
         )
         offsets_x = log_scaled(cells[None, :, None] - x_edges[:, None, :])
         offsets_y = log_scaled(cells[None, :, None] - y_edges[:, None, :])
-        bias_x = self.embed_x(offsets_x.astype(self.embed_x.layers[0].weight.dtype))
-        bias_y = self.embed_y(offsets_y.astype(self.embed_y.layers[0].weight.dtype))
+        bias_x = self.embed_x(
+            offsets_x.astype(_parameter_dtype(self.embed_x.layers[0])),
+            key=site_key(key, 0, inference=inference),
+            inference=inference,
+        )
+        bias_y = self.embed_y(
+            offsets_y.astype(_parameter_dtype(self.embed_y.layers[0])),
+            key=site_key(key, 1, inference=inference),
+            inference=inference,
+        )
         bias = bias_y[:, :, None, :] + bias_x[:, None, :, :]
         queries, _, _, heads = bias.shape
         return jnp.moveaxis(bias.reshape(queries, grid * grid, heads), -1, 0).astype(
@@ -523,25 +594,51 @@ class DecoderBlock(eqx.Module):
         prompt: Float[Array, "prompt dim"],
         prompt_valid: Bool[Array, " prompt"],
         bias: Float[Array, "heads tokens keys"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "tokens dim"]:
+        key_attn, key_prompt, key_image, key_mlp = split_optional_key(
+            key, 4, inference=inference
+        )
         positioned = tokens + position
         tokens = layer_norm(
-            self.norm1, tokens + self.attn(positioned, positioned, values=tokens)
+            self.norm1,
+            tokens
+            + self.attn(
+                positioned,
+                positioned,
+                values=tokens,
+                key=key_attn,
+                inference=inference,
+            ),
         )
         prompt_attn, image_attn = self.cross_attn
         tokens = layer_norm(
             self.norm2,
-            tokens + prompt_attn(tokens + position, prompt, key_mask=prompt_valid),
+            tokens
+            + prompt_attn(
+                tokens + position,
+                prompt,
+                key_mask=prompt_valid,
+                key=key_prompt,
+                inference=inference,
+            ),
         )
         tokens = layer_norm(
             self.norm3,
             tokens
             + image_attn(
-                tokens + position, memory + memory_pos, values=memory, bias=bias
+                tokens + position,
+                memory + memory_pos,
+                values=memory,
+                bias=bias,
+                key=key_image,
+                inference=inference,
             ),
         )
         feed_forward = self.mlp(
-            tokens.astype(jnp.float32), None, inference=True
+            tokens.astype(jnp.float32), key_mlp, inference=inference
         ).astype(tokens.dtype)
         return layer_norm(self.norm4, tokens + feed_forward)
 
@@ -596,7 +693,13 @@ class ConceptDecoder(eqx.Module):
         self.box_head = LinearStack(dim, dim, 4, 3, key=key_box_head)
         self.presence_head = LinearStack(dim, dim, 1, 3, key=key_presence_head)
 
-    def _box_position(self, boxes: Float[Array, "queries 4"]) -> jax.Array:
+    def _box_position(
+        self,
+        boxes: Float[Array, "queries 4"],
+        *,
+        key: PRNGKeyArray | None,
+        inference: bool,
+    ) -> jax.Array:
         """Sine encoding of a box, ordered y, x, width, height, then projected."""
         center_x, center_y, width, height = jnp.split(boxes, 4, axis=-1)
         encoded = sine_coordinates(
@@ -604,7 +707,9 @@ class ConceptDecoder(eqx.Module):
             self.position_features,
         )
         return self.position_proj(
-            encoded.reshape(encoded.shape[0], -1).astype(self.queries.dtype)
+            encoded.reshape(encoded.shape[0], -1).astype(self.queries.dtype),
+            key=key,
+            inference=inference,
         )
 
     def __call__(
@@ -614,6 +719,9 @@ class ConceptDecoder(eqx.Module):
         prompt: Float[Array, "prompt dim"],
         prompt_valid: Bool[Array, " prompt"],
         grid: int,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> tuple[
         Float[Array, "layers queries dim"],
         Float[Array, "layers queries 4"],
@@ -626,29 +734,51 @@ class ConceptDecoder(eqx.Module):
         )
         boxes = jax.nn.sigmoid(self.reference_boxes.astype(jnp.float32))
         layer_tokens, layer_boxes, layer_presence = [], [], []
-        for block in self.blocks:
-            position = self._box_position(boxes).astype(dtype)
+        block_keys = split_optional_key(key, len(self.blocks), inference=inference)
+        for index, (block, block_key) in enumerate(zip(self.blocks, block_keys)):
+            # The heads of each layer draw from that layer's own site of the key.
+            layer_key = site_key(key, index, inference=inference)
+            head_keys = [
+                site_key(layer_key, site, inference=inference) for site in range(4)
+            ]
+            position = self._box_position(
+                boxes, key=head_keys[0], inference=inference
+            ).astype(dtype)
             # The presence token has no box, so it gets no position and no bias.
             position = jnp.concatenate(
                 (jnp.zeros((1, position.shape[-1]), dtype), position), axis=0
             )
-            bias = self.relative_bias(boxes, grid)
+            bias = self.relative_bias(
+                boxes, grid, key=head_keys[1], inference=inference
+            )
             bias = jnp.concatenate(
                 (jnp.zeros((bias.shape[0], 1, bias.shape[-1]), bias.dtype), bias),
                 axis=1,
             )
             tokens = block(
-                tokens, position, memory, memory_pos, prompt, prompt_valid, bias
+                tokens,
+                position,
+                memory,
+                memory_pos,
+                prompt,
+                prompt_valid,
+                bias,
+                key=block_key,
+                inference=inference,
             )
             queries = layer_norm(self.norm, tokens[1:])
-            delta = self.box_head(queries).astype(jnp.float32)
+            delta = self.box_head(
+                queries, key=head_keys[2], inference=inference
+            ).astype(jnp.float32)
             new_boxes = jax.nn.sigmoid(inverse_sigmoid(boxes) + delta)
             # The next layer refines the boxes without changing this layer's own.
             boxes = jax.lax.stop_gradient(new_boxes)
             layer_tokens.append(queries)
             layer_boxes.append(new_boxes)
             presence = layer_norm(self.presence_norm, tokens[0])
-            layer_presence.append(self.presence_head(presence)[0])
+            layer_presence.append(
+                self.presence_head(presence, key=head_keys[3], inference=inference)[0]
+            )
         return (
             jnp.stack(layer_tokens),
             jnp.stack(layer_boxes),
@@ -676,14 +806,26 @@ class DotProductScoring(eqx.Module):
         queries: Float[Array, "queries dim"],
         prompt: Float[Array, "prompt dim"],
         prompt_valid: Bool[Array, " prompt"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, " queries"]:
-        refined = layer_norm(self.prompt_norm, prompt + self.prompt_mlp(prompt))
+        mode = {"key": key, "inference": inference}
+        refined = layer_norm(
+            self.prompt_norm,
+            prompt
+            + self.prompt_mlp(
+                prompt, key=site_key(key, 2, inference=inference), inference=inference
+            ),
+        )
         weights = prompt_valid.astype(jnp.float32)
         pooled = jnp.sum(refined.astype(jnp.float32) * weights[:, None], axis=0) / (
             jnp.maximum(weights.sum(), 1.0)
         )
-        projected_prompt = self.prompt_proj(pooled.astype(prompt.dtype))
-        projected_queries = jax.vmap(self.query_proj)(queries)
+        projected_prompt = _apply_linear(
+            self.prompt_proj, pooled.astype(prompt.dtype), site=0, **mode
+        )
+        projected_queries = _apply_linear(self.query_proj, queries, site=1, **mode)
         scores = jnp.sum(
             projected_queries.astype(jnp.float32)
             * projected_prompt.astype(jnp.float32),
@@ -743,11 +885,18 @@ class SegmentationHead(eqx.Module):
         memory: Float[Array, "keys dim"],
         prompt: Float[Array, "prompt dim"],
         prompt_valid: Bool[Array, " prompt"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "dim height width"]:
         high, middle, low = pyramid
         grid = low.shape[-1]
         attended = memory + self.cross_attn(
-            layer_norm(self.norm, memory), prompt, key_mask=prompt_valid
+            layer_norm(self.norm, memory),
+            prompt,
+            key_mask=prompt_valid,
+            key=key,
+            inference=inference,
         )
         x = rearrange(attended, "(h w) c -> c h w", h=grid, w=grid)
         x = self.stages[0](_upsample_nearest(x) + middle)
@@ -760,13 +909,26 @@ class SegmentationHead(eqx.Module):
         queries: Float[Array, "queries dim"],
         prompt: Float[Array, "prompt dim"],
         prompt_valid: Bool[Array, " prompt"],
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> Float[Array, "queries height width"]:
+        key_pixels, key_mask = split_optional_key(key, 2, inference=inference)
         pixels = self.instance_proj(
-            self.pixel_embedding(pyramid, memory, prompt, prompt_valid)
+            self.pixel_embedding(
+                pyramid,
+                memory,
+                prompt,
+                prompt_valid,
+                key=key_pixels,
+                inference=inference,
+            )
         )
         return jnp.einsum(
             "qc,chw->qhw",
-            self.mask_embed(queries).astype(jnp.float32),
+            self.mask_embed(queries, key=key_mask, inference=inference).astype(
+                jnp.float32
+            ),
             pixels.astype(jnp.float32),
         )
 
@@ -836,8 +998,16 @@ class ConceptDetector(eqx.Module):
         )
 
     def __call__(
-        self, features: ImageFeatures, prompt: ConceptPrompt
+        self,
+        features: ImageFeatures,
+        prompt: ConceptPrompt,
+        *,
+        key: PRNGKeyArray | None = None,
+        inference: bool = True,
     ) -> DetectorOutput:
+        key_geometry, key_fusion, key_decoder, key_scoring, key_segmentation = (
+            split_optional_key(key, 5, inference=inference)
+        )
         high, middle, low = features.detector
         dtype = low.dtype
         dim, grid, _ = low.shape
@@ -846,22 +1016,54 @@ class ConceptDetector(eqx.Module):
         ).astype(dtype)
         image_tokens = rearrange(low, "c h w -> (h w) c")
 
-        geometry_tokens, geometry_valid = self.geometry(image_tokens, pos, grid, prompt)
+        geometry_tokens, geometry_valid = self.geometry(
+            image_tokens, pos, grid, prompt, key=key_geometry, inference=inference
+        )
         prompt_tokens = jnp.concatenate(
             (prompt.text_features.astype(dtype), geometry_tokens), axis=0
         )
         prompt_valid = jnp.concatenate((~prompt.text_padding_mask, geometry_valid))
 
-        memory = self.head.fusion(image_tokens, pos, prompt_tokens, prompt_valid)
-        layer_tokens, layer_boxes, layer_presence = self.head.decoder(
-            memory, pos, prompt_tokens, prompt_valid, grid
+        memory = self.head.fusion(
+            image_tokens,
+            pos,
+            prompt_tokens,
+            prompt_valid,
+            key=key_fusion,
+            inference=inference,
         )
-        layer_scores = jax.vmap(self.head.scoring, in_axes=(0, None, None))(
-            layer_tokens, prompt_tokens, prompt_valid
+        layer_tokens, layer_boxes, layer_presence = self.head.decoder(
+            memory,
+            pos,
+            prompt_tokens,
+            prompt_valid,
+            grid,
+            key=key_decoder,
+            inference=inference,
+        )
+
+        def score_layer(tokens: jax.Array, index: jax.Array) -> jax.Array:
+            # Each decoder layer's queries draw their own dropout masks.
+            return self.head.scoring(
+                tokens,
+                prompt_tokens,
+                prompt_valid,
+                key=fold_in_for_mode(key_scoring, index, inference=inference),
+                inference=inference,
+            )
+
+        layer_scores = jax.vmap(score_layer)(
+            layer_tokens, jnp.arange(layer_tokens.shape[0])
         )
         layer_logits = joint_logit(layer_scores, layer_presence[:, None])
         mask_logits = self.head.segmentation(
-            (high, middle, low), memory, layer_tokens[-1], prompt_tokens, prompt_valid
+            (high, middle, low),
+            memory,
+            layer_tokens[-1],
+            prompt_tokens,
+            prompt_valid,
+            key=key_segmentation,
+            inference=inference,
         )
         return DetectorOutput(
             logits=layer_logits[-1].astype(dtype),

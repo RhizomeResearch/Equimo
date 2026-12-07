@@ -182,6 +182,32 @@ for the published configuration in bfloat16 (`G = 72`, `S = 16`, `dim = 256`, ab
   keys. RoPE repeats per memory frame and leaves pointers unrotated. Without cuDNN, queries run in blocks of 1,024,
   because float32 logits against every key would not fit in memory. `[tracker.py:MemoryAttention]`,
   `[tracker.py:_memory_key_rotary]`, `[tracker.py:_chunked_attention]`
+- Every endpoint that takes `key` and `inference` (`features`, `encode_image`, `detect`, `predict_interactive`,
+  `propagate`, `commit`) hands them to every `CrossAttention`, core `Mlp`, memory-fuser `ConvNeXtBlock`, and linear
+  called on vectors (through `_apply_linear` with distinct sites, as in `GeometryEncoder`, `DotProductScoring`,
+  `MemoryAttentionBlock` and the tracker's pointer projections). The internal modules take keyword-only `key=None` and
+  `inference=True` and split keys with `split_optional_key`. `inference=False` without a key therefore raises from the
+  first `Mlp`, even without PEFT; `inference=True` (the default) gives the same outputs as before with or without a key.
+  `[model.py:Sam3]`, `[encoder.py:ViTDetTrunk]`, `[detector.py:ConceptDetector]`, `[interactive.py:InteractiveHead]`,
+  `[tracker.py:Sam3Tracker.propagate]`
+- Where SAM 3 vmaps, each slice folds its index into the key with `fold_in_for_mode`, so training draws dropout per
+  ViTDet window, per decoder layer for scoring, per tracker bucket in `propagate` and memory encoding, and per input
+  mask in `commit`. `[encoder.py:ViTDetBlock.__call__]`, `[detector.py:ConceptDetector.__call__]`,
+  `[tracker.py:Sam3Tracker.propagate]`, `[tracker.py:Sam3Tracker._encode_memories]`,
+  `[tracker.py:Sam3Tracker._input_mask_outputs]`
+- Every core `LinearStack` head receives its own key and the mode, which reach its layers at sites `0..n-1`, so LoRA and
+  DoRA dropout applies there in training: `BoxRelativeBias.embed_x`/`embed_y`,
+  `ConceptDecoder.position_proj`/`box_head`/`presence_head`, `DotProductScoring.prompt_mlp`,
+  `SegmentationHead.mask_embed`, `MaskDecoder` and `MultiplexMaskDecoder` `mask_embed`, `iou_head` and `object_head`,
+  and the tracker's `pointer_proj` and `interactive_pointer_proj`. `BoxRelativeBias` casts its offsets to the dtype of
+  the first floating-point parameter of each embedding's first layer, which a PEFT wrapper keeps as its first field.
+  `[../../../core/layers/ffn.py:LinearStack.__call__]`, `[detector.py:_parameter_dtype]`,
+  `[detector.py:BoxRelativeBias.__call__]`
+- `Sam3Tracker.commit_point_object` and `commit_point_step` take no key and always run in inference, as helpers for the
+  video predictor's point tracks, so wrapper dropout is skipped there. `Sam3.associate` has no layers.
+  `[tracker.py:Sam3Tracker.commit_point_object]`, `[tracker.py:Sam3Tracker.commit_point_step]`
+- `Sam3Tracker.empty_state` reads the model width from `memory_time_embed`, so it works when `pointer_time_proj` is
+  wrapped. `[tracker.py:Sam3Tracker.empty_state]`
 - `MemoryEncoder` resizes masks to 16 times the feature grid in float32 before downsampling.
   `[tracker.py:MemoryEncoder]`
 - A slot goes from empty to active and from active to removed. Objects are only added to empty slots, so a removed slot

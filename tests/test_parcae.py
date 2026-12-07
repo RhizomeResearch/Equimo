@@ -17,6 +17,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
+import equimo.finetune as eqft
 from equimo.vision.models.parcae import (
     VisionParcae,
     VisionParcaeAdditiveInjection,
@@ -279,6 +280,91 @@ def test_linear_injection_is_exact_concatenated_projection():
     assert jnp.allclose(
         inj.spectral_norm(),
         jnp.linalg.svd(weight[:, :3], compute_uv=False)[0],
+    )
+
+
+@pytest.mark.parametrize("state_init", ["zero", "like-init"])
+def test_linear_injection_hands_its_key_and_mode_to_a_dropout_adapter(state_init):
+    model = _tiny_parcae(injection_type="linear", state_init=state_init)
+    adapted = eqft.apply_lora(
+        model,
+        eqft.LoRAConfig(
+            rank=2, dropout=0.5, target=eqft.TargetSpec(include=("*adapter*",))
+        ),
+        key=jr.PRNGKey(1),
+    )
+    assert isinstance(adapted.adapter.adapter, eqft.LoRALinear)
+    # A zero up-projection adds nothing, so evaluation matches the bare model.
+    assert jnp.allclose(
+        adapted(IMG_64, key=KEY, inference=True),
+        model(IMG_64, key=KEY, inference=True),
+        atol=1e-6,
+    )
+    adapted = eqx.tree_at(
+        lambda m: m.adapter.adapter.lora_B,
+        adapted,
+        jnp.full_like(adapted.adapter.adapter.lora_B, 0.1),
+    )
+
+    def train(key):
+        return adapted(IMG_64, key=key, inference=False)
+
+    assert jnp.array_equal(train(jr.PRNGKey(2)), train(jr.PRNGKey(2)))
+    assert not jnp.allclose(train(jr.PRNGKey(2)), train(jr.PRNGKey(3)))
+    assert jnp.isfinite(adapted(IMG_64, key=KEY, inference=True)).all()
+
+
+def test_spectral_norms_measure_the_merged_map_of_lora_wrapped_layers():
+    model = _tiny_parcae(injection_type="linear", recurrent_dim=DIM + 2)
+    adapted = eqft.apply_lora(
+        model,
+        eqft.LoRAConfig(
+            rank=2,
+            alpha=4.0,
+            dropout=0.5,
+            target=eqft.TargetSpec(include=("*adapter*", "C")),
+        ),
+        key=jr.PRNGKey(1),
+    )
+    assert isinstance(adapted.C, eqft.LoRALinear)
+    state_dim = DIM + 2
+
+    def with_delta(wrapper, fill):
+        return eqx.tree_at(
+            lambda m: m.lora_B, wrapper, jnp.full_like(wrapper.lora_B, fill)
+        )
+
+    adapted = eqx.tree_at(
+        lambda m: (m.adapter.adapter, m.C),
+        adapted,
+        (with_delta(adapted.adapter.adapter, 0.3), with_delta(adapted.C, -0.2)),
+    )
+
+    def merged_weight(wrapper):
+        # alpha / rank scales the low-rank update.
+        return wrapper.base.weight + 2.0 * wrapper.lora_B @ wrapper.lora_A
+
+    def top_singular_value(weight):
+        return jnp.linalg.svd(weight, compute_uv=False)[0]
+
+    adapter_weight = merged_weight(adapted.adapter.adapter)[:, :state_dim]
+    C_weight = merged_weight(adapted.C)
+    assert not jnp.allclose(
+        top_singular_value(adapter_weight),
+        top_singular_value(model.adapter.adapter.weight[:, :state_dim]),
+    )
+    assert jnp.allclose(
+        adapted.recurrent_spectral_norm(),
+        top_singular_value(adapter_weight),
+        rtol=1e-6,
+    )
+    assert jnp.allclose(
+        adapted.recurrent_contraction_factor(),
+        top_singular_value(adapter_weight),
+        rtol=1e-6,
+    )
+    assert jnp.allclose(
+        adapted.C_spectral_norm(), top_singular_value(C_weight), rtol=1e-6
     )
 
 

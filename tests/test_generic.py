@@ -10,7 +10,7 @@ from equimo.core.layers._registry import _resolve_from_registries
 from equimo.core.layers.generic import BlockChunk, Residual, WindowedSequence
 from equimo.core.layers.norm import LayerScale
 from equimo.vision.layers import get_layer as get_vision_layer
-from equimo.vision.layers.attention import ConvAttentionBlock
+from equimo.vision.layers.attention import LowFormerBlock
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 KEY = jr.PRNGKey(0)
@@ -262,17 +262,17 @@ class _SimpleDownsampler(eqx.Module):
 
 class TestBlockChunk:
     def test_explicit_vision_resolver_constructs_vision_block(self):
-        # "convattentionblock" is registered only in the vision registry, so the
+        # "lowformerblock" is registered only in the vision registry, so the
         # default core resolver cannot supply it.
         chunk = BlockChunk(
             depth=1,
-            module="convattentionblock",
-            module_kwargs={"dim": DIM, "num_heads": 4},
+            module="lowformerblock",
+            module_kwargs={"dim": DIM},
             layer_resolver=get_vision_layer,
             key=KEY,
         )
 
-        assert isinstance(chunk.blocks[0], ConvAttentionBlock)
+        assert isinstance(chunk.blocks[0], LowFormerBlock)
 
     def test_blocks_only(self):
         chunk = BlockChunk(

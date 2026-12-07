@@ -59,16 +59,20 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [feature_extraction.py:\_\_all\_\_]
 - Heads: `IdentityHead`, `LinearHead`, `LayerNormReadoutHead`, `MultiLabelHead`, `MLPHead`,
   `AttentionPoolingClassifierHead`, `ProjectionHead`, `ContrastiveProjectionHead`, `CTCHead`, `DenseFeatureAdapter`
-  [heads.py:LinearHead] [heads.py:AttentionPoolingClassifierHead]
+  [heads.py:LinearHead] [heads.py:AttentionPoolingClassifierHead]. Every head but `IdentityHead` is called as
+  `head(x, ..., *, key=None, inference=True)`; `LinearHead`, `MultiLabelHead`, and `CTCHead` take these keywords too,
+  for the layers they wrap [heads.py:LinearHead.\_\_call\_\_] [heads.py:MultiLabelHead.\_\_call\_\_]
+  [heads.py:CTCHead.\_\_call\_\_]
 - Pooling: `PoolName`, `CLSPool`, `MeanTokenPool`, `MeanPatchPool`, `CLSPatchMeanPool`, `MeanFramePool`,
   `AttentionPool`, `GeMPool`, `LastTokenPool`, `GlobalAveragePool`, `IdentityPool`, `pool_features`
   [pooling.py:pool_features] [pooling.py:AttentionPool]
-- Recipes: `HeadPlusNormConfig`, `PartialUnfreezeConfig`, `StagePolicy`, `FineTuneStage`, `LPFTRecipe` (`prepare_stage1`
-  and `prepare_stage2` return a `FineTuneStage`, `stage1_plan` and `stage2_plan` a `FineTunePlan`; the stage-2 methods
-  raise `ValueError` when `preserve_trained_head=False`), `lpft`, `prepare_lpft_stage1_model`,
-  `prepare_lpft_stage2_model`, `head_plus_norm`, `full_ft_llrd`, `partial_ft_last_k_blocks`, `partial_unfreeze`,
-  `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`, `lora_transformer_all_linear`, `vpt_deep`,
-  `task_adapter_bank` [recipes.py:LPFTRecipe] [recipes.py:full_ft_llrd] [recipes.py:task_adapter_bank]
+- Recipes: `HeadPlusNormConfig` (`trainable_spec()`), `PartialUnfreezeConfig`, `StagePolicy`, `FineTuneStage`,
+  `LPFTRecipe` (`prepare_stage1` and `prepare_stage2` return a `FineTuneStage`, `stage1_plan` and `stage2_plan` a
+  `FineTunePlan`; the stage-2 methods raise `ValueError` when `preserve_trained_head=False`), `lpft`,
+  `prepare_lpft_stage1_model`, `prepare_lpft_stage2_model`, `head_plus_norm`, `full_ft_llrd`,
+  `partial_ft_last_k_blocks`, `partial_unfreeze`, `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`,
+  `lora_transformer_all_linear`, `vpt_deep`, `task_adapter_bank` [recipes.py:LPFTRecipe] [recipes.py:full_ft_llrd]
+  [recipes.py:task_adapter_bank]
 - Continued self-supervised adaptation: `ContinuedSSLAdaptationConfig`, `SupervisedAfterSSLConfig`, `ContinuedSSLPlan`
   (`combine()` delegates to the wrapped `FineTunePlan`), `continued_ssl_trainable_spec`,
   `supervised_after_ssl_trainable_spec`, `continued_ssl_adaptation`, `supervised_after_ssl`
@@ -136,11 +140,11 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [masks.py:\_base_trainable_paths] [masks.py:\_target_paths] [recipes.py:full_ft_llrd]
   [recipes.py:partial_ft_last_k_blocks]
 - `TrainableSpec.method_name` matters only without a `target`. In `peft` mode it adds `method_name` and
-  `peft.<method_name>` to the selected tags (`peft`, `lora`, `dora`, `adapter`, `randlora`, `prompt`, `prefix`, `ia3`,
-  `scale_shift`, `vera`). In `surgical` mode it names the shift, default `output`: `input` selects the first block depth
-  and `embedding.patch` leaves, `corruption` the `norm` and `block` leaves of the first depth, `feature` and
-  `subpopulation` the middle depth (index `len(depths) // 2`), and `output` and `label_space` the last depth; any other
-  value raises `ValueError` [masks.py:\_base_trainable_paths] [masks.py:\_surgical_paths]
+  `peft.<method_name>` to the selected tags (`peft` and every PEFT method tag of the wrapper table in `peft/merge.py`)
+  [peft/merge.py:\_MERGEABLE] [peft/merge.py:\_UNMERGEABLE]. In `surgical` mode it names the shift, default `output`:
+  `input` selects the first block depth and `embedding.patch` leaves, `corruption` the `norm` and `block` leaves of the
+  first depth, `feature` and `subpopulation` the middle depth (index `len(depths) // 2`), and `output` and `label_space`
+  the last depth; any other value raises `ValueError` [masks.py:\_base_trainable_paths] [masks.py:\_surgical_paths]
 - `partial` mode with `depth_range=None` selects the last block depth; an explicit `(start, stop)` is half-open, must
   name existing depths (`ValueError` otherwise), and is intersected with `target` when one is set. Without block depths,
   `partial` raises `ValueError` if a range is given and otherwise selects nothing, as `surgical` does without a `target`
@@ -149,12 +153,16 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   tags with the tags modules give a leaf (`equimo.core.parameters.module_tags`): `norm` for leaves of registered
   normalization layers, `block.layer_scale` and `ssm` from field declarations, and `buffer`. `make_param_info` adds
   module tags only through its `module_tags` argument [tags.py:\_model_param_info] [tags.py:make_param_info]. The masks
-  built by `HeadPlusNormConfig.trainable_spec`, `partial_unfreeze`, `continued_ssl_trainable_spec`, and
+  built by `HeadPlusNormConfig.trainable_spec()`, `partial_unfreeze`, `continued_ssl_trainable_spec`, and
   `bitfit_trainable_spec` select through `TargetSpec.info_predicate`, so they read these records (module tags and depth
   included) under the tagger the spec is resolved with, and `head_plus_norm()` and
-  `TrainableSpec(mode="head_plus_norm")` select the same `norm` leaves. BitFit tells conv biases by the `conv` tag
-  [recipes.py:HeadPlusNormConfig] [recipes.py:partial_unfreeze] [continued_ssl.py:continued_ssl_trainable_spec]
-  [peft/bitfit.py:\_bitfit_predicate]. `continued_ssl_trainable_spec`, `continued_ssl_adaptation`,
+  `TrainableSpec(mode="head_plus_norm")` select the same `norm` leaves. `HeadPlusNormConfig.trainable_spec()` takes no
+  tagger: the one given to `prepare_finetune` or `head_plus_norm`, plus the tags modules declare, decides which leaves
+  are heads and norms. BitFit tells conv biases by the resolved `conv` tag alone, so under a custom tagger only that
+  tagger's `conv` tag counts; the canonical tagger gives it to any path part containing `conv` in any case (`Conv_0`,
+  `DepthwiseConv`) [recipes.py:HeadPlusNormConfig.trainable_spec] [recipes.py:partial_unfreeze]
+  [continued_ssl.py:continued_ssl_trainable_spec] [peft/bitfit.py:\_bitfit_predicate]
+  [../core/tags.py:\_add_conv_stage_tags]. `continued_ssl_trainable_spec`, `continued_ssl_adaptation`,
   `supervised_after_ssl`, and `save_delta` take a `tagger` for the specs they resolve
   [continued_ssl.py:continued_ssl_adaptation] [serialization.py:save_delta]
 - Every public `tagger` parameter defaults to `None`: the tagger the model declares with a `parameter_tags(path, leaf)`
@@ -206,15 +214,27 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - `TrainableReport.adapter_params` counts trainable leaves tagged with a PEFT method: `lora`, `lora_fa`, `randlora`,
   `fourierft`, `adalora`, `orthogonal`, `dora`, `ia3`, `vera`, `scale_shift` (methods whose wrappers `merge_peft`
   folds), or `adapter`, `prompt`, `prefix`. `TrainableReport.mergeable` is true when a trainable leaf carries one of the
-  first set and none carries one of the second. Both sets come from the wrapper table in `peft/merge.py`, which pairs
-  each wrapper type with its method tag [inspection.py:\_is_adapter_leaf] [inspection.py:\_is_mergeable_plan]
-  [peft/merge.py:\_MERGEABLE] [peft/merge.py:\_UNMERGEABLE]
+  first set, none carries one of the second, and `merge_peft` accepts the model's wrappers, flags, and bases whatever
+  their values, checked by tracing it with `eqx.filter_eval_shape`. It is false for a wrapper built with
+  `mergeable=False`, for scale/shift on a base that cannot fold it (such as the Conv patch embedding that
+  `ScaleShiftConfig.paper_lian2022_vit()` targets), and for scale/shift on a bias-free layer, whose shift folds only
+  while it is zero (a traced shift cannot be known to be zero, so the fold raises `ValueError`, which counts as not
+  mergeable). Both tag sets come from the wrapper table in `peft/merge.py`, which pairs each wrapper type with its
+  method tag [inspection.py:\_is_adapter_leaf] [inspection.py:\_is_mergeable_plan] [peft/merge.py:\_MERGEABLE]
+  [peft/merge.py:\_UNMERGEABLE]
 - All config and spec dataclasses are frozen. `FeatureSpec.__post_init__` validates layout, token selection, pooling,
   mask field, layer aggregation, and endpoint options; `TrainableSpec` and `LLRDConfig` values are not validated at
   construction [config.py:FeatureSpec] [config.py:TrainableSpec] [config.py:LLRDConfig]
 - Modules take unbatched inputs (use `jax.vmap`); `extract_features` accepts each layout at its declared rank or one
   less. Forward methods default to `inference=True`, and dropout with `inference` false or `None` requires a key
   [feature_extraction.py:\_compile_feature_spec] [heads.py:MLPHead] [heads.py:AttentionPoolingClassifierHead]
+- Heads hand their key, mode, and distinct site numbers to the linears they wrap, so LoRA or DoRA dropout inside a head
+  trains with a key and evaluates with `inference=True`. Each head exposes `_needs_key` (its own dropout above 0, or an
+  inner layer that needs a key), so a model calling it through `equimo.core.layers._apply`, as `model.head` after
+  `replace_head`, hands it the model's key and mode: a head with dropout then requires a key outside inference. Heads
+  without dropout keep `_needs_key` false, and their programs are unchanged. `LayerNormReadoutHead` splits its key
+  between norm and head only when the norm needs one [heads.py:MLPHead.\_needs_key]
+  [heads.py:LayerNormReadoutHead.\_\_call\_\_] [peft/\_common.py:apply_last_axis]
 - `LinearHead`, `MultiLabelHead`, `MLPHead`, `AttentionPoolingClassifierHead`, and `CTCHead` return raw logits, and
   `LayerNormReadoutHead` returns its wrapped head's output. `IdentityHead`, `ProjectionHead`, and `DenseFeatureAdapter`
   return features, and `ContrastiveProjectionHead` returns features that are L2-normalized by default
@@ -231,6 +251,12 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - `extract_features` with `FeatureSpec(pooling="attention")` raises `ValueError` without a key and draws a fresh random
   query from the key on every call [feature_extraction.py:\_pool_declared_features]
   [feature_extraction.py:\_attention_pool_explicit]
+- Keys in feature extraction: attention pooling (a `FeatureSpec` query or `pool="attention"` weights) uses the caller's
+  `key` unchanged in every mode, with `separate` levels splitting it per level whatever the mode, so pooled features do
+  not depend on `inference`. The model or endpoint gets `site_key(key, 0)` and the `LinearProbe` head
+  `site_key(key, 1)`, independent of the pooling key outside static inference (under it, `site_key` returns `key`
+  unused) [feature_extraction.py:extract_features] [feature_extraction.py:\_extract_with_policy]
+  [feature_extraction.py:LinearProbe] [../core/\_prng.py:site_key]
 - With a `FeatureSpec`, `extract_features` raises `ValueError` for a pool module or a `pool` name that contradicts
   `FeatureSpec.pooling`. When `preprocessing_fingerprint` is set, it also raises unless the fingerprint equals
   `observed_preprocessing_fingerprint`, or `model.preprocessing_fingerprint` when none is passed
@@ -247,15 +273,22 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - `extract_subtree` returns the `trainable` partition of a `peft`-mode plan with `train_head=False`: the leaves `target`
   selects, minus buffers and `peft.metadata` leaves, plus the bases of wrappers with `train_base=True`
   [surgery.py:extract_subtree] [masks.py:\_trainable_peft_base_paths]
-- `set_dropout_rate`, `disable_dropout`, `set_stochastic_depth_rate`, and `disable_stochastic_depth` return the model
-  unchanged, without resolving `exclude`, when it has no module of the types they change. `replace_head` and
-  `transfer_head` compare only the input widths of the old and new heads, read from each head's first `eqx.nn.Linear` or
-  `eqx.nn.Conv` layer, because a replacement head defines its own outputs; `replace_head` checks `sample_features` on
-  axis 0 for a conv head and on the last axis otherwise. Output widths, read from the last such layer, are checked only
-  against declared dimensions: `make_linear_probe` and `vision.make_dense_probe` compare a given head with their
-  `in_features` and `out_features` [surgery.py:\_set_module_probability] [surgery.py:\_head_layer]
-  [surgery.py:\_validate_head_replacement] [surgery.py:\_validate_declared_head_dimensions]
-  [feature_extraction.py:\_linear_probe_head] [vision/dense.py:make_dense_probe]
+- `set_dropout_rate` and `disable_dropout` change `eqx.nn.Dropout.p` and the static dropout rate of every fine-tuning
+  module that has one, nested ones included, outside `exclude`: `LoRALinear` (with `LoRAMergedLinear` and PiSSA
+  wrappers), `DoRALinear`, `BottleneckAdapter`, `AdapterFusion`, `PrefixAttention.prefix_dropout`,
+  `PrefixTunedModel.config.prefix_dropout` (which a saved prefix bundle rebuilds its wrappers from),
+  `PromptedModel.config.prompt_dropout`, `MLPHead`, `AttentionPoolingClassifierHead`, and `DenseFeatureAdapter`. A rate
+  above 0 therefore turns on dropout in modules built without it, which then need a key in training
+  [surgery.py:\_DROPOUT_RATES]. `set_dropout_rate`, `disable_dropout`, `set_stochastic_depth_rate`, and
+  `disable_stochastic_depth` return the model unchanged, without resolving `exclude`, when it has no module of the types
+  they change. `replace_head` and `transfer_head` compare only the input widths of the old and new heads, read from each
+  head's first `eqx.nn.Linear` or `eqx.nn.Conv` layer, because a replacement head defines its own outputs;
+  `replace_head` checks `sample_features` on axis 0 for a conv head and on the last axis otherwise. Output widths, read
+  from the last such layer, are checked only against declared dimensions: `make_linear_probe` and
+  `vision.make_dense_probe` compare a given head with their `in_features` and `out_features`
+  [surgery.py:\_set_module_probability] [surgery.py:\_head_layer] [surgery.py:\_validate_head_replacement]
+  [surgery.py:\_validate_declared_head_dimensions] [feature_extraction.py:\_linear_probe_head]
+  [vision/dense.py:make_dense_probe]
 - `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`, `lora_transformer_all_linear`,
   `task_adapter_bank`, and `inspect_trainables` take a `tagger` like the other recipes; `vpt_deep` does not, as
   `apply_prompts` uses none [recipes.py:lora_transformer] [inspection.py:inspect_trainables]
@@ -269,9 +302,11 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [merging.py:\_check_task_vector_base] [merging.py:\_check_vector_compatibility] [merging.py:dare_task_vector]
 - Head leaves for merging are those on a `head` or `classifier` path part, or, when `interpolate_models`,
   `uniform_soup`, `task_vector`, or `apply_task_vector` receive a `tagger` or the (first) base model declares one, those
-  it tags `head`. The architecture, checkpoint, and logical-ID hashes skip head leaves by the same rule, so a vector
-  extracted with a tagger fails the hash check unless applied with it; without a tagger, hashes match earlier versions
-  [merging.py:interpolate_models] [peft/\_compat.py:is_head_leaf] [peft/\_compat.py:hash_inexact_pytree]
+  it tags `head`. The architecture, checkpoint, and logical-ID hashes skip head leaves by the same rule, and also the
+  RoPE and Swin settings they hash in place of computed values when that rule gives the module's legacy stored leaves to
+  the head, so a vector extracted with a tagger fails the hash check unless applied with it; without a tagger, hashes
+  match earlier versions [merging.py:interpolate_models] [peft/\_compat.py:is_head_leaf]
+  [peft/\_compat.py:hash_inexact_pytree] [peft/\_compat.py:\_head_value_modules]
 - Accepted but currently unused: `WiSEFTConfig.mask`, `UniformSoupConfig.mask`, `TaskVectorConfig.mask`,
   `BreadcrumbsConfig.require_same_base_hash`, `FisherMergeConfig.require_statistics`,
   `RegMeanConfig.require_input_covariances`, `HeadPlusNormConfig.norm_types`, `HeadPlusNormConfig.bn_stats_policy`,
@@ -300,9 +335,13 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - `l2_sp_loss`, `adapter_norm_loss`, `task_vector_norm_loss`, and `ewc_loss` read each leaf's `ParamInfo` tags (the
   tagger's, else the declared tagger's, plus module tags) and leave buffers out, so buffers are never penalized.
   `l2_sp_loss` describes *reference* with the tags of *model*; `ewc_loss` still pairs every inexact leaf of the model,
-  anchor, and Fisher trees, skipping the model's buffers. The default `tags` of `adapter_norm_loss` omit `adalora`,
-  `lora_fa`, `randlora`, `fourierft`, and `orthogonal`, so those leaves are not penalized by default
-  [regularization.py:\_trainable_entries] [regularization.py:ewc_loss] [regularization.py:adapter_norm_loss]
+  anchor, and Fisher trees, skipping the model's buffers. One list of PEFT method tags, the union of the mergeable and
+  unmergeable tag sets of `peft/merge.py`, is the default `tags` of `adapter_norm_loss` and what the `l2_sp_loss` shared
+  mask (`backbone`, `transferred_trainable`) leaves out besides `head`, so every PEFT method's leaves count as adapters.
+  The `l2_sp_loss` new-head penalty (`new_mask` `head` or `newly_initialized`) takes only leaves whose resolved tags
+  include `head`, the same rule as the shared mask, so fields such as `iou_head` are not pulled toward zero without that
+  tag [regularization.py:\_trainable_entries] [regularization.py:ewc_loss] [regularization.py:adapter_norm_loss]
+  [regularization.py:\_PEFT_TAGS] [regularization.py:\_include_l2_new_path]
 - Calibration archives use the same two members, size limits, and arrays SHA-256 check, with format
   `equimo.finetune.calibration` version 1 and the encoded artifacts under the manifest's `artifacts` key.
   `load_calibration_artifacts` raises `FineTuneBundleError` on another format or version and validates the loaded
@@ -332,8 +371,8 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [\_\_init\_\_.py:\_\_all\_\_]
 - Randomness only from caller-supplied keys: head and adapter initialization, Mixout, DARE (or `config.seed`), and
   `pool_features(pool="attention")` and `extract_features` with `FeatureSpec(pooling="attention")`, which draw a fresh
-  random query on every call [regularization.py:mixout_tree] [merging.py:dare_task_vector] [pooling.py:pool_features]
-  [feature_extraction.py:\_attention_pool_explicit]
+  random query on every call, the same in training and evaluation for a given key [regularization.py:mixout_tree]
+  [merging.py:dare_task_vector] [pooling.py:pool_features] [feature_extraction.py:\_attention_pool_explicit]
 - `greedy_soup` calls the user's `score_fn` `n` times for `n` models without a config (the first model, then one
   proposal per remaining model, in input order) and `2n-1` times with one (every model, then one proposal per model
   after the best, in score order) [merging.py:greedy_soup] [merging.py:\_greedy_soup_from_best]

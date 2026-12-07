@@ -106,7 +106,8 @@ def hash_inexact_pytree(
     """Hash inexact leaves using explicit persisted-format policies.
 
     Without *include_head*, leaves that :func:`is_head_leaf` gives to the head
-    under *tagger* are left out.
+    under *tagger* are left out, and so are the settings of modules whose
+    computed values it gives to the head.
 
     With *include_values*, the hash also covers the settings of modules that
     compute values from their configuration, such as RoPE periods. With
@@ -136,11 +137,29 @@ def hash_inexact_pytree(
         if include_values:
             digest.update(np.asarray(leaf).tobytes())
     if include_values and not legacy_layout:
+        head_modules = set() if include_head else _head_value_modules(model, tagger)
         for key_path, name, setting in computed_value_settings(model):
             path = key_path_to_path(key_path)
-            if include_head or not is_head_path(path):
+            if path not in head_modules:
                 digest.update(f"{path_to_str(path)}.{name}={setting}".encode())
     return f"{prefix}{digest.hexdigest()}"
+
+
+def _head_value_modules(model: PyTree, tagger: Tagger | None) -> set[Path]:
+    """Return the paths of modules whose computed values belong to the head.
+
+    Those values are the leaves pre-2.8 versions stored, so the settings that
+    now produce them follow :func:`is_head_leaf` for those leaves, as hashes of
+    the older layout do.
+    """
+
+    current = {key_path for key_path, _ in jtu.tree_leaves_with_path(model)}
+    return {
+        key_path_to_path(key_path[:-1])
+        for key_path, leaf in legacy_leaves_with_path(model)
+        if key_path not in current
+        and is_head_leaf(key_path_to_path(key_path), leaf, tagger)
+    }
 
 
 def hash_json(payload: Any) -> str:

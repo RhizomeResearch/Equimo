@@ -9,6 +9,7 @@ import jax.random as jr
 import pytest
 
 import equimo.finetune as eqft
+from equimo.finetune import feature_extraction, pooling
 from equimo.audio.models import AudioSpectrogramTransformer
 from equimo.language.models import TextTransformerEncoder
 from equimo.vision.models import VisionTransformer
@@ -511,3 +512,132 @@ def test_replace_head_accepts_channels_first_samples_for_conv_heads():
     replaced = eqft.replace_head(model, head, sample_features=jnp.ones((4, 2, 2)))
 
     assert jnp.array_equal(replaced.head.weight, head.weight)
+
+
+class _EchoFeatures(eqx.Module):
+    output: object
+    keys: list = eqx.field(static=True)
+
+    def features(self, x, *, key=None, inference=None):
+        self.keys.append(key)
+        return self.output
+
+
+class _KeyRecordingHead(eqx.Module):
+    keys: list = eqx.field(static=True)
+
+    def __call__(self, x, *, key=None, inference=None):
+        self.keys.append(key)
+        return x
+
+
+def _distinct_keys(keys):
+    data = [tuple(jr.key_data(key).ravel().tolist()) for key in keys]
+    return len(set(data)) == len(data)
+
+
+def test_linear_probe_gives_backbone_and_head_their_own_keys():
+    keys = []
+    probe = eqft.LinearProbe(
+        _EchoFeatures(jnp.ones((2, 3)), keys), _KeyRecordingHead(keys), pool="none"
+    )
+
+    probe(jnp.ones((2, 3)), key=jr.PRNGKey(0), inference=False)
+
+    assert len(keys) == 2
+    assert _distinct_keys(keys)
+
+
+@pytest.mark.parametrize("layer_aggregation", (None, {"method": "separate"}))
+def test_feature_spec_gives_endpoint_and_pooling_their_own_keys(
+    monkeypatch, layer_aggregation
+):
+    keys = []
+    pool = feature_extraction._attention_pool_explicit
+
+    def recording_pool(features, padding_mask, sequence_axis, feature_axis, key):
+        keys.append(key)
+        return pool(features, padding_mask, sequence_axis, feature_axis, key)
+
+    monkeypatch.setattr(feature_extraction, "_attention_pool_explicit", recording_pool)
+    spec = eqft.FeatureSpec(
+        endpoint="features",
+        output_layout="BNC",
+        token_selection="all",
+        pooling="attention",
+        layer_aggregation=layer_aggregation,
+    )
+    x = jnp.ones((2, 4, 3))
+    features = (x, x) if layer_aggregation else x
+
+    eqft.extract_features(
+        _EchoFeatures(features, keys),
+        jnp.ones(()),
+        feature_spec=spec,
+        key=jr.PRNGKey(0),
+        inference=False,
+    )
+
+    assert len(keys) == (3 if layer_aggregation else 2)
+    assert _distinct_keys(keys)
+
+
+def test_extract_features_gives_backbone_and_attention_pool_their_own_keys(
+    monkeypatch,
+):
+    keys = []
+
+    def recording_pool(dim, *, key):
+        keys.append(key)
+        return lambda features: jnp.mean(features, axis=0)
+
+    monkeypatch.setattr(pooling, "AttentionPool", recording_pool)
+
+    eqft.extract_features(
+        _EchoFeatures(jnp.ones((4, 3)), keys),
+        jnp.ones(()),
+        pool="attention",
+        key=jr.PRNGKey(0),
+        inference=False,
+    )
+
+    assert len(keys) == 2
+    assert _distinct_keys(keys)
+
+
+def _attention_pooled_features(model, mode, inference):
+    key = jr.PRNGKey(0)
+    if mode == "linear_probe":
+        probe = eqft.LinearProbe(model, eqft.IdentityHead(), pool="attention")
+        return probe(jnp.ones(()), key=key, inference=inference)
+    if mode == "pool":
+        return eqft.extract_features(
+            model, jnp.ones(()), pool="attention", key=key, inference=inference
+        )
+    spec = eqft.FeatureSpec(
+        endpoint="features",
+        output_layout="BNC",
+        token_selection="all",
+        pooling="attention",
+        layer_aggregation={"method": "separate"} if mode == "separate" else None,
+    )
+    return eqft.extract_features(
+        model, jnp.ones(()), feature_spec=spec, key=key, inference=inference
+    )
+
+
+@pytest.mark.parametrize("mode", ("linear_probe", "pool", "spec", "separate"))
+def test_attention_pooling_draws_the_same_query_in_training_and_inference(mode):
+    tokens = jr.normal(jr.PRNGKey(3), (2, 4, 3))
+    output = (tokens, tokens) if mode == "separate" else tokens
+    if mode in ("linear_probe", "pool"):
+        output = tokens[0]
+    model = _EchoFeatures(output, [])
+
+    training = _attention_pooled_features(model, mode, inference=False)
+    evaluation = _attention_pooled_features(model, mode, inference=True)
+
+    assert_tree_allclose(training, evaluation)
+    if mode == "separate":
+        # Each level draws its own query, as in training.
+        assert not jnp.allclose(evaluation[0], evaluation[1])

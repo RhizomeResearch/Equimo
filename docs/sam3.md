@@ -143,6 +143,12 @@ float32 detections. Image inference fits comfortably on a 16 GB GPU; fine-tuning
 `encode_image(x, checkpoint_trunk=True)` with XLA attention. Measurements are in [the performance notes](performance.md)
 under "SAM 3.1 image inference and fine-tuning".
 
+The endpoints hand `key` and `inference` to their attention, MLP and linear layers, so training with `inference=False`
+needs a `key` and applies the dropout of LoRA or DoRA wrappers, the layers of the small `LinearStack` heads included:
+the box, presence, IoU, object, mask-embedding and pointer heads, `BoxRelativeBias.embed_x` and `embed_y`,
+`ConceptDecoder.position_proj`, and `DotProductScoring.prompt_mlp`. `Sam3Tracker.commit_point_object` and
+`commit_point_step` always run in inference, so they skip that dropout.
+
 ## Video
 
 `Sam3VideoTracker` runs detection, tracking and the association policy on frames you decoded and preprocessed. It is

@@ -21,16 +21,31 @@ spec then follows whichever tagger `prepare_finetune` receives.
 
 Models whose layers sit in one dictionary under dotted names (`modules["blocks.0.attn.qkv"]`) carry no structure in
 their paths. Describe them with a tagger emitting the canonical tags, including `block.N` for depth and `buffer` for
-leaves that must never change. Declare it once on the model as a `parameter_tags` method, and every function that takes
-a `tagger` uses it:
+leaves that must never change. A declared tagger replaces `canonical_tags_for_path` entirely, and that tagger is also
+what tags the leaves of PEFT wrappers (`lora`, `peft`, `adapter`, ...). Build on it so those tags survive: the simplest
+way is to split the dotted keys back into a nested path and call `eqft.canonical_tags_for_path` on it. Otherwise
+`prepare_finetune(..., TrainableSpec(mode="peft"))` finds no adapter leaves after `apply_lora` and raises. Declare the
+tagger once on the model as a `parameter_tags` method, and every function that takes a `tagger` uses it:
 
 ```python
+def graph_tagger(path, leaf):
+    nested = tuple(
+        int(piece) if piece.isdecimal() else piece
+        for part in path
+        for piece in (part.split(".") if isinstance(part, str) else (part,))
+    )
+    return eqft.canonical_tags_for_path(nested, leaf)
+
+
 class ImportedGraph(eqx.Module):
     modules: dict[str, eqx.Module]
 
     def parameter_tags(self, path, leaf):
         return graph_tagger(path, leaf)
 ```
+
+Add `buffer` or other tags on top of what `canonical_tags_for_path` returns, or combine taggers with
+`equimo.finetune.tags.merge_taggers`, which unions their tags.
 
 A `tagger=` argument still takes precedence. Only the model object itself is read: a prompt or prefix wrapper around it,
 or a tuple of models, falls back to the canonical tagger unless one is passed.

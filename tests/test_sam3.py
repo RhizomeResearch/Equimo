@@ -19,10 +19,12 @@ from equimo.core.parameters import trainable_mask
 from equimo.finetune import (
     AdapterConfig,
     LoRAConfig,
+    LoRALinear,
     OutputAdapterModule,
     TargetSpec,
     apply_adapters,
     apply_lora,
+    is_linear,
 )
 from equimo.vision.layers.posemb import VisionRoPE, sine_position_encoding
 from equimo.vision.models.sam3 import (
@@ -732,6 +734,138 @@ def test_lora_selects_every_two_way_cross_attention(model):
         not isinstance(attention.proj, eqx.nn.Linear)
         for attention in transformer.blocks[0].cross_attn
     )
+
+
+def _with_lora_dropout(module, *, include=()):
+    adapted = apply_lora(
+        module,
+        LoRAConfig(
+            rank=2,
+            dropout=0.5,
+            target=TargetSpec(predicate=is_linear, include=include),
+        ),
+        key=jr.PRNGKey(20),
+    )
+    # Nonzero updates, so dropout on the low-rank input changes outputs.
+    return jax.tree.map(
+        lambda node: (
+            eqx.tree_at(lambda m: m.lora_B, node, jnp.full_like(node.lora_B, 0.1))
+            if isinstance(node, LoRALinear)
+            else node
+        ),
+        adapted,
+        is_leaf=lambda node: isinstance(node, LoRALinear),
+    )
+
+
+@pytest.fixture(scope="module")
+def two_tracked_buckets(model, frame_features) -> TrackerState:
+    """Two buckets holding the same object, committed by the plain model."""
+    state = model.tracker.empty_state(2)
+    plan = _add_slots(state, 0, (0, 0), (1, 0))
+    tracks = model.propagate(state, frame_features, plan.frame_index)
+    return model.commit(state, frame_features, tracks, plan)
+
+
+def _flat(output) -> jax.Array:
+    leaves = jax.tree.leaves(eqx.filter(output, eqx.is_inexact_array))
+    return jnp.concatenate([jnp.ravel(leaf.astype(jnp.float32)) for leaf in leaves])
+
+
+_ENDPOINTS = {
+    "features": lambda m, features, state, **mode: m.features(IMAGE, **mode),
+    "encode_image": lambda m, features, state, **mode: m.encode_image(IMAGE, **mode),
+    "detect": lambda m, features, state, **mode: m.detect(
+        features,
+        _concept_prompt(
+            boxes=jnp.asarray([[0.5, 0.5, 0.2, 0.2]]),
+            points=jnp.asarray([[0.3, 0.6]]),
+        ),
+        **mode,
+    ),
+    "predict_interactive": lambda m, features, state, **mode: m.predict_interactive(
+        features, _interactive_prompt(), **mode
+    ),
+    "propagate": lambda m, features, state, **mode: m.propagate(
+        state, features, jnp.asarray(1, jnp.int32), **mode
+    ),
+    "commit": lambda m, features, state, **mode: m.commit(
+        m.tracker.empty_state(2),
+        features,
+        m.propagate(m.tracker.empty_state(2), features, jnp.asarray(0, jnp.int32)),
+        _add_slots(m.tracker.empty_state(2), 0, (0, 0), (1, 0)),
+        **mode,
+    ),
+}
+
+
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+def test_endpoints_forward_key_and_mode_to_lora_dropout(
+    model, frame_features, two_tracked_buckets, endpoint
+):
+    call = _ENDPOINTS[endpoint]
+    adapted = _with_lora_dropout(model)
+
+    def run(**mode):
+        return _flat(call(adapted, frame_features, two_tracked_buckets, **mode))
+
+    first = run(key=jr.PRNGKey(1), inference=False)
+    assert not jnp.allclose(first, run(key=jr.PRNGKey(2), inference=False))
+    evaluated = run(inference=True)
+    assert jnp.array_equal(evaluated, run(key=jr.PRNGKey(1), inference=True))
+    assert not jnp.allclose(first, evaluated)
+    with pytest.raises(ValueError, match="PRNG key"):
+        run(inference=False)
+
+
+@pytest.mark.parametrize(
+    "endpoint", ("detect", "predict_interactive", "propagate", "commit")
+)
+def test_linear_stack_heads_forward_key_and_mode_to_lora_dropout(
+    model, frame_features, two_tracked_buckets, endpoint
+):
+    call = _ENDPOINTS[endpoint]
+    # Only the layers of the LinearStack heads carry dropout.
+    adapted = _with_lora_dropout(model, include=("*.layers.*",))
+
+    def run(**mode):
+        return _flat(call(adapted, frame_features, two_tracked_buckets, **mode))
+
+    first = run(key=jr.PRNGKey(1), inference=False)
+    assert not jnp.allclose(first, run(key=jr.PRNGKey(2), inference=False))
+    assert jnp.array_equal(first, run(key=jr.PRNGKey(1), inference=False))
+    assert jnp.array_equal(run(inference=True), run(key=KEY, inference=True))
+    with pytest.raises(ValueError, match="PRNG key"):
+        run(inference=False)
+
+
+@pytest.mark.parametrize("endpoint", _ENDPOINTS)
+def test_endpoints_without_keyed_layers_ignore_key_and_mode(
+    model, frame_features, two_tracked_buckets, endpoint
+):
+    call = _ENDPOINTS[endpoint]
+    state = two_tracked_buckets
+    evaluated = _flat(call(model, frame_features, state))
+    trained = _flat(call(model, frame_features, state, key=KEY, inference=False))
+    assert jnp.array_equal(trained, evaluated)
+
+
+def test_windows_and_buckets_draw_their_own_dropout_masks(
+    model, frame_features, two_tracked_buckets
+):
+    block = _with_lora_dropout(
+        ViTDetBlock(16, 2, 32, window_size=2, rope_grid=2, key=KEY)
+    )
+    window = jr.normal(jr.PRNGKey(6), (16, 2, 2))
+    windows = block(jnp.tile(window, (1, 2, 2)), key=KEY, inference=False)
+    assert not jnp.allclose(windows[:, :2, :2], windows[:, 2:, 2:])
+
+    state = two_tracked_buckets
+    tracks = _with_lora_dropout(model).propagate(
+        state, frame_features, jnp.asarray(1, jnp.int32), key=KEY, inference=False
+    )
+    assert jnp.array_equal(state.cond_memory[0], state.cond_memory[1])
+    assert not jnp.allclose(tracks.mask_logits[0], tracks.mask_logits[1])
 
 
 def test_attention_implementation_switches_every_attention(model):

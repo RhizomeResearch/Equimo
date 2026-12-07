@@ -77,6 +77,10 @@ class _FakeResponse:
     def raise_for_status(self):
         pass
 
+    def iter_content(self, chunk_size):
+        for start in range(0, len(self.content), chunk_size):
+            yield self.content[start : start + chunk_size]
+
 
 def _downloader():
     # ``download`` does not use instance state; skip the TensorFlow-backed constructor.
@@ -185,6 +189,153 @@ def test_sentencepiece_download_verifies_and_reuses_its_cache(
     cached.write_bytes(b"changed")
     with pytest.raises(ValueError, match="checksum mismatch"):
         SentencePieceTokenizer(url=url)
+
+
+def _cached_tokenizers():
+    return list(Path("~/.cache/equimo/tokenizers").expanduser().rglob("*.model"))
+
+
+def _seed_tokenizer_cache(url, content):
+    # Download once with the digest, then drop the checksum record as an
+    # earlier release, which kept none, would have left the cache.
+    _downloader().download(url, expected_sha256=hashlib.sha256(content).hexdigest())
+    (cached,) = _cached_tokenizers()
+    cached.with_name(f"{cached.name}.sha256").unlink()
+    return cached
+
+
+def test_sentencepiece_cache_without_a_trusted_digest_is_rejected(
+    fake_tensorflow_text, monkeypatch
+):
+    url = "https://example.com/tokenizer.model"
+    requests_made = _serve(monkeypatch, _FakeResponse(b"model"))
+    _seed_tokenizer_cache(url, b"model")
+
+    with pytest.raises(ValueError, match="No trusted SHA-256.*expected_sha256"):
+        SentencePieceTokenizer(url=url)
+    assert requests_made == [url]
+
+
+def test_sentencepiece_cache_verified_with_a_digest_is_trusted_without_one_later(
+    fake_tensorflow_text, monkeypatch
+):
+    url = "https://example.com/tokenizer.model"
+    requests_made = _serve(monkeypatch, _FakeResponse(b"model"))
+    _seed_tokenizer_cache(url, b"model")
+
+    digest = hashlib.sha256(b"model").hexdigest()
+    assert SentencePieceTokenizer(url=url, expected_sha256=digest).tokenizer.model == (
+        b"model"
+    )
+    assert SentencePieceTokenizer(url=url).tokenizer.model == b"model"
+    assert requests_made == [url]
+
+
+def test_sentencepiece_stale_pinned_cache_is_downloaded_again(
+    fake_tensorflow_text, monkeypatch
+):
+    requests_made = _serve(monkeypatch, _FakeResponse(b"old model"))
+    monkeypatch.setattr(
+        "equimo.language.tokenizers.PRETRAINED_TOKENIZER_SHA256",
+        {"tok": hashlib.sha256(b"old model").hexdigest()},
+    )
+    SentencePieceTokenizer(identifier="tok")
+
+    requests_made = _serve(monkeypatch, _FakeResponse(b"new model"))
+    monkeypatch.setattr(
+        "equimo.language.tokenizers.PRETRAINED_TOKENIZER_SHA256",
+        {"tok": hashlib.sha256(b"new model").hexdigest()},
+    )
+    assert SentencePieceTokenizer(identifier="tok").tokenizer.model == b"new model"
+    (cached,) = _cached_tokenizers()
+    assert cached.read_bytes() == b"new model"
+    assert requests_made == [f"{DEFAULT_TOKENIZER_REPOSITORY}/tok.model"]
+
+
+def test_sentencepiece_repository_with_a_trailing_slash_keeps_its_pinned_url(
+    fake_tensorflow_text, monkeypatch
+):
+    requests_made = _serve(monkeypatch, _FakeResponse(b"model"))
+    monkeypatch.setattr(
+        "equimo.language.tokenizers.PRETRAINED_TOKENIZER_SHA256",
+        {"tok": hashlib.sha256(b"model").hexdigest()},
+    )
+
+    tokenizer = SentencePieceTokenizer(
+        identifier="tok", repository=f"{DEFAULT_TOKENIZER_REPOSITORY}/"
+    )
+    assert tokenizer.tokenizer.model == b"model"
+    assert SentencePieceTokenizer(identifier="tok").tokenizer.model == b"model"
+    assert requests_made == [f"{DEFAULT_TOKENIZER_REPOSITORY}/tok.model"]
+
+
+def test_sentencepiece_oversized_cache_is_downloaded_again_with_a_digest(
+    fake_tensorflow_text, monkeypatch
+):
+    url = "https://example.com/tokenizer.model"
+    _serve(monkeypatch, _FakeResponse(b"x" * 10))
+    _downloader().download(url, expected_sha256=hashlib.sha256(b"x" * 10).hexdigest())
+    monkeypatch.setattr("equimo.language.tokenizers._MAX_TOKENIZER_BYTES", 8)
+
+    with pytest.raises(ValueError, match="size limit"):
+        SentencePieceTokenizer(url=url)
+
+    requests_made = _serve(monkeypatch, _FakeResponse(b"model"))
+    tokenizer = SentencePieceTokenizer(
+        url=url, expected_sha256=hashlib.sha256(b"model").hexdigest()
+    )
+    assert tokenizer.tokenizer.model == b"model"
+    assert requests_made == [url]
+    (cached,) = _cached_tokenizers()
+    assert cached.read_bytes() == b"model"
+
+
+def test_sentencepiece_loads_the_cached_bytes_it_verified(
+    fake_tensorflow_text, monkeypatch
+):
+    import equimo.language.tokenizers as tokenizers
+
+    url = "https://example.com/tokenizer.model"
+    _serve(monkeypatch, _FakeResponse(b"model"))
+    _downloader().download(url, expected_sha256=hashlib.sha256(b"model").hexdigest())
+    verify = tokenizers.verify_cached_file
+
+    def verify_then_replace(path, *args, **kwargs):
+        verified = verify(path, *args, **kwargs)
+        path.write_bytes(b"replaced after verification")
+        return verified
+
+    monkeypatch.setattr(tokenizers, "verify_cached_file", verify_then_replace)
+    assert SentencePieceTokenizer(url=url).tokenizer.model == b"model"
+
+
+def test_sentencepiece_download_enforces_size_limit(fake_tensorflow_text, monkeypatch):
+    content = b"x" * 10
+    _serve(
+        monkeypatch,
+        _FakeResponse(content, headers={"ETag": hashlib.sha256(content).hexdigest()}),
+    )
+    monkeypatch.setattr("equimo.language.tokenizers._MAX_TOKENIZER_BYTES", 4)
+
+    with pytest.raises(ValueError, match="size limit"):
+        SentencePieceTokenizer(url="https://example.com/tokenizer.model")
+    assert not _cached_tokenizers()
+
+
+@pytest.mark.parametrize("matches", [True, False])
+def test_sentencepiece_local_path_is_checked_against_expected_sha256(
+    fake_tensorflow_text, tmp_path, matches
+):
+    path = tmp_path / "tokenizer.model"
+    path.write_bytes(b"local model")
+    digest = hashlib.sha256(b"local model" if matches else b"other").hexdigest()
+
+    if matches:
+        tokenizer = SentencePieceTokenizer(path=str(path), expected_sha256=digest)
+        assert tokenizer.tokenizer.model == b"local model"
+    else:
+        with pytest.raises(ValueError, match="checksum mismatch"):
+            SentencePieceTokenizer(path=str(path), expected_sha256=digest)
 
 
 def test_sentencepiece_download_reads_the_digest_from_the_redirect(

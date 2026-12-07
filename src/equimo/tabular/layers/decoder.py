@@ -21,7 +21,17 @@ def register_decoder(
     name: str | None = None,
     force: bool = False,
 ) -> Callable[[type[eqx.Module]], type[eqx.Module]]:
-    """Register a tabular decoder layer class."""
+    """Register a tabular decoder layer class.
+
+    ``TabPFN`` builds a decoder as ``cls(num_outputs, context_dim, *, key,
+    head_dim, num_heads, use_softmax_scaling, scaling_mlp_hidden_dim,
+    mlp_ratio, act_layer)``, where ``context_dim`` is ``dim * num_cls_tokens``,
+    and calls it as ``decoder(train_embeddings, test_embeddings, targets,
+    n_train, *, key, inference)``. It always passes ``key`` (``None`` only when
+    the model got none) and ``inference``, so the decoder must accept both and
+    forward them to any layer that may be replaced, for instance by a PEFT
+    wrapper with dropout.
+    """
 
     return _register_family(_DECODER_REGISTRY, name, force)
 
@@ -35,7 +45,16 @@ def register_embedding(
     name: str | None = None,
     force: bool = False,
 ) -> Callable[[type[eqx.Module]], type[eqx.Module]]:
-    """Register a tabular embedding layer class."""
+    """Register a tabular label-embedding layer class.
+
+    ``TabPFN`` builds two label embeddings as ``cls(num_outputs, width, *,
+    key)``: one with ``width=dim`` for the column stage and one with
+    ``width=dim * num_cls_tokens`` for the context stage. It calls each as
+    ``embedding(y, *, key, inference)`` on the training targets. It always
+    passes ``key`` (``None`` only when the model got none) and ``inference``,
+    so the embedding must accept both and forward them to any layer that may be
+    replaced, for instance by a PEFT wrapper with dropout.
+    """
 
     return _register_family(_EMBEDDING_REGISTRY, name, force)
 

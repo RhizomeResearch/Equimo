@@ -22,7 +22,9 @@ plan = eqft.prepare_finetune(
 Depth comes from the model's blocks (`blocks.3`, `stages.1`). For models whose paths carry no index, such as graphs
 imported with flat layer names (`"blocks.3.attn.qkv"` as one dictionary key), declare or pass a tagger (see
 [selectors](selectors.md)) that emits `block.N` (or `stage.N` with `depth_axis="stage"`) tags; every recipe, depth
-range, and `TargetSpec(min_depth=...)` then uses those depths.
+range, and `TargetSpec(min_depth=...)` then uses those depths. Build that tagger on `eqft.canonical_tags_for_path`, as
+the selectors page shows, rather than emitting the depth tags alone: it replaces the canonical tagger, which also gives
+heads, norms, and PEFT wrapper leaves their tags.
 
 Use `eqft.LLRDConfig.uniform()` when a recipe should keep a uniform backbone learning-rate multiplier while still
 emitting weight-decay labels.

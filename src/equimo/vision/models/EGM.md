@@ -63,10 +63,14 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
   `num_steps` / `num_steps_pair`. Besides the ViT keys, `forward_features` returns `num_steps`, `num_steps_no_grad`,
   `num_steps_with_grad` and the diagnostics `recurrent_residual`, `x_recurrent_state`, `x_recurrent_state_prev` and
   `x_projected_recurrent`, which are `stop_gradient`. `sample_num_steps`, `readout`, `weight_decay_mask`, and spectral
-  diagnostics are public. `weight_decay_mask()` is `equimo.core.parameters.weight_decay_mask(self)`: the injection
-  `A_log`, `dt_bias`, `B` and the readout `C` (weight and bias) carry the `ssm` tag, so they are not decayed, nor are
-  other leaves with a `DEFAULT_NO_DECAY_TAGS` tag (biases, norms, layer scales, vectors, position embeddings, and class,
-  register, and mask tokens). The patch embedding still decays. `[parcae.py:VisionParcae]`,
+  diagnostics are public. `recurrent_spectral_norm`, `recurrent_contraction_factor` and `C_spectral_norm` take the
+  largest singular value of the Jacobian of the layer's inference-mode forward pass at zero, so on a PEFT-wrapped
+  injection adapter or `C` they report the merged map, the wrapper's update included.
+  `[parcae.py:_spectral_norm_at_zero]`, `[parcae.py:VisionParcaeLinearInjection.spectral_norm]`,
+  `[parcae.py:VisionParcae.C_spectral_norm]` `weight_decay_mask()` is `equimo.core.parameters.weight_decay_mask(self)`:
+  the injection `A_log`, `dt_bias`, `B` and the readout `C` (weight and bias) carry the `ssm` tag, so they are not
+  decayed, nor are other leaves with a `DEFAULT_NO_DECAY_TAGS` tag (biases, norms, layer scales, vectors, position
+  embeddings, and class, register, and mask tokens). The patch embedding still decays. `[parcae.py:VisionParcae]`,
   `[parcae.py:VisionParcae._iterate_recurrent]`, `[parcae.py:VisionParcae.forward_features]`
 - `VisionParcae.intermediate_features` indexes the fixed triple (recurrent state, `C` projection, coda output), not
   blocks; the recurrent state and `C` projection are `stop_gradient`. `[parcae.py:VisionParcae.intermediate_features]`,
@@ -74,8 +78,11 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
 - Injection adapters `VisionParcaeDiagonalInjection`, `VisionParcaeDiagonalExactZOHInjection`,
   `VisionParcaeLinearInjection`, `VisionParcaeAdditiveInjection`, selected by `injection_type` (`diagonal`,
   `diagonal_exact_zoh`, `linear`, `add`); `dynamics_from_alpha(...)` maps a decay `alpha` to `(A_init, B_init_scale)`;
-  `BInitMode` is the `Literal` type of `B_init_mode`. `[parcae.py:_get_vision_parcae_injection]`,
-  `[parcae.py:dynamics_from_alpha]`, `[parcae.py:BInitMode]`
+  `BInitMode` is the `Literal` type of `B_init_mode`. Each injection's `__call__` takes keyword-only `key=None` and
+  `inference=None`; `VisionParcae._recurrent_step` passes the step's key and mode, and `VisionParcaeLinearInjection`
+  applies its adapter through `_apply_linear` at site 0 of that key, so a PEFT wrapper with dropout there trains and
+  evaluates; the other injections ignore both. `[parcae.py:_get_vision_parcae_injection]`,
+  `[parcae.py:dynamics_from_alpha]`, `[parcae.py:BInitMode]`, `[parcae.py:VisionParcaeLinearInjection.__call__]`
 - Factories `vision_parcae_{tiny,small,base}_patch16_224`. `[parcae.py:_build_vision_parcae]`
 
 ### Query segmentation (`eomt.py`, `pmd.py`, `pmt.py`)
@@ -116,13 +123,37 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
 - `DEQ` with fixed-point (`fpi`) stages, `readout(z_star)`, `get_fpi_cells()`, and `deq_convnext_t`; `features` returns
   `(features, auxs)` and `__call__` returns `(logits, auxs)`. `[deq.py:DEQ]`, `[deq.py:DEQ.features]`,
   `[deq.py:deq_convnext_t]`
-- `FasterViT` (HAT carrier tokens), `IFormer` (`iformer_*`), `LowFormer` (`lowformer_backbone_b0..b3`, which require
-  `attention_type`), `Mlla`, `Vssd` (both built by `build_mlla_stack`). `[fastervit.py:FasterViT]`,
-  `[iformer.py:IFormer]`, `[lowformer.py:LowFormer]`, `[mlla.py:build_mlla_stack]`, `[vssd.py:Vssd]`
+- `FasterViT` (HAT carrier tokens), `IFormer` (`iformer_*`), `LowFormer` (`lowformer_backbone_b0`, `b1`, `b15`, `b2`,
+  `b3`), `Mlla`, `Vssd` (both built by `build_mlla_stack`). `[fastervit.py:FasterViT]`, `[iformer.py:IFormer]`,
+  `[lowformer.py:LowFormer]`, `[mlla.py:build_mlla_stack]`, `[vssd.py:Vssd]`
 - `AttNet` (`attnet_*`), `MobileNetv3` (`mobilenetv3_small`, `mobilenetv3_large`), `PartialFormer`, `ReduceFormer`
   (`reduceformer_backbone_b1..b3`), `SHViT`. `PartialFormer.features(..., return_qa=True)` also returns the final query
   attention token. `[attnet.py:AttNet]`, `[mobilenet.py:MobileNetv3]`, `[partialformer.py:PartialFormer]`,
   `[partialformer.py:PartialFormer.features]`, `[reduceformer.py:ReduceFormer]`, `[shvit.py:SHViT]`
+- `PartialFormer`'s `BlockChunk` applies each layer of its query-attention projection `qa_proj` through `_apply_layers`,
+  layer `i` at site `i` of the chunk key, so PEFT wrappers there get the key and mode. Its blocks take the first keys of
+  `split_for_mode(key, len(blocks) + 2)` after the query-attention dropout key, and a downsampler built with
+  `downsampler_contains_dropout=True` takes the last one, so no other layer shares its key.
+  `[../../core/layers/_apply.py:_apply_layers]`, `[partialformer.py:BlockChunk.__call__]`
+- `LowFormer(..., norm_max_group=32)`, `ReduceFormer(..., norm_max_group=32)` and `SHViT(..., norm_max_group=32)` cap
+  the group count of every GroupNorm they build: the stem, every stage block (`DSConv`, `MBConv`, `LowFormerBlock`,
+  `RFAttentionBlock`, SHViT's `BasicBlock` with its depthwise conv, `DoubleConvBlock` FFN and `SHSA` mixer), and the
+  downsamplers (`MBConv`, SHViT's `PWSEDownsampler`). The single-group pre-norms of `SHSA` and `LowFormerBlock` stay one
+  group. The default 32 keeps existing models unchanged; GroupNorm `groups` is static, so a checkpoint of a model built
+  with another value loads under either grouping. `[lowformer.py:LowFormer]`, `[reduceformer.py:ReduceFormer]`,
+  `[shvit.py:SHViT]`, `[shvit.py:BasicBlock]`
+- `ReduceFormer.features` and `intermediates` give `conv_stem` and `block_stem` separate keys: the stem block takes the
+  last key of `split_for_mode(key, len(blocks) + 2)`, after the stage keys. `[reduceformer.py:ReduceFormer.features]`,
+  `[reduceformer.py:ReduceFormer.intermediates]`
+- `LowFormer` and its presets follow the official implementation (commit `661dd34`): a stride-2 conv and `depths[0]`
+  residual MBConvs form the stem; a `"conv"` stage stacks MBConvs, the first stride-2 without residual, and a
+  `"attention"` stage is a stride-2 MBConv then `LowFormerBlock`s; the first stage MBConv expands by
+  `downsample_expand_ratio` (6 for B1 to B3, the official `bigit`), and an empty `"conv"` stage keeps its input, so
+  `lowformer_backbone_b2` (official, unreleased; stages 1 and 2 empty) ends at 1/8 resolution. MBConvs follow the
+  official builder: no bias, both convs normalized when fused, only the last otherwise, and the stem and stride-2 convs
+  padded `kernel_size // 2` on both sides. Equimo departures: `norm_layer` (GroupNorm) stands in for BatchNorm and the
+  head is one linear layer on the averaged map rather than the official `ClsHead`. No pretrained LowFormer weights are
+  published. `[lowformer.py:LowFormer]`, `[lowformer.py:_mbconv_kwargs]`, `[lowformer.py:_LOWFORMER_REGISTRY]`
 - Most backbones expose `features`, `intermediate_features(x, key, inference, indices, n_last_blocks)`, and `__call__`.
   `ConvNeXt` and `IFormer` inherit them from `DenseStageFeatures`; `Mlla` and `Vssd` from `TokenStemFeatures`.
   `[_features.py:DenseStageFeatures]`, `[_features.py:TokenStemFeatures]`

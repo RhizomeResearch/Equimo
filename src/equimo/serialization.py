@@ -1,9 +1,10 @@
 from dataclasses import dataclass
 import hashlib
 import json
+import os
 import tarfile
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, BinaryIO, cast
 import warnings
@@ -26,22 +27,31 @@ from equimo._checkpoint_limits import (
     scan_array_stream,
 )
 from equimo._io import (
+    HashingReader,
     atomic_directory,
     atomic_file,
     copy_limited,
+    copy_response,
     file_lock,
     read_limited,
+    require_sha256,
     response_sha256,
     sha256_file,
     sha256_stream,
     validate_sha256,
+    verify_cached_file,
+    write_sha256_record,
 )
 from equimo._legacy_layouts import (
     legacy_layout,
     legacy_leaves_with_path,
     restore_layout,
 )
-from equimo._pretrained import DEFAULT_REPOSITORY_REVISION, PRETRAINED_ARCHIVE_SHA256
+from equimo._pretrained import (
+    DEFAULT_REPOSITORY_REVISION,
+    PRETRAINED_ARCHIVE_SHA256,
+    pinned_sha256,
+)
 from equimo.registry import _SAFE_IDENTIFIER_RE
 
 DEFAULT_REPOSITORY_URL = (
@@ -100,119 +110,133 @@ def _validate_identifier(identifier: str) -> None:
 def _decompress_archive(
     path: Path,
     *,
-    allow_legacy_cache: bool = True,
+    expected_sha256: str | None = None,
     limits: CheckpointLimits | None = None,
 ) -> Path:
     """Decompress a ``.tar.lz4`` archive to a managed sibling directory.
 
-    Uses a sentinel file (``.complete``) so interrupted extractions are
-    automatically retried on the next call. The cache name retains the full
-    archive name so a caller-owned ``foo/`` is never replaced for
-    ``foo.tar.lz4``.
+    The archive is read through one open handle and hashed once. A
+    ``.complete`` sentinel records the size, mtime and SHA-256 of the archive
+    an extraction came from. When the size and mtime still match, the archive
+    is hashed to confirm that digest; otherwise it is hashed while it is
+    extracted. A trusted *expected_sha256* must match the digest before an
+    extraction is reused or committed, so the bytes extracted are the bytes
+    verified. An interrupted extraction leaves no sentinel and is retried on
+    the next call. The cache name retains the full archive name so a
+    caller-owned ``foo/`` is never replaced for ``foo.tar.lz4``.
 
     Returns:
         Path to the decompressed directory.
     """
     if not path.is_file():
         raise FileNotFoundError(f"Checkpoint archive does not exist: {path!s}")
-    limits = resolve_limits(limits)
-    if path.stat().st_size > limits.max_archive_bytes:
-        raise ValueError("Checkpoint archive exceeds its compressed byte limit.")
-    if limits.max_expanded_bytes < DEFAULT_CHECKPOINT_LIMITS.max_expanded_bytes:
-        _check_archive_expansion(path, limits)
-
     decompressed_dir = path.with_name(f"{path.name}.extracted")
     sentinel = decompressed_dir / ".complete"
-    legacy_dir = path.with_suffix("").with_suffix("")
-    lock_path = path.with_name(f"{path.name}.extracted.lock")
-
-    if _extraction_is_current(path, sentinel):
-        return decompressed_dir
-    if allow_legacy_cache and _legacy_extraction_is_current(path, legacy_dir):
-        _log_legacy_extraction(legacy_dir, decompressed_dir)
-        return legacy_dir
-
-    with file_lock(lock_path):
-        if _extraction_is_current(path, sentinel):
+    with path.open("rb") as handle:
+        archive = _OpenArchive(path, handle, resolve_limits(limits), expected_sha256)
+        if archive.extraction_is_current(sentinel):
             return decompressed_dir
-        if allow_legacy_cache and _legacy_extraction_is_current(path, legacy_dir):
-            _log_legacy_extraction(legacy_dir, decompressed_dir)
-            return legacy_dir
-
-        archive_identity = _archive_identity(path)
-        with atomic_directory(decompressed_dir) as temporary:
-            _extract_model_archive(path, temporary, limits=limits)
-            if _archive_identity(path) != archive_identity:
-                raise ValueError(
-                    f"Checkpoint archive changed while it was being extracted: {path!s}."
-                )
-            (temporary / ".complete").write_text(_canonical_json(archive_identity))
-
+        with file_lock(path.with_name(f"{path.name}.extracted.lock")):
+            if archive.extraction_is_current(sentinel):
+                return decompressed_dir
+            with atomic_directory(decompressed_dir) as temporary:
+                identity = archive.extract(temporary)
+                (temporary / ".complete").write_text(_canonical_json(identity))
     return decompressed_dir
 
 
-def _check_archive_expansion(path: Path, limits: CheckpointLimits) -> None:
-    """Apply a caller's lower expanded-byte ceiling on cache hits too."""
+class _OpenArchive:
+    """A checkpoint archive read through one open handle and hashed once."""
 
-    try:
-        with lz4.frame.open(path, "rb") as source:
-            LimitedReader(source, limits.max_expanded_bytes).drain()
-    except (EOFError, RuntimeError) as error:
-        raise ValueError(f"Invalid checkpoint archive {path!s}: {error}") from error
+    def __init__(
+        self,
+        path: Path,
+        handle: BinaryIO,
+        limits: CheckpointLimits,
+        expected_sha256: str | None,
+    ):
+        self.path = path
+        self.handle = handle
+        self.limits = limits
+        self.expected_sha256 = expected_sha256
+        self.stat = self._current_stat()
+        if self.stat["archive_size"] > limits.max_archive_bytes:
+            raise ValueError("Checkpoint archive exceeds its compressed byte limit.")
+        self.sha256: str | None = None
 
+    def _current_stat(self) -> dict[str, int]:
+        stat = os.fstat(self.handle.fileno())
+        return {"archive_size": stat.st_size, "archive_mtime_ns": stat.st_mtime_ns}
 
-def _log_legacy_extraction(legacy_dir: Path, decompressed_dir: Path) -> None:
-    logger.info(
-        f"Using the v2-alpha extraction cache at {legacy_dir!s}. "
-        f"New extractions use {decompressed_dir!s}."
-    )
+    def extraction_is_current(self, sentinel: Path) -> bool:
+        """Whether *sentinel* records an extraction of these bytes."""
+        try:
+            recorded = json.loads(sentinel.read_text())
+        except (OSError, json.JSONDecodeError):
+            return False
+        if not isinstance(recorded, dict) or any(
+            recorded.get(name) != value for name, value in self.stat.items()
+        ):
+            return False
+        if self.expected_sha256 not in (None, recorded.get("archive_sha256")):
+            # Extracted from other bytes; extracting again checks these ones.
+            return False
+        if self.sha256 is None:
+            self.sha256 = self._read(self._check_expansion)
+        return recorded == {**self.stat, "archive_sha256": self.sha256}
 
-
-def _extraction_is_current(path: Path, sentinel: Path) -> bool:
-    try:
-        payload = json.loads(sentinel.read_text())
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        return False
-    return payload == _archive_identity(path)
-
-
-def _archive_identity(path: Path) -> dict[str, int | str]:
-    stat = path.stat()
-    return {
-        "archive_size": stat.st_size,
-        "archive_mtime_ns": stat.st_mtime_ns,
-        "archive_sha256": sha256_file(path),
-    }
-
-
-def _legacy_extraction_is_current(path: Path, directory: Path) -> bool:
-    sentinel = directory / ".complete"
-    required_files = tuple(directory / name for name in _CHECKPOINT_MEMBERS)
-    try:
-        return (
-            sentinel.is_file()
-            and sentinel.stat().st_mtime_ns >= path.stat().st_mtime_ns
-            and all(file.is_file() for file in required_files)
+    def extract(self, destination: Path) -> dict[str, int | str]:
+        """Extract the archive into *destination* and return its identity."""
+        self.sha256 = self._read(
+            lambda source: _extract_model_archive(
+                source, destination, limits=self.limits
+            )
         )
-    except OSError:
-        return False
+        if self._current_stat() != self.stat:
+            raise ValueError(
+                f"Checkpoint archive changed while it was being extracted: {self.path!s}."
+            )
+        return {**self.stat, "archive_sha256": self.sha256}
+
+    def _check_expansion(self, source: BinaryIO) -> None:
+        # Extraction enforces the expanded-byte limit; reusing an extraction
+        # must too when the caller lowered it.
+        if (
+            self.limits.max_expanded_bytes
+            < DEFAULT_CHECKPOINT_LIMITS.max_expanded_bytes
+        ):
+            with lz4.frame.open(source, "rb") as decoded:
+                LimitedReader(decoded, self.limits.max_expanded_bytes).drain()
+
+    def _read(self, consume: Callable[[BinaryIO], None]) -> str:
+        """Pass every archive byte to *consume* once and return their SHA-256."""
+        self.handle.seek(0)
+        source = HashingReader(self.handle)
+        try:
+            consume(cast(BinaryIO, source))
+        except (EOFError, RuntimeError, tarfile.TarError, ValueError) as error:
+            # Bytes other than the trusted ones explain any failure to read them.
+            self._require_expected(source.hexdigest())
+            if isinstance(error, ValueError):
+                raise
+            raise ValueError(
+                f"Invalid checkpoint archive {self.path!s}: {error}"
+            ) from error
+        sha256 = source.hexdigest()
+        self._require_expected(sha256)
+        return sha256
+
+    def _require_expected(self, sha256: str) -> None:
+        if self.expected_sha256 is not None:
+            require_sha256(sha256, self.expected_sha256, label="Checkpoint archive")
 
 
 def _extract_model_archive(
-    path: Path, destination: Path, *, limits: CheckpointLimits | None = None
-) -> None:
-    try:
-        _extract_model_archive_stream(path, destination, limits=resolve_limits(limits))
-    except (EOFError, RuntimeError, tarfile.TarError) as error:
-        raise ValueError(f"Invalid checkpoint archive {path!s}: {error}") from error
-
-
-def _extract_model_archive_stream(
-    path: Path, destination: Path, *, limits: CheckpointLimits
+    stream: BinaryIO, destination: Path, *, limits: CheckpointLimits
 ) -> None:
     found: set[str] = set()
     total_size = 0
-    with lz4.frame.open(path, "rb") as compressed:
+    with lz4.frame.open(stream, "rb") as compressed:
         decoded = LimitedReader(compressed, limits.max_expanded_bytes)
         with tarfile.open(fileobj=cast(BinaryIO, decoded), mode="r|") as archive:
             for member in archive:
@@ -408,6 +432,12 @@ def download(
 ) -> Path:
     """Download a model archive from a remote repository.
 
+    Archives are cached under ``~/.cache/equimo/<model>/``, in a subdirectory
+    keyed by repository unless it is :data:`DEFAULT_REPOSITORY_URL`. A cached
+    archive that does not match ``expected_sha256`` or the pinned digest is
+    downloaded again; without either, it must match the digest recorded when
+    it was downloaded.
+
     Args:
         identifier: Unique model identifier. Must contain only alphanumeric
             characters, hyphens, and underscores (validated to prevent path
@@ -425,30 +455,61 @@ def download(
         Local path to the downloaded (and cached) archive.
 
     Raises:
-        ValueError: If *identifier* contains unsafe characters, or if no
-            trusted digest is available or the archive does not match it.
+        ValueError: If *identifier* contains unsafe characters, if no trusted
+            digest is available, if a download does not match it, or if a
+            cached archive with only a recorded digest does not match that.
         requests.HTTPError: If the server returns a 4xx or 5xx response.
+    """
+    return _download(identifier, repository, timeout, expected_sha256, limits=limits)[0]
+
+
+def _download(
+    identifier: str,
+    repository: str,
+    timeout: int = 60,
+    expected_sha256: str | None = None,
+    *,
+    limits: CheckpointLimits | None = None,
+) -> tuple[Path, str]:
+    """Download an archive as :func:`download` does.
+
+    Returns:
+        The archive's path and the trusted digest it matched, which a reader
+        of the archive checks the bytes it reads against.
     """
     limits = resolve_limits(limits)
     _validate_identifier(identifier)
-    if expected_sha256 is None and repository.rstrip("/") == DEFAULT_REPOSITORY_URL:
-        expected_sha256 = PRETRAINED_ARCHIVE_SHA256.get(identifier)
+    if expected_sha256 is None:
+        expected_sha256 = pinned_sha256(
+            PRETRAINED_ARCHIVE_SHA256,
+            identifier,
+            repository,
+            default_repository=DEFAULT_REPOSITORY_URL,
+        )
     if expected_sha256 is not None:
         expected_sha256 = validate_sha256(expected_sha256, label="expected_sha256")
     logger.info(f"Downloading {identifier}...")
 
+    repository = repository.rstrip("/")
     model = identifier.split("_")[0]
     url = f"{repository}/{model}/{identifier}.tar.lz4"
-    path = Path(f"~/.cache/equimo/{model}/{identifier}.tar.lz4").expanduser()
-    checksum_path = path.with_name(f"{path.name}.sha256")
-    path.parent.mkdir(parents=True, exist_ok=True)
+    cache_dir = Path(f"~/.cache/equimo/{model}").expanduser()
+    if repository != DEFAULT_REPOSITORY_URL:
+        # Other repositories get their own directory, so a same-named archive
+        # from one never stands in for another's.
+        cache_dir /= hashlib.sha256(repository.encode()).hexdigest()[:16]
+    path = cache_dir / f"{identifier}.tar.lz4"
 
     if path.exists():
         if path.stat().st_size > limits.max_archive_bytes:
             raise ValueError("Cached archive exceeds its compressed byte limit.")
-        _verify_cached_download(path, checksum_path, expected_sha256)
-        logger.info("Archive already downloaded, using cached file.")
-        return path
+        verified_checksum = verify_cached_file(path, expected_sha256)
+        if verified_checksum is not None:
+            logger.info("Archive already downloaded, using cached file.")
+            return path, verified_checksum
+        logger.info(
+            "Cached archive does not match its trusted digest; downloading again."
+        )
 
     with atomic_file(path) as temporary:
         with requests.get(url, stream=True, timeout=timeout, verify=True) as res:
@@ -460,128 +521,21 @@ def download(
                     "no SHA-256 ETag and no digest is pinned for it. Pass "
                     "expected_sha256."
                 )
-            content_length = _response_content_length(res.headers)
-            byte_limit = min(_MAX_DOWNLOAD_BYTES, limits.max_archive_bytes)
-            if content_length is not None and content_length > byte_limit:
-                raise ValueError(
-                    f"Download for {identifier!r} exceeds the "
-                    f"{byte_limit}-byte size limit."
-                )
-            digest = hashlib.sha256()
-            total = 0
             with temporary.open("wb") as output:
-                for chunk in res.iter_content(chunk_size=65_536):
-                    if not chunk:
-                        continue
-                    total += len(chunk)
-                    if total > byte_limit:
-                        raise ValueError(
-                            f"Download for {identifier!r} exceeds the "
-                            f"{byte_limit}-byte size limit."
-                        )
-                    digest.update(chunk)
-                    output.write(chunk)
-            actual_checksum = digest.hexdigest()
-            if actual_checksum != trusted_checksum:
-                raise ValueError(
-                    f"Downloaded archive checksum mismatch for {identifier!r}: "
-                    f"expected {trusted_checksum}, got {actual_checksum}."
+                actual_checksum = copy_response(
+                    res,
+                    output,
+                    min(_MAX_DOWNLOAD_BYTES, limits.max_archive_bytes),
+                    label=f"Download for {identifier!r}",
                 )
-
-    _write_checksum(checksum_path, actual_checksum, path)
-
-    return path
-
-
-def _verify_cached_download(
-    path: Path,
-    checksum_path: Path,
-    expected_sha256: str | None,
-) -> None:
-    cached_checksum: str | None = None
-    cached_stat: tuple[int, int] | None = None
-    if checksum_path.exists():
-        cached_checksum, cached_stat = _read_checksum(checksum_path)
-        if expected_sha256 is not None and cached_checksum != expected_sha256:
-            raise ValueError(
-                f"Cached archive checksum mismatch for {path!s}: expected "
-                f"{expected_sha256}, got {cached_checksum}."
-            )
-        stat = path.stat()
-        if cached_stat == (stat.st_size, stat.st_mtime_ns):
-            return
-
-    trusted_checksum = expected_sha256 or cached_checksum
-    if trusted_checksum is None:
-        raise ValueError(
-            f"No trusted SHA-256 digest for cached archive {path!s}: it has no "
-            "checksum file and no digest is pinned for it. Pass expected_sha256 "
-            "or delete the archive to download it again."
+        require_sha256(
+            actual_checksum,
+            trusted_checksum,
+            label=f"Downloaded archive {identifier!r}",
         )
-    actual_checksum = sha256_file(path)
-    if actual_checksum != trusted_checksum:
-        raise ValueError(
-            f"Cached archive checksum mismatch for {path!s}: expected "
-            f"{trusted_checksum}, got {actual_checksum}."
-        )
-    try:
-        _write_checksum(checksum_path, actual_checksum, path)
-    except OSError as error:
-        warnings.warn(
-            f"Could not persist a checksum for cached archive {path!s}: "
-            f"{error}. The archive remains loadable from this read-only cache.",
-            RuntimeWarning,
-            stacklevel=2,
-        )
+        write_sha256_record(path, actual_checksum, source=temporary)
 
-
-def _read_checksum(path: Path) -> tuple[str, tuple[int, int] | None]:
-    payload = path.read_text().strip()
-    try:
-        record = json.loads(payload)
-    except json.JSONDecodeError:
-        return validate_sha256(payload, label=f"Checksum file {path!s}"), None
-    if not isinstance(record, dict):
-        raise ValueError(f"Checksum file {path!s} must contain a JSON object.")
-    checksum = record.get("sha256")
-    size = record.get("size")
-    mtime_ns = record.get("mtime_ns")
-    if (
-        not isinstance(checksum, str)
-        or not isinstance(size, int)
-        or not isinstance(mtime_ns, int)
-        or size < 0
-        or mtime_ns < 0
-    ):
-        raise ValueError(
-            f"Checksum file {path!s} contains invalid verification metadata."
-        )
-    return (
-        validate_sha256(checksum, label=f"Checksum file {path!s}"),
-        (size, mtime_ns),
-    )
-
-
-def _write_checksum(path: Path, checksum: str, archive_path: Path) -> None:
-    stat = archive_path.stat()
-    payload = {
-        "sha256": checksum,
-        "size": stat.st_size,
-        "mtime_ns": stat.st_mtime_ns,
-    }
-    with atomic_file(path) as temporary:
-        temporary.write_text(json.dumps(payload, sort_keys=True) + "\n")
-
-
-def _response_content_length(headers) -> int | None:
-    value = headers.get("Content-Length")
-    if not isinstance(value, str):
-        return None
-    try:
-        content_length = int(value)
-    except ValueError:
-        return None
-    return content_length if content_length >= 0 else None
+    return path, actual_checksum
 
 
 def _resolve_weights_dir(
@@ -594,7 +548,9 @@ def _resolve_weights_dir(
     """Return the local directory containing ``weights.eqx``.
 
     Handles downloading (when *identifier* is given) and decompression of
-    ``.tar.lz4`` archives transparently.
+    ``.tar.lz4`` archives transparently. A local archive is checked against
+    *expected_sha256*, and a downloaded one against the digest the download
+    verified, while it is read for extraction.
 
     Raises:
         ValueError: If both or neither of *identifier*/*path* are provided.
@@ -609,7 +565,7 @@ def _resolve_weights_dir(
         )
 
     if identifier is not None:
-        path = download(
+        path, expected_sha256 = _download(
             identifier, repository, expected_sha256=expected_sha256, limits=limits
         )
     elif expected_sha256 is not None:
@@ -620,17 +576,11 @@ def _resolve_weights_dir(
                 "expected_weights_sha256 for a checkpoint directory."
             )
         expected_sha256 = validate_sha256(expected_sha256, label="expected_sha256")
-        actual_checksum = sha256_file(path)
-        if actual_checksum != expected_sha256:
-            raise ValueError(
-                "Local archive checksum mismatch: expected "
-                f"{expected_sha256}, got {actual_checksum}."
-            )
 
     assert path is not None
     if path.name.endswith(".tar.lz4"):
         logger.info("Decompressing...")
-        path = _decompress_archive(path, allow_legacy_cache=False, limits=limits)
+        path = _decompress_archive(path, expected_sha256=expected_sha256, limits=limits)
 
     return path
 
@@ -697,11 +647,13 @@ def _inspect_checkpoint(
     expected_weights_sha256: str | None,
     expected_model_config: dict | None,
     limits: CheckpointLimits | None,
+    staging: BinaryIO | None = None,
 ) -> tuple[CheckpointInfo, Any]:
     """Inspect a checkpoint and return the template its weights match.
 
     The template is *model*, or its pre-2.8 layout when the checkpoint stores
-    values that Equimo now computes (see :mod:`equimo._legacy_layouts`).
+    values that Equimo now computes (see :mod:`equimo._legacy_layouts`). With
+    *staging*, the weights are copied into it and the copy is what is checked.
     """
 
     limits = resolve_limits(limits)
@@ -721,11 +673,7 @@ def _inspect_checkpoint(
     if source_path.is_dir():
         checkpoint_dir = source_path
     elif source_path.name.endswith(".tar.lz4"):
-        checkpoint_dir = _decompress_archive(
-            source_path,
-            allow_legacy_cache=False,
-            limits=limits,
-        )
+        checkpoint_dir = _decompress_archive(source_path, limits=limits)
     elif not source_path.exists():
         raise FileNotFoundError(f"Checkpoint does not exist: {source_path!s}")
     else:
@@ -741,6 +689,7 @@ def _inspect_checkpoint(
         expected_weights_sha256=expected_weights_sha256,
         expected_model_config=expected_model_config,
         limits=limits,
+        staging=staging,
     )
 
 
@@ -753,6 +702,7 @@ def _inspect_checkpoint_directory(
     expected_weights_sha256: str | None,
     expected_model_config: dict | None,
     limits: CheckpointLimits,
+    staging: BinaryIO | None,
 ) -> tuple[CheckpointInfo, Any]:
     metadata_path = path / "metadata.json"
     weights_path = path / "weights.eqx"
@@ -797,6 +747,40 @@ def _inspect_checkpoint_directory(
                 "Checkpoint model_config mismatch with expected_model_config."
             )
 
+    with weights_path.open("rb") as handle:
+        weights: SeekableReader = handle
+        weights_sha256 = None
+        if staging is not None:
+            # Hashing the copy as it is made checks the bytes later deserialized.
+            source = HashingReader(handle)
+            copy_limited(
+                source, staging, limits.max_member_bytes, label="Checkpoint weights"
+            )
+            weights, weights_sha256 = staging, source.hexdigest()
+        return _inspect_weights(
+            metadata,
+            weights,
+            weights_sha256,
+            result_path=result_path,
+            model=model,
+            allow_legacy=allow_legacy,
+            expected_weights_sha256=expected_weights_sha256,
+            limits=limits,
+        )
+
+
+def _inspect_weights(
+    metadata: dict,
+    weights: SeekableReader,
+    weights_sha256: str | None,
+    *,
+    result_path: Path,
+    model: eqx.Module | None,
+    allow_legacy: bool,
+    expected_weights_sha256: str | None,
+    limits: CheckpointLimits,
+) -> tuple[CheckpointInfo, Any]:
+    """Check *weights* against *metadata*; *weights_sha256* is their digest if known."""
     if "format" not in metadata:
         partial_fields = (_VERSIONED_METADATA_FIELDS - {"format"}) & metadata.keys()
         if partial_fields:
@@ -810,8 +794,10 @@ def _inspect_checkpoint_directory(
                 "Checkpoint uses schema-less v2-alpha metadata; pass "
                 "allow_legacy=True to inspect it as unverified."
             )
-        actual_checksum = _weights_checksum(weights_path, expected_weights_sha256)
-        layout = _layout_for_stream(weights_path, model, limits)
+        actual_checksum = _weights_checksum(
+            weights, weights_sha256, expected_weights_sha256
+        )
+        layout = _layout_for_stream(weights, model, limits)
         equimo_version = metadata.get("equimo_version")
         info = CheckpointInfo(
             path=result_path,
@@ -857,7 +843,9 @@ def _inspect_checkpoint_directory(
     if not isinstance(metadata.get("timm"), list):
         raise ValueError("Checkpoint metadata field 'timm' must be an array.")
 
-    actual_checksum = _weights_checksum(weights_path, expected_weights_sha256)
+    actual_checksum = _weights_checksum(
+        weights, weights_sha256, expected_weights_sha256
+    )
     if actual_checksum != expected_checksum:
         raise ValueError(
             "Checkpoint weights checksum mismatch: expected "
@@ -874,8 +862,7 @@ def _inspect_checkpoint_directory(
             )
         layout = _layout_for_signature(model, expected_signature)
 
-    with weights_path.open("rb") as handle:
-        _scan_weights(handle, layout, limits)
+    _scan_weights(weights, layout, limits)
 
     info = CheckpointInfo(
         path=result_path,
@@ -908,20 +895,18 @@ def _layout_for_signature(model: eqx.Module, expected_signature: str) -> Any:
 
 
 def _layout_for_stream(
-    weights_path: Path, model: eqx.Module | None, limits: CheckpointLimits
+    weights: SeekableReader, model: eqx.Module | None, limits: CheckpointLimits
 ) -> Any:
     """Return *model* or its pre-2.8 layout, whichever the weight stream matches."""
     try:
-        with weights_path.open("rb") as handle:
-            _scan_weights(handle, model, limits)
+        _scan_weights(weights, model, limits)
         return model
     except ValueError as error:
         legacy = None if model is None else legacy_layout(model)
         if legacy is None:
             raise
         try:
-            with weights_path.open("rb") as handle:
-                _scan_weights(handle, legacy, limits)
+            _scan_weights(weights, legacy, limits)
         except ValueError:
             raise error from None
         return legacy
@@ -935,8 +920,11 @@ def _scan_weights(
     scan_array_stream(stream, limits, expected=expected)
 
 
-def _weights_checksum(path: Path, expected: str | None) -> str:
-    actual = sha256_file(path)
+def _weights_checksum(
+    weights: SeekableReader, actual: str | None, expected: str | None
+) -> str:
+    if actual is None:
+        actual = sha256_stream(weights)
     if expected is not None and actual != expected:
         raise ValueError(
             "Checkpoint weights checksum mismatch with expected_weights_sha256: "
@@ -1020,42 +1008,42 @@ def load_weights(
 
     alpha_archive_verified = expected_sha256 is not None or (
         identifier is not None
-        and (
-            repository.rstrip("/") == DEFAULT_REPOSITORY_URL
-            and identifier in PRETRAINED_ARCHIVE_SHA256
+        and pinned_sha256(
+            PRETRAINED_ARCHIVE_SHA256,
+            identifier,
+            repository,
+            default_repository=DEFAULT_REPOSITORY_URL,
         )
+        is not None
     )
-    checkpoint, layout = _inspect_checkpoint(
-        load_path,
-        model=model,
-        allow_legacy=True,
-        expected_weights_sha256=expected_weights_sha256,
-        expected_model_config=expected_model_config,
-        limits=limits,
-    )
-    if checkpoint.legacy:
-        message = (
-            "Loading a compatible v2-alpha checkpoint without versioned "
-            "internal metadata."
-        )
-        if expected_weights_sha256 is not None:
-            logger.info(message + " The supplied weights checksum was verified.")
-        elif alpha_archive_verified:
-            logger.info(message + " The complete archive checksum was verified.")
-        else:
-            warnings.warn(
-                message + " The local weights checksum cannot be verified.",
-                RuntimeWarning,
-                stacklevel=2,
-            )
+    # The weights are inspected in this copy, so the bytes checked are the
+    # bytes deserialized even if the checkpoint changes on disk meanwhile.
     with tempfile.SpooledTemporaryFile(max_size=64 * 1024 * 1024, mode="w+b") as staged:
-        with (load_path / "weights.eqx").open("rb") as source:
-            copy_limited(
-                source, staged, limits.max_member_bytes, label="Checkpoint weights"
+        checkpoint, layout = _inspect_checkpoint(
+            load_path,
+            model=model,
+            allow_legacy=True,
+            expected_weights_sha256=expected_weights_sha256,
+            expected_model_config=expected_model_config,
+            limits=limits,
+            staging=cast(BinaryIO, staged),
+        )
+        if checkpoint.legacy:
+            message = (
+                "Loading a compatible v2-alpha checkpoint without versioned "
+                "internal metadata."
             )
-        if sha256_stream(staged) != checkpoint.weights_sha256:
-            raise ValueError("Checkpoint weights changed during loading.")
-        _scan_weights(staged, layout, limits)
+            if expected_weights_sha256 is not None:
+                logger.info(message + " The supplied weights checksum was verified.")
+            elif alpha_archive_verified:
+                logger.info(message + " The complete archive checksum was verified.")
+            else:
+                warnings.warn(
+                    message + " The local weights checksum cannot be verified.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+        staged.seek(0)
         loaded = eqx.tree_deserialise_leaves(staged, layout)
         if staged.read(1):
             raise ValueError(

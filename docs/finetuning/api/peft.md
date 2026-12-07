@@ -1068,7 +1068,8 @@ Defined in `equimo.finetune.peft.lora`.
 > Merge every supported LoRA-family module in `model`.
 >
 > With *unwrap*, every wrapper is replaced by its base module carrying the merged weight (already merged wrappers
-> included), so the model holds no PEFT wrapper of these types.
+> included), so the model holds no PEFT wrapper of these types. Stacked LoRA-family wrappers merge innermost first; a
+> wrapper over another method's wrapper raises `ValueError` (:func:`equimo.finetune.merge_peft` folds such stacks).
 >
 > PiSSA wrappers unwrap to the residual base plus the trained update.
 
@@ -1158,7 +1159,9 @@ Defined in `equimo.finetune.peft.scale_shift`.
 
 > Fold scale/shift wrappers into their affine-output base modules.
 >
-> A base folds when its type was declared with :func:`register_affine_output`; any other base raises `ValueError`.
+> A base folds when its type was declared with :func:`register_affine_output`; any other base raises `ValueError`. A
+> base without a bias takes only a shift that is concretely zero, so a nonzero shift, or any shift under tracing
+> (`jax.jit`, `eqx.filter_eval_shape`), raises `ValueError`.
 
 <!-- equimo.finetune:merge_vera -->
 
@@ -1563,7 +1566,7 @@ equimo.finetune.strip_lora(model: 'PyTree') -> 'PyTree'
 
 Defined in `equimo.finetune.peft.lora`.
 
-> Replace LoRA wrappers with their unmerged base linears.
+> Replace LoRA-family wrappers with their unmerged base linears.
 
 <!-- equimo.finetune:strip_vera -->
 

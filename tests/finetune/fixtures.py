@@ -551,6 +551,7 @@ def assert_only_trainable_tags(tree: Any, tags: Iterable[str]) -> None:
 
 
 __all__ = (
+    "DeclaredFlatGraphModel",
     "EXPECTED_PARAM_COUNTS",
     "FLAT_GRAPH_BUFFERS",
     "FlatGraphModel",

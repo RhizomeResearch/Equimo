@@ -10,7 +10,7 @@ import numpy as np
 from einops import reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from equimo.core.layers._apply import _apply_linear
+from equimo.core.layers._apply import _apply_layers, _apply_linear
 from equimo.core._prng import split_for_mode
 from equimo.core.intermediates import intermediate_indices
 from equimo.core.layers.activation import get_act
@@ -142,8 +142,8 @@ class BlockChunk(eqx.Module):
         Returns:
             Tuple of (processed features, updated query attention token)
         """
-        key_qadrop, *keys = split_for_mode(
-            key, len(self.blocks) + 1, inference=inference
+        key_qadrop, *keys, key_downsample = split_for_mode(
+            key, len(self.blocks) + 2, inference=inference
         )
 
         x = self.posemb(x)
@@ -152,11 +152,11 @@ class BlockChunk(eqx.Module):
             x, qa = blk(x, qa=qa, inference=inference, key=key_block, **kwargs)
 
         if self.downsampler_contains_dropout:
-            x = self.downsample(x, inference=inference, key=key)
+            x = self.downsample(x, inference=inference, key=key_downsample)
         else:
             x = self.downsample(x)
         qa = self.qa_drop(
-            jax.vmap(self.qa_proj)(qa),
+            _apply_layers(self.qa_proj, qa, key=key, inference=inference),
             inference=inference,
             key=key_qadrop,
         )

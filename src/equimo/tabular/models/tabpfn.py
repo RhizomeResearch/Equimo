@@ -44,7 +44,10 @@ class TabPFN(eqx.Module):
     """TabPFN-style in-context predictor for a single tabular dataset.
 
     Inputs are unbatched. Use ``jax.vmap`` over datasets if a batch dimension is
-    needed.
+    needed. Label embeddings and the decoder are always called with keyword
+    ``key`` and ``inference``, so custom layers must accept both (see
+    :func:`~equimo.tabular.layers.register_embedding` and
+    :func:`~equimo.tabular.layers.register_decoder`).
     """
 
     preprocessor: eqx.Module
@@ -213,15 +216,16 @@ class TabPFN(eqx.Module):
         self.num_cls_tokens = num_cls_tokens
         self.use_nan_indicators = use_nan_indicators
 
-    def features(
+    def _context_tokens(
         self,
         x: Float[Array, "rows columns"],
         y: Array,
         n_train: int,
-        key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
-        **kwargs,
-    ) -> Float[Array, "rows dim"]:
+        *,
+        key: PRNGKeyArray | None,
+        inference: Optional[bool],
+    ) -> tuple[Float[Array, "rows dim"], list]:
+        """Return the context blocks' input tokens and one key per block chunk."""
         key_feature, key_column, *block_keys = split_for_mode(
             key, len(self.blocks) + 2, inference=inference
         )
@@ -252,7 +256,20 @@ class TabPFN(eqx.Module):
                 inference=inference,
             )
         )
+        return x_context, block_keys
 
+    def features(
+        self,
+        x: Float[Array, "rows columns"],
+        y: Array,
+        n_train: int,
+        key: PRNGKeyArray | None = None,
+        inference: Optional[bool] = None,
+        **kwargs,
+    ) -> Float[Array, "rows dim"]:
+        x_context, block_keys = self._context_tokens(
+            x, y, n_train, key=key, inference=inference
+        )
         for block, block_key in zip(self.blocks, block_keys):
             x_context = block(
                 x_context,
@@ -279,35 +296,8 @@ class TabPFN(eqx.Module):
         wanted = intermediate_indices(
             total, indices=indices, n_last_blocks=n_last_blocks
         )
-        key_feature, key_column, *block_keys = split_for_mode(
-            key, len(self.blocks) + 2, inference=inference
-        )
-
-        x = self.preprocessor(x, n_train)
-        x = _apply_linear(self.x_embed, x, key=key, inference=inference, site=0)
-
-        x = x.at[:n_train].add(
-            self.column_label_embedding(
-                y[:n_train],
-                key=site_key(key, 1, inference=inference),
-                inference=inference,
-            )[:, None, :]
-        )
-        x = self.feature_encoder(
-            x,
-            n_train,
-            key=key_feature,
-            inference=inference,
-        )
-
-        cls = self.column_aggregator(x, key=key_column, inference=inference)
-        x_context = cls.reshape(cls.shape[0], -1)
-        x_context = x_context.at[:n_train].add(
-            self.context_label_embedding(
-                y[:n_train],
-                key=site_key(key, 2, inference=inference),
-                inference=inference,
-            )
+        x_context, block_keys = self._context_tokens(
+            x, y, n_train, key=key, inference=inference
         )
 
         outputs = []
@@ -366,7 +356,7 @@ class TabPFN(eqx.Module):
     ) -> Float[Array, "test classes"]:
         x = self.features(x, y, n_train, key=key, inference=inference, **kwargs)
         x = jax.vmap(self.norm)(x)
-        # Sites 0 to 2 of the same key are used by the features.
+        # Sites 0 to 2 of the same key are used by the context tokens.
         return self.head(
             x[:n_train],
             x[n_train:],

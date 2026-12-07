@@ -578,3 +578,23 @@ def test_randlora_dense_rank_and_serialized_random_bases(tiny_vision_transformer
     assert entry["random_B"].shape == (4, 4, 1)
     assert jnp.allclose(trained(x), merged(x), atol=1e-6)
     assert jnp.allclose(trained(x), loaded(x), atol=1e-6)
+
+
+def test_lora_fa_orthonormal_rows_reject_a_rank_above_the_input_width():
+    linear = eqx.nn.Linear(4, 6, key=jr.PRNGKey(0))
+
+    with pytest.raises(ValueError, match="rank <= 4"):
+        eqft.apply_lora_fa(
+            {"proj": linear},
+            eqft.LoRAFAConfig(rank=8, target=eqft.TargetSpec(include=("proj",))),
+            key=jr.PRNGKey(1),
+        )
+    gaussian = eqft.apply_lora_fa(
+        {"proj": linear},
+        eqft.LoRAFAConfig(
+            rank=8, A_init="gaussian", target=eqft.TargetSpec(include=("proj",))
+        ),
+        key=jr.PRNGKey(1),
+    )["proj"]
+    assert gaussian.frozen_A.shape == (8, 4)
+    assert gaussian(jnp.ones(4)).shape == (6,)

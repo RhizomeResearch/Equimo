@@ -24,10 +24,19 @@ tabular layer registry.
     `cross(q_tokens, kv_tokens, rope=None)` and optional rotary embedding [attention.py:Attention].
   - `CrossAttention(...)(q_tokens, kv_tokens)` with optional `SoftmaxScaling` [attention.py:CrossAttention].
   - `InContextAttention(..., num_kv_heads_test=None)(x, n_train)` [attention.py:InContextAttention].
-  - `Attention.cross`, `CrossAttention`, `InContextAttention`, both label embeddings, and both decoders take
-    keyword-only `key=None` and `inference=None`, which reach only projections replaced by layers that need them
-    (`equimo.core.layers._apply`). The blocks pass their attention subkey, and `TabPFN` derives the label-embedding and
-    decoder keys with `site_key` [attention.py:\_to_heads] [../models/tabpfn.py:TabPFN.features].
+  - `Attention.cross`, `CrossAttention`, `InContextAttention`, both built-in label embeddings, and both built-in
+    decoders take keyword-only `key=None` and `inference=None`, which reach only projections replaced by layers that
+    need them (`equimo.core.layers._apply`). The blocks pass their attention subkey, and `TabPFN` derives the
+    label-embedding keys with `site_key` in `_context_tokens` and the decoder key in `__call__`, always passing both
+    `key` and `inference` [attention.py:\_to_heads] [../models/tabpfn.py:TabPFN.\_context_tokens]
+    [../models/tabpfn.py:TabPFN.\_\_call\_\_].
+  - A label embedding registered with `register_embedding` is built as `cls(num_outputs, width, *, key)`, with
+    `width=dim` for the column stage and `dim * num_cls_tokens` for the context stage, and called as
+    `embedding(y, *, key, inference)`. A decoder registered with `register_decoder` is built as
+    `cls(num_outputs, dim * num_cls_tokens, *, key, head_dim, num_heads, use_softmax_scaling, scaling_mlp_hidden_dim, mlp_ratio, act_layer)`
+    and called as `decoder(train, test, targets, n_train, *, key, inference)`. Both must accept `key` (`None` only when
+    the model got none) and `inference` and forward them to any layer that may be replaced
+    [decoder.py:register_embedding, decoder.py:register_decoder].
 - Blocks [blocks.py], all pre-norm with `DropPathAdd` residuals and a bias-free shared `Mlp`:
   `CrossAttentionBlock(q_tokens, kv_tokens)`, `AttentionBlock(x, rope=None)` plus
   `forward_cross(q_tokens, kv_tokens, rope)`, `InContextAttentionBlock(x, n_train=...)`,
@@ -82,8 +91,11 @@ tabular layer registry.
 - `FeatureDistributionEncoder.__call__` and `ColumnAggregator.__call__` take a required keyword `key`; it may be `None`
   only under `inference=True` (`ValueError` otherwise), because `BlockChunk` and `ColumnAggregator._row` split it with
   `split_for_mode` \[blocks.py:FeatureDistributionEncoder.\_\_call\_\_, blocks.py:ColumnAggregator.\_row,
-  src/equimo/core/layers/generic.py:BlockChunk.\_\_call\_\_\]. Both reuse the same key for every column or row under
-  `jax.vmap` [blocks.py:FeatureDistributionEncoder.\_\_call\_\_, blocks.py:ColumnAggregator.\_\_call\_\_].
+  src/equimo/core/layers/generic.py:BlockChunk.\_\_call\_\_\]. Under `jax.vmap`, `FeatureDistributionEncoder` folds the
+  column index and `ColumnAggregator` the row index into the key with `fold_in_for_mode`, so outside static inference
+  each column or row draws its own drop-path decisions and dropout masks; with `inference=True` or a `None` key the key
+  passes unchanged and outputs are as before \[blocks.py:FeatureDistributionEncoder.\_\_call\_\_,
+  blocks.py:ColumnAggregator.\_\_call\_\_, src/equimo/core/\_prng.py:fold_in_for_mode\].
 - `ColumnAggregator` requires `depth >= 1`; its last layer is a cross-attention readout from the learned CLS tokens
   [blocks.py:ColumnAggregator.\_\_init\_\_, blocks.py:ColumnAggregator.\_row].
 - `LinearLabelEmbedding` ignores `num_outputs`; `RegressionDecoder` ignores train embeddings, targets, and `n_train`

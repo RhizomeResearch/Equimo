@@ -18,9 +18,10 @@ stage2 = recipe.prepare_stage2(
 )
 ```
 
-By default, stage 1 disables stochastic depth and `eqx.nn.Dropout` outside the selected head so the head is trained on
-deterministic frozen-backbone features. Stage 2 transfers the trained stage-1 head onto the original base model, which
-restores the base model's configured stochastic regularization.
+By default, stage 1 disables stochastic depth, `eqx.nn.Dropout`, and the dropout of every fine-tuning module (LoRA and
+DoRA wrappers, adapters, prefix and prompt tuning, fine-tuning heads) outside the selected head so the head is trained
+on deterministic frozen-backbone features. Stage 2 transfers the trained stage-1 head onto the original base model,
+which restores the base model's configured stochastic regularization.
 
 `LPFTRecipe.stage1_plan()` remains available for callers that only need a plan, but it now builds that plan from the
 stage-1-prepared model. In other words, `recipe.stage1_plan(model).combine()` has the same deterministic stage-1 model

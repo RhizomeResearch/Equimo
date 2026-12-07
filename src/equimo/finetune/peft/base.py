@@ -25,7 +25,7 @@ def get_path(tree: PyTree, path: tuple[str | int, ...]):
     return node
 
 
-__all__ = ("get_path", "iter_wrappers", "map_wrappers")
+__all__ = ("get_path", "iter_wrappers", "map_wrappers", "map_wrappers_innermost_first")
 
 
 def iter_wrappers(
@@ -60,3 +60,27 @@ def map_wrappers(
         model,
         tuple(fn(module) for _, module in wrappers),
     )
+
+
+def map_wrappers_innermost_first(
+    model: PyTree,
+    wrapper_types: type | tuple[type, ...],
+    fn: Callable[[Any], Any],
+) -> PyTree:
+    """Like :func:`map_wrappers`, also mapping matched wrappers nested in a match.
+
+    A matched wrapper's ``base`` is mapped before ``fn`` sees the wrapper, so
+    stacked wrappers are mapped innermost first.
+    """
+
+    def apply(wrapper: Any) -> Any:
+        base = wrapper.base
+        if isinstance(base, wrapper_types):
+            mapped = apply(base)
+        else:
+            mapped = map_wrappers(base, wrapper_types, apply)
+        if mapped is not base:
+            wrapper = eqx.tree_at(lambda module: module.base, wrapper, mapped)
+        return fn(wrapper)
+
+    return map_wrappers(model, wrapper_types, apply)

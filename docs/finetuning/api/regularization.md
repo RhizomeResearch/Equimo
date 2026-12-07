@@ -62,15 +62,15 @@ Defined in `equimo.finetune.regularization`.
 ## `adapter_norm_loss`
 
 ```python
-equimo.finetune.adapter_norm_loss(model: 'PyTree', *, tags: 'tuple[str, ...]' = ('adapter', 'lora', 'dora', 'prompt', 'prefix', 'ia3', 'scale_shift', 'vera'), reduction: "Literal['mean', 'sum']" = 'mean', coefficient: 'float | None' = None, tagger: 'Tagger | None' = None) -> 'jax.Array'
+equimo.finetune.adapter_norm_loss(model: 'PyTree', *, tags: 'tuple[str, ...]' = ('adalora', 'adapter', 'dora', 'fourierft', 'ia3', 'lora', 'lora_fa', 'orthogonal', 'prefix', 'prompt', 'randlora', 'scale_shift', 'vera'), reduction: "Literal['mean', 'sum']" = 'mean', coefficient: 'float | None' = None, tagger: 'Tagger | None' = None) -> 'jax.Array'
 ```
 
 Defined in `equimo.finetune.regularization`.
 
 > Return an optionally scaled norm penalty over adapter/PEFT leaves.
 >
-> Leaves are described by *tagger*, else the tagger *model* declares, plus the tags their modules give them: those
-> decide which leaves carry *tags* and which are buffers.
+> *tags* defaults to the tags of every PEFT method's trainable leaves. Leaves are described by *tagger*, else the tagger
+> *model* declares, plus the tags their modules give them: those decide which leaves carry *tags* and which are buffers.
 
 <!-- equimo.finetune:delta_attention_aux_loss_spec -->
 

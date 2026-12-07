@@ -248,6 +248,64 @@ def test_constructor_resolves_regression_layers():
     assert isinstance(model.head, layers.RegressionDecoder)
 
 
+_RECEIVED_MODES: list[tuple[str, object, object]] = []
+
+
+@layers.register_embedding("recording_linear_label_embedding", force=True)
+class _RecordingLabelEmbedding(layers.LinearLabelEmbedding):
+    def __call__(self, y, *, key, inference):
+        _RECEIVED_MODES.append(("embedding", key, inference))
+        return super().__call__(y, key=key, inference=inference)
+
+
+@layers.register_decoder("recording_regression_decoder", force=True)
+class _RecordingDecoder(layers.RegressionDecoder):
+    def __call__(
+        self, train_embeddings, test_embeddings, targets, n_train, *, key, inference
+    ):
+        _RECEIVED_MODES.append(("decoder", key, inference))
+        return super().__call__(
+            train_embeddings,
+            test_embeddings,
+            targets,
+            n_train,
+            key=key,
+            inference=inference,
+        )
+
+
+@pytest.mark.parametrize("inference, key", ((True, None), (False, KEY), (None, KEY)))
+def test_registered_label_embedding_and_decoder_receive_key_and_mode(inference, key):
+    # Same parameters and arithmetic as the built-in regression layers, but
+    # ``key`` and ``inference`` are required, as the registry contract allows.
+    builtin = _tiny_regressor()
+    custom = _tiny_regressor(
+        label_embedding_layer="recording_linear_label_embedding",
+        decoder_layer="recording_regression_decoder",
+    )
+    x, _, n_train = _inputs()
+    y = jr.normal(jr.PRNGKey(3), (x.shape[0],))
+
+    _RECEIVED_MODES.clear()
+    actual = custom(x, y, n_train, key=key, inference=inference)
+    received = list(_RECEIVED_MODES)
+    _RECEIVED_MODES.clear()
+
+    assert isinstance(custom.column_label_embedding, _RecordingLabelEmbedding)
+    assert isinstance(custom.head, _RecordingDecoder)
+    assert [name for name, _, _ in received] == ["embedding", "embedding", "decoder"]
+    assert all(mode is inference for _, _, mode in received)
+    keys = [layer_key for _, layer_key, _ in received]
+    if key is None:
+        assert all(layer_key is None for layer_key in keys)
+    else:
+        # Each layer draws from its own key.
+        raw = [tuple(np.asarray(jr.key_data(layer_key)).ravel()) for layer_key in keys]
+        assert len(set(raw)) == 3
+    expected = builtin(x, y, n_train, key=key, inference=inference)
+    assert jnp.allclose(actual, expected, rtol=1e-6, atol=1e-6)
+
+
 def test_context_drop_path_schedule():
     model = _tiny(depths=(1, 1, 3), drop_path_rate=0.3)
     blocks = model.blocks[0].blocks

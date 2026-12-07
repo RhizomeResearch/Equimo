@@ -39,6 +39,7 @@ def _make_reduceformer_chunk(
     fuse_mbconv: bool = False,
     norm_layer,
     act_layer,
+    norm_max_group: int = 32,
     dropout: float = 0.0,
     drop_path: float | list[float] = 0.0,
     residual: bool = False,
@@ -56,6 +57,7 @@ def _make_reduceformer_chunk(
             "stride": [stride] + [1] * max(depth - 1, 0),
             "use_bias": False,
             "norm_layer": norm_layer,
+            "norm_max_group": norm_max_group,
             "act_layer": (act_layer, None) if is_ds else (act_layer, act_layer, None),
             "dropout": dropout,
             "residual": residual,
@@ -82,19 +84,20 @@ def _make_reduceformer_chunk(
                 "heads_ratio": heads_ratio,
                 "scales": scales,
                 "rfattn_norm_layer": norm_layer,
+                "norm_max_group": norm_max_group,
                 "expand_ratio": expand_ratio,
                 "mbconv_norm_layers": (None, None, norm_layer),
                 "mbconv_act_layers": (act_layer, act_layer, None),
                 "fuse_mbconv": fuse_mbconv,
                 "context_drop": dropout,
                 "local_drop": dropout,
-                "residual_mbconv": False,
             },
             downsampler=MBConv,
             downsampler_kwargs={
                 "stride": 2,
                 "expand_ratio": expand_ratio,
                 "norm_layer": (None, None, norm_layer),
+                "norm_max_group": norm_max_group,
                 "act_layer": (act_layer, act_layer, None),
                 "use_bias": (True, True, False),
                 "dropout": dropout,
@@ -110,7 +113,10 @@ def _make_reduceformer_chunk(
 
 @register_model("reduceformer", modality="vision")
 class ReduceFormer(eqx.Module):
-    """ReduceFormer image classifier with convolutional and RF-attention stages."""
+    """ReduceFormer image classifier with convolutional and RF-attention stages.
+
+    ``norm_max_group`` caps the group count of every GroupNorm.
+    """
 
     conv_stem: SingleConvBlock
     block_stem: eqx.Module
@@ -128,6 +134,7 @@ class ReduceFormer(eqx.Module):
         head_dim: int = 32,
         expand_ratio: float = 4.0,
         norm_layer: str | type[eqx.Module] = "groupnorm",
+        norm_max_group: int = 32,
         act_layer: str | Callable = "hard_swish",
         fuse_mbconv: bool = False,
         num_classes: int | None = 1000,
@@ -167,6 +174,7 @@ class ReduceFormer(eqx.Module):
             padding="SAME",
             use_bias=False,
             norm_layer=norm_layer,
+            norm_max_group=norm_max_group,
             act_layer=act_layer,
             key=key_stem,
         )
@@ -179,6 +187,7 @@ class ReduceFormer(eqx.Module):
             expand_ratio=1.0,
             norm_layer=norm_layer,
             act_layer=act_layer,
+            norm_max_group=norm_max_group,
             dropout=dropout,
             residual=residual,
             drop_path=dpr_stem,
@@ -196,6 +205,7 @@ class ReduceFormer(eqx.Module):
                 fuse_mbconv=fuse_mbconv,
                 norm_layer=norm_layer,
                 act_layer=act_layer,
+                norm_max_group=norm_max_group,
                 dropout=dropout,
                 drop_path=dpr[sum(depths[:i]) : sum(depths[: i + 1])],
                 residual=residual,
@@ -222,12 +232,12 @@ class ReduceFormer(eqx.Module):
         inference: Optional[bool] = None,
         **kwargs,
     ):
-        key_stem, *key_blocks = split_for_mode(
-            key, len(self.blocks) + 1, inference=inference
+        key_stem, *key_blocks, key_block_stem = split_for_mode(
+            key, len(self.blocks) + 2, inference=inference
         )
 
         x = self.conv_stem(x, inference=inference, key=key_stem)
-        x = self.block_stem(x, inference=inference, key=key_stem)
+        x = self.block_stem(x, inference=inference, key=key_block_stem)
 
         _, outputs = _run_stages(
             self.blocks,
@@ -275,12 +285,12 @@ class ReduceFormer(eqx.Module):
         Returns:
             Processed feature tensor
         """
-        key_stem, *key_blocks = split_for_mode(
-            key, len(self.blocks) + 1, inference=inference
+        key_stem, *key_blocks, key_block_stem = split_for_mode(
+            key, len(self.blocks) + 2, inference=inference
         )
 
         x = self.conv_stem(x, inference=inference, key=key_stem)
-        x = self.block_stem(x, inference=inference, key=key_stem)
+        x = self.block_stem(x, inference=inference, key=key_block_stem)
 
         x, _ = _run_stages(self.blocks, x, key_blocks, inference=inference)
 

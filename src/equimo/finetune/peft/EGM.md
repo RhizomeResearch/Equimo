@@ -22,12 +22,18 @@ VPT, P-Tuning v2), and BitFit.
   `iter_prefix_attentions` are only in their module `__all__`; `base`, `_common`, and `_compat` are not re-exported
   [\_\_init\_\_.py:\_\_all\_\_]
 - Private helpers in `_common.py`, besides `inside_wrapper` and `dropout`: `apply_last_axis` applies a vector module
-  over the last axis, `call_with_mode` calls a wrapped layer with the keywords it accepts, `resolve_module_targets`
-  resolves a target to the modules owning matched leaves (`ModuleTargets.paths`) and lists the modules tagged
-  `attention.qkv` (`fused_qkv`; `ModuleTargets.is_fused_qkv` also accepts a `qkv` path part), and
-  `target_mentions_qkv_segment` and `selected_qkv_segment_names` read Q, K and V segments from a target's tags
-  [\_common.py:apply_last_axis] [\_common.py:call_with_mode] [\_common.py:resolve_module_targets]
-  [\_common.py:target_mentions_qkv_segment] [\_common.py:selected_qkv_segment_names]
+  over the last axis through `equimo.core.layers._apply`, handing a module that needs them its key, mode and a site
+  number; `call_with_mode` and `accepts_keyword` call a wrapped layer with the keywords it accepts; `needs_key`,
+  `call_base` and `wrapper_keys` route a wrapper's key and mode to its base; `require_linear_base` rejects a merge into
+  a base that is another method's wrapper; `replace_fields` copies a module with static fields replaced;
+  `target_spec_to_dict` records a `TargetSpec` as plain data (callables by name) for `lora_config_to_dict` and bundle
+  selector specs; `resolve_module_targets` resolves a target to the modules owning matched leaves
+  (`ModuleTargets.paths`) and lists the modules tagged `attention.qkv` (`fused_qkv`; `ModuleTargets.is_fused_qkv` also
+  accepts a `qkv` path part); and `target_mentions_qkv_segment` and `selected_qkv_segment_names` read Q, K and V
+  segments from a target's tags [\_common.py:apply_last_axis] [\_common.py:call_with_mode] [\_common.py:call_base]
+  [\_common.py:wrapper_keys] [\_common.py:require_linear_base] [\_common.py:replace_fields]
+  [\_common.py:target_spec_to_dict] [\_common.py:resolve_module_targets] [\_common.py:target_mentions_qkv_segment]
+  [\_common.py:selected_qkv_segment_names]
 - Private helpers in `_compat.py`, besides `hash_inexact_pytree` (whose `tagger` parameter decides through
   `is_head_leaf` which head leaves a hash without `include_head` skips): `bundle_get_path` resolves a delta path with
   the stable bundle error, `hash_json` hashes a JSON payload into the `sha256:` fingerprints that plans and bundles
@@ -38,8 +44,10 @@ VPT, P-Tuning v2), and BitFit.
   [\_compat.py:hash_inexact_pytree] [\_compat.py:bundle_get_path] [\_compat.py:hash_json] [\_compat.py:is_head_path]
   [\_compat.py:is_head_leaf] [\_compat.py:is_linear_like] [\_compat.py:linear_weight] [\_compat.py:linear_bias]
   [\_compat.py:linear_state] [\_compat.py:linear_from_state] [\_compat.py:validate_logical_parameter_schema]
-- Wrapper traversal: `get_path`, `iter_wrappers(model, wrapper_types)` returning `(Path, module)` pairs, and
-  `map_wrappers(model, wrapper_types, fn)` applying one `eqx.tree_at` [base.py:iter_wrappers] [base.py:map_wrappers]
+- Wrapper traversal: `get_path`, `iter_wrappers(model, wrapper_types)` returning `(Path, module)` pairs,
+  `map_wrappers(model, wrapper_types, fn)` applying one `eqx.tree_at`, and `map_wrappers_innermost_first`, which also
+  maps matched wrappers nested in a match's `base` before the match itself [base.py:iter_wrappers]
+  [base.py:map_wrappers] [base.py:map_wrappers_innermost_first]
 
 ### LoRA family (`lora.py`)
 
@@ -54,18 +62,19 @@ VPT, P-Tuning v2), and BitFit.
 - `apply_lora`, `apply_adalora`, `apply_lora_fa`, `apply_randlora`,
   `apply_eva_lora(model, config, *, activation_artifacts, key, ...)`, `apply_fourierft` [lora.py:apply_lora]
   [lora.py:apply_eva_lora] [lora.py:apply_fourierft]
-- `merge_lora` / `unmerge_lora` (all LoRA-family wrappers) and per-family `merge_lora_fa`, `unmerge_lora_fa`,
-  `merge_randlora`, `unmerge_randlora`, `merge_fourierft`, `unmerge_fourierft` [lora.py:merge_lora]
-  [lora.py:unmerge_lora]
+- `merge_lora` / `unmerge_lora` (all LoRA-family wrappers, listed once in `_LORA_FAMILY_TAGS`) and per-family
+  `merge_lora_fa`, `unmerge_lora_fa`, `merge_randlora`, `unmerge_randlora`, `merge_fourierft`, `unmerge_fourierft`
+  [lora.py:merge_lora] [lora.py:unmerge_lora] [lora.py:\_LORA_FAMILY_TAGS]
 - `extract_lora_delta(model, ...) -> FineTuneBundle`, `load_lora_delta(base_model, bundle)`, `strip_lora(model)`
   [lora.py:extract_lora_delta] [lora.py:load_lora_delta] [lora.py:strip_lora]
 - `iter_lora_modules`, `iter_adalora_modules`, `iter_lora_fa_modules`, `iter_fourierft_modules`,
   `iter_randlora_modules`, `lora_rank_groups`,
   `apply_lora_rank_pattern(model, rank_pattern, *, strict=True, final=False)` [lora.py:lora_rank_groups]
   [lora.py:apply_lora_rank_pattern]
-- `architecture_hash(model) -> str` (SHA-256 over inexact-leaf paths, shapes, dtypes) and `lora_config_to_dict`
-  [lora.py:architecture_hash] [lora.py:lora_config_to_dict]. `matches_architecture_hash(expected, model) -> bool` also
-  accepts the hash of the model's pre-2.8 layout; it is module-level only, outside `lora.__all__`
+- `architecture_hash(model) -> str` (SHA-256 over inexact-leaf paths, shapes, dtypes) and `lora_config_to_dict`, which
+  records every `TargetSpec` field, `expected_logical_ids` included [lora.py:architecture_hash]
+  [lora.py:lora_config_to_dict] [\_common.py:target_spec_to_dict]. `matches_architecture_hash(expected, model) -> bool`
+  also accepts the hash of the model's pre-2.8 layout; it is module-level only, outside `lora.__all__`
   [lora.py:matches_architecture_hash]
 
 ### Other methods
@@ -87,7 +96,10 @@ VPT, P-Tuning v2), and BitFit.
   at that site as active, dropping the earlier selection. Sites match on path parts only, so a `SerialAdapterBlock` at a
   block path never matches `after_mlp`, and no matching site raises `ValueError` [adapters.py:apply_adapter_fusion]
   [adapters.py:\_fusion_active_names]
-- IA3: `IA3Config`, `IA3Linear`, `apply_ia3`, `merge_ia3`, `iter_ia3_modules` [ia3.py:IA3Linear] [ia3.py:apply_ia3]
+- IA3: `IA3Config`, `IA3Linear`, `apply_ia3`, `merge_ia3`, `iter_ia3_modules` [ia3.py:IA3Linear] [ia3.py:apply_ia3]. The
+  forward pass takes the output width from its base's output, so segmented IA3 runs over a base another method wrapped;
+  the public `scale_vector()` still reads the 2-D weight of a linear-like base and raises `TypeError` for a wrapped base
+  [ia3.py:IA3Linear.\_\_call\_\_] [ia3.py:IA3Linear.scale_vector]
 - VeRA: `VeRAConfig`, `VeRALinear`, `apply_vera`, `merge_vera`, `strip_vera`, `iter_vera_modules` [vera.py:VeRALinear]
   [vera.py:apply_vera]
 - Scale/shift: `ScaleShiftConfig` (presets `safe_default`, `paper_lian2022_vit`, `convnet`), `ScaleShift`,
@@ -124,8 +136,10 @@ VPT, P-Tuning v2), and BitFit.
   raises `ValueError`. `LoRALinear`, `LoRAFALinear`, `RandLoRALinear`, and `AdaLoRAModule` reject ranks below 1.
   `apply_adalora` applies the configured scaling mode, raises `ValueError` for a nonzero `config.dropout`, since
   `AdaLoRAModule` has no dropout path, and does not read `fan_in_fan_out`. `apply_lora_fa` and `apply_randlora` do not
-  read `config.dropout` [lora.py:\_scaling] [lora.py:LoRALinear] [lora.py:LoRAFALinear] [lora.py:RandLoRALinear]
-  [lora.py:AdaLoRAModule] [lora.py:apply_adalora] [lora.py:apply_lora_fa] [lora.py:apply_randlora]
+  read `config.dropout`. LoRA-FA with `A_init="orthonormal_rows"` (the default) raises `ValueError` for a rank above the
+  input width, which has fewer orthonormal rows [lora.py:\_scaling] [lora.py:LoRALinear] [lora.py:LoRAFALinear]
+  [lora.py:RandLoRALinear] [lora.py:AdaLoRAModule] [lora.py:apply_adalora] [lora.py:apply_lora_fa]
+  [lora.py:apply_randlora] [lora.py:\_init_lora_fa_A]
 - RandLoRA with `seed` set builds every wrapper's bases from `jr.PRNGKey(seed)`, so same-shape modules share bases; with
   `seed=None` each module uses its split subkey [lora.py:RandLoRALinear]
 - Unsupported options raise `ValueError`: `apply_lora` with an init other than `kaiming_A_zero_B` or `pissa`,
@@ -177,21 +191,29 @@ VPT, P-Tuning v2), and BitFit.
 - `merge_lora`, `merge_lora_fa`, `merge_randlora`, `merge_fourierft`, and `merge_orthogonal_adapters` take
   `unwrap=False`; with `unwrap=True` each wrapper, merged already or not, becomes its base with the merged weight
   (PiSSA: residual plus trained update; OFT drops `unmerged_weight`) [\_common.py:unwrap_merged]
+- `merge_lora`, `unmerge_lora`, and `strip_lora` handle stacks of LoRA-family wrappers innermost first: since each
+  family delta adds to its base's output, a merge folds it into the innermost linear through any LoRA-family wrappers
+  above it, and the per-family merges do the same over a LoRA-family base [lora.py:merge_lora] [lora.py:\_fold_delta]
+  [base.py:map_wrappers_innermost_first]
 - `merge_dora`, `merge_ia3`, `merge_vera`, and `merge_scale_shift` replace each wrapper with its folded base module:
   there is no `merged` flag and no unmerge. They raise `ValueError` for `mergeable=False` [dora.py:\_fold_dora]
-  [ia3.py:\_fold_ia3] [vera.py:\_fold_vera]. `merge_scale_shift` folds into types declared with
-  `register_affine_output(type, axis=...)`: `eqx.nn.Linear`, `LayerNorm`, `RMSNorm` (vector outputs, `axis=None`, either
-  wrapper axis), `DyT` and `SimpleNorm` (`"feature"`), `eqx.nn.Conv`, `GroupNorm`, `LayerNorm2d`, `RMSNorm2d`, and
-  `SimpleNorm2d` (`"channel"`), scaling `weight` and `bias` along their first axis. It raises `ValueError` for an
-  unregistered type (`GRN`, `LayerScale`), a wrapper axis other than the registered one, a missing weight, a multi-axis
-  norm weight, or a nonzero shift without bias [scale_shift.py:\_fold_scale_shift]
+  [ia3.py:\_fold_ia3] [vera.py:\_fold_vera]. A per-method merge whose wrapper's base is another method's wrapper (LoRA
+  over DoRA included, since DoRA has no 2-D weight) raises `ValueError` pointing to `merge_peft`
+  [\_common.py:require_linear_base]. `merge_scale_shift` folds into types declared with
+  `register_affine_output(type, axis=...)`: `eqx.nn.Linear`, `LayerNorm`, `RMSNorm`, `DyT`, and `SimpleNorm` (vector
+  outputs, `axis=None`, either wrapper axis), `eqx.nn.Conv`, `GroupNorm`, `LayerNorm2d`, `RMSNorm2d`, and `SimpleNorm2d`
+  (`"channel"`), scaling `weight` and `bias` along their first axis. It raises `ValueError` for an unregistered type
+  (`GRN`, `LayerScale`), a wrapper axis other than the registered one, a missing weight, a multi-axis norm weight, or a
+  shift into a bias-free base that is not known to be zero: a nonzero eager shift, or any traced one (under `jax.jit` or
+  `eqx.filter_eval_shape`); an eager zero shift folds [scale_shift.py:\_fold_scale_shift]
   [scale_shift.py:register_affine_output]
 - `merge_peft(model)` raises `ValueError` on `SerialAdapterBlock`, `OutputAdapterModule`, `ParallelAdapterBlock`,
   `AdaptFormerBlock`, `PromptedModel`, `PrefixTunedModel`, or `PrefixAttention`, then replaces every wrapper in
-  `MERGEABLE_PEFT_WRAPPERS` (the ten types with a `base`) by its folded base, folding a wrapper's base first, so stacks
-  of any methods unwrap to the pre-PEFT tree structure. One table lists each wrapper type with its method tag and fold,
-  and with the adapter, prompt and prefix wrappers that do not fold [merge.py:merge_peft] [merge.py:\_fold]
-  [merge.py:\_MERGEABLE] [merge.py:\_UNMERGEABLE]
+  `MERGEABLE_PEFT_WRAPPERS` (the ten types with a `base`) by its folded base, folding a wrapper's base first, including
+  mergeable wrappers nested deeper inside a matched wrapper's base, so stacks of any methods unwrap to the pre-PEFT tree
+  structure. One table lists each wrapper type with its method tag and fold, built from `_LORA_FAMILY_TAGS` and
+  `adapters._ADAPTER_BLOCKS`, and with the adapter, prompt and prefix wrappers that do not fold [merge.py:merge_peft]
+  [merge.py:\_fold] [merge.py:\_MERGEABLE] [merge.py:\_UNMERGEABLE] [base.py:map_wrappers_innermost_first]
 - Every linear wrapper (`LoRALinear`, `LoRAFALinear`, `RandLoRALinear`, `FourierFTLinear`, `AdaLoRAModule`,
   `DoRALinear`, `IA3Linear`, `VeRALinear`, `OrthogonalLinear`) is called as `wrapper(x, *, key=None, inference=...)`;
   those without dropout ignore both. Each returns `x.dtype` for a floating `x`, merged or not, so float32 parameters run
@@ -202,20 +224,37 @@ VPT, P-Tuning v2), and BitFit.
   layer). The linear wrappers, adapter block wrappers and `PrefixAttention` default to `inference=None`, which counts as
   training; the other adapter modules default to `inference=True`.
 - `LoRALinear` (unmerged) and `DoRALinear` with `dropout > 0` set `_needs_key`, so the model layers calling them through
-  `equimo.core.layers._apply` hand them one key per input vector and their `inference` flag. Called outside
-  `inference=True` without a key, as by a host that does not forward them (`eqx.nn.Sequential`, SAM 3, an outer PEFT
-  wrapper), they raise a `ValueError` naming the missing forwarding [lora.py:LoRALinear.\_needs_key]
-  [dora.py:DoRALinear.\_needs_key] [\_common.py:wrapper_dropout]. `ScaleShiftWrapper` also defaults to `inference=None`
+  `equimo.core.layers._apply` hand them one key per input vector and their `inference` flag. Every other linear wrapper
+  (`LoRAFALinear`, `RandLoRALinear`, `FourierFTLinear`, `AdaLoRAModule`, `IA3Linear`, `VeRALinear`, `OrthogonalLinear`)
+  and `ScaleShiftWrapper` has no dropout, exposes its base's `_needs_key` as its own, and calls its base through
+  `call_base`, which hands key and mode only to a base that needs them and calls any other base as before, so wrapping
+  adds no key requirement and models without key-needing layers trace the same program. A LoRA wrapper splits its key
+  between its dropout and its base only when both use one [lora.py:LoRALinear.\_needs_key]
+  [dora.py:DoRALinear.\_needs_key] [ia3.py:IA3Linear.\_needs_key] [vera.py:VeRALinear.\_needs_key]
+  [adapters.py:OrthogonalLinear.\_needs_key] [scale_shift.py:ScaleShiftWrapper.\_needs_key] [\_common.py:call_base]
+  [\_common.py:wrapper_keys]. Called outside `inference=True` without a key, as by a host that does not forward them
+  (`eqx.nn.Sequential`, `eqx.nn.MLP`), they raise a `ValueError` that suggests `inference=True` or
+  `equimo.finetune.disable_dropout` [\_common.py:wrapper_dropout]. `set_dropout_rate` and `disable_dropout` set the
+  static dropout rate of every fine-tuning module that has one outside `exclude`, `LoRALinear` and `DoRALinear` included
+  [../surgery.py:\_DROPOUT_RATES] [\_common.py:replace_fields]. `ScaleShiftWrapper` also defaults to `inference=None`
   but has no dropout [lora.py:LoRALinear] [\_common.py:dropout] [adapters.py:BottleneckAdapter]
   [adapters.py:SerialAdapterBlock] [prefix.py:PrefixAttention] [scale_shift.py:ScaleShiftWrapper]
+- `BottleneckAdapter`, `AdaptFormerAdapter`, `AdapterFusion`, and the adapter block wrappers expose `_needs_key` (own
+  dropout, or an inner layer or base that needs a key) and hand their key, mode, and distinct site numbers to their
+  inner linears through `apply_last_axis`. `AdapterFusion.attention_weights` takes keyword-only `key=None` and
+  `inference=True` [adapters.py:BottleneckAdapter] [adapters.py:AdapterFusion.attention_weights]
+  [adapters.py:SerialAdapterBlock]
 - Wrappers around arbitrary layers (ScaleShift, adapter blocks, prefix models, and the blocks of a simple token model
   under `PromptedModel`) call them through `call_with_mode`: each of `key` and `inference` is passed when the layer's
   signature accepts it (a signature that cannot be read counts as accepting it), `key` even when it is `None` since many
   layers declare it without a default, `inference` only when it is not `None`, and neither when the caller's positional
   arguments already fill it; the layer runs once even when it raises [\_common.py:call_with_mode]
-  [\_common.py:accepts_keyword] [prompts.py:\_run_prompted_blocks]. For an Equimo ViT-like base, `PromptedModel` calls
-  the private hooks `_prepare_tokens` and `_run_blocks` directly with `key` and `inference`, and `__call__` calls
-  `base.head` directly [prompts.py:\_equimo_vit_features] [prompts.py:PromptedModel]
+  [\_common.py:accepts_keyword] [prompts.py:\_run_prompted_blocks]. Dropping `inference=None` applies to wrapped layers
+  only: `LinearProbe` and `LayerNormReadoutHead` pass `inference=None` on to their head
+  (`call_with_mode(..., keep_none=True)`), which reads it as training, as in 2.8.1 [../heads.py:\_call_head]. For an
+  Equimo ViT-like base, `PromptedModel` calls the private hooks `_prepare_tokens` and `_run_blocks` directly with `key`
+  and `inference`, and `__call__` calls `base.head` directly [prompts.py:\_equimo_vit_features]
+  [prompts.py:PromptedModel]
 - Precision: AdapterFusion and prefix-attention logits are computed in at least float32 and the probabilities cast back
   to the activation dtype; LoRA-FA correction matrices, AdaLoRA orthogonality loss, and OFT orthogonality error are
   computed in float32 [adapters.py:AdapterFusion] [prefix.py:PrefixAttention] [lora.py:LoRAFALinear]
@@ -223,11 +262,13 @@ VPT, P-Tuning v2), and BitFit.
   and the correction matrix to at least float32 (the hand-written cotangents need one dtype, and the corrected gradient
   divides by `scaling**2`), DoRA row norms and the initial magnitude are computed in at least float32 and returned in
   the magnitude dtype (so a wrapper is its base at initialization in bfloat16), and the OFT Cayley solve runs in at
-  least float32 and is cast back to the skew dtype. `RandLoRALinear.delta_weight`, `FourierFTLinear.delta_weight` (whose
-  inverse DFT runs in at least complex64, cast back to the coefficient dtype), and `OrthogonalLinear.effective_weight`
-  keep the adapter's dtype; merges cast to the base weight dtype [lora.py:LoRAFALinear] [dora.py:DoRALinear]
-  [dora.py:\_init_magnitude] [adapters.py:\_cayley] [lora.py:RandLoRALinear.delta_weight]
-  [lora.py:FourierFTLinear.delta_weight] [adapters.py:OrthogonalLinear.effective_weight]
+  least float32 and is cast back to the skew dtype. `RandLoRALinear.delta_weight` and `FourierFTLinear.delta_weight`
+  (whose inverse DFT runs in at least complex64, cast back to the coefficient dtype) keep the adapter's dtype, and
+  `OrthogonalLinear.effective_weight` multiplies the base weight by the rotation without a cast, so it returns their
+  promoted dtype (float32 for a bfloat16 skew over a float32 base); merges cast to the base weight dtype
+  [lora.py:LoRAFALinear] [dora.py:DoRALinear] [dora.py:\_init_magnitude] [adapters.py:\_cayley]
+  [lora.py:RandLoRALinear.delta_weight] [lora.py:FourierFTLinear.delta_weight]
+  [adapters.py:OrthogonalLinear.effective_weight]
 - When the base attention has `implementation == "cudnn"`, `PrefixAttention` calls `_fused_attention` instead of the
   float32-logit softmax path and rejects active attention dropout [prefix.py:PrefixAttention]
 - Adapter linears, bottleneck `residual_scale`, AdaptFormer `scale`, and `ScaleShift` scale and shift are float32
@@ -259,8 +300,10 @@ VPT, P-Tuning v2), and BitFit.
   [adapters.py:configure_adapter_bank] [adapters.py:add_adapter]
 - Prefix tuning supports only attentions with `eqx.nn.Linear` `qkv` and `proj`, rejects targets other than
   `{attention.k, attention.v}` and `direct_kv=True`, and prepends an all-ones mask of width `num_prefix_tokens`. Rotary
-  embedding is applied only to base tokens [prefix.py:\_validate_prefix_config] [prefix.py:\_is_supported_attention]
-  [prefix.py:\_extend_mask] [prefix.py:PrefixAttention]
+  embedding is applied only to base tokens. Q, K and V come from the wrapped attention's own `_project_qkv` when it has
+  one, so `PMDAttention` keeps its query and value biases and `MaskedKeyAttention` drops its key bias; other attentions
+  project with `qkv` [prefix.py:\_validate_prefix_config] [prefix.py:\_is_supported_attention] [prefix.py:\_extend_mask]
+  [prefix.py:PrefixAttention] [prefix.py:\_project_qkv]
 - `PrefixConfig(depth="shallow")` wraps only the first supported attention [prefix.py:apply_prefixes].
   `PrefixAttention.state` is a float array leaf not declared as a buffer; `PrefixTunedModel` overwrites it from
   `prefixes` and `prefix_projections` on every `__call__` and `features()` [prefix.py:PrefixTunedModel]
@@ -292,7 +335,8 @@ VPT, P-Tuning v2), and BitFit.
   stored factors overwrite the random values [lora.py:RandLoRALinear] [lora.py:apply_fourierft]
   [lora.py:load_lora_delta] [adapters.py:\_bottleneck_from_state]
 - Host transfers that are not jit-traceable: EVA rank allocation (`float(s[i] ** 2)`), VeRA key data stored in static
-  fields, `merge_scale_shift` checking `bool(jnp.any(shift != 0))`, and value hashing via `np.asarray` in
+  fields, `merge_scale_shift` and `merge_peft` checking `bool(jnp.any(shift != 0))` for an eager shift into a bias-free
+  base (a traced one is refused with `ValueError` before that check), and value hashing via `np.asarray` in
   `_compat.hash_inexact_pytree` [lora.py:\_eva_rank_allocation] [vera.py:\_key_data_tuple]
   [scale_shift.py:\_fold_scale_shift] [\_compat.py:hash_inexact_pytree]
 - PiSSA and EVA catch any `Exception` from SVD initialization and fall back without a warning. PiSSA falls back only

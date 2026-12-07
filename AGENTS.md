@@ -163,8 +163,10 @@ practice); later edits to a tracked file are not limited.
   differentiation. Avoid host-side NumPy conversions or Python data-dependent control flow in traced paths.
 - Pass PRNG keys explicitly and split them deterministically. Do not introduce hidden global randomness.
 - Model forward and feature endpoints take `key: PRNGKeyArray | None = None` and must run without a key when
-  `inference=True`: fine-tuning wrappers omit `key=None` when calling them. Split keys with
-  `equimo.core._prng.split_for_mode`, which passes `None` through only under static inference and raises otherwise.
+  `inference=True`: fine-tuning wrappers and probes call models and layers through
+  `equimo.finetune.peft._common.call_with_mode`, and probes call their head through `equimo.finetune.heads._call_head`;
+  both pass `key=None` explicitly whenever the callee accepts `key`, so a non-`None` default is overridden. Split keys
+  with `equimo.core._prng.split_for_mode`, which passes `None` through only under static inference and raises otherwise.
 - Follow the repository's unbatched module convention unless the surrounding API says otherwise; use `jax.vmap` for
   batching.
 - Models may later be sharded across multiple devices. Keep model code compatible with JAX sharding and avoid

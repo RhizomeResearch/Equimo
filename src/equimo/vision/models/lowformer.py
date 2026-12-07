@@ -2,6 +2,7 @@ __all__ = [
     "LowFormer",
     "lowformer_backbone_b0",
     "lowformer_backbone_b1",
+    "lowformer_backbone_b15",
     "lowformer_backbone_b2",
     "lowformer_backbone_b3",
 ]
@@ -18,7 +19,7 @@ from equimo.core._prng import split_for_mode
 from equimo.core.intermediates import intermediate_indices
 from equimo.core.layers.activation import get_act
 from equimo.vision.layers.attention import LowFormerBlock
-from equimo.vision.layers.convolution import DSConv, MBConv, SingleConvBlock
+from equimo.vision.layers.convolution import MBConv, SingleConvBlock
 from equimo.core.layers.generic import BlockChunk
 from equimo.core.layers.norm import get_norm
 from equimo.registry import register_model
@@ -26,6 +27,32 @@ from equimo.utils import make_drop_path_schedule
 from equimo.core.factory import build_model_variant
 
 from ._features import _run_stages
+
+
+def _mbconv_kwargs(
+    *,
+    fused: bool,
+    norm_layer,
+    act_layer,
+    norm_max_group: int,
+) -> dict:
+    """Keyword arguments of an MBConv built as the official LowFormer builds it.
+
+    The official implementation normalizes both convolutions of a fused MBConv
+    but only the last of an unfused one, and pads its 3x3 convolutions
+    symmetrically, as PyTorch does.
+    """
+    return {
+        "fuse": fused,
+        "fuse_threshold": None,
+        "padding": 1,
+        "use_bias": False,
+        "norm_layer": (norm_layer, None, norm_layer)
+        if fused
+        else (None, None, norm_layer),
+        "norm_max_group": norm_max_group,
+        "act_layer": (act_layer, act_layer, None),
+    }
 
 
 def _make_lowformer_chunk(
@@ -37,76 +64,89 @@ def _make_lowformer_chunk(
     key: PRNGKeyArray,
     stride: int = 1,
     expand_ratio: float = 4.0,
-    fuse_mbconv: bool = False,
+    downsample_expand_ratio: float = 4.0,
+    fuse_mbconv: bool = True,
     norm_layer,
     act_layer,
+    norm_max_group: int = 32,
     drop_path: float | list[float] = 0.0,
     # attention-only params
     mlp_ratio: float = 4.0,
     att_stride: int = 1,
     attention_type: str = "softmax",
-    attention_expand_ratio: float = 4.0,
 ) -> BlockChunk:
-    is_ds = expand_ratio == 1.0
+    mbconv = _mbconv_kwargs(
+        fused=fuse_mbconv,
+        norm_layer=norm_layer,
+        act_layer=act_layer,
+        norm_max_group=norm_max_group,
+    )
     if block_type == "conv":
-        block_cls = DSConv if is_ds else MBConv
-        mkw: dict = {
-            "in_channels": [in_channels] + [out_channels] * max(depth - 1, 0),
-            "out_channels": out_channels,
-            "stride": [stride] + [1] * max(depth - 1, 0),
-            "use_bias": False,
+        # The first block changes the resolution and width, so it has no
+        # residual and its own expansion.
+        rest = max(depth - 1, 0)
+        return BlockChunk(
+            depth=depth,
+            module=MBConv,
+            module_kwargs=mbconv
+            | {
+                "in_channels": [in_channels] + [out_channels] * rest,
+                "out_channels": out_channels,
+                "stride": [stride] + [1] * rest,
+                "expand_ratio": [
+                    downsample_expand_ratio if stride > 1 else expand_ratio
+                ]
+                + [expand_ratio] * rest,
+                "residual": True,
+            },
+            drop_path=drop_path,
+            key=key,
+        )
+    return BlockChunk(
+        depth=depth,
+        in_channels=in_channels,
+        out_channels=out_channels,
+        module=LowFormerBlock,
+        module_kwargs={
+            "dim": out_channels,
+            "mlp_ratio": mlp_ratio,
+            "expand_ratio": expand_ratio,
+            "att_stride": att_stride,
+            "attention_type": attention_type,
+            "fuse_mbconv": fuse_mbconv,
+            "act_layer": act_layer,
             "norm_layer": norm_layer,
-            "act_layer": (act_layer, None) if is_ds else (act_layer, act_layer, None),
-            "residual": True,
-        }
-        if not is_ds:
-            mkw["expand_ratio"] = expand_ratio
-            mkw["fuse"] = fuse_mbconv
-        return BlockChunk(
-            depth=depth,
-            module=block_cls,
-            module_kwargs=mkw,
-            drop_path=drop_path,
-            key=key,
-        )
-    else:  # attention
-        return BlockChunk(
-            depth=depth,
-            in_channels=in_channels,
-            out_channels=out_channels,
-            module=LowFormerBlock,
-            module_kwargs={
-                "dim": out_channels,
-                "mlp_ratio": mlp_ratio,
-                "att_stride": att_stride,
-                "attention_type": attention_type,
-                "fuse_conv": True,
-                "act_layer": act_layer,
-                "norm_layer": norm_layer,
-                "expand_ratio": expand_ratio,
-                "mbconv_norm_layers": (None, None, norm_layer),
-                "mbconv_act_layers": (act_layer, act_layer, None),
-                "fuse_mbconv": fuse_mbconv,
-            },
-            downsampler=MBConv,
-            downsampler_kwargs={
-                "stride": 2,
-                "expand_ratio": attention_expand_ratio,
-                "norm_layer": (None, None, norm_layer),
-                "act_layer": (act_layer, act_layer, None),
-                "use_bias": (True, True, False),
-                "fuse": fuse_mbconv,
-            },
-            downsampler_needs_key=True,
-            downsample_last=False,
-            drop_path=drop_path,
-            key=key,
-        )
+            "norm_max_group": norm_max_group,
+        },
+        downsampler=MBConv,
+        downsampler_kwargs=mbconv
+        | {"stride": 2, "expand_ratio": downsample_expand_ratio},
+        downsampler_needs_key=True,
+        downsample_last=False,
+        drop_path=drop_path,
+        key=key,
+    )
 
 
 @register_model("lowformer", modality="vision")
 class LowFormer(eqx.Module):
-    """LowFormer image classifier with convolution and low-resolution attention stages."""
+    """LowFormer image classifier [1], built as the official implementation.
+
+    A stride-2 convolution and ``depths[0]`` MBConvs form the stem. Each
+    ``"conv"`` stage is a stack of MBConvs and each ``"attention"`` stage a
+    stride-2 MBConv followed by :class:`LowFormerBlock`s; the first, stride-2
+    MBConv of a stage expands by ``downsample_expand_ratio`` and the others by
+    ``blocks_expand_ratio``. A ``"conv"`` stage of depth 0 is skipped, keeping
+    the resolution and width. MBConvs are fused when ``fuse_mbconv`` is set,
+    except the local MBConv of attention blocks of 256 channels or more.
+    ``norm_layer`` stands in for the official BatchNorm, and the head averages
+    the final map and applies one linear layer.
+
+    References:
+        [1]: Nottebaum, M., Dunnhofer, M., & Micheloni, C. (2025). LowFormer:
+        Hardware Efficient Design for Convolutional Transformer Backbones.
+        WACV. https://doi.org/10.48550/arXiv.2409.03460
+    """
 
     input_stem: eqx.nn.Sequential
     blocks: Tuple[eqx.Module, ...]
@@ -122,13 +162,14 @@ class LowFormer(eqx.Module):
         *,
         key: PRNGKeyArray,
         mlp_ratio: float = 4.0,
-        attention_type: Literal["softmax", "sigmoid"],
+        attention_type: Literal["softmax", "sigmoid"] = "softmax",
         stem_expand_ratio: float = 2.0,
         blocks_expand_ratio: float = 4.0,
-        blocks_attention_expand_ratio: float = 4.0,
+        downsample_expand_ratio: float = 4.0,
         norm_layer: str | type[eqx.Module] = "groupnorm",
+        norm_max_group: int = 32,
         act_layer: str | Callable = "hard_swish",
-        fuse_mbconv: bool = False,
+        fuse_mbconv: bool = True,
         num_classes: int | None = 1000,
         drop_path_rate: float = 0.0,
         drop_path_uniform: bool = False,
@@ -164,9 +205,10 @@ class LowFormer(eqx.Module):
                     out_channels=width_stem,
                     kernel_size=3,
                     stride=2,
-                    padding="SAME",
+                    padding=1,
                     use_bias=False,
                     norm_layer=norm_layer,
+                    norm_max_group=norm_max_group,
                     act_layer=act_layer,
                     key=key_stem,
                 ),
@@ -180,38 +222,44 @@ class LowFormer(eqx.Module):
                     fuse_mbconv=fuse_mbconv,
                     norm_layer=norm_layer,
                     act_layer=act_layer,
+                    norm_max_group=norm_max_group,
                     key=key_block_stem,
                 ),
             ]
         )
 
-        self.blocks = tuple(
-            _make_lowformer_chunk(
-                block_type,
-                in_channels=widths[i - 1] if i > 0 else width_stem,
-                out_channels=widths[i],
-                depth=depth,
-                stride=2,
-                expand_ratio=blocks_expand_ratio,
-                fuse_mbconv=fuse_mbconv,
-                norm_layer=norm_layer,
-                act_layer=act_layer,
-                drop_path=dpr[sum(depths[:i]) : sum(depths[: i + 1])],
-                mlp_ratio=mlp_ratio,
-                att_stride=att_stride,
-                attention_type=attention_type,
-                attention_expand_ratio=blocks_attention_expand_ratio,
-                key=key_block,
+        stages = []
+        stage_in = width_stem
+        for i, (stage_depth, att_stride, block_type, key_block) in enumerate(
+            zip(depths, att_strides, block_types, key_blocks)
+        ):
+            stages.append(
+                _make_lowformer_chunk(
+                    block_type,
+                    in_channels=stage_in,
+                    out_channels=widths[i],
+                    depth=stage_depth,
+                    stride=2,
+                    expand_ratio=blocks_expand_ratio,
+                    downsample_expand_ratio=downsample_expand_ratio,
+                    fuse_mbconv=fuse_mbconv,
+                    norm_layer=norm_layer,
+                    act_layer=act_layer,
+                    norm_max_group=norm_max_group,
+                    drop_path=dpr[sum(depths[:i]) : sum(depths[: i + 1])],
+                    mlp_ratio=mlp_ratio,
+                    att_stride=att_stride,
+                    attention_type=attention_type,
+                    key=key_block,
+                )
             )
-            for i, (depth, att_stride, block_type, key_block) in enumerate(
-                zip(depths, att_strides, block_types, key_blocks)
-            )
-        )
+            # An empty convolution stage has no block to change the width.
+            if block_type == "attention" or stage_depth > 0:
+                stage_in = widths[i]
+        self.blocks = tuple(stages)
 
         self.head = (
-            eqx.nn.Linear(
-                in_features=widths[-1], out_features=num_classes, key=key_head
-            )
+            eqx.nn.Linear(in_features=stage_in, out_features=num_classes, key=key_head)
             if num_classes is not None and num_classes > 0
             else eqx.nn.Identity()
         )
@@ -311,49 +359,56 @@ class LowFormer(eqx.Module):
 _LOWFORMER_BASE_CFG: dict = {
     "in_channels": 3,
     "block_types": ["conv", "conv", "conv", "attention", "attention"],
-    "att_strides": [2, 2, 2, 2, 1],
+    # Only attention stages read their entry: the first attends at half its
+    # resolution.
+    "att_strides": [1, 1, 1, 2, 1],
     "fuse_mbconv": True,
 }
 
+# The official configurations (lowformer_model.py and configs/cls/imagenet).
+# B1, B1.5, B2 and B3 widen the stride-2 MBConvs ("bigit"), and B3 its stem
+# MBConv too ("huge_model"). B2 was not released; its stages 1 and 2 are
+# empty in the official configuration.
 _LOWFORMER_REGISTRY: dict[str, tuple[dict, dict]] = {
     "lowformer_backbone_b0": (
         _LOWFORMER_BASE_CFG,
         {
-            "widths": [8, 16, 32, 64, 128],
+            "widths": [16, 32, 64, 128, 256],
             "depths": [0, 1, 1, 3, 4],
-            "stem_expand_ratio": 2.0,
-            "blocks_expand_ratio": 4.0,
-            "blocks_attention_expand_ratio": 4.0,
+            "downsample_expand_ratio": 4.0,
         },
     ),
     "lowformer_backbone_b1": (
         _LOWFORMER_BASE_CFG,
         {
             "widths": [16, 32, 64, 128, 256],
-            "depths": [1, 2, 3, 3, 4],
-            "stem_expand_ratio": 2.0,
-            "blocks_expand_ratio": 4.0,
-            "blocks_attention_expand_ratio": 4.0,
+            "depths": [0, 1, 1, 5, 5],
+            "downsample_expand_ratio": 6.0,
+        },
+    ),
+    "lowformer_backbone_b15": (
+        _LOWFORMER_BASE_CFG,
+        {
+            "widths": [20, 40, 80, 160, 320],
+            "depths": [0, 1, 1, 6, 6],
+            "downsample_expand_ratio": 6.0,
         },
     ),
     "lowformer_backbone_b2": (
         _LOWFORMER_BASE_CFG,
         {
             "widths": [24, 48, 96, 192, 384],
-            "depths": [1, 3, 4, 4, 6],
-            "stem_expand_ratio": 4.0,
-            "blocks_expand_ratio": 4.0,
-            "blocks_attention_expand_ratio": 6.0,
+            "depths": [0, 0, 0, 6, 6],
+            "downsample_expand_ratio": 6.0,
         },
     ),
     "lowformer_backbone_b3": (
         _LOWFORMER_BASE_CFG,
         {
             "widths": [32, 64, 128, 256, 512],
-            "depths": [1, 4, 6, 6, 9],
+            "depths": [1, 2, 3, 6, 6],
             "stem_expand_ratio": 4.0,
-            "blocks_expand_ratio": 6.0,
-            "blocks_attention_expand_ratio": 6.0,
+            "downsample_expand_ratio": 6.0,
         },
     ),
 }
@@ -379,20 +434,25 @@ def _build_lowformer(
 
 
 def lowformer_backbone_b0(**kwargs) -> LowFormer:
-    """LowFormer-B0 — widths [8→128], depths [0,1,1,3,4], expand 4.0."""
+    """LowFormer-B0: widths 16 to 256, depths [0, 1, 1, 3, 4]."""
     return _build_lowformer("lowformer_backbone_b0", **kwargs)
 
 
 def lowformer_backbone_b1(**kwargs) -> LowFormer:
-    """LowFormer-B1 — widths [16→256], depths [1,2,3,3,4], expand 4.0."""
+    """LowFormer-B1: widths 16 to 256, depths [0, 1, 1, 5, 5]."""
     return _build_lowformer("lowformer_backbone_b1", **kwargs)
 
 
+def lowformer_backbone_b15(**kwargs) -> LowFormer:
+    """LowFormer-B1.5: widths 20 to 320, depths [0, 1, 1, 6, 6]."""
+    return _build_lowformer("lowformer_backbone_b15", **kwargs)
+
+
 def lowformer_backbone_b2(**kwargs) -> LowFormer:
-    """LowFormer-B2 — widths [24→384], depths [1,3,4,4,6], expand 4.0/6.0."""
+    """LowFormer-B2 (unreleased): widths 24 to 384, depths [0, 0, 0, 6, 6]."""
     return _build_lowformer("lowformer_backbone_b2", **kwargs)
 
 
 def lowformer_backbone_b3(**kwargs) -> LowFormer:
-    """LowFormer-B3 — widths [32→512], depths [1,4,6,6,9], expand 6.0."""
+    """LowFormer-B3: widths 32 to 512, depths [1, 2, 3, 6, 6]."""
     return _build_lowformer("lowformer_backbone_b3", **kwargs)

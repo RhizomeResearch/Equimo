@@ -71,7 +71,11 @@ from .peft._compat import (
 )
 from .peft.base import get_path, iter_wrappers as _iter_wrappers
 from .peft.dora import DoRAConfig, DoRALinear, DoRAMergedLinear
-from .peft._common import segments_from_entries, segments_to_entries
+from .peft._common import (
+    segments_from_entries,
+    segments_to_entries,
+    target_spec_to_dict,
+)
 from .peft.ia3 import IA3Config, IA3Linear, _ia3_dim
 from .peft.lora import (
     FourierFTConfig,
@@ -1528,31 +1532,11 @@ def _selector_spec_from_spec(spec: Any | None) -> dict[str, Any]:
     if spec is None:
         return {}
     if isinstance(spec, TargetSpec):
-        return {"target": _target_spec_to_dict(spec)}
+        return {"target": target_spec_to_dict(spec)}
     target = getattr(spec, "target", None)
     if isinstance(target, TargetSpec):
-        return {"target": _target_spec_to_dict(target)}
+        return {"target": target_spec_to_dict(target)}
     return {}
-
-
-def _target_spec_to_dict(target: TargetSpec) -> dict[str, Any]:
-    return {
-        "tags_all": target.tags_all,
-        "tags_any": target.tags_any,
-        "include": target.include,
-        "exclude": target.exclude,
-        "min_depth": target.min_depth,
-        "max_depth": target.max_depth,
-        "target_kind": target.target_kind,
-        "allow_empty": target.allow_empty,
-        "expected_logical_ids": target.expected_logical_ids,
-        "predicate": None
-        if target.predicate is None
-        else getattr(target.predicate, "__name__", "<callable>"),
-        "info_predicate": None
-        if target.info_predicate is None
-        else getattr(target.info_predicate, "__name__", "<callable>"),
-    }
 
 
 def _config_to_dict(config: Any) -> dict[str, Any]:
