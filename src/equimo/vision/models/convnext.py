@@ -93,6 +93,10 @@ __all__ = [
     "convnextv2_huge_fcmae",
     "convnextv2_huge_fcmae_ft_in22k_in1k_384",
     "convnextv2_huge_fcmae_ft_in22k_in1k_512",
+    "dinov3_convnext_tiny_pretrain_lvd1689m",
+    "dinov3_convnext_small_pretrain_lvd1689m",
+    "dinov3_convnext_base_pretrain_lvd1689m",
+    "dinov3_convnext_large_pretrain_lvd1689m",
     "eupe_convnext_tiny",
     "eupe_convnext_small",
     "eupe_convnext_base",
@@ -263,11 +267,11 @@ _CONVNEXT_BASE_CFG: dict = {
     "layer_scale_init_value": 1e-6,
 }
 
-# EUPE ConvNeXt models are trained without a classification head (num_classes=0).
-_EUPE_CONVNEXT_BASE_CFG: dict = {
-    "in_channels": 3,
-    "layer_scale_init_value": 1e-6,
+# Headless ConvNeXt V1 backbones (DINOv3, EUPE): no classification head, exact GELU.
+_HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG: dict = {
+    **_CONVNEXT_BASE_CFG,
     "num_classes": 0,
+    "act_layer": "exactgelu",
 }
 
 # Full-name registry entries
@@ -414,18 +418,35 @@ _CONVNEXT_REGISTRY: dict[str, tuple[dict, dict]] = {
         alias: _CONVNEXTV2_FULL_NAME_REGISTRY[canonical]
         for alias, canonical in _CONVNEXTV2_ALIASES.items()
     },
+    # DINOv3 ConvNeXt (LVD-1689M) pretrained variants
+    "dinov3_convnext_tiny_pretrain_lvd1689m": (
+        _HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG,
+        convnext_sizes["tiny"],
+    ),
+    "dinov3_convnext_small_pretrain_lvd1689m": (
+        _HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG,
+        convnext_sizes["small"],
+    ),
+    "dinov3_convnext_base_pretrain_lvd1689m": (
+        _HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG,
+        convnext_sizes["base"],
+    ),
+    "dinov3_convnext_large_pretrain_lvd1689m": (
+        _HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG,
+        convnext_sizes["large"],
+    ),
     # EUPE pretrained variants
     "eupe_convnext_tiny": (
-        _EUPE_CONVNEXT_BASE_CFG,
-        {**convnext_sizes["tiny"], "act_layer": "exactgelu"},
+        _HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG,
+        convnext_sizes["tiny"],
     ),
     "eupe_convnext_small": (
-        _EUPE_CONVNEXT_BASE_CFG,
-        {**convnext_sizes["small"], "act_layer": "exactgelu"},
+        _HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG,
+        convnext_sizes["small"],
     ),
     "eupe_convnext_base": (
-        _EUPE_CONVNEXT_BASE_CFG,
-        {**convnext_sizes["base"], "act_layer": "exactgelu"},
+        _HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG,
+        convnext_sizes["base"],
     ),
 }
 
@@ -757,6 +778,42 @@ def convnextv2_huge(**kwargs) -> ConvNeXt:
 def convnextv2_h(**kwargs) -> ConvNeXt:
     """Alias for convnextv2_huge."""
     return convnextv2_huge(**kwargs)
+
+
+def dinov3_convnext_tiny_pretrain_lvd1689m(
+    pretrained: bool = False, **kwargs
+) -> ConvNeXt:
+    """DINOv3 ConvNeXt-Tiny (LVD-1689M pretrained backbone, no classification head)."""
+    return _build_convnext(
+        "dinov3_convnext_tiny_pretrain_lvd1689m", pretrained=pretrained, **kwargs
+    )
+
+
+def dinov3_convnext_small_pretrain_lvd1689m(
+    pretrained: bool = False, **kwargs
+) -> ConvNeXt:
+    """DINOv3 ConvNeXt-Small (LVD-1689M pretrained backbone, no classification head)."""
+    return _build_convnext(
+        "dinov3_convnext_small_pretrain_lvd1689m", pretrained=pretrained, **kwargs
+    )
+
+
+def dinov3_convnext_base_pretrain_lvd1689m(
+    pretrained: bool = False, **kwargs
+) -> ConvNeXt:
+    """DINOv3 ConvNeXt-Base (LVD-1689M pretrained backbone, no classification head)."""
+    return _build_convnext(
+        "dinov3_convnext_base_pretrain_lvd1689m", pretrained=pretrained, **kwargs
+    )
+
+
+def dinov3_convnext_large_pretrain_lvd1689m(
+    pretrained: bool = False, **kwargs
+) -> ConvNeXt:
+    """DINOv3 ConvNeXt-Large (LVD-1689M pretrained backbone, no classification head)."""
+    return _build_convnext(
+        "dinov3_convnext_large_pretrain_lvd1689m", pretrained=pretrained, **kwargs
+    )
 
 
 def eupe_convnext_tiny(pretrained: bool = False, **kwargs) -> ConvNeXt:

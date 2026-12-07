@@ -207,3 +207,62 @@ def test_convnext_v2_overlap_conversion_matches_timm(conv_mlp):
         assert actual.dtype == expected.dtype == np.float32
         assert np.isfinite(actual).all()
         np.testing.assert_allclose(actual, expected, atol=1e-5, rtol=1e-5)
+
+
+def test_dinov3_convnext_huggingface_conversion_matches_transformers():
+    torch, _ = _require_torch_extra()
+    transformers = pytest.importorskip("transformers")
+    from einops import rearrange
+    from equimo.conversion.utils import convert_torch_to_equinox
+    from equimo.vision.models import dinov3_convnext_tiny_pretrain_lvd1689m
+
+    script = Path(__file__).parents[1] / "models" / "dinov3.py"
+    spec = importlib.util.spec_from_file_location("dinov3_conversion", script)
+    assert spec is not None and spec.loader is not None
+    converter = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(converter)
+
+    depths = [1, 1, 1, 1]
+    dims = [8, 16, 32, 64]
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(42)
+        config = transformers.DINOv3ConvNextConfig(
+            depths=depths, hidden_sizes=dims, drop_path_rate=0.0
+        )
+        reference = transformers.DINOv3ConvNextModel(config).eval()
+        with torch.no_grad():
+            for stage in reference.model.stages:
+                stage.layers[0].pointwise_conv1.weight.mul_(10)
+
+    model = dinov3_convnext_tiny_pretrain_lvd1689m(
+        pretrained=False, depths=depths, dims=dims, key=jr.PRNGKey(42)
+    )
+    replace_cfg, expand_cfg = converter.convnext_conversion_config(
+        depths, source="huggingface"
+    )
+    model = convert_torch_to_equinox(
+        model,
+        replace_cfg=replace_cfg,
+        expand_cfg=expand_cfg,
+        strict=True,
+        source="custom",
+        torch_model=reference,
+    )
+
+    arr = np.random.default_rng(42).standard_normal((3, 64, 96)).astype(np.float32)
+    with torch.no_grad():
+        torch_outputs = reference(torch.from_numpy(arr).unsqueeze(0))
+        expected_pool = torch_outputs.pooler_output[0].numpy()
+        expected_patches = torch_outputs.last_hidden_state[0, 1:].numpy()
+
+    jax_arr = jnp.asarray(arr)
+    actual_pool = np.asarray(eqx.filter_jit(model)(jax_arr, inference=True))
+    actual_features = eqx.filter_jit(lambda x: model.features(x, inference=True))(
+        jax_arr
+    )
+    actual_patches = np.asarray(
+        jax.vmap(model.norm)(rearrange(actual_features, "c h w -> (h w) c"))
+    )
+
+    np.testing.assert_allclose(actual_pool, expected_pool, atol=1e-5, rtol=1e-5)
+    np.testing.assert_allclose(actual_patches, expected_patches, atol=1e-5, rtol=1e-5)

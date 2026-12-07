@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-DEFAULT_REPOSITORY_REVISION = "7a35573518c22d2e16a3ca38cd90a74d5a788d73"
+DEFAULT_REPOSITORY_REVISION = "8add307d131813078a1707eaa0923b32eac7ba27"
 
 PRETRAINED_ARCHIVE_SHA256 = {
     "ast_base_patch16_audioset_10_10_0_4593": "f40f7e46ffcadba4ebb4bee83c13e8cd640ad31e2eafb85ab83d94ac3faa5c3e",
@@ -81,6 +81,10 @@ PRETRAINED_ARCHIVE_SHA256 = {
     "dinov2_vitl14_reg": "c3833390ae8fdaf0886c064753f1243997c56ee1d4671e2f2231cd4316b37a53",
     "dinov2_vits14": "2120d785a8169ba4f9ecb0bcef95d1f5937c9f4411ad5a5909953edde3c562bf",
     "dinov2_vits14_reg": "bb54a89558a716dbdd24d27e0cfb1978274c2e57c09f8906e4b6a6026de92901",
+    "dinov3_convnext_base_pretrain_lvd1689m": "0a51ed4e5c728237c320330a9d278b1807e360f16ddf7368d43454d0410c2a68",
+    "dinov3_convnext_large_pretrain_lvd1689m": "dc863a2b075870881437492e5fba010d9f5859d354731b8a05b2a1c1bc4c9c4a",
+    "dinov3_convnext_small_pretrain_lvd1689m": "56b482210278e0e2bde2729a9e616ea3ab7a9322a02f6f349006cddd89558385",
+    "dinov3_convnext_tiny_pretrain_lvd1689m": "6041138fc1d8715d0ba25113b207d89791398981b20d78e78e69263a73427132",
     "dinov3_vit7b16_pretrain_lvd1689m": "968558db4e17555b43d49c3e3f56bfda41bbb4bc3c4086ba271c95d7a944a3bc",
     "dinov3_vit7b16_pretrain_sat493m": "d38b6ea3fdfaa0cd0106ad4b324f44656e2983a571db9dfdd5e14dcb066ccdab",
     "dinov3_vitb16_pretrain_lvd1689m": "af21a7e396329375498c6b40bd7247949d81320265ecfbe73e341651cb6fad67",

@@ -1,8 +1,9 @@
 # ruff: noqa: E402
 import argparse
 import gc
+import hashlib
 import os
-import re
+import tempfile
 from pathlib import Path
 import sys
 
@@ -14,13 +15,14 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from einops import rearrange
 from jax.tree_util import GetAttrKey, SequenceKey
 
 import equimo.vision.models as em
 from equimo.conversion.utils import (
     convert_torch_to_equinox,
     expand_torch_tensor,
-    stringify_name,
+    torch_parameter_name,
 )
 from equimo.serialization import load_weights, save_model
 
@@ -84,14 +86,6 @@ def _tree_get(tree, path: tuple):
     return leaf
 
 
-def _convert_param_path(path: tuple, replace_cfg: dict[str, str]) -> str:
-    param_path = stringify_name(path)
-    param_path = re.sub(r"\.scale|\.kernel", ".weight", param_path)
-    for old, new in replace_cfg.items():
-        param_path = param_path.replace(old, new)
-    return param_path
-
-
 def _stream_torch_state_into_equinox(
     model,
     checkpoint_path: str,
@@ -109,7 +103,7 @@ def _stream_torch_state_into_equinox(
     flat, _ = jax.tree_util.tree_flatten_with_path(params)
 
     for path, leaf in flat:
-        param_path = _convert_param_path(path, replace_cfg)
+        param_path = torch_parameter_name(path, replace_cfg)
         if param_path not in state:
             if param_path not in jax_whitelist:
                 raise AttributeError(
@@ -322,16 +316,363 @@ configs = {
 }
 
 
+CONVNEXT_VARIANTS: dict[str, dict[str, str]] = {
+    "dinov3_convnext_tiny_pretrain_lvd1689m": {
+        "hf_repo": "facebook/dinov3-convnext-tiny-pretrain-lvd1689m",
+        "hf_revision": "10d30274b4d445111e2d5bf75ac93bbd94db274b",
+        "safetensors_sha256": (
+            "bd30a9459d6149564ef53af6e8a1999980953b009b94cde836ac1bac4d339cb2"
+        ),
+        "pth_filename": "dinov3_convnext_tiny_pretrain_lvd1689m-21b726bb.pth",
+    },
+    "dinov3_convnext_small_pretrain_lvd1689m": {
+        "hf_repo": "facebook/dinov3-convnext-small-pretrain-lvd1689m",
+        "hf_revision": "421020015aa4266363db803b6049a529999afb1e",
+        "safetensors_sha256": (
+            "8182492b73345ceb449ed6be0de486d778a73afb273ba2684de785a71ef1da9d"
+        ),
+        "pth_filename": "dinov3_convnext_small_pretrain_lvd1689m-296db49d.pth",
+    },
+    "dinov3_convnext_base_pretrain_lvd1689m": {
+        "hf_repo": "facebook/dinov3-convnext-base-pretrain-lvd1689m",
+        "hf_revision": "e619358a5fe272554f17d2fb6cc65a679326bac0",
+        "safetensors_sha256": (
+            "ec90bd798b5fc5b8e30443796a6c24a7a73e28ad85c6c0ceda78b1d249a694cc"
+        ),
+        "pth_filename": "dinov3_convnext_base_pretrain_lvd1689m-801f2ba9.pth",
+    },
+    "dinov3_convnext_large_pretrain_lvd1689m": {
+        "hf_repo": "facebook/dinov3-convnext-large-pretrain-lvd1689m",
+        "hf_revision": "e959efa74c867491dcfe3ec3e4f97382e39025b3",
+        "safetensors_sha256": (
+            "8bab82eaa133954d0557bebf70416e0b667fa417a19ea47b697683b34190633d"
+        ),
+        "pth_filename": "dinov3_convnext_large_pretrain_lvd1689m-61fa432d.pth",
+    },
+}
+
+ALL_VARIANTS = sorted(configs) + sorted(CONVNEXT_VARIANTS)
+
+_CONVNEXT_IMG_SIZE = 224
+_CONVNEXT_MAX_MEAN_ERROR = 5e-4
+_CONVNEXT_ATOL = 5e-4
+_CONVNEXT_RTOL = 1e-4
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _validate_outputs(actual, expected, label: str) -> dict[str, float]:
+    actual_arr = np.asarray(actual)
+    expected_arr = np.asarray(expected)
+    if actual_arr.shape != expected_arr.shape:
+        raise ValueError(
+            f"{label}: shape mismatch {actual_arr.shape} != {expected_arr.shape}"
+        )
+    if not (np.isfinite(actual_arr).all() and np.isfinite(expected_arr).all()):
+        raise ValueError(f"{label}: non-finite outputs")
+    diff = np.abs(actual_arr - expected_arr)
+    metrics = {
+        "mean_absolute_error": float(diff.mean()),
+        "max_absolute_error": float(diff.max()),
+    }
+    if metrics["mean_absolute_error"] >= _CONVNEXT_MAX_MEAN_ERROR:
+        raise ValueError(f"{label}: conversion error {metrics}")
+    np.testing.assert_allclose(
+        actual_arr,
+        expected_arr,
+        atol=_CONVNEXT_ATOL,
+        rtol=_CONVNEXT_RTOL,
+        err_msg=label,
+    )
+    return metrics
+
+
+def convnext_conversion_config(
+    depths: list[int], *, source: str = "huggingface"
+) -> tuple[dict[str, str], dict[str, list]]:
+    """Build parameter rename and axis-expansion maps for DINOv3 ConvNeXt."""
+    if source == "huggingface":
+        replace_cfg = {
+            "blocks.0.downsample.conv": "model.stages.0.downsample_layers.0",
+            "blocks.0.downsample.norm": "model.stages.0.downsample_layers.1",
+            "downsample.norm": "downsample_layers.0",
+            "downsample.conv": "downsample_layers.1",
+            ".blocks.": ".layers.",
+            "blocks.": "model.stages.",
+            "dwconv": "depthwise_conv",
+            "pwconv1": "pointwise_conv1",
+            "pwconv2": "pointwise_conv2",
+            "ls.gamma": "gamma",
+            "norm.": "layer_norm.",
+        }
+        expand_cfg: dict[str, list] = {
+            "model.stages.0.downsample_layers.0.bias": ["after", 2],
+        }
+        for stage_index, depth in enumerate(depths):
+            if stage_index > 0:
+                expand_cfg[f"model.stages.{stage_index}.downsample_layers.1.bias"] = [
+                    "after",
+                    2,
+                ]
+            for block_index in range(depth):
+                base = f"model.stages.{stage_index}.layers.{block_index}"
+                for suffix in (
+                    "depthwise_conv.bias",
+                    "pointwise_conv1.weight",
+                    "pointwise_conv1.bias",
+                    "pointwise_conv2.weight",
+                    "pointwise_conv2.bias",
+                ):
+                    expand_cfg[f"{base}.{suffix}"] = ["after", 2]
+        return replace_cfg, expand_cfg
+
+    if source == "local":
+        replace_cfg = {
+            "blocks.0.downsample.conv": "downsample_layers.0.0",
+            "blocks.0.downsample.norm": "downsample_layers.0.1",
+            "blocks.1.downsample.norm": "downsample_layers.1.0",
+            "blocks.1.downsample.conv": "downsample_layers.1.1",
+            "blocks.2.downsample.norm": "downsample_layers.2.0",
+            "blocks.2.downsample.conv": "downsample_layers.2.1",
+            "blocks.3.downsample.norm": "downsample_layers.3.0",
+            "blocks.3.downsample.conv": "downsample_layers.3.1",
+            ".blocks.": ".",
+            "blocks.": "stages.",
+            "ls.gamma": "gamma",
+        }
+        expand_cfg = {
+            "downsample_layers.0.0.bias": ["after", 2],
+            "downsample_layers.1.1.bias": ["after", 2],
+            "downsample_layers.2.1.bias": ["after", 2],
+            "downsample_layers.3.1.bias": ["after", 2],
+        }
+        for stage_index, depth in enumerate(depths):
+            for block_index in range(depth):
+                base = f"stages.{stage_index}.{block_index}"
+                for suffix in (
+                    "dwconv.bias",
+                    "pwconv1.weight",
+                    "pwconv1.bias",
+                    "pwconv2.weight",
+                    "pwconv2.bias",
+                ):
+                    expand_cfg[f"{base}.{suffix}"] = ["after", 2]
+        return replace_cfg, expand_cfg
+
+    raise ValueError(f"Unsupported DINOv3 ConvNeXt conversion source: {source!r}")
+
+
+def _convert_convnext_variant(
+    name: str,
+    *,
+    args: argparse.Namespace,
+    key: jax.Array,
+    torch,
+) -> None:
+    from equimo.vision.models.convnext import _CONVNEXT_REGISTRY
+
+    spec = CONVNEXT_VARIANTS[name]
+    save_path = args.output_dir / name
+    archive_path = save_path.with_name(f"{save_path.name}.tar.lz4")
+    if os.environ.get("EQUIMO_DINOV3_RESUME") == "1" and archive_path.exists():
+        print(f"{name}: archive exists, skipping because EQUIMO_DINOV3_RESUME=1")
+        return
+
+    print(f"Converting {name}...")
+    model = getattr(em, name)(pretrained=False, key=key)
+    depths = [len(chunk.blocks) for chunk in model.blocks]
+    base_cfg, variant_cfg = _CONVNEXT_REGISTRY[name]
+    model_cfg = base_cfg | variant_cfg
+
+    if args.source_dir is None:
+        try:
+            from huggingface_hub import hf_hub_download
+            from transformers import AutoModel
+            import transformers
+        except ImportError as exc:
+            raise ImportError(
+                "`transformers` and `huggingface_hub` are required for Hugging Face "
+                "DINOv3 ConvNeXt conversion."
+            ) from exc
+
+        repo_id = spec["hf_repo"]
+        revision = spec["hf_revision"]
+        safetensors_path = Path(
+            hf_hub_download(
+                repo_id=repo_id,
+                filename="model.safetensors",
+                revision=revision,
+            )
+        )
+        actual_sha256 = _sha256_file(safetensors_path)
+        if actual_sha256 != spec["safetensors_sha256"]:
+            raise ValueError(
+                f"{name}: model.safetensors SHA-256 is {actual_sha256}, "
+                f"expected {spec['safetensors_sha256']}"
+            )
+        torch_model = AutoModel.from_pretrained(repo_id, revision=revision).eval()
+        replace_cfg, expand_cfg = convnext_conversion_config(
+            depths, source="huggingface"
+        )
+        model, torch_model = convert_torch_to_equinox(
+            model,
+            replace_cfg,
+            expand_cfg,
+            {},
+            [],
+            [],
+            strict=True,
+            source="custom",
+            torch_model=torch_model,
+            return_torch=True,
+        )
+        provenance = {
+            "source": "huggingface",
+            "repository": repo_id,
+            "upstream_revision": revision,
+            "checkpoint": "model.safetensors",
+            "checkpoint_sha256": actual_sha256,
+            "transformers_version": transformers.__version__,
+            "torch_version": torch.__version__,
+            "act_layer": "exactgelu",
+        }
+    else:
+        torch_name = "_".join(name.split("_")[:-2])
+        torch_hub_cfg = {
+            "repo_or_dir": str(args.source_dir),
+            "model": torch_name,
+            "source": "local",
+            "weights": str(args.checkpoint_paths[name]),
+        }
+        replace_cfg, expand_cfg = convnext_conversion_config(depths, source="local")
+        model, torch_model = convert_torch_to_equinox(
+            model,
+            replace_cfg,
+            expand_cfg,
+            {},
+            [],
+            [],
+            strict=True,
+            torch_hub_cfg=torch_hub_cfg,
+            return_torch=True,
+        )
+        provenance = torch_hub_cfg | {
+            "upstream_revision": args.upstream_revision,
+            "torch_version": torch.__version__,
+            "act_layer": "exactgelu",
+        }
+
+    model = eqx.nn.inference_mode(model, True)
+    torch_model.eval()
+
+    validation = []
+    last_jax_arr = None
+    last_jax_pooled = None
+    for validation_seed in (args.seed, args.seed + 1):
+        arr = (
+            np.random.default_rng(validation_seed)
+            .standard_normal((3, _CONVNEXT_IMG_SIZE, _CONVNEXT_IMG_SIZE))
+            .astype(np.float32)
+        )
+        jax_arr = jnp.asarray(arr)
+        torch_arr = torch.from_numpy(arr).unsqueeze(0)
+
+        jax_features = model.features(jax_arr, inference=True, key=key)
+        jax_patch_tokens = jax.vmap(model.norm)(
+            rearrange(jax_features, "c h w -> (h w) c")
+        )
+        jax_pooled = model(jax_arr, inference=True, key=key)
+
+        with torch.no_grad():
+            if args.source_dir is None:
+                torch_outputs = torch_model(torch_arr)
+                torch_pooled = torch_outputs.pooler_output[0].cpu().numpy()
+                torch_patch_tokens = (
+                    torch_outputs.last_hidden_state[0, 1:].cpu().numpy()
+                )
+            else:
+                torch_outputs = torch_model.forward_features(torch_arr)
+                torch_pooled = torch_outputs["x_norm_clstoken"][0].cpu().numpy()
+                torch_patch_tokens = (
+                    torch_outputs["x_norm_patchtokens"][0].cpu().numpy()
+                )
+
+        metrics = {
+            "seed": validation_seed,
+            "input_size": [3, _CONVNEXT_IMG_SIZE, _CONVNEXT_IMG_SIZE],
+            "pooler_output": _validate_outputs(
+                jax_pooled,
+                torch_pooled,
+                f"{name}:pooler_output(seed={validation_seed})",
+            ),
+            "patch_tokens": _validate_outputs(
+                jax_patch_tokens,
+                torch_patch_tokens,
+                f"{name}:patch_tokens(seed={validation_seed})",
+            ),
+        }
+        validation.append(metrics)
+        print(f"{name} seed={validation_seed} parity: {metrics}", flush=True)
+        last_jax_arr = jax_arr
+        last_jax_pooled = jax_pooled
+
+    del torch_model
+    gc.collect()
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.output_dir) as temporary:
+        staged = save_model(
+            Path(temporary) / name,
+            model,
+            model_cfg,
+            provenance
+            | {
+                "validation": validation,
+                "tolerances": {
+                    "mean_absolute_error": _CONVNEXT_MAX_MEAN_ERROR,
+                    "atol": _CONVNEXT_ATOL,
+                    "rtol": _CONVNEXT_RTOL,
+                },
+            },
+            compression=True,
+        )
+        restored = load_weights(
+            getattr(em, name)(pretrained=False, key=key), path=staged
+        )
+        restored = eqx.nn.inference_mode(restored, True)
+        np.testing.assert_array_equal(
+            np.asarray(restored(last_jax_arr, inference=True, key=key)),
+            np.asarray(last_jax_pooled),
+            err_msg=f"{name}: archive round trip",
+        )
+        staged.replace(archive_path)
+
+    archive_sha256 = _sha256_file(archive_path)
+    print(f"{name} saved: {archive_path} sha256={archive_sha256}", flush=True)
+    del model, restored
+    gc.collect()
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Convert DINOv3 checkpoints.")
-    parser.add_argument("variants", nargs="*", choices=sorted(configs))
+    parser.add_argument("variants", nargs="*", choices=ALL_VARIANTS)
     parser.add_argument(
         "--source-dir",
         type=Path,
-        required=True,
-        help="Pinned facebookresearch/dinov3 checkout used by torch.hub.",
+        default=None,
+        help=(
+            "Pinned facebookresearch/dinov3 checkout used by torch.hub "
+            "(required for ViT variants; optional for ConvNeXt variants, which "
+            "default to pinned Hugging Face safetensors)."
+        ),
     )
-    checkpoints = parser.add_mutually_exclusive_group(required=True)
+    checkpoints = parser.add_mutually_exclusive_group(required=False)
     checkpoints.add_argument("--checkpoint-root", type=Path)
     checkpoints.add_argument(
         "--checkpoint",
@@ -346,8 +687,8 @@ def parse_args(argv=None):
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--upstream-revision",
-        required=True,
-        help="Commit of the supplied DINOv3 source checkout.",
+        default=None,
+        help="Commit of the supplied DINOv3 source checkout (required with --source-dir).",
     )
     parser.add_argument(
         "--dry-run",
@@ -357,38 +698,70 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
 
     args.variants = args.variants or sorted(configs)
+    has_vit = any(variant in configs for variant in args.variants)
+    uses_local = args.source_dir is not None or has_vit
+
     if args.checkpoint is not None and len(args.variants) != 1:
         parser.error("--checkpoint requires exactly one variant")
-    args.source_dir = args.source_dir.expanduser().resolve()
     args.output_dir = args.output_dir.expanduser().resolve()
-    if not args.source_dir.is_dir():
-        parser.error(f"source directory does not exist: {args.source_dir}")
-    if args.checkpoint is not None:
-        checkpoint_paths = {args.variants[0]: args.checkpoint.expanduser().resolve()}
+
+    if uses_local:
+        if args.source_dir is None:
+            parser.error("--source-dir is required for ViT variants")
+        if args.upstream_revision is None:
+            parser.error("--upstream-revision is required with --source-dir")
+        if args.checkpoint is None and args.checkpoint_root is None:
+            parser.error(
+                "one of --checkpoint or --checkpoint-root is required with --source-dir"
+            )
+        args.source_dir = args.source_dir.expanduser().resolve()
+        if not args.source_dir.is_dir():
+            parser.error(f"source directory does not exist: {args.source_dir}")
+        if args.checkpoint is not None:
+            checkpoint_paths = {
+                args.variants[0]: args.checkpoint.expanduser().resolve()
+            }
+        else:
+            checkpoint_root = args.checkpoint_root.expanduser().resolve()
+            if not checkpoint_root.is_dir():
+                parser.error(f"checkpoint root does not exist: {checkpoint_root}")
+            checkpoint_paths = {
+                variant: checkpoint_root
+                / (
+                    CONVNEXT_VARIANTS[variant]["pth_filename"]
+                    if variant in CONVNEXT_VARIANTS
+                    else Path(weights[variant]).name
+                )
+                for variant in args.variants
+            }
+        for checkpoint in checkpoint_paths.values():
+            if not checkpoint.is_file():
+                parser.error(f"checkpoint does not exist: {checkpoint}")
+        args.checkpoint_paths = checkpoint_paths
     else:
-        checkpoint_root = args.checkpoint_root.expanduser().resolve()
-        if not checkpoint_root.is_dir():
-            parser.error(f"checkpoint root does not exist: {checkpoint_root}")
-        checkpoint_paths = {
-            variant: checkpoint_root / Path(weights[variant]).name
-            for variant in args.variants
-        }
-    for checkpoint in checkpoint_paths.values():
-        if not checkpoint.is_file():
-            parser.error(f"checkpoint does not exist: {checkpoint}")
-    args.checkpoint_paths = checkpoint_paths
+        if args.checkpoint is not None or args.checkpoint_root is not None:
+            parser.error("--checkpoint/--checkpoint-root requires --source-dir")
+        args.checkpoint_paths = {}
     return args
 
 
 def main(argv=None):
     args = parse_args(argv)
     for variant in args.variants:
-        print(
-            f"{variant}: source={args.source_dir} "
-            f"upstream_revision={args.upstream_revision} "
-            f"checkpoint={args.checkpoint_paths[variant]} seed={args.seed} "
-            f"output={args.output_dir / variant}"
-        )
+        if variant in CONVNEXT_VARIANTS and args.source_dir is None:
+            spec = CONVNEXT_VARIANTS[variant]
+            print(
+                f"{variant}: source=huggingface repository={spec['hf_repo']} "
+                f"upstream_revision={spec['hf_revision']} seed={args.seed} "
+                f"output={args.output_dir / variant}"
+            )
+        else:
+            print(
+                f"{variant}: source={args.source_dir} "
+                f"upstream_revision={args.upstream_revision} "
+                f"checkpoint={args.checkpoint_paths[variant]} seed={args.seed} "
+                f"output={args.output_dir / variant}"
+            )
     if args.dry_run:
         return
 
@@ -418,6 +791,10 @@ def main(argv=None):
     resume = os.environ.get("EQUIMO_DINOV3_RESUME") == "1"
 
     for name in args.variants:
+        if name in CONVNEXT_VARIANTS:
+            _convert_convnext_variant(name, args=args, key=key, torch=torch)
+            continue
+
         config = configs[name]
         print(f"Converting {name}...")
 

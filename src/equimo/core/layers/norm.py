@@ -414,13 +414,17 @@ class LayerNorm2d(eqx.Module):
         self, x: Float[Array, "channels height width"]
     ) -> Float[Array, "channels height width"]:
         dtype = x.dtype
-        x_f32 = x.astype(jnp.float32)
+        acc_dtype = jnp.promote_types(dtype, jnp.float32)
+        x_acc = x.astype(acc_dtype)
         # Normalize over channel dimension: mean/var shape (1, H, W)
-        mean = jnp.mean(x_f32, axis=0, keepdims=True)
-        var = jnp.mean(jnp.square(x_f32 - mean), axis=0, keepdims=True)
-        x_norm = (x_f32 - mean) * lax.rsqrt(var + self.eps)
+        mean = jnp.mean(x_acc, axis=0, keepdims=True)
+        var = jnp.mean(jnp.square(x_acc - mean), axis=0, keepdims=True)
+        x_norm = (x_acc - mean) * lax.rsqrt(var + self.eps)
         if self.weight is not None and self.bias is not None:
-            x_norm = x_norm * self.weight[:, None, None] + self.bias[:, None, None]
+            x_norm = (
+                x_norm * self.weight.astype(acc_dtype)[:, None, None]
+                + self.bias.astype(acc_dtype)[:, None, None]
+            )
         return x_norm.astype(dtype)
 
 

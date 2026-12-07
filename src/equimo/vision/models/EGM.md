@@ -117,9 +117,9 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
 
 ### Convolutional and hybrid backbones
 
-- `ConvNeXt` (V1/V2, `_ols` stems, tagged in12k/in22k/fcmae and EUPE checkpoints) with `convnext_sizes`,
-  `convnext_v2_sizes`, and factories `convnext_*`, `convnextv2_*`, `eupe_convnext_*`. `[convnext.py:ConvNeXt]`,
-  `[convnext.py:_build_convnext]`
+- `ConvNeXt` (V1/V2, `_ols` stems, tagged in12k/in22k/fcmae, DINOv3, and EUPE checkpoints) with `convnext_sizes`,
+  `convnext_v2_sizes`, and factories `convnext_*`, `convnextv2_*`, `dinov3_convnext_*_pretrain_lvd1689m`,
+  `eupe_convnext_*`. `[convnext.py:ConvNeXt]`, `[convnext.py:_build_convnext]`
 - `DEQ` with fixed-point (`fpi`) stages, `readout(z_star)`, `get_fpi_cells()`, and `deq_convnext_t`; `features` returns
   `(features, auxs)` and `__call__` returns `(logits, auxs)`. `[deq.py:DEQ]`, `[deq.py:DEQ.features]`,
   `[deq.py:deq_convnext_t]`
@@ -155,8 +155,10 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
   head is one linear layer on the averaged map rather than the official `ClsHead`. No pretrained LowFormer weights are
   published. `[lowformer.py:LowFormer]`, `[lowformer.py:_mbconv_kwargs]`, `[lowformer.py:_LOWFORMER_REGISTRY]`
 - Most backbones expose `features`, `intermediate_features(x, key, inference, indices, n_last_blocks)`, and `__call__`.
-  `ConvNeXt` and `IFormer` inherit them from `DenseStageFeatures`; `Mlla` and `Vssd` from `TokenStemFeatures`.
-  `[_features.py:DenseStageFeatures]`, `[_features.py:TokenStemFeatures]`
+  `ConvNeXt` and `IFormer` inherit them from `DenseStageFeatures` (which also accepts keyword-only `checkpoint=False` to
+  rematerialize stage blocks via `BlockChunk` and accumulates global spatial mean pooling in at least float32 before
+  `norm`); `Mlla` and `Vssd` inherit them from `TokenStemFeatures`. `[_features.py:DenseStageFeatures]`,
+  `[_features.py:TokenStemFeatures]`
 - `ReduceFormer.intermediates` returns a list of the stem output followed by every stage output, and
   `intermediate_features` is built on it. `[reduceformer.py:ReduceFormer.intermediates]`
 - Building blocks not in their module's `__all__`: `MaskEmbedding` (EoMT's three-layer mask head), `TokenInitializer`
@@ -168,8 +170,8 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
 - `build_token_embeddings(...) -> TokenEmbeddings` and `build_local_rope(...)` build ViT-style patch embedding, prefix
   tokens, absolute position embedding, and composite RoPE. `[_embedding.py:build_token_embeddings]`,
   `[_embedding.py:build_local_rope]`
-- `_run_stages(blocks, x, keys, *, inference, indices=())` runs stages and keeps selected outputs.
-  `[_features.py:_run_stages]`
+- `_run_stages(blocks, x, keys, *, inference, indices=(), checkpoint=False)` runs stages, forwarding `checkpoint=True`
+  when enabled, and keeps selected outputs. `[_features.py:_run_stages]`
 
 ## Invariants
 
@@ -232,12 +234,13 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
 - Every window of a `FasterViT` HAT stage shares the block's key, because the carrier tokens leave the block once per
   image. `[fastervit.py:BlockChunk.__call__]`
 - Only ConvNeXt variants listed in `PRETRAINED_ARCHIVE_SHA256` accept `pretrained=True`; `_build_convnext` passes them
-  as `pretrained_variants`. The tagged in12k, in22k and fcmae variants and `eupe_convnext_*` store
-  `act_layer="exactgelu"` in their registry entries, so they use it with or without `pretrained`. With
-  `pretrained=True`, the other `convnext_*` and `convnextv2_*` variants default `act_layer="exactgelu"`, and
+  as `pretrained_variants`. The tagged in12k, in22k and fcmae variants, `dinov3_convnext_*_pretrain_lvd1689m`, and
+  `eupe_convnext_*` store `act_layer="exactgelu"` in their registry entries (the DINOv3 and EUPE backbones share
+  `_HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG` with `num_classes=0`), so they use exact GELU with or without `pretrained`.
+  With `pretrained=True`, the other `convnext_*` and `convnextv2_*` variants default `act_layer="exactgelu"`, and
   `convnext_zepto_rms_ols` also gets `exactgelu` in its default `stem_kwargs`. A caller override wins in every case.
-  `[convnext.py:_CONVNEXT_TAGGED_VARIANTS]`, `[convnext.py:_CONVNEXT_REGISTRY]`,
-  `[convnext.py:_CONVNEXT_PRETRAINED_VARIANTS]`, `[convnext.py:_build_convnext]`
+  `[convnext.py:_CONVNEXT_TAGGED_VARIANTS]`, `[convnext.py:_HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG]`,
+  `[convnext.py:_CONVNEXT_REGISTRY]`, `[convnext.py:_CONVNEXT_PRETRAINED_VARIANTS]`, `[convnext.py:_build_convnext]`
 
 ## Side Effects
 

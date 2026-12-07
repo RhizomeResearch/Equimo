@@ -384,6 +384,7 @@ class BlockChunk(eqx.Module):
         *,
         key: PRNGKeyArray,
         inference: Optional[bool] = None,
+        checkpoint: bool = False,
         **kwargs,
     ) -> Float[Array, "..."]:
         n_blocks = len(self.blocks) if self.blocks is not None else 0
@@ -399,7 +400,8 @@ class BlockChunk(eqx.Module):
 
         if self.blocks is not None:
             for blk, key_block in zip(self.blocks, keys):
-                x = blk(x, inference=inference, key=key_block, **kwargs)
+                run = eqx.filter_checkpoint(blk) if checkpoint else blk
+                x = run(x, inference=inference, key=key_block, **kwargs)
 
         if self.downsample_last and self.downsample is not None:
             if self.downsampler_needs_key:
@@ -417,6 +419,7 @@ class BlockChunk(eqx.Module):
         inference: Optional[bool] = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
+        checkpoint: bool = False,
         **kwargs,
     ) -> tuple[Float[Array, "..."], tuple[Float[Array, "..."], ...]]:
         """Run the chunk and return selected outputs after internal blocks."""
@@ -440,7 +443,8 @@ class BlockChunk(eqx.Module):
 
         if self.blocks is not None:
             for i, (blk, key_block) in enumerate(zip(self.blocks, keys)):
-                x = blk(x, inference=inference, key=key_block, **kwargs)
+                run = eqx.filter_checkpoint(blk) if checkpoint else blk
+                x = run(x, inference=inference, key=key_block, **kwargs)
                 if i in wanted:
                     outputs.append(x)
 

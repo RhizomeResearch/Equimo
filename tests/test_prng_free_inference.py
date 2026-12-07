@@ -11,6 +11,7 @@ import equimo.finetune as eqft
 from equimo.core._prng import fold_in_for_mode, site_key, split_for_mode
 from equimo.vision.models import (
     VisionParcae,
+    dinov3_convnext_tiny_pretrain_lvd1689m,
     dinov3_vits16_pretrain_lvd1689m,
     mobilenetv3_small,
 )
@@ -149,6 +150,27 @@ def test_named_dinov3_vits16_static_inference_is_prng_free():
             strict=True,
         )
     )
+
+
+def test_named_dinov3_convnext_tiny_static_inference_is_prng_free():
+    model = dinov3_convnext_tiny_pretrain_lvd1689m(
+        pretrained=False,
+        depths=[1, 1, 1, 1],
+        dims=[16, 32, 64, 128],
+        key=jr.PRNGKey(9),
+    )
+    image = jnp.zeros((3, 32, 32), dtype=jnp.float32)
+
+    def inference(value, runtime_key):
+        return model(value, key=runtime_key, inference=True)
+
+    assert_prng_free_jaxpr(inference, image, jr.PRNGKey(10))
+    output1 = inference(image, jr.PRNGKey(10))
+    output2 = inference(image, jr.PRNGKey(11))
+    keyless = model(image, inference=True)
+    assert output1.shape == (128,)
+    assert jnp.array_equal(output1, output2)
+    assert jnp.array_equal(output1, keyless)
 
 
 @pytest.mark.parametrize("case", MODEL_CASES, ids=lambda case: case.registry_name)

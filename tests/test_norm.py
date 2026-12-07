@@ -305,6 +305,24 @@ class TestLayerNorm2d:
         assert out.dtype == dtype
         assert jnp.all(jnp.isfinite(out))
 
+    def test_bfloat16_weights_compute_affine_in_float32(self):
+        layer = LayerNorm2d(C)
+        layer = eqx.tree_at(
+            lambda m: (m.weight, m.bias),
+            layer,
+            (
+                jnp.full((C,), 1.5, dtype=jnp.bfloat16),
+                jnp.full((C,), -0.25, dtype=jnp.bfloat16),
+            ),
+        )
+        x = jr.normal(KEY, (C, H, W)).astype(jnp.bfloat16)
+        out = layer(x)
+        expected = (
+            LayerNorm2d(C, affine=False)(x.astype(jnp.float32)) * 1.5 - 0.25
+        ).astype(jnp.bfloat16)
+        assert out.dtype == jnp.bfloat16
+        assert jnp.array_equal(out, expected)
+
 
 class TestGRN:
     @pytest.mark.parametrize("dtype", [jnp.float32, jnp.bfloat16])

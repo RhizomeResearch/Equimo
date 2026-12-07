@@ -71,7 +71,7 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
     `<label> checksum mismatch: expected X, got Y.` error, and `[_io.py:verify_cached_file]`,
     `[_io.py:read_sha256_record]`, `[_io.py:write_sha256_record]` and `[_io.py:sha256_record_path]` check and keep the
     `.sha256` record beside a cached file.
-  - `[_pretrained.py:PRETRAINED_ARCHIVE_SHA256]` maps about 130 pretrained identifiers to archive digests. It is used by
+  - `[_pretrained.py:PRETRAINED_ARCHIVE_SHA256]` maps 136 pretrained identifiers to archive digests. It is used by
     `serialization.download` and `vision/models/convnext.py`. `[_pretrained.py:PRETRAINED_TOKENIZER_SHA256]` maps
     tokenizer identifiers to file digests for `language/tokenizers.py`. `[_pretrained.py:pinned_sha256]` looks a digest
     up only for the default repository (a trailing `/` ignored), for `serialization.py` and `language/tokenizers.py`.
@@ -194,9 +194,10 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
   PRNG mode helpers, the EMA update, `build_model_variant`, Deep Equilibrium layers, and parameter tags, field markers
   and masks.
 - vision: [./vision/EGM.md](./vision/EGM.md) - registered image architectures (ViT family with DINOv2/v3, SigLIP2, TIPS,
-  EUPE, LingBot and ViT-5 presets, ConvNeXt, EoMT, PMT, SAM 3.1, and others), vision layers and registries,
-  query-segmentation training losses, image loading, segmentation post-processing, PMT checkpoints, and the `vision.ops`
-  operations (`roi_align`, `grid_sample`, `resize_bilinear`, `resize_bilinear_antialias`).
+  EUPE, LingBot and ViT-5 presets, ConvNeXt with timm/DINOv3/EUPE presets, EoMT, PMT, SAM 3.1, and others), vision
+  layers and registries, query-segmentation training losses, image loading, segmentation post-processing, PMT
+  checkpoints, and the `vision.ops` operations (`roi_align`, `grid_sample`, `resize_bilinear`,
+  `resize_bilinear_antialias`).
 - language: [./language/EGM.md](./language/EGM.md) - `TextTransformerEncoder`, `CausalTextTransformer` with its
   `sam31_text` factory, the SentencePiece tokenizer, which downloads its tokenizer files, and `ClipBpeTokenizer`, which
   ships its vocabulary.

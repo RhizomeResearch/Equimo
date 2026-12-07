@@ -71,6 +71,13 @@ PRETRAINED_PATH_CASES = (
         "dinov3_vits16_reference.npz",
     ),
     PretrainedPathCase(
+        "dinov3",
+        "huggingface-convnext",
+        "dinov3_convnext_tiny_pretrain_lvd1689m",
+        vision_models.dinov3_convnext_tiny_pretrain_lvd1689m,
+        "dinov3_convnext_tiny_reference.npz",
+    ),
+    PretrainedPathCase(
         "eupe",
         "vit",
         "eupe_vitt16",

@@ -136,7 +136,8 @@ names that are not re-exported there.
   - String layer types are resolved through `layer_resolver`, which defaults to `get_layer`. Its type,
     `[generic.py:LayerResolver]`, maps a name or class to a class and is not re-exported.
   - `intermediate_features(...)` returns `(x, selected block outputs)`.
-  - `__call__` and `intermediate_features` pass extra keywords to every block, which is how `rotary` and `mask` reach
+  - `__call__` and `intermediate_features` accept keyword-only `checkpoint=False`, wrapping each block in
+    `eqx.filter_checkpoint` when `True`, and pass extra keywords to every block, which is how `rotary` and `mask` reach
     them.
 - `[generic.py:make_transformer_block_chunk]`: builds a transformer `BlockChunk`, or returns `None` when `depth <= 0`.
   Not re-exported.
@@ -221,9 +222,11 @@ names that are not re-exported there.
 ### Normalization
 
 - `[norm.py:RMSNormGated]`, `[norm.py:DyT]`, `[norm.py:RMSNorm2d]`, `[norm.py:SimpleNorm]`, `[norm.py:SimpleNorm2d]`,
-  `[norm.py:GRN]`, `[norm.py:LayerNorm2d]`: compute in float32 and return the input dtype. `eps` is a static field on
-  all of them except `DyT`, which accepts and ignores `eps` so it can be built as `norm_layer(dim, eps=eps)`.
-  `RMSNormGated` multiplies `x * z` before the float32 cast, so that product uses the promoted dtype of `x` and `z`.
+  `[norm.py:GRN]`, `[norm.py:LayerNorm2d]`: compute in at least float32 (`LayerNorm2d` uses
+  `promote_types(x.dtype, float32)` and casts affine parameters to that dtype) and return the input dtype. `eps` is a
+  static field on all of them except `DyT`, which accepts and ignores `eps` so it can be built as
+  `norm_layer(dim, eps=eps)`. `RMSNormGated` multiplies `x * z` before the float32 cast, so that product uses the
+  promoted dtype of `x` and `z`.
 - `[norm.py:LayerScale.__call__]`: raises `ValueError` on a channel mismatch, and casts `gamma` to `x.dtype`.
 - `[norm.py:GRN.__call__]`: guards the `sqrt` gradient at 0 with `jnp.where`.
 - `[ffn.py:DINOHead.__call__]`: L2-normalizes in float32 with `+1e-12` in the denominator, then casts back.

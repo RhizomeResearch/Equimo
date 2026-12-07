@@ -23,7 +23,7 @@ notices.
 | convnext   | `convnext_`       |    40 | Apache 2.0                                                   | [snapshot](LICENSES/pretrained/convnext-Apache-2.0.txt)                     | [ConvNeXt checkpoints](https://huggingface.co/timm/convnext_atto.d2_in1k)                | [upstream license](https://huggingface.co/timm/convnext_atto.d2_in1k)                                            | 2026-09-05 |
 | convnextv2 | `convnextv2_`     |    26 | Creative Commons Attribution NonCommercial 4.0 International | [snapshot](LICENSES/pretrained/convnextv2-CC-BY-NC-4.0.txt)                 | [ConvNeXt V2](https://github.com/facebookresearch/ConvNeXt-V2)                           | [upstream license](https://github.com/facebookresearch/ConvNeXt-V2/blob/main/LICENSE)                            | 2026-09-05 |
 | dinov2     | `dinov2_`         |     8 | Apache 2.0                                                   | [snapshot](LICENSES/pretrained/dinov2-Apache-2.0.txt)                       | [DINOv2](https://github.com/facebookresearch/dinov2)                                     | [upstream license](https://github.com/facebookresearch/dinov2/blob/main/LICENSE)                                 | 2026-08-21 |
-| dinov3     | `dinov3_`         |     8 | DINOv3 License                                               | [snapshot](LICENSES/pretrained/dinov3-License.md)                           | [DINOv3](https://github.com/facebookresearch/dinov3)                                     | [upstream license](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md)                              | 2026-08-21 |
+| dinov3     | `dinov3_`         |    12 | DINOv3 License                                               | [snapshot](LICENSES/pretrained/dinov3-License.md)                           | [DINOv3](https://github.com/facebookresearch/dinov3)                                     | [upstream license](https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md)                              | 2026-08-21 |
 | eupe       | `eupe_`           |     6 | FAIR Noncommercial Research License v1                       | [snapshot](LICENSES/pretrained/eupe-FAIR-Noncommercial-Research-License.md) | [EUPE](https://github.com/facebookresearch/EUPE)                                         | [upstream license](https://github.com/facebookresearch/EUPE/blob/main/LICENSE.md)                                | 2026-08-21 |
 | lingbot    | `lingbot_`        |     4 | Apache 2.0                                                   | [snapshot](LICENSES/pretrained/lingbot-vision-Apache-2.0.txt)               | [LingBot-Vision checkpoints](https://huggingface.co/collections/robbyant/lingbot-vision) | [upstream license](https://github.com/robbyant/lingbot-vision/blob/main/LICENSE)                                 | 2026-09-23 |
 | sam31      | `sam31_`          |     2 | SAM License                                                  | [snapshot](LICENSES/pretrained/sam-License.md)                              | [SAM 3.1](https://github.com/facebookresearch/sam3)                                      | [upstream license](https://github.com/facebookresearch/sam3/blob/main/LICENSE)                                   | 2026-11-09 |
@@ -34,7 +34,7 @@ notices.
 
 <!-- pretrained-license-table:end -->
 
-The family prefixes and counts cover the 132 pretrained identifiers currently registered by Equimo. Existing checkpoint
+The family prefixes and counts cover the 136 pretrained identifiers currently registered by Equimo. Existing checkpoint
 paths remain under `models/default/<family>/`.
 
 ## LingBot-Vision
@@ -66,6 +66,16 @@ float32 feature and classifier-output comparisons at its native input resolution
 exact output comparison after archive reload. Validation requires mean absolute error below `5e-4` and elementwise
 `atol=5e-4`, `rtol=1e-4`. The [conversion report](convnext-conversion.json) records upstream commits, archive SHA-256
 digests, and measured errors for every checkpoint.
+
+## DINOv3 ConvNeXt conversion validation
+
+The four DINOv3 ConvNeXt archives (`dinov3_convnext_{tiny,small,base,large}_pretrain_lvd1689m`) were converted from
+pinned `facebook/dinov3-convnext-*-pretrain-lvd1689m` Hugging Face safetensors checkpoints using exact GELU and no
+classification head. Each passed float32 `pooler_output` and normalized `patch_tokens` comparisons at 224×224 with seeds
+42 and 43 (measured mean absolute errors `6.4e-7` to `3.4e-6`, max absolute errors at most `2.6e-5`, within the `5e-4`
+MAE and `atol=5e-4`, `rtol=1e-4` gates) followed by an exact reload round-trip. Each archive records its upstream
+revision, safetensors SHA-256 digest, and measured validation metrics in `metadata.json`. They remain subject to the
+[DINOv3 License](LICENSES/pretrained/dinov3-License.md).
 
 ## TIPS tokenizer material
 

@@ -197,6 +197,30 @@
         "img": {"dtype": "float32", "shape": [3, 256, 256]}
       }
     },
+    "dinov3_convnext_tiny_reference.npz": {
+      "generator": "uv run python models/torch_models.py dinov3_convnext_tiny --output-dir /tmp/equimo-references",
+      "identifier": "dinov3_convnext_tiny_pretrain_lvd1689m",
+      "upstream": {
+        "repository": "facebook/dinov3-convnext-tiny-pretrain-lvd1689m",
+        "revision": "10d30274b4d445111e2d5bf75ac93bbd94db274b",
+        "checkpoint": "model.safetensors",
+        "checkpoint_sha256": "bd30a9459d6149564ef53af6e8a1999980953b009b94cde836ac1bac4d339cb2"
+      },
+      "seed": 42,
+      "input_shape": [3, 224, 224],
+      "tolerance": 0.0001,
+      "comparison": {
+        "metric": "allclose",
+        "atol": 0.0001,
+        "rtol": 0.00001
+      },
+      "sha256": "e60c4109db629fcece3c7ed9b2b0171d4b720a7bc374b9acdaba758aa7374ba0",
+      "arrays": {
+        "img": {"dtype": "float32", "shape": [3, 224, 224]},
+        "patch_tokens": {"dtype": "float32", "shape": [49, 768]},
+        "pooler_output": {"dtype": "float32", "shape": [768]}
+      }
+    },
     "pmt_dinov3_taps_reference.npz": {
       "generator": "uv run --group reference python models/qualify_pmt_dinov3.py --snapshot /path/to/pinned/snapshot --output /tmp/equimo-references/pmt_dinov3_taps_reference.npz",
       "upstream": {"repository":"facebook/dinov3-vits16-pretrain-lvd1689m","revision":"114c1379950215c8b35dfcd4e90a5c251dde0d32","checkpoint":"model.safetensors","checkpoint_sha256":"4610ad75edef83e75afdebf162d148dc628045ea6cbb83d67d4708c709c4f91d"},

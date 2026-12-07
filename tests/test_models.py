@@ -1,6 +1,8 @@
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 
 import equinox as eqx
 import jax
@@ -542,6 +544,205 @@ def test_convnext_drop_path():
     y = model(x, key=KEY, inference=True)
     assert y.shape == (NUM_CLASSES,)
     assert jnp.all(jnp.isfinite(y))
+
+
+def test_convnext_bfloat16_training_and_checkpointing_preserve_accuracy():
+    model_f32 = em.ConvNeXt(
+        in_channels=3,
+        depths=[1, 2],
+        dims=[8, 16],
+        drop_path_rate=0.1,
+        act_layer="exactgelu",
+        num_classes=0,
+        key=KEY,
+    )
+    model_bf16 = jax.tree.map(
+        lambda leaf: leaf.astype(jnp.bfloat16) if eqx.is_inexact_array(leaf) else leaf,
+        model_f32,
+    )
+    x_f32 = jr.normal(jr.PRNGKey(1), (3, 16, 16))
+    x_bf16 = x_f32.astype(jnp.bfloat16)
+
+    y_f32 = eqx.filter_jit(lambda m, x: m(x, inference=True))(model_f32, x_f32)
+    y_bf16 = eqx.filter_jit(lambda m, x: m(x, inference=True))(model_bf16, x_bf16)
+    assert y_bf16.dtype == jnp.bfloat16
+    assert jnp.all(jnp.isfinite(y_bf16))
+    rel_l2 = float(
+        jnp.linalg.norm(y_bf16.astype(jnp.float32) - y_f32) / jnp.linalg.norm(y_f32)
+    )
+    assert rel_l2 < 0.05
+
+    train_key = jr.PRNGKey(2)
+
+    def loss(model, image, *, checkpoint):
+        out = model(image, key=train_key, inference=False, checkpoint=checkpoint)
+        return jnp.mean(out.astype(jnp.float32) ** 2)
+
+    val_plain, grad_plain = eqx.filter_jit(
+        eqx.filter_value_and_grad(lambda m, x: loss(m, x, checkpoint=False))
+    )(model_bf16, x_bf16)
+    val_ckpt, grad_ckpt = eqx.filter_jit(
+        eqx.filter_value_and_grad(lambda m, x: loss(m, x, checkpoint=True))
+    )(model_bf16, x_bf16)
+
+    assert jnp.allclose(val_ckpt, val_plain, rtol=1e-4, atol=1e-4)
+    grad_leaves = jax.tree.leaves(eqx.filter(grad_ckpt, eqx.is_array))
+    assert grad_leaves
+    assert all(jnp.all(jnp.isfinite(g)) for g in grad_leaves)
+    for g_ckpt, g_plain in zip(
+        grad_leaves,
+        jax.tree.leaves(eqx.filter(grad_plain, eqx.is_array)),
+        strict=True,
+    ):
+        assert jnp.allclose(g_ckpt, g_plain, rtol=1e-2, atol=1e-2)
+
+
+def test_convnext_global_pool_accumulates_in_float32():
+    # A 64x64 spatial map of values around 1.0 + 1e-3 swamps a bfloat16 running sum
+    # (4096 has ULP 32 in bfloat16), while float32 accumulation preserves the offset.
+    model = em.ConvNeXt(
+        in_channels=3,
+        depths=[1],
+        dims=[8],
+        num_classes=0,
+        key=KEY,
+    )
+    model_bf16 = jax.tree.map(
+        lambda leaf: leaf.astype(jnp.bfloat16) if eqx.is_inexact_array(leaf) else leaf,
+        model,
+    )
+    spatial = jnp.full((8, 64, 64), 1.0, dtype=jnp.bfloat16) + (
+        jnp.arange(8, dtype=jnp.bfloat16)[:, None, None] * jnp.bfloat16(0.05)
+    )
+    spatial = spatial.at[:, 0, 0].add(jnp.bfloat16(0.5))
+
+    class _FixedFeatures(em.ConvNeXt):
+        def features(self, x, key=None, inference=None, **kwargs):
+            del x, key, inference, kwargs
+            return spatial
+
+    stub = _FixedFeatures(in_channels=3, depths=[1], dims=[8], num_classes=0, key=KEY)
+    stub = eqx.tree_at(lambda m: m.norm, stub, model_bf16.norm)
+    out = stub(jnp.zeros((3, 16, 16), dtype=jnp.bfloat16), inference=True)
+    expected_pool = jnp.mean(spatial, axis=(1, 2), dtype=jnp.float32).astype(
+        jnp.bfloat16
+    )
+    expected = model_bf16.norm(expected_pool)
+    assert out.dtype == jnp.bfloat16
+    assert jnp.array_equal(out, expected)
+
+
+def test_convnext_multi_device_sharded_bfloat16_training():
+    script = """
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+import jax.random as jr
+from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
+import numpy as np
+import equimo.vision.models as em
+
+devices = jax.devices()
+assert len(devices) == 4
+k = jr.PRNGKey(0)
+model = em.ConvNeXt(
+    in_channels=3,
+    depths=[1, 1],
+    dims=[8, 16],
+    drop_path_rate=0.1,
+    act_layer="exactgelu",
+    num_classes=0,
+    key=k,
+)
+model = jax.tree.map(
+    lambda l: l.astype(jnp.bfloat16) if eqx.is_inexact_array(l) else l,
+    model,
+)
+xs = jr.normal(jr.PRNGKey(1), (4, 3, 16, 16), dtype=jnp.bfloat16)
+ks = jr.split(jr.PRNGKey(2), 4)
+
+@eqx.filter_jit
+def step(m, batch, keys):
+    def loss_fn(mod):
+        ys = jax.vmap(
+            lambda x, key: mod(x, key=key, inference=False, checkpoint=True)
+        )(batch, keys)
+        return jnp.mean(ys.astype(jnp.float32) ** 2)
+    return eqx.filter_value_and_grad(loss_fn)(m)
+
+ref_loss, ref_grads = step(model, xs, ks)
+
+# 1D mesh: Data Parallel + FSDP
+mesh_1d = Mesh(devices, ("data",))
+data_s = NamedSharding(mesh_1d, P("data"))
+rep_s = NamedSharding(mesh_1d, P())
+dp_loss, dp_grads = step(
+    eqx.filter_shard(model, rep_s),
+    jax.device_put(xs, data_s),
+    jax.device_put(ks, data_s),
+)
+np.testing.assert_allclose(float(dp_loss), float(ref_loss), rtol=1e-4, atol=1e-4)
+
+def fsdp_sharding(leaf):
+    if not eqx.is_inexact_array(leaf) or leaf.ndim < 2:
+        return rep_s
+    for ax, dim in enumerate(leaf.shape):
+        if dim % 4 == 0:
+            spec = [None] * leaf.ndim
+            spec[ax] = "data"
+            return NamedSharding(mesh_1d, P(*spec))
+    return rep_s
+
+m_fsdp = jax.tree.map(
+    lambda l: jax.device_put(l, fsdp_sharding(l)) if eqx.is_inexact_array(l) else l,
+    model,
+)
+fsdp_loss, fsdp_grads = step(
+    m_fsdp, jax.device_put(xs, data_s), jax.device_put(ks, data_s)
+)
+np.testing.assert_allclose(float(fsdp_loss), float(ref_loss), rtol=1e-4, atol=1e-4)
+
+# 2D mesh: DP x Channel-parallel (pwconv1 out-channels, pwconv2 in-channels)
+mesh_2d = Mesh(np.array(devices).reshape(2, 2), ("data", "model"))
+dp2_s = NamedSharding(mesh_2d, P("data"))
+rep2_s = NamedSharding(mesh_2d, P())
+
+def tp_sharding(path, leaf):
+    if not eqx.is_inexact_array(leaf):
+        return leaf
+    key_str = jax.tree_util.keystr(path)
+    if ".pwconv1.weight" in key_str:
+        return jax.device_put(leaf, NamedSharding(mesh_2d, P("model", None, None, None)))
+    if ".pwconv1.bias" in key_str:
+        return jax.device_put(leaf, NamedSharding(mesh_2d, P("model", None, None)))
+    if ".pwconv2.weight" in key_str:
+        return jax.device_put(leaf, NamedSharding(mesh_2d, P(None, "model", None, None)))
+    return jax.device_put(leaf, rep2_s)
+
+m_tp = jax.tree_util.tree_map_with_path(tp_sharding, model)
+tp_loss, tp_grads = step(
+    m_tp, jax.device_put(xs, dp2_s), jax.device_put(ks, dp2_s)
+)
+np.testing.assert_allclose(float(tp_loss), float(ref_loss), rtol=1e-3, atol=1e-3)
+
+for grads in (dp_grads, fsdp_grads, tp_grads):
+    leaves = jax.tree.leaves(eqx.filter(grads, eqx.is_array))
+    assert leaves and all(bool(jnp.all(jnp.isfinite(g))) for g in leaves)
+"""
+    env = dict(os.environ)
+    env["JAX_PLATFORMS"] = "cpu"
+    env["XLA_FLAGS"] = (
+        env.get("XLA_FLAGS", "") + " --xla_force_host_platform_device_count=4"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 # Reference contracts

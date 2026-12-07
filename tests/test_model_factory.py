@@ -157,3 +157,65 @@ def test_convnext_tagged_factories_select_checkpoint_heads(
     np.testing.assert_array_equal(
         model.blocks[0].blocks[0].act(arr), get_act("exactgelu")(arr)
     )
+
+
+@pytest.mark.parametrize(
+    ("identifier", "expected_depths", "expected_dims"),
+    [
+        ("dinov3_convnext_tiny_pretrain_lvd1689m", [3, 3, 9, 3], [96, 192, 384, 768]),
+        ("dinov3_convnext_small_pretrain_lvd1689m", [3, 3, 27, 3], [96, 192, 384, 768]),
+        (
+            "dinov3_convnext_base_pretrain_lvd1689m",
+            [3, 3, 27, 3],
+            [128, 256, 512, 1024],
+        ),
+        (
+            "dinov3_convnext_large_pretrain_lvd1689m",
+            [3, 3, 27, 3],
+            [192, 384, 768, 1536],
+        ),
+    ],
+)
+def test_dinov3_convnext_factories_build_headless_exactgelu_backbones(
+    monkeypatch, identifier, expected_depths, expected_dims
+):
+    import equimo.vision.models as models
+
+    factory = getattr(models, identifier)
+    abstract = eqx.filter_eval_shape(factory, pretrained=False)
+    assert [len(stage.blocks) for stage in abstract.blocks] == expected_depths
+    assert [stage.downsample.conv.out_channels for stage in abstract.blocks] == (
+        expected_dims
+    )
+    assert isinstance(abstract.head, eqx.nn.Identity)
+    assert abstract.norm.shape == (expected_dims[-1],)
+
+    loaded = {}
+
+    def fake_load_weights(model, **kwargs):
+        loaded.update(kwargs)
+        return model
+
+    monkeypatch.setattr("equimo.serialization.load_weights", fake_load_weights)
+    tiny = factory(
+        pretrained=True,
+        inference_mode=False,
+        depths=[1, 1, 1, 1],
+        dims=[8, 16, 32, 64],
+    )
+    assert loaded == {"identifier": identifier, "inference_mode": False}
+    assert isinstance(tiny.head, eqx.nn.Identity)
+    arr = jnp.array([-2.0, 2.0])
+    np.testing.assert_array_equal(
+        tiny.blocks[0].blocks[0].act(arr), get_act("exactgelu")(arr)
+    )
+
+    classified = factory(
+        pretrained=False,
+        num_classes=10,
+        drop_path_rate=0.1,
+        depths=[1, 1, 1, 1],
+        dims=[8, 16, 32, 64],
+    )
+    assert isinstance(classified.head, eqx.nn.Linear)
+    assert classified.head.weight.shape == (10, 64)

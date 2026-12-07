@@ -544,6 +544,66 @@ def test_torch_reference_dry_run_uses_pinned_revision(tmp_path):
     assert str(tmp_path / "dinov3_vits16_reference.npz") in result.stdout
 
 
+def test_torch_reference_dry_run_for_dinov3_convnext_tiny(tmp_path):
+    result = run_script(
+        "torch_models.py",
+        "dinov3_convnext_tiny",
+        "--output-dir",
+        str(tmp_path),
+        "--dry-run",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "model=facebook/dinov3-convnext-tiny-pretrain-lvd1689m" in result.stdout
+    assert "revision=10d30274b4d445111e2d5bf75ac93bbd94db274b" in result.stdout
+    assert str(tmp_path / "dinov3_convnext_tiny_reference.npz") in result.stdout
+
+
+def test_dinov3_convnext_dry_run_uses_pinned_huggingface_source(tmp_path):
+    result = run_script(
+        "dinov3.py",
+        "dinov3_convnext_tiny_pretrain_lvd1689m",
+        "--output-dir",
+        str(tmp_path),
+        "--dry-run",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "source=huggingface" in result.stdout
+    assert "repository=facebook/dinov3-convnext-tiny-pretrain-lvd1689m" in result.stdout
+    assert "upstream_revision=10d30274b4d445111e2d5bf75ac93bbd94db274b" in result.stdout
+    assert (
+        f"output={(tmp_path / 'dinov3_convnext_tiny_pretrain_lvd1689m').resolve()}"
+        in result.stdout
+    )
+
+
+def test_dinov3_convnext_dry_run_accepts_local_checkpoint(tmp_path):
+    source_dir = tmp_path / "dinov3-source"
+    checkpoint = tmp_path / "dinov3_convnext_tiny_pretrain_lvd1689m-21b726bb.pth"
+    source_dir.mkdir()
+    checkpoint.touch()
+
+    result = run_script(
+        "dinov3.py",
+        "dinov3_convnext_tiny_pretrain_lvd1689m",
+        "--source-dir",
+        str(source_dir),
+        "--checkpoint",
+        str(checkpoint),
+        "--upstream-revision",
+        "73f4306",
+        "--output-dir",
+        str(tmp_path / "out"),
+        "--dry-run",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert f"source={source_dir.resolve()}" in result.stdout
+    assert f"checkpoint={checkpoint.resolve()}" in result.stdout
+    assert "upstream_revision=73f4306" in result.stdout
+
+
 def test_ast_dry_run_uses_output_dir_and_revision(tmp_path):
     result = run_script(
         "ast.py",

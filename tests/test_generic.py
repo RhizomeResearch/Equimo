@@ -1,6 +1,7 @@
 """Tests for equimo.core.layers.generic: Residual, WindowedSequence, BlockChunk."""
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
@@ -373,3 +374,45 @@ class TestBlockChunk:
         assert_prng_free_jaxpr(lambda value: chunk(value, key=KEY, inference=True), x)
         out = chunk(x, key=KEY, inference=True)
         assert out.shape == SHAPE
+
+    def test_checkpoint_matches_uncheckpointed_outputs_and_gradients(self):
+        chunk = BlockChunk(
+            depth=2,
+            in_channels=DIM,
+            out_channels=DIM,
+            module="convnextblock",
+            module_kwargs={"channels": DIM, "act_layer": "exactgelu"},
+            layer_resolver=get_vision_layer,
+            key=KEY,
+        )
+        x = jr.normal(jr.PRNGKey(1), SHAPE)
+
+        def call_loss(module, value, *, checkpoint):
+            return jnp.sum(
+                module(value, key=KEY, inference=True, checkpoint=checkpoint) ** 2
+            )
+
+        def inter_loss(module, value, *, checkpoint):
+            final, outs = module.intermediate_features(
+                value,
+                key=KEY,
+                inference=True,
+                indices=(0, 1),
+                checkpoint=checkpoint,
+            )
+            return jnp.sum(final**2) + sum(jnp.sum(o**2) for o in outs)
+
+        for loss_fn in (call_loss, inter_loss):
+            val_ref, grad_ref = eqx.filter_value_and_grad(
+                lambda m, v: loss_fn(m, v, checkpoint=False)
+            )(chunk, x)
+            val_ckpt, grad_ckpt = eqx.filter_value_and_grad(
+                lambda m, v: loss_fn(m, v, checkpoint=True)
+            )(chunk, x)
+            assert jnp.allclose(val_ckpt, val_ref, rtol=1e-5, atol=1e-5)
+            for g_ckpt, g_ref in zip(
+                jax.tree.leaves(eqx.filter(grad_ckpt, eqx.is_array)),
+                jax.tree.leaves(eqx.filter(grad_ref, eqx.is_array)),
+                strict=True,
+            ):
+                assert jnp.allclose(g_ckpt, g_ref, rtol=1e-5, atol=1e-5)

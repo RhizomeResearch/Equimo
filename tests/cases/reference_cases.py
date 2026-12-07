@@ -99,6 +99,18 @@ def _dinov3(reference):
     return {"cls_token": np.asarray(cls_token)}
 
 
+def _dinov3_convnext(reference):
+    image = jnp.asarray(reference["img"])
+    model = vision_models.dinov3_convnext_tiny_pretrain_lvd1689m(pretrained=True)
+    features = model.features(image, key=jr.PRNGKey(42), inference=True)
+    patch_tokens = jax.vmap(model.norm)(rearrange(features, "c h w -> (h w) c"))
+    pooler_output = model(image, key=jr.PRNGKey(42), inference=True)
+    return {
+        "pooler_output": np.asarray(pooler_output),
+        "patch_tokens": np.asarray(patch_tokens),
+    }
+
+
 def _eupe(reference):
     model = vision_models.eupe_vitt16(pretrained=True)
     output = model.features(
@@ -318,6 +330,13 @@ REFERENCE_CASES = (
         "dinov3_vits16_pretrain_lvd1689m",
         "dinov3_vits16_reference.npz",
         _dinov3,
+    ),
+    ReferenceCase(
+        "dinov3",
+        "huggingface-convnext",
+        "dinov3_convnext_tiny_pretrain_lvd1689m",
+        "dinov3_convnext_tiny_reference.npz",
+        _dinov3_convnext,
     ),
     ReferenceCase(
         "eupe",

@@ -48,6 +48,7 @@ def test_every_pretrained_family_and_converter_path_has_a_representative_case():
         ("convnextv2", "timm"),
         ("dinov2", "timm-vit"),
         ("dinov3", "huggingface-vit"),
+        ("dinov3", "huggingface-convnext"),
         ("eupe", "vit"),
         ("eupe", "convnext"),
         ("lingbot", "author-checkpoint"),

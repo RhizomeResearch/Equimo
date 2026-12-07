@@ -112,8 +112,9 @@ Beyond a standard ViT (e.g., DINOv2 or SigLIP), Equimo provides other SotA archi
 \*: Only contains the Linear Angular Attention module. It is straightforward to build a ViT around it, but may require
 an additional `__call__` kwarg to control the `sparse_reg` bool.
 
-†: DINOv3 is a `VisionTransformer` configuration using RoPE positional embeddings and SwiGLU FFN. Pretrained weights are
-available — see [pretrained models](#list-of-pretrained-models).
+†: DINOv3 provides `VisionTransformer` configurations (RoPE positional embeddings and MLP/SwiGLU FFN) as well as
+`ConvNeXt` configurations (Tiny, Small, Base, and Large). Pretrained weights are available — see
+[pretrained models](#list-of-pretrained-models).
 
 ‡: FreeNet building blocks (`FreeNetBlock`, `S2Mixer`, `ShiftNeck`) are implemented in `equimo.vision.layers` and
 registered in the convolution registry. There is no standalone `FreeNet` model class; use `BlockChunk` to compose a full
@@ -333,7 +334,7 @@ model = em.dinov2_vitb14(pretrained=True)
 | Family                        | Constructors                                                                                                                                                                             |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `VisionTransformer`           | `vit_tiny/small/base/large/huge_patch{16,32}_224`, `vit_huge_patch14_224`, `dinov2_vit{s,b,l,g}14{_reg}`, `dinov3_vit*`, `siglip2_vit*`, `tips_vit*`, `vit5_*`, `lingbot_vit{s,b,l,g}16` |
-| `ConvNeXt`                    | `convnext_*`, `eupe_convnext_tiny/small/base`                                                                                                                                            |
+| `ConvNeXt`                    | `convnext_*`, `convnextv2_*`, `dinov3_convnext_{tiny,small,base,large}_pretrain_lvd1689m`, `eupe_convnext_tiny/small/base`                                                               |
 | `AttNet`                      | `attnet_{xxs,xs,s,t1,t2,t3,t4}`                                                                                                                                                          |
 | `IFormer`                     | `iformer_{t,s,m,m_faster,l,l_faster}`                                                                                                                                                    |
 | `LowFormer`                   | `lowformer_backbone_{b0,b1,b15,b2,b3}`                                                                                                                                                   |
@@ -746,7 +747,7 @@ The following models have pretrained weights available in Equimo:
 
 - [ConvNeXt](https://arxiv.org/abs/2201.03545) and [ConvNeXt V2](https://arxiv.org/abs/2301.00808) (66 timm checkpoints)
 - [DINOv2](https://arxiv.org/abs/2304.07193)
-- [DINOv3](https://arxiv.org/abs/2508.10104)
+- [DINOv3](https://arxiv.org/abs/2508.10104) (both ViT and ConvNeXt variants)
 - [SigLIP2](https://arxiv.org/abs/2502.14786)
 - [TIPS](https://arxiv.org/abs/2410.16512)
 - [EUPE](https://arxiv.org/abs/2603.22387) (both ViT and ConvNeXt variants)
@@ -762,7 +763,7 @@ change, so the copies in this repository may be outdated; always check the lates
 terms are welcome as issues or pull requests.
 
 Model identifiers map to filenames in Equimo's
-[Hugging Face repository](https://huggingface.co/poiretclement/equimo/tree/f4b4cf5bc2d47a98fd0df11eddb08fd3bb5dded6/models/default).
+[Hugging Face repository](https://huggingface.co/poiretclement/equimo/tree/8add307d131813078a1707eaa0923b32eac7ba27/models/default).
 
 Published ConvNeXt size factories load the default classifier with `pretrained=True`:
 
@@ -816,6 +817,10 @@ The remaining advertised identifiers are legacy entries not yet covered by the c
 - `dinov3_vit7b16_pretrain_lvd1689m`
 - `dinov3_vitl16_pretrain_sat493m`
 - `dinov3_vit7b16_pretrain_sat493m`
+- `dinov3_convnext_tiny_pretrain_lvd1689m`
+- `dinov3_convnext_small_pretrain_lvd1689m`
+- `dinov3_convnext_base_pretrain_lvd1689m`
+- `dinov3_convnext_large_pretrain_lvd1689m`
 - `siglip2_vitl16_512`
 - `siglip2_vitso400m16_384`
 - `tips_vitg14_lr`

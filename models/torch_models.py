@@ -48,6 +48,12 @@ REFERENCES = {
         "revision": "114c1379950215c8b35dfcd4e90a5c251dde0d32",
         "input_shape": (3, 256, 256),
     },
+    "dinov3_convnext_tiny": {
+        "filename": "dinov3_convnext_tiny_reference.npz",
+        "model_id": "facebook/dinov3-convnext-tiny-pretrain-lvd1689m",
+        "revision": "10d30274b4d445111e2d5bf75ac93bbd94db274b",
+        "input_shape": (3, 224, 224),
+    },
     "eupe_vitt16": {
         "filename": "eupe_vitt16_reference.npz",
         "model_id": "facebook/EUPE-ViT-T",
@@ -151,12 +157,24 @@ def _generate_huggingface(identifier, info, revision, image, output):
     if identifier == "siglip2_vitb16_256":
         model = model.vision_model
     with torch.no_grad():
-        output_tokens = model(torch.from_numpy(image).unsqueeze(0)).last_hidden_state
+        outputs = model(torch.from_numpy(image).unsqueeze(0))
 
     if identifier == "dinov3_vits16":
-        arrays = {"cls_token": output_tokens[0, 0].cpu().numpy(), "img": image}
+        arrays = {
+            "cls_token": outputs.last_hidden_state[0, 0].cpu().numpy(),
+            "img": image,
+        }
+    elif identifier == "dinov3_convnext_tiny":
+        arrays = {
+            "img": image,
+            "pooler_output": outputs.pooler_output[0].cpu().numpy(),
+            "patch_tokens": outputs.last_hidden_state[0, 1:].cpu().numpy(),
+        }
     else:
-        arrays = {"patch_tokens": output_tokens[0].cpu().numpy(), "img": image}
+        arrays = {
+            "patch_tokens": outputs.last_hidden_state[0].cpu().numpy(),
+            "img": image,
+        }
     np.savez(output, **arrays)
 
 
