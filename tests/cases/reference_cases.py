@@ -12,7 +12,7 @@ from einops import rearrange
 import meristax.audio.models as audio_models
 import meristax.tabular.models as tabular_models
 import meristax.vision.models as vision_models
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.language import sam31_text
 from meristax.timeseries.models import t0_alpha
 from meristax.vision.models.sam3 import (
@@ -84,10 +84,10 @@ def _dinov2(reference):
 
 def _dinov3(reference):
     model = vision_models.dinov3_vits16_pretrain_lvd1689m(pretrained=True)
-    cls_token = eqft.extract_features(
+    cls_token = mxft.extract_features(
         model,
         jnp.asarray(reference["img"]),
-        feature_spec=eqft.FeatureSpec(
+        feature_spec=mxft.FeatureSpec(
             endpoint="forward_features",
             output_layout="BNC",
             token_selection="cls",

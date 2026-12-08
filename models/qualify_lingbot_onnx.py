@@ -17,7 +17,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.serialization import load_weights
 from meristax.vision.models import lingbot_vits16
 
@@ -50,12 +50,12 @@ def main() -> None:
         expected_sha256=record["converted_archive_sha256"],
         expected_model_config=record["model_config"],
     )
-    probe = eqft.vision.make_dense_probe(
+    probe = mxft.vision.make_dense_probe(
         backbone,
         in_features=384,
         out_features=3,
         key=jr.PRNGKey(51),
-        feature_spec=eqft.FeatureSpec(
+        feature_spec=mxft.FeatureSpec(
             "forward_features",
             "BNC",
             "patches",

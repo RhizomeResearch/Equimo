@@ -21,7 +21,7 @@ import jax.random as jr
 import pytest
 
 import meristax.audio.models as am
-import meristax.vision.models as em
+import meristax.vision.models as mxvm
 from meristax.language.models import CausalTextTransformer
 from meristax.serialization import (
     _layout_for_signature,
@@ -55,12 +55,12 @@ def _vit(**overrides):
         key=KEY,
     )
     cfg.update(overrides)
-    return em.VisionTransformer(**cfg)
+    return mxvm.VisionTransformer(**cfg)
 
 
 BUILDERS = {
     "vit_tiny": _vit,
-    "eomt_tiny": lambda: em.EoMT(
+    "eomt_tiny": lambda: mxvm.EoMT(
         _vit(num_classes=0, dynamic_img_size=True),
         num_classes=3,
         num_queries=2,
@@ -102,7 +102,7 @@ BUILDERS = {
         num_classes=10,
         key=KEY,
     ),
-    "convnext_tiny_2stage": lambda: em.ConvNeXt(
+    "convnext_tiny_2stage": lambda: mxvm.ConvNeXt(
         in_channels=3,
         depths=[1, 1],
         dims=[32, 64],
@@ -143,16 +143,18 @@ BUILDERS = {
         num_classes=10,
         key=KEY,
     ),
-    "iformer_t": lambda: em.iformer_t(in_channels=3, num_classes=10, key=KEY),
-    "lowformer_b0": lambda: em.lowformer_backbone_b0(
+    "iformer_t": lambda: mxvm.iformer_t(in_channels=3, num_classes=10, key=KEY),
+    "lowformer_b0": lambda: mxvm.lowformer_backbone_b0(
         in_channels=3, num_classes=10, attention_type="softmax", key=KEY
     ),
-    "reduceformer_b1": lambda: em.reduceformer_backbone_b1(
+    "reduceformer_b1": lambda: mxvm.reduceformer_backbone_b1(
         in_channels=3, num_classes=10, key=KEY
     ),
-    "attnet_xxs": lambda: em.attnet_xxs(key=KEY),
-    "mobilenetv3_small": lambda: em.mobilenetv3_small(key=KEY),
-    "deq_convnext_t": lambda: em.deq_convnext_t(in_channels=3, num_classes=10, key=KEY),
+    "attnet_xxs": lambda: mxvm.attnet_xxs(key=KEY),
+    "mobilenetv3_small": lambda: mxvm.mobilenetv3_small(key=KEY),
+    "deq_convnext_t": lambda: mxvm.deq_convnext_t(
+        in_channels=3, num_classes=10, key=KEY
+    ),
     "causal_text_transformer_tiny": lambda: CausalTextTransformer(
         dim=32,
         mlp_ratio=2.0,
@@ -163,7 +165,7 @@ BUILDERS = {
         out_dim=16,
         key=KEY,
     ),
-    "sam3_tiny": lambda: em.Sam3(
+    "sam3_tiny": lambda: mxvm.Sam3(
         key=KEY,
         in_channels=3,
         img_size=56,

@@ -69,7 +69,7 @@ GROUPS = (
     (
         "integrations",
         "Modality and integration namespaces",
-        "Public audio, language, tabular, and vision modality namespaces.",
+        "Public audio, language, and vision modality namespaces.",
     ),
     (
         "inspection-surgery",
@@ -90,7 +90,6 @@ MODULE_GROUPS = {
     "meristax.finetune.heads": "heads-pooling",
     "meristax.finetune.pooling": "heads-pooling",
     "meristax.finetune.feature_extraction": "heads-pooling",
-    "meristax.finetune.profiles": "recipes-profiles",
     "meristax.finetune.recipes": "recipes-profiles",
     "meristax.finetune.continued_ssl": "recipes-profiles",
     "meristax.finetune.regularization": "regularization",
@@ -98,7 +97,6 @@ MODULE_GROUPS = {
     "meristax.finetune.serialization": "serialization",
     "meristax.finetune.audio": "integrations",
     "meristax.finetune.language": "integrations",
-    "meristax.finetune.tabular": "integrations",
     "meristax.finetune.vision": "integrations",
     "meristax.finetune.inspection": "inspection-surgery",
     "meristax.finetune.surgery": "inspection-surgery",

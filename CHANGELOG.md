@@ -49,7 +49,7 @@ version 2.0.0 onward.
   `eqx.nn.Sequential`, or `eqx.nn.MLP`) raises on every call, also when the model is evaluated with `inference=True`,
   and `eqx.nn.inference_mode` does not reach the wrappers. Pass `inference=True` where the wrapper is called; where that
   is not possible, as for a model rebuilt from a saved delta, which keeps its dropout rate, evaluate
-  `eqft.disable_dropout(model)` or `eqft.merge_peft(model)`.
+  `mxft.disable_dropout(model)` or `mxft.merge_peft(model)`.
 - **Breaking:** `set_dropout_rate` and `disable_dropout` also set the dropout of every fine-tuning module that has one,
   outside `exclude`: `LoRALinear` and `DoRALinear` wrappers (fused-QKV and PiSSA ones included), bottleneck adapters,
   `AdapterFusion`, prefix tuning (wrappers and `PrefixTunedModel.config`, so a saved prefix bundle keeps the new rate),
@@ -162,6 +162,11 @@ version 2.0.0 onward.
 - `merge_scale_shift` and `merge_peft` under tracing (`jax.jit`, `eqx.filter_eval_shape`) raise `ValueError` for a
   scale/shift on a bias-free layer, since a traced shift cannot be known to be zero, instead of
   `jax.errors.TracerBoolConversionError`. An eager zero shift still folds.
+- The documentation is reorganized: `README.md` is a compact landing page, and `docs/index.md` links one guide per
+  modality (vision, segmentation, SAM 3.1, language, audio, tabular, time series), per infrastructure topic (pretrained
+  models, checkpoints, customization, mixed precision, ONNX export), and per fine-tuning topic, including a tutorial,
+  PEFT methods, heads, regularization, recipes, and Optax and Auxinax (formerly Rollfast) integration. `docs/usage.md`
+  is replaced by these guides. Every Python example in `README.md` and `docs/` runs in `tests/test_docs_snippets.py`.
 
 ### Fixed
 
@@ -321,7 +326,7 @@ version 2.0.0 onward.
   unchanged; models built with `pretrained=False` previously used float32 periods.
 - LoRA-FA with `custom_vjp=False`, RandLoRA, and AdaptFormer with a fixed scale stop gradients to their frozen arrays.
 - `GroupSpec.tags` holds the tags shared by every leaf of the group instead of the first leaf's tags, so tag-based
-  optimizer rules, such as Rollfast's `GroupRule(tag=...)`, no longer depend on which leaf a group happened to start
+  optimizer rules, such as Auxinax's `GroupRule(tag=...)`, no longer depend on which leaf a group happened to start
   with.
 - `apply_lora_rank_pattern` keeps the `metadata` of LoRA wrappers, such as PiSSA's initialization record.
 - Plans with layer-wise learning-rate decay, or other non-uniform multipliers, on PEFT models no longer raise

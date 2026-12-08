@@ -5,11 +5,11 @@ from __future__ import annotations
 import jax.numpy as jnp
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 def _vector(delta, *, logical_id_table_hash: str = "logical-ids"):
-    return eqft.TaskVector(
+    return mxft.TaskVector(
         delta=delta,
         include_head=True,
         base_architecture_hash="arch",
@@ -26,16 +26,16 @@ def test_modern_merges_reject_logical_id_table_mismatch():
     )
 
     with pytest.raises(ValueError, match="logical-ID table"):
-        eqft.knots_task_vector([vector_a, vector_b])
+        mxft.knots_task_vector([vector_a, vector_b])
 
 
 def test_knots_shared_left_basis_merge_and_metadata():
     vector_a = _vector({"w": jnp.array([[1.0, 0.0], [0.0, 0.0]])})
     vector_b = _vector({"w": jnp.array([[2.0, 0.0], [0.0, 0.0]])})
 
-    merged = eqft.knots_task_vector(
+    merged = mxft.knots_task_vector(
         [vector_a, vector_b],
-        config=eqft.KnOTSConfig(rank=1),
+        config=mxft.KnOTSConfig(rank=1),
     )
 
     assert jnp.allclose(merged.delta["w"], jnp.array([[1.5, 0.0], [0.0, 0.0]]))
@@ -47,7 +47,7 @@ def test_knots_rejects_unsupported_orientation():
     vector = _vector({"w": jnp.eye(2)})
 
     with pytest.raises(ValueError, match="orientation"):
-        eqft.knots_task_vector(
+        mxft.knots_task_vector(
             [vector],
-            config=eqft.KnOTSConfig(orientation="in_out"),
+            config=mxft.KnOTSConfig(orientation="in_out"),
         )

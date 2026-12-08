@@ -26,10 +26,11 @@ declared stable. Its module and catalog documentation identify this exception. P
 underscore, maintainer scripts under `models/`, tests, generated reference artifacts, and repository-internal registries
 are not public API.
 
-The entire `meristax.timeseries` namespace is experimental. Its public exports, constructor and call signatures, tensor
-contract, and Equinox PyTree structure may change in a minor release while a checkpoint-faithful forecasting adapter is
-developed. Such changes will be recorded in the changelog. Existing T0 archives remain covered by the checkpoint
-integrity and loading commitments below; this exception applies to the Python and raw-array API around them.
+The entire `meristax.timeseries` namespace is experimental, including the `T0.predict()` forecasting adapter and its
+`Forecast` result. Its public exports, constructor and call signatures, tensor contract, and Equinox PyTree structure
+may change in a minor release. Such changes will be recorded in the changelog. Existing T0 archives remain covered by
+the checkpoint integrity and loading commitments below; this exception applies to the Python and raw-array API around
+them.
 
 Fused cuDNN attention, selected with `meristax.core.layers.with_attention_implementation` or `implementation="cudnn"`,
 is experimental. Its supported dtypes, masks, and module coverage follow cuDNN and `jax.nn.dot_product_attention` and

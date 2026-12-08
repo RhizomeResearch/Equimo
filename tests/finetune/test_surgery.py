@@ -5,16 +5,16 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.core.layers.dropout import DropPath, DropPathAdd
 
 
 @pytest.mark.parametrize(
     ("layer_type", "setter"),
     (
-        (eqx.nn.Dropout, eqft.set_dropout_rate),
-        (DropPath, eqft.set_stochastic_depth_rate),
-        (DropPathAdd, eqft.set_stochastic_depth_rate),
+        (eqx.nn.Dropout, mxft.set_dropout_rate),
+        (DropPath, mxft.set_stochastic_depth_rate),
+        (DropPathAdd, mxft.set_stochastic_depth_rate),
     ),
 )
 def test_probability_surgery_preserves_excluded_nested_subtree(layer_type, setter):
@@ -33,17 +33,17 @@ def test_probability_surgery_preserves_excluded_nested_subtree(layer_type, sette
 
 
 _DROPOUT_WRAPPERS = {
-    "lora": lambda m, rate: eqft.apply_lora(
+    "lora": lambda m, rate: mxft.apply_lora(
         m,
-        eqft.LoRAConfig(
-            rank=2, dropout=rate, target=eqft.TargetSpec(predicate=eqft.is_linear)
+        mxft.LoRAConfig(
+            rank=2, dropout=rate, target=mxft.TargetSpec(predicate=mxft.is_linear)
         ),
         key=jr.PRNGKey(1),
     ),
-    "dora": lambda m, rate: eqft.apply_dora(
+    "dora": lambda m, rate: mxft.apply_dora(
         m,
-        eqft.DoRAConfig(
-            rank=2, dropout=rate, target=eqft.TargetSpec(predicate=eqft.is_linear)
+        mxft.DoRAConfig(
+            rank=2, dropout=rate, target=mxft.TargetSpec(predicate=mxft.is_linear)
         ),
         key=jr.PRNGKey(1),
     ),
@@ -57,49 +57,49 @@ def test_disable_dropout_lets_hosts_that_drop_the_mode_evaluate_peft_wrappers(ap
     model = apply(mlp, 0.1)
     x = jnp.linspace(-1.0, 1.0, 4)
 
-    evaluated = eqft.disable_dropout(model)
+    evaluated = mxft.disable_dropout(model)
 
     with pytest.raises(ValueError, match="did not forward key"):
         model(x)
-    assert jnp.allclose(evaluated(x), eqft.merge_peft(model)(x), atol=1e-5)
+    assert jnp.allclose(evaluated(x), mxft.merge_peft(model)(x), atol=1e-5)
     assert eqx.tree_equal(evaluated, apply(mlp, 0.0))
 
 
 # Every fine-tuning module with a dropout rate, and how to read that rate.
 _DROPOUT_MODULES = {
     "mlp_head": (
-        lambda: eqft.MLPHead(4, 2, key=jr.PRNGKey(0), dropout=0.1),
+        lambda: mxft.MLPHead(4, 2, key=jr.PRNGKey(0), dropout=0.1),
         lambda m: m.dropout,
     ),
     "attention_pooling_head": (
-        lambda: eqft.AttentionPoolingClassifierHead(
+        lambda: mxft.AttentionPoolingClassifierHead(
             4, 2, key=jr.PRNGKey(0), embed_dim=4, num_heads=1, dropout=0.1
         ),
         lambda m: m.dropout,
     ),
     "dense_feature_adapter": (
-        lambda: eqft.DenseFeatureAdapter(4, 2, key=jr.PRNGKey(0), dropout=0.1),
+        lambda: mxft.DenseFeatureAdapter(4, 2, key=jr.PRNGKey(0), dropout=0.1),
         lambda m: m.dropout,
     ),
     "bottleneck_adapter": (
-        lambda: eqft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0), dropout=0.1),
+        lambda: mxft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0), dropout=0.1),
         lambda m: m.dropout,
     ),
     "adapter_fusion": (
-        lambda: eqft.AdapterFusion(4, 2, key=jr.PRNGKey(0), dropout=0.1),
+        lambda: mxft.AdapterFusion(4, 2, key=jr.PRNGKey(0), dropout=0.1),
         lambda m: m.dropout,
     ),
     "prefix": (
-        lambda: eqft.PrefixAttention(
+        lambda: mxft.PrefixAttention(
             eqx.nn.Identity(), jnp.zeros((2, 1, 1, 4)), prefix_dropout=0.1
         ),
         lambda m: m.prefix_dropout,
     ),
     "prompt": (
-        lambda: eqft.PromptedModel(
+        lambda: mxft.PromptedModel(
             eqx.nn.Identity(),
             (jnp.zeros((1, 4)),),
-            eqft.VPTShallowConfig(num_tokens=1, prompt_dropout=0.1),
+            mxft.VPTShallowConfig(num_tokens=1, prompt_dropout=0.1),
         ),
         lambda m: m.config.prompt_dropout,
     ),
@@ -112,11 +112,11 @@ _DROPOUT_MODULES = {
 def test_set_dropout_rate_reaches_every_finetuning_dropout(build, rate_of):
     model = {"encoder": build(), "head": build()}
 
-    updated = eqft.set_dropout_rate(model, 0.3, exclude=("head",))
+    updated = mxft.set_dropout_rate(model, 0.3, exclude=("head",))
 
     assert rate_of(updated["encoder"]) == 0.3
     assert rate_of(updated["head"]) == 0.1
-    assert rate_of(eqft.disable_dropout(model)["encoder"]) == 0.0
+    assert rate_of(mxft.disable_dropout(model)["encoder"]) == 0.0
 
 
 @pytest.mark.parametrize("apply", _DROPOUT_WRAPPERS.values(), ids=_DROPOUT_WRAPPERS)
@@ -126,7 +126,7 @@ def test_set_dropout_rate_sets_peft_wrapper_dropout_outside_the_exclusion(apply)
         "head": apply(eqx.nn.MLP(2, 2, 8, 1, key=jr.PRNGKey(2)), 0.1),
     }
 
-    updated = eqft.set_dropout_rate(model, 0.3, exclude=("head",))
+    updated = mxft.set_dropout_rate(model, 0.3, exclude=("head",))
 
     assert [layer.dropout for layer in updated["encoder"].layers] == [0.3, 0.3]
     assert [layer.dropout for layer in updated["head"].layers] == [0.1, 0.1]

@@ -6,7 +6,7 @@ import equinox as eqx
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.vision.models.vit import VisionTransformer
 
 from fixtures import TinyConvNeXtLike, TinyVisionTransformer, flat_graph_tagger
@@ -14,13 +14,13 @@ from fixtures import TinyConvNeXtLike, TinyVisionTransformer, flat_graph_tagger
 
 def test_llrd_multipliers_12_blocks():
     model = TinyVisionTransformer(depth=12, key=jr.PRNGKey(0))
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="full",
-            freeze=eqft.TargetSpec(tags_any=("embedding.patch",)),
+            freeze=mxft.TargetSpec(tags_any=("embedding.patch",)),
         ),
-        labels=eqft.LLRDConfig(decay=0.75),
+        labels=mxft.LLRDConfig(decay=0.75),
     )
 
     assert plan.group_specs["block_11_decay"].lr_multiplier == pytest.approx(1.0)
@@ -33,15 +33,15 @@ def test_llrd_multipliers_12_blocks():
 
 def test_partial_llrd_keeps_original_depth_indices():
     model = TinyVisionTransformer(depth=12, key=jr.PRNGKey(0))
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="partial",
             depth_range=(8, 12),
             train_head=True,
-            freeze=eqft.TargetSpec(tags_any=("embedding.patch",)),
+            freeze=mxft.TargetSpec(tags_any=("embedding.patch",)),
         ),
-        labels=eqft.LLRDConfig(decay=0.75, rebase_selected_depth=False),
+        labels=mxft.LLRDConfig(decay=0.75, rebase_selected_depth=False),
     )
 
     assert "block_08_decay" in plan.group_specs
@@ -61,15 +61,15 @@ def test_llrd_uses_inner_block_depth_for_nested_vit():
         num_classes=0,
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="partial",
             depth_range=(11, 12),
             train_head=False,
             train_norm=False,
         ),
-        labels=eqft.LLRDConfig(decay=0.75),
+        labels=mxft.LLRDConfig(decay=0.75),
     )
 
     assert "block_11_decay" in plan.group_specs
@@ -80,10 +80,10 @@ def test_llrd_uses_inner_block_depth_for_nested_vit():
 
 def test_llrd_depth_axis_stage_uses_stage_indices():
     model = TinyConvNeXtLike(stage_depths=(1, 1, 1), key=jr.PRNGKey(0))
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(mode="full"),
-        labels=eqft.LLRDConfig(decay=0.5, depth_axis="stage"),
+        trainable=mxft.TrainableSpec(mode="full"),
+        labels=mxft.LLRDConfig(decay=0.5, depth_axis="stage"),
     )
 
     assert plan.group_specs["block_02_decay"].lr_multiplier == pytest.approx(1.0)
@@ -93,18 +93,18 @@ def test_llrd_depth_axis_stage_uses_stage_indices():
 
 def test_llrd_rejects_invalid_depth_axis(tiny_vision_transformer):
     with pytest.raises(ValueError, match="depth_axis"):
-        eqft.prepare_finetune(
+        mxft.prepare_finetune(
             tiny_vision_transformer,
-            trainable=eqft.TrainableSpec(mode="full"),
-            labels=eqft.LLRDConfig(depth_axis="layer"),  # type: ignore[arg-type]
+            trainable=mxft.TrainableSpec(mode="full"),
+            labels=mxft.LLRDConfig(depth_axis="layer"),  # type: ignore[arg-type]
         )
 
 
 def test_llrd_reads_block_depth_from_tagger_tags(flat_graph_model):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         flat_graph_model,
-        trainable=eqft.TrainableSpec(mode="full"),
-        labels=eqft.LLRDConfig(decay=0.5),
+        trainable=mxft.TrainableSpec(mode="full"),
+        labels=mxft.LLRDConfig(decay=0.5),
         tagger=flat_graph_tagger,
     )
     info = plan.param_info.modules
@@ -122,8 +122,8 @@ def test_llrd_reads_tags_only_for_paths_without_index(depth_axis, expected):
     model = _StageOnly(
         stages=(eqx.nn.Linear(2, 2, key=jr.PRNGKey(0)),) * 2,
     )
-    info_tree, _ = eqft.labels.make_labeled_param_info_tree(
-        model, eqft.LLRDConfig(depth_axis=depth_axis)
+    info_tree, _ = mxft.labels.make_labeled_param_info_tree(
+        model, mxft.LLRDConfig(depth_axis=depth_axis)
     )
 
     assert "block.1" in info_tree.stages[1].weight.tags

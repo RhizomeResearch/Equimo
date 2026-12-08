@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.serialization import inspect_checkpoint, load_weights, save_model
 
 from fixtures import TinyVisionTransformer
@@ -41,8 +41,8 @@ class ChannelFirstFeatures(eqx.Module):
         return x
 
 
-def _token_spec() -> eqft.FeatureSpec:
-    return eqft.FeatureSpec(
+def _token_spec() -> mxft.FeatureSpec:
+    return mxft.FeatureSpec(
         "features",
         "BNC",
         "patches",
@@ -51,8 +51,8 @@ def _token_spec() -> eqft.FeatureSpec:
     )
 
 
-def _map_spec() -> eqft.FeatureSpec:
-    return eqft.FeatureSpec(
+def _map_spec() -> mxft.FeatureSpec:
+    return mxft.FeatureSpec(
         "features",
         "BCHW",
         "all",
@@ -74,17 +74,17 @@ def _backbone(key) -> SpatialTinyVisionTransformer:
 
 
 def _classification_probe(key):
-    return eqft.make_linear_probe(
+    return mxft.make_linear_probe(
         _backbone(key),
         in_features=4,
         out_features=3,
         key=jr.fold_in(key, 1),
-        feature_spec=eqft.FeatureSpec("features", "BNC", "cls", None),
+        feature_spec=mxft.FeatureSpec("features", "BNC", "cls", None),
     )
 
 
 def _dense_probe(key):
-    return eqft.vision.make_dense_probe(
+    return mxft.vision.make_dense_probe(
         _backbone(key),
         in_features=4,
         out_features=3,
@@ -106,7 +106,7 @@ def _array_paths(tree):
 
 
 def _gradient_step(model, x, trainable):
-    plan = eqft.prepare_finetune(model, trainable=trainable)
+    plan = mxft.prepare_finetune(model, trainable=trainable)
 
     def loss(trainable_tree):
         candidate = eqx.combine(trainable_tree, plan.frozen)
@@ -145,7 +145,7 @@ def _model_config(kind, spec, *, out_features=3):
 
 
 def test_dense_probe_token_projection_matches_every_patch():
-    head = eqft.LinearHead(2, 3, key=jr.PRNGKey(0))
+    head = mxft.LinearHead(2, 3, key=jr.PRNGKey(0))
     head = eqx.tree_at(
         lambda module: (module.linear.weight, module.linear.bias),
         head,
@@ -171,7 +171,7 @@ def test_dense_probe_token_projection_matches_every_patch():
                 "tokens_include_prefix": True,
             }
 
-    probe = eqft.vision.make_dense_probe(
+    probe = mxft.vision.make_dense_probe(
         CoordinateFeatures(),
         in_features=2,
         out_features=3,
@@ -193,13 +193,13 @@ def test_dense_probe_token_projection_matches_every_patch():
 
 
 def test_dense_probe_projects_channel_first_features():
-    head = eqft.LinearHead(2, 2, key=jr.PRNGKey(2))
+    head = mxft.LinearHead(2, 2, key=jr.PRNGKey(2))
     head = eqx.tree_at(
         lambda module: (module.linear.weight, module.linear.bias),
         head,
         (jnp.asarray([[2.0, 0.0], [0.0, -1.0]]), jnp.asarray([1.0, 3.0])),
     )
-    probe = eqft.vision.make_dense_probe(
+    probe = mxft.vision.make_dense_probe(
         ChannelFirstFeatures(),
         in_features=2,
         out_features=2,
@@ -219,19 +219,19 @@ def test_dense_probe_projects_channel_first_features():
 @pytest.mark.parametrize(
     ("spec", "message"),
     (
-        (eqft.FeatureSpec("features", "BNC", "patches", None), "metadata"),
+        (mxft.FeatureSpec("features", "BNC", "patches", None), "metadata"),
         (
-            eqft.FeatureSpec(
+            mxft.FeatureSpec(
                 "features", "BNC", "patches", "mean_patch", return_metadata=True
             ),
             "unpooled",
         ),
         (
-            eqft.FeatureSpec("features", "BNC", "all", None, return_metadata=True),
+            mxft.FeatureSpec("features", "BNC", "all", None, return_metadata=True),
             "BNC patches",
         ),
         (
-            eqft.FeatureSpec(
+            mxft.FeatureSpec(
                 "features",
                 "BNC",
                 "patches",
@@ -245,7 +245,7 @@ def test_dense_probe_projects_channel_first_features():
 )
 def test_dense_probe_rejects_incompatible_feature_specs(spec, message):
     with pytest.raises(ValueError, match=message):
-        eqft.vision.make_dense_probe(
+        mxft.vision.make_dense_probe(
             ChannelFirstFeatures(),
             in_features=2,
             out_features=3,
@@ -257,13 +257,13 @@ def test_dense_probe_rejects_incompatible_feature_specs(spec, message):
 @pytest.mark.parametrize(
     ("head", "message"),
     (
-        (eqft.LinearHead(5, 3, key=jr.PRNGKey(5)), "input-feature mismatch"),
-        (eqft.LinearHead(4, 2, key=jr.PRNGKey(6)), "output-feature mismatch"),
+        (mxft.LinearHead(5, 3, key=jr.PRNGKey(5)), "input-feature mismatch"),
+        (mxft.LinearHead(4, 2, key=jr.PRNGKey(6)), "output-feature mismatch"),
     ),
 )
 def test_make_dense_probe_rejects_head_dimension_mismatch(head, message):
     with pytest.raises(ValueError, match=message):
-        eqft.vision.make_dense_probe(
+        mxft.vision.make_dense_probe(
             _backbone(jr.PRNGKey(7)),
             in_features=4,
             out_features=3,
@@ -291,7 +291,7 @@ def test_dense_probe_rejects_runtime_feature_contract_mismatch(
             metadata = {"tokens_include_prefix": False}
             return metadata | ({"grid_size": (2, 3)} if include_grid else {})
 
-    probe = eqft.vision.make_dense_probe(
+    probe = mxft.vision.make_dense_probe(
         ContractFeatures(),
         in_features=4,
         out_features=3,
@@ -342,7 +342,7 @@ def test_probe_head_only_update_preserves_backbone_bitwise(factory):
     probe = factory(jr.PRNGKey(11))
     before = _array_paths(probe)
 
-    updated = _gradient_step(probe, _input(), eqft.TrainableSpec(mode="head"))
+    updated = _gradient_step(probe, _input(), mxft.TrainableSpec(mode="head"))
     after = _array_paths(updated)
 
     assert not jnp.array_equal(
@@ -357,9 +357,9 @@ def test_probe_head_only_update_preserves_backbone_bitwise(factory):
 def test_probe_explicit_two_block_update_changes_only_selected_subtrees(factory):
     probe = factory(jr.PRNGKey(12))
     before = _array_paths(probe)
-    spec = eqft.TrainableSpec(
+    spec = mxft.TrainableSpec(
         mode="surgical",
-        target=eqft.TargetSpec(
+        target=mxft.TargetSpec(
             include=("head", "backbone.blocks.2", "backbone.blocks.3")
         ),
     )
@@ -392,16 +392,16 @@ def test_probe_checkpoint_roundtrip_before_and_after_update(
     spec = original.feature_spec
     config = _model_config(kind, spec)
     trainable = (
-        eqft.TrainableSpec(mode="head")
+        mxft.TrainableSpec(mode="head")
         if selection == "head"
-        else eqft.TrainableSpec(
+        else mxft.TrainableSpec(
             mode="surgical",
-            target=eqft.TargetSpec(
+            target=mxft.TargetSpec(
                 include=("head", "backbone.blocks.2", "backbone.blocks.3")
             ),
         )
     )
-    plan = eqft.prepare_finetune(original, trainable=trainable)
+    plan = mxft.prepare_finetune(original, trainable=trainable)
     base_path = save_model(
         tmp_path / "base", original.backbone, {"backbone": config["backbone"]}
     )
@@ -434,8 +434,8 @@ def test_probe_checkpoint_roundtrip_before_and_after_update(
         assert jnp.array_equal(loaded(_input()), model(_input()))
         assert loaded.head.linear.in_features == 4
         assert loaded.head.linear.out_features == 3
-        eqft.validate_plan(
-            eqft.prepare_finetune(loaded, trainable=trainable),
+        mxft.validate_plan(
+            mxft.prepare_finetune(loaded, trainable=trainable),
             expected_fingerprint=plan.report.plan_fingerprint,
         )
         if name == "trained":

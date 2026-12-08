@@ -5,15 +5,15 @@ from __future__ import annotations
 import jax.numpy as jnp
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 def test_pissa_initialization_shapes(tiny_vision_transformer):
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.PiSSAConfig(
+        mxft.PiSSAConfig(
             rank=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
@@ -25,11 +25,11 @@ def test_pissa_initialization_shapes(tiny_vision_transformer):
 
 def test_pissa_freeze_residual_preserves_base_outputs(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.PiSSAConfig(
+        mxft.PiSSAConfig(
             rank=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
@@ -39,12 +39,12 @@ def test_pissa_freeze_residual_preserves_base_outputs(tiny_vision_transformer):
 
 def test_pissa_loraconfig_init_preserves_base_outputs(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=2,
             init="pissa",
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
@@ -62,20 +62,20 @@ def test_pissa_delta_roundtrip_preserves_residual_base(
     tiny_vision_transformer,
 ):
     x = jnp.ones((2, 3))
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.PiSSAConfig(
+        mxft.PiSSAConfig(
             rank=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
     path = tmp_path / "pissa.eqft"
 
-    eqft.save_delta(model, path, method="lora")
-    bundle = eqft.extract_lora_delta(model)
+    mxft.save_delta(model, path, method="lora")
+    bundle = mxft.extract_lora_delta(model)
     entry = bundle.adapter_config["entries"][0]
-    loaded = eqft.load_delta(tiny_vision_transformer, path)
+    loaded = mxft.load_delta(tiny_vision_transformer, path)
 
     assert loaded.blocks[0].attn.proj.base_weight_delta is not None
     assert dict(entry["metadata"])["method"] == "pissa"
@@ -88,17 +88,17 @@ def test_pissa_delta_roundtrip_preserves_residual_base(
 
 
 def test_pissa_residual_delta_is_never_trainable(tiny_vision_transformer):
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.PiSSAConfig(
+        mxft.PiSSAConfig(
             rank=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(mode="full"),
+        trainable=mxft.TrainableSpec(mode="full"),
     )
 
     assert model.blocks[0].attn.proj.base_weight_delta is not None
@@ -107,7 +107,7 @@ def test_pissa_residual_delta_is_never_trainable(tiny_vision_transformer):
 
 
 def test_pissa_config_exposes_spec_metadata():
-    config = eqft.PiSSAConfig()
+    config = mxft.PiSSAConfig()
 
     assert config.residual_handling == "freeze_residual"
     assert config.fallback_init == "kaiming_A_zero_B"

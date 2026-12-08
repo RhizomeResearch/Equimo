@@ -5,16 +5,16 @@ from __future__ import annotations
 import pytest
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 def test_rslora_scaling(tiny_vision_transformer):
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.RsLoRAConfig(
+        mxft.RsLoRAConfig(
             rank=4,
             alpha=16.0,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )

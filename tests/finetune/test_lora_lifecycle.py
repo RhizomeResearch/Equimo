@@ -8,26 +8,26 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 FAMILIES = (
-    ("LoRA", eqft.apply_lora, eqft.LoRAConfig(rank=2), "lora_B"),
-    ("LoRA-FA", eqft.apply_lora_fa, eqft.LoRAFAConfig(rank=2), "lora_fa_B"),
-    ("RandLoRA", eqft.apply_randlora, eqft.RandLoRAConfig(), "basis_scales"),
+    ("LoRA", mxft.apply_lora, mxft.LoRAConfig(rank=2), "lora_B"),
+    ("LoRA-FA", mxft.apply_lora_fa, mxft.LoRAFAConfig(rank=2), "lora_fa_B"),
+    ("RandLoRA", mxft.apply_randlora, mxft.RandLoRAConfig(), "basis_scales"),
     (
         "FourierFT",
-        eqft.apply_fourierft,
-        eqft.FourierFTConfig(num_coefficients=2),
+        mxft.apply_fourierft,
+        mxft.FourierFTConfig(num_coefficients=2),
         "coefficients_real",
     ),
-    ("AdaLoRA", eqft.apply_adalora, eqft.AdaLoRAConfig(rank=2), "singular"),
+    ("AdaLoRA", mxft.apply_adalora, mxft.AdaLoRAConfig(rank=2), "singular"),
 )
 
 
 def _adapt_linear(base, family):
     _, apply, config, leaf_name = family
-    config = replace(config, target=eqft.TargetSpec(include=("linear.weight",)))
+    config = replace(config, target=mxft.TargetSpec(include=("linear.weight",)))
     wrapper = apply({"linear": base}, config, key=jr.PRNGKey(1))["linear"]
     return eqx.tree_at(
         lambda module: getattr(module, leaf_name),
@@ -59,7 +59,7 @@ def test_additive_lifecycle_preserves_output_dtype_and_errors(family, dtype):
 
 
 def test_unmergeable_policy_is_checked_before_merged_state():
-    wrapper = eqft.LoRALinear(
+    wrapper = mxft.LoRALinear(
         eqx.nn.Linear(4, 4, key=jr.PRNGKey(0)),
         rank=2,
         alpha=4.0,
@@ -80,9 +80,9 @@ def test_heterogeneous_lora_bundle_restores_each_family(merged):
     base = {name: eqx.nn.Linear(4, 4, key=jr.PRNGKey(0)) for name, *_ in FAMILIES}
     adapted = {family[0]: _adapt_linear(base[family[0]], family) for family in FAMILIES}
     if merged:
-        adapted = eqft.merge_lora(adapted)
-    bundle = eqft.extract_lora_delta(adapted)
-    loaded = eqft.load_lora_delta(base, bundle)
+        adapted = mxft.merge_lora(adapted)
+    bundle = mxft.extract_lora_delta(adapted)
+    loaded = mxft.load_lora_delta(base, bundle)
     x = jnp.ones((4,))
 
     assert len(bundle.adapter_config["entries"]) == len(FAMILIES)

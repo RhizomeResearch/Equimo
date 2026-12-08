@@ -3,14 +3,14 @@
 import equinox as eqx
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 model = eqx.nn.MLP(4, 2, 8, 2, key=jr.PRNGKey(0))
-plan = eqft.prepare_finetune(
+plan = mxft.prepare_finetune(
     model,
-    trainable=eqft.TrainableSpec(mode="full"),
-    labels=eqft.LLRDConfig(decay=1.0),
+    trainable=mxft.TrainableSpec(mode="full"),
+    labels=mxft.LLRDConfig(decay=1.0),
 )
 
 

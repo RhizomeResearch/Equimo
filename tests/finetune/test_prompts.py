@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.vision.models.vit import VisionTransformer
 from _jaxpr_utils import assert_prng_free_jaxpr
 
@@ -17,8 +17,8 @@ from fixtures import TinyVisionTransformer
 DROPOUT_PROMPT_CONFIGS = pytest.mark.parametrize(
     "config",
     [
-        eqft.PromptConfig(num_tokens=2, prompt_dropout=0.5),
-        eqft.VPTDeepConfig(num_tokens=2, prompt_dropout=0.5),
+        mxft.PromptConfig(num_tokens=2, prompt_dropout=0.5),
+        mxft.VPTDeepConfig(num_tokens=2, prompt_dropout=0.5),
     ],
     ids=["shallow", "deep"],
 )
@@ -34,7 +34,7 @@ class MixingBlock(eqx.Module):
 def test_prompt_dropout_changes_training_outputs_across_keys(
     config, tiny_vision_transformer
 ):
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         tiny_vision_transformer,
         config,
         key=jr.PRNGKey(0),
@@ -54,7 +54,7 @@ def test_prompt_dropout_changes_training_outputs_across_keys(
 
 @DROPOUT_PROMPT_CONFIGS
 def test_prompt_dropout_is_disabled_during_inference(config, tiny_vision_transformer):
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         tiny_vision_transformer,
         config,
         key=jr.PRNGKey(0),
@@ -74,7 +74,7 @@ def test_prompt_dropout_is_disabled_during_inference(config, tiny_vision_transfo
 
 @DROPOUT_PROMPT_CONFIGS
 def test_prompt_dropout_requires_key_during_training(config, tiny_vision_transformer):
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         tiny_vision_transformer,
         config,
         key=jr.PRNGKey(0),
@@ -88,7 +88,7 @@ def test_prompt_dropout_requires_key_during_training(config, tiny_vision_transfo
 def test_prompt_dropout_replays_training_output_with_same_key(
     config, tiny_vision_transformer
 ):
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         tiny_vision_transformer,
         config,
         key=jr.PRNGKey(0),
@@ -103,9 +103,9 @@ def test_prompt_dropout_replays_training_output_with_same_key(
 
 
 def test_prompt_dropout_works_without_blocks():
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         TinyVisionTransformer(depth=0),
-        eqft.VPTDeepConfig(num_tokens=2, prompt_dropout=0.5),
+        mxft.VPTDeepConfig(num_tokens=2, prompt_dropout=0.5),
         key=jr.PRNGKey(0),
     )
     prompted = eqx.tree_at(
@@ -122,9 +122,9 @@ def test_prompt_dropout_works_without_blocks():
 
 
 def test_vpt_deep_shapes(tiny_vision_transformer):
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         tiny_vision_transformer,
-        eqft.VPTDeepConfig(num_tokens=3),
+        mxft.VPTDeepConfig(num_tokens=3),
         key=jr.PRNGKey(0),
     )
     x = jnp.ones((2, 3))
@@ -138,9 +138,9 @@ def test_vpt_deep_shapes(tiny_vision_transformer):
 
 def test_vpt_deep_inserts_before_replacing_prompt_slots():
     model = TinyVisionTransformer(depth=2, num_reg_tokens=2)
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         model,
-        eqft.VPTDeepConfig(num_tokens=2),
+        mxft.VPTDeepConfig(num_tokens=2),
         key=jr.PRNGKey(0),
     )
     x = jnp.ones((2, 3))
@@ -155,9 +155,9 @@ def test_vpt_preserves_register_tokens_before_blocks():
     reg_tokens = jnp.arange(8, dtype=jnp.float32).reshape(2, 4)
     model = eqx.tree_at(lambda m: m.reg_tokens, model, reg_tokens)
     model = eqx.tree_at(lambda m: m.norm, model, eqx.nn.Identity())
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         model,
-        eqft.VPTDeepConfig(num_tokens=2),
+        mxft.VPTDeepConfig(num_tokens=2),
         key=jr.PRNGKey(0),
     )
     x = jnp.ones((2, 3))
@@ -169,14 +169,14 @@ def test_vpt_preserves_register_tokens_before_blocks():
 
 
 def test_vpt_pooling_excludes_prompts(tiny_vision_transformer):
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         tiny_vision_transformer,
-        eqft.PromptConfig(num_tokens=3),
+        mxft.PromptConfig(num_tokens=3),
         key=jr.PRNGKey(0),
     )
     x = jnp.ones((2, 3))
 
-    pooled = eqft.extract_features(prompted, x, pool="mean_patch")
+    pooled = mxft.extract_features(prompted, x, pool="mean_patch")
     features = prompted.features(x)
     manual = jnp.mean(features[4:], axis=0)
 
@@ -198,9 +198,9 @@ def test_vpt_real_vit_register_rope_shape():
         local_pos_embed_reg=True,
         key=jr.PRNGKey(0),
     )
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         model,
-        eqft.VPTDeepConfig(num_tokens=2),
+        mxft.VPTDeepConfig(num_tokens=2),
         key=jr.PRNGKey(1),
     )
     x = jnp.ones((3, 32, 32))
@@ -213,10 +213,10 @@ def test_vpt_real_vit_register_rope_shape():
 @pytest.mark.parametrize(
     ("config", "inference"),
     [
-        (eqft.PromptConfig(num_tokens=2), True),
-        (eqft.PromptConfig(num_tokens=2), False),
-        (eqft.VPTDeepConfig(num_tokens=2), True),
-        (eqft.VPTDeepConfig(num_tokens=2), False),
+        (mxft.PromptConfig(num_tokens=2), True),
+        (mxft.PromptConfig(num_tokens=2), False),
+        (mxft.VPTDeepConfig(num_tokens=2), True),
+        (mxft.VPTDeepConfig(num_tokens=2), False),
     ],
     ids=["shallow-inference", "shallow-training", "deep-inference", "deep-training"],
 )
@@ -247,7 +247,7 @@ def test_vpt_dynamic_rope_uses_prepared_grid(
         dynamic_img_size=True,
         key=jr.PRNGKey(0),
     )
-    prompted = eqft.apply_prompts(model, config, key=jr.PRNGKey(1))
+    prompted = mxft.apply_prompts(model, config, key=jr.PRNGKey(1))
     x = jnp.ones((3, 32, input_width))
     mask = jnp.arange(2 * input_width // 16).reshape((2, -1)) % 2 == 0
 
@@ -273,10 +273,10 @@ def test_vpt_dynamic_rope_uses_prepared_grid(
 @pytest.mark.parametrize(
     ("config", "inference"),
     [
-        (eqft.PromptConfig(num_tokens=2), True),
-        (eqft.PromptConfig(num_tokens=2), False),
-        (eqft.VPTDeepConfig(num_tokens=2), True),
-        (eqft.VPTDeepConfig(num_tokens=2), False),
+        (mxft.PromptConfig(num_tokens=2), True),
+        (mxft.PromptConfig(num_tokens=2), False),
+        (mxft.VPTDeepConfig(num_tokens=2), True),
+        (mxft.VPTDeepConfig(num_tokens=2), False),
     ],
     ids=["shallow-inference", "shallow-training", "deep-inference", "deep-training"],
 )
@@ -296,7 +296,7 @@ def test_vpt_static_rope_preserves_mask_and_position_preparation(config, inferen
         local_pos_embed_reg=True,
         key=jr.PRNGKey(0),
     )
-    prompted = eqft.apply_prompts(model, config, key=jr.PRNGKey(1))
+    prompted = mxft.apply_prompts(model, config, key=jr.PRNGKey(1))
     x = jnp.ones((3, 32, 32))
     mask = jnp.array([[True, False], [True, False]])
 
@@ -361,14 +361,14 @@ def test_vit_token_transform_receives_dynamic_grid_and_rope():
 
 
 def test_prompt_trainable_only_prompts_and_head(tiny_vision_transformer):
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         tiny_vision_transformer,
-        eqft.PromptConfig(num_tokens=3),
+        mxft.PromptConfig(num_tokens=3),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         prompted,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft", method_name="prompt", train_head=True
         ),
     )
@@ -380,18 +380,18 @@ def test_prompt_trainable_only_prompts_and_head(tiny_vision_transformer):
 
 
 def test_soft_prompt_uses_text_embedding_initialization(tiny_text_encoder):
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         tiny_text_encoder,
-        eqft.SoftPromptConfig(num_tokens=2),
+        mxft.SoftPromptConfig(num_tokens=2),
         key=jr.PRNGKey(0),
     )
     token_ids = jnp.array([0, 1, 2])
 
     features = prompted.features(token_ids)
     logits = prompted(token_ids)
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         prompted,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft",
             method_name="prompt",
             train_head=False,
@@ -409,9 +409,9 @@ def test_soft_prompt_uses_text_embedding_initialization(tiny_text_encoder):
 
 def test_deep_prompt_config_can_share_across_layers(tiny_vision_transformer):
     model = tiny_vision_transformer
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         model,
-        eqft.PTuningV2Config(num_tokens=2, share_across_layers=True),
+        mxft.PTuningV2Config(num_tokens=2, share_across_layers=True),
         key=jr.PRNGKey(0),
     )
 
@@ -425,9 +425,9 @@ def test_ptuning_v2_rejects_unimplemented_mlp_reparameterizer(
     tiny_text_encoder,
 ):
     with pytest.raises(ValueError, match="reparameterizer"):
-        eqft.apply_prompts(
+        mxft.apply_prompts(
             tiny_text_encoder,
-            eqft.PTuningV2Config(reparameterizer="mlp"),
+            mxft.PTuningV2Config(reparameterizer="mlp"),
             key=jr.PRNGKey(0),
         )
 
@@ -438,9 +438,9 @@ def test_prompts_receive_gradients_when_blocks_mix_tokens(tiny_vision_transforme
         tiny_vision_transformer,
         tuple(MixingBlock() for _ in tiny_vision_transformer.blocks),
     )
-    prompted = eqft.apply_prompts(
+    prompted = mxft.apply_prompts(
         model,
-        eqft.VPTDeepConfig(num_tokens=2),
+        mxft.VPTDeepConfig(num_tokens=2),
         key=jr.PRNGKey(0),
     )
     x = jnp.ones((2, 3))
@@ -464,8 +464,8 @@ class _HeadlessTokenModel(eqx.Module):
 
 def test_prompted_headless_model_call_requires_head():
     model = _HeadlessTokenModel(eqx.nn.Embedding(5, 4, key=jr.PRNGKey(0)), ())
-    prompted = eqft.apply_prompts(
-        model, eqft.PromptConfig(num_tokens=2), key=jr.PRNGKey(1)
+    prompted = mxft.apply_prompts(
+        model, mxft.PromptConfig(num_tokens=2), key=jr.PRNGKey(1)
     )
     token_ids = jnp.array([0, 1, 2])
 

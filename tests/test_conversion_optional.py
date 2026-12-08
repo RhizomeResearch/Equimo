@@ -93,7 +93,7 @@ def test_convert_preserves_bfloat16_destination_dtype():
 def test_convnext_zepto_overlap_conversion_matches_timm(tmp_path, monkeypatch):
     torch, timm = _require_torch_extra()
     from huggingface_hub import HfApi
-    import meristax.vision.models as em
+    import meristax.vision.models as mxvm
 
     script = Path(__file__).parents[1] / "models" / "convnext.py"
     spec = importlib.util.spec_from_file_location("convnext_conversion", script)
@@ -123,9 +123,9 @@ def test_convnext_zepto_overlap_conversion_matches_timm(tmp_path, monkeypatch):
         assert pretrained_cfg_overlay["hf_hub_id"].endswith("@" + "a" * 40)
         return reference
 
-    factory = getattr(em, identifier)
+    factory = getattr(mxvm, identifier)
     monkeypatch.setattr(timm, "create_model", create_model)
-    monkeypatch.setattr(em, identifier, lambda **kw: factory(**dimensions, **kw))
+    monkeypatch.setattr(mxvm, identifier, lambda **kw: factory(**dimensions, **kw))
 
     error = converter.convert_one(identifier, entry, tmp_path, seed=42)
 

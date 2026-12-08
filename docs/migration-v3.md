@@ -43,7 +43,25 @@ v2:
 | `equimo.catalog`       | `meristax.catalog`       |
 | `equimo.conversion`    | `meristax.conversion`    |
 
-There is no compatibility shim under `equimo` inside `meristax`.
+There is no compatibility shim under `equimo` inside `meristax`. In practice, the rename is a prefix substitution:
+
+| Equimo 2.x                             | Meristax 3.0                             |
+| -------------------------------------- | ---------------------------------------- |
+| `import equimo.vision.models as vm`    | `import meristax.vision.models as vm`    |
+| `from equimo.core.layers import ...`   | `from meristax.core.layers import ...`   |
+| `from equimo.serialization import ...` | `from meristax.serialization import ...` |
+| `from equimo.finetune import ...`      | `from meristax.finetune import ...`      |
+
+Code still on the Equimo 1.x top-level entry points (removed in 2.0) maps as follows; the
+[v2 migration guide](migration-v2.md) covers that upgrade in detail:
+
+| Equimo 1.x                                 | Meristax 3.0                                                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `from equimo.models import ...`            | `from meristax.vision.models import ...`                                                                      |
+| `from equimo.layers import ...`            | `from meristax.vision.layers import ...` for vision layers, `from meristax.core.layers import ...` for shared |
+| `from equimo.io import save_model`         | `from meristax.serialization import save_model`                                                               |
+| `from equimo.io import load_image`         | `from meristax.vision.io import load_image`                                                                   |
+| `from equimo.experimental.text import ...` | `from meristax.language import SentencePieceTokenizer`                                                        |
 
 ## Cache directory and environment variables
 

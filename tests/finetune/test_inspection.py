@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
@@ -13,12 +13,12 @@ from meristax.vision.models import VisionTransformer
 
 
 def test_report_counts(tiny_vision_transformer):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(mode="head"),
+        trainable=mxft.TrainableSpec(mode="head"),
     )
 
-    report = eqft.inspect_plan(plan)
+    report = mxft.inspect_plan(plan)
     assert report.total_params == 394
     assert report.trainable_params == 10
     assert report.head_params == 10
@@ -31,21 +31,21 @@ def test_report_counts(tiny_vision_transformer):
 
 
 def test_inspect_trainables_prepares_default_full_plan(tiny_vision_transformer):
-    report = eqft.inspect_trainables(tiny_vision_transformer)
+    report = mxft.inspect_trainables(tiny_vision_transformer)
 
     assert report.total_params == 394
     assert report.trainable_params == 394
 
 
 def test_report_marks_lora_plan_mergeable(tiny_vision_transformer):
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(rank=2, alpha=4.0),
+        mxft.LoRAConfig(rank=2, alpha=4.0),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         lora,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="lora"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="lora"),
     )
 
     assert plan.report.mergeable
@@ -55,43 +55,43 @@ def test_report_marks_lora_plan_mergeable(tiny_vision_transformer):
     ("apply", "tag", "mergeable"),
     (
         (
-            lambda m: eqft.apply_lora_fa(
-                m, eqft.LoRAFAConfig(rank=2), key=jr.PRNGKey(0)
+            lambda m: mxft.apply_lora_fa(
+                m, mxft.LoRAFAConfig(rank=2), key=jr.PRNGKey(0)
             ),
             "lora_fa",
             True,
         ),
         (
-            lambda m: eqft.apply_randlora(m, eqft.RandLoRAConfig(), key=jr.PRNGKey(0)),
+            lambda m: mxft.apply_randlora(m, mxft.RandLoRAConfig(), key=jr.PRNGKey(0)),
             "randlora",
             True,
         ),
         (
-            lambda m: eqft.apply_fourierft(
+            lambda m: mxft.apply_fourierft(
                 m,
-                eqft.FourierFTConfig(
+                mxft.FourierFTConfig(
                     num_coefficients=4,
-                    target=eqft.TargetSpec(tags_any=("attention.proj",)),
+                    target=mxft.TargetSpec(tags_any=("attention.proj",)),
                 ),
             ),
             "fourierft",
             True,
         ),
-        (lambda m: eqft.apply_orthogonal_adapters(m), "orthogonal", True),
+        (lambda m: mxft.apply_orthogonal_adapters(m), "orthogonal", True),
         (
-            lambda m: eqft.apply_dora(m, eqft.DoRAConfig(rank=2), key=jr.PRNGKey(0)),
+            lambda m: mxft.apply_dora(m, mxft.DoRAConfig(rank=2), key=jr.PRNGKey(0)),
             "dora",
             True,
         ),
         (
-            lambda m: eqft.apply_vera(m, eqft.VeRAConfig(rank=2), key=jr.PRNGKey(0)),
+            lambda m: mxft.apply_vera(m, mxft.VeRAConfig(rank=2), key=jr.PRNGKey(0)),
             "vera",
             True,
         ),
-        (lambda m: eqft.apply_scale_shift(m), "scale_shift", True),
+        (lambda m: mxft.apply_scale_shift(m), "scale_shift", True),
         (
-            lambda m: eqft.apply_adapters(
-                m, eqft.AdapterConfig(bottleneck=2), key=jr.PRNGKey(0)
+            lambda m: mxft.apply_adapters(
+                m, mxft.AdapterConfig(bottleneck=2), key=jr.PRNGKey(0)
             ),
             "adapter",
             False,
@@ -102,10 +102,10 @@ def test_report_marks_lora_plan_mergeable(tiny_vision_transformer):
 def test_report_counts_every_peft_method_and_its_mergeability(
     apply, tag, mergeable, tiny_vision_transformer
 ):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         apply(tiny_vision_transformer),
-        trainable=eqft.TrainableSpec(
-            mode="peft", target=eqft.TargetSpec(tags_any=(tag,)), train_head=False
+        trainable=mxft.TrainableSpec(
+            mode="peft", target=mxft.TargetSpec(tags_any=(tag,)), train_head=False
         ),
     )
 
@@ -116,20 +116,20 @@ def test_report_counts_every_peft_method_and_its_mergeability(
 @pytest.mark.parametrize(
     "apply",
     (
-        lambda m: eqft.apply_lora(
-            m, eqft.LoRAConfig(rank=2, mergeable=False), key=jr.PRNGKey(0)
+        lambda m: mxft.apply_lora(
+            m, mxft.LoRAConfig(rank=2, mergeable=False), key=jr.PRNGKey(0)
         ),
-        lambda m: eqft.apply_ia3(m, eqft.IA3Config(mergeable=False)),
-        lambda m: eqft.apply_scale_shift(m, eqft.ScaleShiftConfig(mergeable=False)),
+        lambda m: mxft.apply_ia3(m, mxft.IA3Config(mergeable=False)),
+        lambda m: mxft.apply_scale_shift(m, mxft.ScaleShiftConfig(mergeable=False)),
     ),
     ids=("lora", "ia3", "scale_shift"),
 )
 def test_report_marks_plans_with_wrappers_built_unmergeable_not_mergeable(
     apply, tiny_vision_transformer
 ):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         apply(tiny_vision_transformer),
-        trainable=eqft.TrainableSpec(mode="peft", train_head=False),
+        trainable=mxft.TrainableSpec(mode="peft", train_head=False),
     )
 
     assert plan.report.mergeable is False
@@ -147,15 +147,15 @@ def test_report_marks_scale_shift_on_a_conv_patch_embedding_not_mergeable():
         key=jr.PRNGKey(0),
     )
     # The preset also scales the patch embedding's conv along the feature axis.
-    ssf = eqft.apply_scale_shift(
-        model, eqft.ScaleShiftConfig.paper_lian2022_vit(), key=jr.PRNGKey(1)
+    ssf = mxft.apply_scale_shift(
+        model, mxft.ScaleShiftConfig.paper_lian2022_vit(), key=jr.PRNGKey(1)
     )
-    plan = eqft.prepare_finetune(
-        ssf, trainable=eqft.TrainableSpec(mode="peft", train_head=False)
+    plan = mxft.prepare_finetune(
+        ssf, trainable=mxft.TrainableSpec(mode="peft", train_head=False)
     )
 
     with pytest.raises(ValueError, match="'feature'-axis"):
-        eqft.merge_peft(ssf)
+        mxft.merge_peft(ssf)
     assert plan.report.mergeable is False
 
 
@@ -171,15 +171,15 @@ def test_report_marks_trainable_shift_into_a_bias_free_layer_not_mergeable():
         qkv_bias=False,
         key=jr.PRNGKey(0),
     )
-    ss = eqft.apply_scale_shift(model, eqft.ScaleShiftConfig())
-    plan = eqft.prepare_finetune(
-        ss, trainable=eqft.TrainableSpec(mode="peft", train_head=False)
+    ss = mxft.apply_scale_shift(model, mxft.ScaleShiftConfig())
+    plan = mxft.prepare_finetune(
+        ss, trainable=mxft.TrainableSpec(mode="peft", train_head=False)
     )
     # The bias-free qkv projection has nowhere to put a shift once training
     # moves it off zero.
     wrapper = next(
         wrapper
-        for _, wrapper in iter_wrappers(ss, (eqft.ScaleShiftWrapper,))
+        for _, wrapper in iter_wrappers(ss, (mxft.ScaleShiftWrapper,))
         if isinstance(wrapper.base, eqx.nn.Linear) and wrapper.base.bias is None
     )
     trained = eqx.tree_at(
@@ -189,36 +189,36 @@ def test_report_marks_trainable_shift_into_a_bias_free_layer_not_mergeable():
     )
 
     with pytest.raises(ValueError, match="bias-free"):
-        eqft.merge_peft(trained)
+        mxft.merge_peft(trained)
     assert plan.report.mergeable is False
 
 
 _PEFT_APPLIERS = (
-    lambda m: eqft.apply_lora(m, eqft.LoRAConfig(rank=2), key=jr.PRNGKey(0)),
-    lambda m: eqft.apply_lora_fa(m, eqft.LoRAFAConfig(rank=2), key=jr.PRNGKey(0)),
-    lambda m: eqft.apply_randlora(m, eqft.RandLoRAConfig(), key=jr.PRNGKey(0)),
-    lambda m: eqft.apply_fourierft(
+    lambda m: mxft.apply_lora(m, mxft.LoRAConfig(rank=2), key=jr.PRNGKey(0)),
+    lambda m: mxft.apply_lora_fa(m, mxft.LoRAFAConfig(rank=2), key=jr.PRNGKey(0)),
+    lambda m: mxft.apply_randlora(m, mxft.RandLoRAConfig(), key=jr.PRNGKey(0)),
+    lambda m: mxft.apply_fourierft(
         m,
-        eqft.FourierFTConfig(
-            num_coefficients=4, target=eqft.TargetSpec(tags_any=("attention.proj",))
+        mxft.FourierFTConfig(
+            num_coefficients=4, target=mxft.TargetSpec(tags_any=("attention.proj",))
         ),
     ),
-    lambda m: eqft.apply_adalora(m, eqft.AdaLoRAConfig(rank=2), key=jr.PRNGKey(0)),
-    lambda m: eqft.apply_orthogonal_adapters(m),
-    lambda m: eqft.apply_dora(m, eqft.DoRAConfig(rank=2), key=jr.PRNGKey(0)),
-    lambda m: eqft.apply_ia3(m),
-    lambda m: eqft.apply_vera(m, eqft.VeRAConfig(rank=2), key=jr.PRNGKey(0)),
-    lambda m: eqft.apply_scale_shift(m),
-    lambda m: eqft.apply_adapters(
-        m, eqft.AdapterConfig(bottleneck=2, placement="both"), key=jr.PRNGKey(0)
+    lambda m: mxft.apply_adalora(m, mxft.AdaLoRAConfig(rank=2), key=jr.PRNGKey(0)),
+    lambda m: mxft.apply_orthogonal_adapters(m),
+    lambda m: mxft.apply_dora(m, mxft.DoRAConfig(rank=2), key=jr.PRNGKey(0)),
+    lambda m: mxft.apply_ia3(m),
+    lambda m: mxft.apply_vera(m, mxft.VeRAConfig(rank=2), key=jr.PRNGKey(0)),
+    lambda m: mxft.apply_scale_shift(m),
+    lambda m: mxft.apply_adapters(
+        m, mxft.AdapterConfig(bottleneck=2, placement="both"), key=jr.PRNGKey(0)
     ),
-    lambda m: eqft.apply_adapters(
-        m, eqft.ParallelAdapterConfig(bottleneck=2), key=jr.PRNGKey(0)
+    lambda m: mxft.apply_adapters(
+        m, mxft.ParallelAdapterConfig(bottleneck=2), key=jr.PRNGKey(0)
     ),
-    lambda m: eqft.apply_adaptformer(m, key=jr.PRNGKey(0)),
-    lambda m: eqft.apply_prompts(m, eqft.PromptConfig(num_tokens=2), key=jr.PRNGKey(0)),
-    lambda m: eqft.apply_prefixes(
-        m, eqft.PrefixConfig(num_prefix_tokens=2), key=jr.PRNGKey(0)
+    lambda m: mxft.apply_adaptformer(m, key=jr.PRNGKey(0)),
+    lambda m: mxft.apply_prompts(m, mxft.PromptConfig(num_tokens=2), key=jr.PRNGKey(0)),
+    lambda m: mxft.apply_prefixes(
+        m, mxft.PrefixConfig(num_prefix_tokens=2), key=jr.PRNGKey(0)
     ),
 )
 
@@ -236,7 +236,7 @@ def test_every_peft_wrapper_trains_leaves_with_its_listed_method_tag(
     seen = set()
     for apply in _PEFT_APPLIERS:
         model = apply(tiny_vision_transformer)
-        infos = eqft.iter_param_infos(model)
+        infos = mxft.iter_param_infos(model)
         for path, wrapper in _nested_wrappers(model, tuple(listed)):
             own = [
                 info
@@ -247,9 +247,9 @@ def test_every_peft_wrapper_trains_leaves_with_its_listed_method_tag(
             listed_type = next(cls for cls in type(wrapper).__mro__ if cls in listed)
             seen.add(listed_type)
             # Its state is recomputed from the model wrapper's tagged prefixes.
-            if listed_type is eqft.PrefixAttention:
+            if listed_type is mxft.PrefixAttention:
                 continue
             assert any(listed[listed_type] in info.tags for info in own), path
 
     # Only delta bundles saved by earlier versions build serial adapter blocks.
-    assert seen == set(listed) - {eqft.SerialAdapterBlock}
+    assert seen == set(listed) - {mxft.SerialAdapterBlock}

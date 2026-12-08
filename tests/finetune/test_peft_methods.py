@@ -7,19 +7,19 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 def test_lora_fa_identity_and_trainable_B_only(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    model = eqft.apply_lora_fa(
+    model = mxft.apply_lora_fa(
         tiny_vision_transformer,
-        eqft.LoRAFAConfig(rank=2, alpha=4.0),
+        mxft.LoRAFAConfig(rank=2, alpha=4.0),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft",
             method_name="lora_fa",
             train_head=False,
@@ -34,19 +34,19 @@ def test_lora_fa_identity_and_trainable_B_only(tiny_vision_transformer):
 
 
 def test_adalora_orthogonality_aux_loss_spec_is_explicit(tiny_vision_transformer):
-    model = eqft.apply_adalora(
+    model = mxft.apply_adalora(
         tiny_vision_transformer,
-        eqft.AdaLoRAConfig(
+        mxft.AdaLoRAConfig(
             rank=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
         key=jr.PRNGKey(11),
     )
     module_loss = model.blocks[0].attn.proj.orthogonality_loss()
-    spec = eqft.adalora_orthogonality_aux_loss_spec(coefficient_hint=0.25)
-    plan = eqft.prepare_finetune(
+    spec = mxft.adalora_orthogonality_aux_loss_spec(coefficient_hint=0.25)
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft",
             method_name="adalora",
             train_head=False,
@@ -54,9 +54,9 @@ def test_adalora_orthogonality_aux_loss_spec_is_explicit(tiny_vision_transformer
         aux_losses=(spec,),
     )
 
-    assert jnp.allclose(eqft.adalora_orthogonality_loss(model), module_loss)
+    assert jnp.allclose(mxft.adalora_orthogonality_loss(model), module_loss)
     assert jnp.allclose(
-        eqft.adalora_orthogonality_loss(model, coefficient=0.25),
+        mxft.adalora_orthogonality_loss(model, coefficient=0.25),
         module_loss * 0.25,
     )
     assert plan.aux_losses == (spec,)
@@ -70,17 +70,17 @@ def test_adalora_orthogonality_aux_loss_spec_is_explicit(tiny_vision_transformer
 def test_adalora_honors_configured_scaling_mode(
     tiny_vision_transformer, scaling, expected
 ):
-    model = eqft.apply_adalora(
+    model = mxft.apply_adalora(
         tiny_vision_transformer,
-        eqft.AdaLoRAConfig(
+        mxft.AdaLoRAConfig(
             rank=4,
             alpha=8.0,
             scaling=scaling,
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
         key=jr.PRNGKey(13),
     )
-    _, module = eqft.iter_adalora_modules(model)[0]
+    _, module = mxft.iter_adalora_modules(model)[0]
 
     assert module.scaling == pytest.approx(expected)
     assert module.merge().unmerge().scaling == pytest.approx(expected)
@@ -88,9 +88,9 @@ def test_adalora_honors_configured_scaling_mode(
 
 def test_adalora_rejects_dropout_it_cannot_apply(tiny_vision_transformer):
     with pytest.raises(ValueError, match="dropout"):
-        eqft.apply_adalora(
+        mxft.apply_adalora(
             tiny_vision_transformer,
-            eqft.AdaLoRAConfig(rank=2, dropout=0.1),
+            mxft.AdaLoRAConfig(rank=2, dropout=0.1),
             key=jr.PRNGKey(14),
         )
 
@@ -98,40 +98,40 @@ def test_adalora_rejects_dropout_it_cannot_apply(tiny_vision_transformer):
 def test_adalora_rank_pattern_zeros_singulars_without_persistent_mask(
     tiny_vision_transformer,
 ):
-    model = eqft.apply_adalora(
+    model = mxft.apply_adalora(
         tiny_vision_transformer,
-        eqft.AdaLoRAConfig(
+        mxft.AdaLoRAConfig(
             rank=3,
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
         key=jr.PRNGKey(12),
     )
-    path, module = eqft.iter_adalora_modules(model)[0]
+    path, module = mxft.iter_adalora_modules(model)[0]
     singular = jnp.asarray([1.0, 2.0, 3.0], dtype=module.singular.dtype)
     model = eqx.tree_at(
-        lambda tree: eqft.iter_adalora_modules(tree)[0][1].singular,
+        lambda tree: mxft.iter_adalora_modules(tree)[0][1].singular,
         model,
         singular,
     )
-    rank_groups = eqft.lora_rank_groups(model)
-    name = eqft.path_to_str(path)
+    rank_groups = mxft.lora_rank_groups(model)
+    name = mxft.path_to_str(path)
 
-    masked = eqft.apply_lora_rank_pattern(
+    masked = mxft.apply_lora_rank_pattern(
         model,
         {name: jnp.asarray([True, False, True])},
     )
-    masked_module = eqft.iter_adalora_modules(masked)[0][1]
+    masked_module = mxft.iter_adalora_modules(masked)[0][1]
 
     assert rank_groups == {name: 3}
     assert masked_module.final_mask is None
     assert jnp.allclose(masked_module.singular, jnp.asarray([1.0, 0.0, 3.0]))
 
-    final = eqft.apply_lora_rank_pattern(
+    final = mxft.apply_lora_rank_pattern(
         model,
         {name: jnp.asarray([False, True, True])},
         final=True,
     )
-    final_module = eqft.iter_adalora_modules(final)[0][1]
+    final_module = mxft.iter_adalora_modules(final)[0][1]
 
     assert jnp.array_equal(final_module.final_mask, jnp.asarray([False, True, True]))
     assert jnp.allclose(final_module.singular, jnp.asarray([0.0, 2.0, 3.0]))
@@ -139,12 +139,12 @@ def test_adalora_rank_pattern_zeros_singulars_without_persistent_mask(
 
 def test_lora_fa_custom_vjp_freezes_A_and_corrects_B_gradient(tiny_vision_transformer):
     x = jnp.ones((4,), dtype=jnp.float32)
-    model = eqft.apply_lora_fa(
+    model = mxft.apply_lora_fa(
         tiny_vision_transformer,
-        eqft.LoRAFAConfig(
+        mxft.LoRAFAConfig(
             rank=2,
             alpha=4.0,
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
         key=jr.PRNGKey(0),
     )
@@ -161,11 +161,11 @@ def test_lora_fa_custom_vjp_freezes_A_and_corrects_B_gradient(tiny_vision_transf
 
 def test_fourierft_identity_trainables_and_merge_equivalence(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    model = eqft.apply_fourierft(
+    model = mxft.apply_fourierft(
         tiny_vision_transformer,
-        eqft.FourierFTConfig(
+        mxft.FourierFTConfig(
             num_coefficients=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(1),
     )
@@ -176,10 +176,10 @@ def test_fourierft_identity_trainables_and_merge_equivalence(tiny_vision_transfo
         jnp.ones_like(module.coefficients_real) * 0.05,
     )
     trained = eqx.tree_at(lambda m: m.blocks[0].attn.proj, model, trained_module)
-    merged = eqft.merge_fourierft(trained)
-    plan = eqft.prepare_finetune(
+    merged = mxft.merge_fourierft(trained)
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft",
             method_name="fourierft",
             train_head=False,
@@ -199,13 +199,13 @@ def test_fourierft_identity_trainables_and_merge_equivalence(tiny_vision_transfo
 
 
 def test_fourierft_deduplicates_conjugate_frequencies(tiny_vision_transformer):
-    model = eqft.apply_fourierft(
+    model = mxft.apply_fourierft(
         tiny_vision_transformer,
-        eqft.FourierFTConfig(
+        mxft.FourierFTConfig(
             num_coefficients=2,
             frequency_selection="explicit",
             frequency_indices=(1, -1),
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
     )
     module = model.blocks[0].attn.proj
@@ -221,11 +221,11 @@ def test_eva_initializes_lora_A_from_activation_artifacts(tiny_vision_transforme
         "blocks.0.attn.proj": jnp.eye(4, dtype=jnp.float32),
         "blocks.1.attn.proj": jnp.eye(4, dtype=jnp.float32),
     }
-    model = eqft.apply_eva_lora(
+    model = mxft.apply_eva_lora(
         tiny_vision_transformer,
-        eqft.EVAInitializerConfig(rank_budget=4, per_layer_min_rank=1),
+        mxft.EVAInitializerConfig(rank_budget=4, per_layer_min_rank=1),
         activation_artifacts=artifacts,
-        target=eqft.TargetSpec(tags_any=("attention.proj",)),
+        target=mxft.TargetSpec(tags_any=("attention.proj",)),
         key=jr.PRNGKey(2),
     )
 
@@ -240,7 +240,7 @@ def test_eva_initializes_lora_A_from_activation_artifacts(tiny_vision_transforme
 def _svd_artifacts(statistics):
     """Activation-SVD artifacts for both tiny-ViT attention projections."""
     return {
-        path: eqft.CalibrationArtifact(
+        path: mxft.CalibrationArtifact(
             kind="activation_svd",
             base_checkpoint_hash="base-hash",
             logical_parameter_ids=(path,),
@@ -257,19 +257,19 @@ def _svd_artifacts(statistics):
 def test_eva_accepts_valid_calibration_artifacts(tiny_vision_transformer):
     x = jnp.ones((2, 3))
     artifacts = _svd_artifacts(jnp.eye(4, dtype=jnp.float32))
-    model = eqft.apply_eva_lora(
+    model = mxft.apply_eva_lora(
         tiny_vision_transformer,
-        eqft.EVAInitializerConfig(
+        mxft.EVAInitializerConfig(
             rank_budget=4,
             per_layer_min_rank=1,
-            calibration=eqft.CalibrationSpec(
+            calibration=mxft.CalibrationSpec(
                 artifact_kind="activation_svd",
                 sample_count=8,
                 data_fingerprint="dataset-a",
             ),
         ),
         activation_artifacts=artifacts,
-        target=eqft.TargetSpec(tags_any=("attention.proj",)),
+        target=mxft.TargetSpec(tags_any=("attention.proj",)),
         key=jr.PRNGKey(22),
     )
 
@@ -300,14 +300,14 @@ def test_eva_allocates_rank_from_activation_svd_statistics(
         }
     )
 
-    model = eqft.apply_eva_lora(
+    model = mxft.apply_eva_lora(
         tiny_vision_transformer,
-        eqft.EVAInitializerConfig(
+        mxft.EVAInitializerConfig(
             rank_budget=rank_budget,
-            calibration=eqft.CalibrationSpec(artifact_kind="activation_svd"),
+            calibration=mxft.CalibrationSpec(artifact_kind="activation_svd"),
         ),
         activation_artifacts=artifacts,
-        target=eqft.TargetSpec(tags_any=("attention.proj",)),
+        target=mxft.TargetSpec(tags_any=("attention.proj",)),
         key=jr.PRNGKey(seed),
     )
 
@@ -322,11 +322,11 @@ def test_eva_skips_targets_it_already_wrapped(tiny_vision_transformer):
     }
 
     def apply(model):
-        return eqft.apply_eva_lora(
+        return mxft.apply_eva_lora(
             model,
-            eqft.EVAInitializerConfig(rank_budget=4, per_layer_min_rank=1),
+            mxft.EVAInitializerConfig(rank_budget=4, per_layer_min_rank=1),
             activation_artifacts=artifacts,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
             key=jr.PRNGKey(2),
         )
 
@@ -342,14 +342,14 @@ def test_eva_rejects_non_artifact_when_calibration_is_pinned(tiny_vision_transfo
     }
 
     with pytest.raises(ValueError, match="CalibrationArtifact"):
-        eqft.apply_eva_lora(
+        mxft.apply_eva_lora(
             tiny_vision_transformer,
-            eqft.EVAInitializerConfig(
+            mxft.EVAInitializerConfig(
                 rank_budget=4,
-                calibration=eqft.CalibrationSpec(artifact_kind="activation_svd"),
+                calibration=mxft.CalibrationSpec(artifact_kind="activation_svd"),
             ),
             activation_artifacts=artifacts,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
             key=jr.PRNGKey(23),
         )
 
@@ -358,37 +358,37 @@ def test_eva_rejects_calibration_fingerprint_mismatch(tiny_vision_transformer):
     artifacts = _svd_artifacts(jnp.eye(4, dtype=jnp.float32))
 
     with pytest.raises(ValueError, match="data_fingerprint mismatch"):
-        eqft.apply_eva_lora(
+        mxft.apply_eva_lora(
             tiny_vision_transformer,
-            eqft.EVAInitializerConfig(
+            mxft.EVAInitializerConfig(
                 rank_budget=4,
-                calibration=eqft.CalibrationSpec(
+                calibration=mxft.CalibrationSpec(
                     artifact_kind="activation_svd",
                     data_fingerprint="dataset-b",
                 ),
             ),
             activation_artifacts=artifacts,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
             key=jr.PRNGKey(24),
         )
 
 
 def test_orthogonal_adapter_identity_trainables_and_merge(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    model = eqft.apply_orthogonal_adapters(
+    model = mxft.apply_orthogonal_adapters(
         tiny_vision_transformer,
-        eqft.OrthogonalAdapterConfig(
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+        mxft.OrthogonalAdapterConfig(
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
     )
     module = model.blocks[0].attn.proj
     skew = module.skew.at[0, 1].set(0.01)
     trained_module = eqx.tree_at(lambda m: m.skew, module, skew)
     trained = eqx.tree_at(lambda m: m.blocks[0].attn.proj, model, trained_module)
-    merged = eqft.merge_orthogonal_adapters(trained)
-    plan = eqft.prepare_finetune(
+    merged = mxft.merge_orthogonal_adapters(trained)
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft",
             method_name="orthogonal",
             train_head=False,
@@ -403,19 +403,19 @@ def test_orthogonal_adapter_identity_trainables_and_merge(tiny_vision_transforme
 
 def test_boft_blockwise_forward_matches_dense_merge(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    model = eqft.apply_orthogonal_adapters(
+    model = mxft.apply_orthogonal_adapters(
         tiny_vision_transformer,
-        eqft.OrthogonalAdapterConfig(
+        mxft.OrthogonalAdapterConfig(
             parameterization="butterfly_cayley",
             block_size=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
     )
     module = model.blocks[0].attn.proj
     skew = module.skew.at[0, 0, 1].set(0.02)
     trained_module = eqx.tree_at(lambda m: m.skew, module, skew)
     trained = eqx.tree_at(lambda m: m.blocks[0].attn.proj, model, trained_module)
-    merged = eqft.merge_orthogonal_adapters(trained)
+    merged = mxft.merge_orthogonal_adapters(trained)
 
     assert jnp.allclose(tiny_vision_transformer(x), model(x), atol=1e-6)
     assert jnp.allclose(trained(x), merged(x), atol=1e-6)
@@ -423,13 +423,13 @@ def test_boft_blockwise_forward_matches_dense_merge(tiny_vision_transformer):
 
 def test_boft_adapter_delta_round_trips_with_ordering_metadata(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    model = eqft.apply_orthogonal_adapters(
+    model = mxft.apply_orthogonal_adapters(
         tiny_vision_transformer,
-        eqft.OrthogonalAdapterConfig(
+        mxft.OrthogonalAdapterConfig(
             parameterization="butterfly_cayley",
             block_size=2,
             num_factors=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
     )
     module = model.blocks[0].attn.proj
@@ -437,10 +437,10 @@ def test_boft_adapter_delta_round_trips_with_ordering_metadata(tiny_vision_trans
     skew = skew.at[1, 0, 0, 1].set(0.03)
     trained_module = eqx.tree_at(lambda m: m.skew, module, skew)
     trained = eqx.tree_at(lambda m: m.blocks[0].attn.proj, model, trained_module)
-    merged = eqft.merge_orthogonal_adapters(trained)
+    merged = mxft.merge_orthogonal_adapters(trained)
 
-    bundle = eqft.extract_adapter_delta(trained)
-    loaded = eqft.load_adapter_delta(tiny_vision_transformer, bundle)
+    bundle = mxft.extract_adapter_delta(trained)
+    loaded = mxft.load_adapter_delta(tiny_vision_transformer, bundle)
     entry = next(
         entry
         for entry in bundle.adapter_config["entries"]
@@ -472,13 +472,13 @@ def test_orthogonal_adapter_delta_round_trips_from_merged_model(
     skew_index,
 ):
     x = jnp.ones((2, 3))
-    model = eqft.apply_orthogonal_adapters(
+    model = mxft.apply_orthogonal_adapters(
         tiny_vision_transformer,
-        eqft.OrthogonalAdapterConfig(
+        mxft.OrthogonalAdapterConfig(
             parameterization=parameterization,
             block_size=block_size,
             num_factors=num_factors,
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
     )
     module = model.blocks[0].attn.proj
@@ -488,19 +488,19 @@ def test_orthogonal_adapter_delta_round_trips_from_merged_model(
         module.skew.at[skew_index].set(0.05),
     )
     trained = eqx.tree_at(lambda m: m.blocks[0].attn.proj, model, trained_module)
-    merged = eqft.merge_orthogonal_adapters(trained)
+    merged = mxft.merge_orthogonal_adapters(trained)
 
-    unmerged_bundle = eqft.save_delta(
+    unmerged_bundle = mxft.save_delta(
         trained,
         tmp_path / "unmerged.eqft",
         method="adapter",
     )
-    merged_bundle = eqft.save_delta(
+    merged_bundle = mxft.save_delta(
         merged,
         tmp_path / "merged.eqft",
         method="adapter",
     )
-    loaded = eqft.load_delta(tiny_vision_transformer, tmp_path / "merged.eqft")
+    loaded = mxft.load_delta(tiny_vision_transformer, tmp_path / "merged.eqft")
     merged_entry = next(
         entry
         for entry in merged_bundle.adapter_config["entries"]
@@ -522,25 +522,25 @@ def test_orthogonal_adapter_delta_round_trips_from_merged_model(
 
 def test_boft_requires_explicit_block_size(tiny_vision_transformer):
     with pytest.raises(ValueError, match="block_size"):
-        eqft.apply_orthogonal_adapters(
+        mxft.apply_orthogonal_adapters(
             tiny_vision_transformer,
-            eqft.OrthogonalAdapterConfig(
+            mxft.OrthogonalAdapterConfig(
                 parameterization="butterfly_cayley",
-                target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+                target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
             ),
         )
 
 
 def test_randlora_dense_rank_and_serialized_random_bases(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    model = eqft.apply_randlora(
+    model = mxft.apply_randlora(
         tiny_vision_transformer,
-        eqft.RandLoRAConfig(
+        mxft.RandLoRAConfig(
             rank=1,
             basis_count=4,
             alpha=1.0,
             seed=123,
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
         key=jr.PRNGKey(6),
     )
@@ -551,12 +551,12 @@ def test_randlora_dense_rank_and_serialized_random_bases(tiny_vision_transformer
         jnp.ones_like(module.basis_scales),
     )
     trained = eqx.tree_at(lambda m: m.blocks[0].attn.proj, model, trained_module)
-    merged = eqft.merge_randlora(trained)
-    bundle = eqft.extract_lora_delta(trained)
-    loaded = eqft.load_lora_delta(tiny_vision_transformer, bundle)
-    plan = eqft.prepare_finetune(
+    merged = mxft.merge_randlora(trained)
+    bundle = mxft.extract_lora_delta(trained)
+    loaded = mxft.load_lora_delta(tiny_vision_transformer, bundle)
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft",
             method_name="randlora",
             train_head=False,
@@ -584,15 +584,15 @@ def test_lora_fa_orthonormal_rows_reject_a_rank_above_the_input_width():
     linear = eqx.nn.Linear(4, 6, key=jr.PRNGKey(0))
 
     with pytest.raises(ValueError, match="rank <= 4"):
-        eqft.apply_lora_fa(
+        mxft.apply_lora_fa(
             {"proj": linear},
-            eqft.LoRAFAConfig(rank=8, target=eqft.TargetSpec(include=("proj",))),
+            mxft.LoRAFAConfig(rank=8, target=mxft.TargetSpec(include=("proj",))),
             key=jr.PRNGKey(1),
         )
-    gaussian = eqft.apply_lora_fa(
+    gaussian = mxft.apply_lora_fa(
         {"proj": linear},
-        eqft.LoRAFAConfig(
-            rank=8, A_init="gaussian", target=eqft.TargetSpec(include=("proj",))
+        mxft.LoRAFAConfig(
+            rank=8, A_init="gaussian", target=mxft.TargetSpec(include=("proj",))
         ),
         key=jr.PRNGKey(1),
     )["proj"]

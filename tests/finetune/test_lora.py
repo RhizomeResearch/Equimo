@@ -7,7 +7,7 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.finetune.peft.lora import lora_config_to_dict
 
 
@@ -61,9 +61,9 @@ class TinyFanInFanOutLinearModel(eqx.Module):
 
 def test_lora_zero_init_identity(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(rank=2, alpha=4.0),
+        mxft.LoRAConfig(rank=2, alpha=4.0),
         key=jr.PRNGKey(0),
     )
 
@@ -71,14 +71,14 @@ def test_lora_zero_init_identity(tiny_vision_transformer):
 
 
 def test_lora_trainable_only_lora_and_head(tiny_vision_transformer):
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(rank=2, alpha=4.0),
+        mxft.LoRAConfig(rank=2, alpha=4.0),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         lora,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="lora", train_head=True),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="lora", train_head=True),
     )
 
     assert plan.trainable.blocks[0].attn.qkv.lora_A is not None
@@ -94,19 +94,19 @@ def test_lora_trainable_only_lora_and_head(tiny_vision_transformer):
 
 
 def test_lora_train_base_includes_wrapped_base_leaves(tiny_vision_transformer):
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=2,
             alpha=4.0,
             train_base=True,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         lora,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="lora"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="lora"),
     )
 
     assert plan.trainable.blocks[0].attn.proj.lora_A is not None
@@ -117,14 +117,14 @@ def test_lora_train_base_includes_wrapped_base_leaves(tiny_vision_transformer):
 
 def test_lora_filter_value_and_grad(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(rank=2, alpha=4.0),
+        mxft.LoRAConfig(rank=2, alpha=4.0),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         lora,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="lora"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="lora"),
     )
 
     def loss_fn(trainable):
@@ -140,9 +140,9 @@ def test_lora_filter_value_and_grad(tiny_vision_transformer):
 
 def test_lora_jit_compatible(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(rank=2, alpha=4.0),
+        mxft.LoRAConfig(rank=2, alpha=4.0),
         key=jr.PRNGKey(0),
     )
 
@@ -152,17 +152,17 @@ def test_lora_jit_compatible(tiny_vision_transformer):
 
 
 def test_lora_fused_qkv_shape(tiny_vision_transformer):
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=2,
             alpha=4.0,
-            target=eqft.TargetSpec(tags_any=("attention.qkv",)),
+            target=mxft.TargetSpec(tags_any=("attention.qkv",)),
         ),
         key=jr.PRNGKey(0),
     )
 
-    assert isinstance(lora.blocks[0].attn.qkv, eqft.LoRAMergedLinear)
+    assert isinstance(lora.blocks[0].attn.qkv, mxft.LoRAMergedLinear)
     assert lora.blocks[0].attn.qkv.lora_B.shape == (
         tiny_vision_transformer.blocks[0].attn.qkv.weight.shape[0],
         2,
@@ -170,12 +170,12 @@ def test_lora_fused_qkv_shape(tiny_vision_transformer):
 
 
 def test_lora_fused_qv_projection_segments_mask_key_rows(tiny_vision_transformer):
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=2,
             alpha=4.0,
-            target=eqft.TargetSpec(
+            target=mxft.TargetSpec(
                 tags_any=("attention.q", "attention.v"),
                 target_kind="projection_segment",
             ),
@@ -196,7 +196,7 @@ def test_lora_fused_qv_projection_segments_mask_key_rows(tiny_vision_transformer
     delta = module.delta_weight()
     width = delta.shape[0] // 3
 
-    assert isinstance(lora.blocks[0].attn.qkv, eqft.LoRAMergedLinear)
+    assert isinstance(lora.blocks[0].attn.qkv, mxft.LoRAMergedLinear)
     assert tuple(segment.name for segment in module.projection_segments) == ("q", "v")
     assert jnp.any(jnp.abs(live_delta[:width]) > 0.0)
     assert jnp.allclose(live_delta[width : 2 * width], 0.0)
@@ -213,35 +213,35 @@ def test_lora_fused_qv_projection_segments_mask_key_rows(tiny_vision_transformer
 
 def test_lora_accepts_external_linear_like_targets():
     model = TinyExternalLinearModel()
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         model,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=1,
             alpha=1.0,
-            target=eqft.TargetSpec(include=("qlinear",)),
+            target=mxft.TargetSpec(include=("qlinear",)),
         ),
         key=jr.PRNGKey(0),
     )
 
-    assert isinstance(lora.qlinear, eqft.LoRALinear)
+    assert isinstance(lora.qlinear, mxft.LoRALinear)
     assert isinstance(lora.qlinear.base, TinyExternalLinear)
     assert jnp.allclose(model(jnp.ones((3,))), lora(jnp.ones((3,))), atol=1e-6)
 
 
 def test_lora_fan_in_fan_out_external_linear_merges_in_base_layout():
     model = TinyFanInFanOutLinearModel()
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         model,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=1,
             alpha=2.0,
             fan_in_fan_out=True,
-            target=eqft.TargetSpec(include=("qlinear",)),
+            target=mxft.TargetSpec(include=("qlinear",)),
         ),
         key=jr.PRNGKey(0),
     )
 
-    assert isinstance(lora.qlinear, eqft.LoRALinear)
+    assert isinstance(lora.qlinear, mxft.LoRALinear)
     assert lora.qlinear.lora_A.shape == (1, 3)
     assert lora.qlinear.lora_B.shape == (2, 1)
     assert lora.qlinear.delta_weight().shape == model.qlinear.weight.shape
@@ -254,20 +254,20 @@ def test_lora_fan_in_fan_out_external_linear_merges_in_base_layout():
         lora,
         jnp.array([[0.25], [-0.5]], dtype=jnp.float32),
     )
-    merged = eqft.merge_lora(trained)
+    merged = mxft.merge_lora(trained)
 
     assert jnp.allclose(trained(x), merged(x), atol=1e-6)
     assert merged.qlinear.base.weight.shape == model.qlinear.weight.shape
 
 
 def test_lora_config_to_dict_keeps_every_target_field():
-    target = eqft.TargetSpec(
+    target = mxft.TargetSpec(
         include=("blocks.*",),
         expected_logical_ids=("blocks.0.attn.proj.weight",),
-        predicate=eqft.is_linear,
+        predicate=mxft.is_linear,
     )
 
-    data = lora_config_to_dict(eqft.LoRAConfig(target=target))
+    data = lora_config_to_dict(mxft.LoRAConfig(target=target))
 
     assert data["target"]["expected_logical_ids"] == ("blocks.0.attn.proj.weight",)
     assert data["target"]["include"] == ("blocks.*",)

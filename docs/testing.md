@@ -15,6 +15,11 @@ coverage.
 - Fine-tuning tests retain small synthetic unit fixtures and add production-model integration across every stable
   `TrainableMode`, every `PEFTConfig` family, and vision, convolutional, audio, language, tabular, and time-series
   models.
+- Documentation snippets: `tests/test_docs_snippets.py` runs every `python` fence in `README.md` and `docs/` (except
+  design specs, licensing audits, the generated fine-tuning API pages, and the v2 migration guide), one test per page,
+  with the page's blocks sharing a namespace in a temporary working directory. Fence tags after `python` mark blocks
+  that download weights (`docs-test:network`, run only with `MERISTAX_DOCS_NETWORK=1`), need optional modules
+  (`docs-test:requires=optax,auxinax`), or never run (`docs-test:skip`).
 - Upstream numerical parity is marked `reference_parity`. It uses committed fixtures and tolerances from
   `tests/data/reference_provenance.json`; converted checkpoints are downloaded only from the pinned repository revision
   and are verified against trusted archive digests.

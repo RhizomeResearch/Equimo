@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 DEFAULTS_DOC = Path(__file__).parents[2] / "docs" / "finetuning" / "method_defaults.md"
@@ -21,7 +21,7 @@ def _method_row(method: str) -> str:
 
 
 def test_prompt_config_defaults_are_documented():
-    config = eqft.PromptConfig()
+    config = mxft.PromptConfig()
 
     assert config.num_tokens == 10
     assert config.depth == "shallow"
@@ -34,7 +34,7 @@ def test_prompt_config_defaults_are_documented():
 
 
 def test_l2_sp_config_defaults_are_documented():
-    config = eqft.L2SPConfig()
+    config = mxft.L2SPConfig()
 
     assert config.alpha == 1e-3
     assert config.beta == 0.0

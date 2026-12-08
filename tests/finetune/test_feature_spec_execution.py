@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.audio.models import AudioSpectrogramTransformer
 from meristax.language.models import TextTransformerEncoder
 from meristax.tabular.models import TabPFN
@@ -130,14 +130,14 @@ def test_layouts_resolve_feature_and_sequence_axes(
     layout, shape, pooling, expected_axes
 ):
     x = jnp.arange(float(jnp.prod(jnp.asarray(shape)))).reshape(shape)
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="features",
         output_layout=layout,
         token_selection="all",
         pooling=pooling,
     )
 
-    result = eqft.extract_features(EchoFeatures(), x, feature_spec=spec)
+    result = mxft.extract_features(EchoFeatures(), x, feature_spec=spec)
     expected = x if not expected_axes else jnp.mean(x, axis=expected_axes)
 
     assert jnp.allclose(result, expected)
@@ -145,23 +145,23 @@ def test_layouts_resolve_feature_and_sequence_axes(
 
 def test_unbatched_layout_and_explicit_endpoint_path_are_supported():
     x = jnp.arange(12.0).reshape(3, 4)
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="features",
         output_layout="BTC",
         token_selection="all",
         pooling="mean_token",
     )
 
-    result = eqft.extract_features(EchoFeatures(), x, feature_spec=spec)
+    result = mxft.extract_features(EchoFeatures(), x, feature_spec=spec)
 
     assert jnp.array_equal(result, jnp.mean(x, axis=0))
 
 
 def test_dense_spatial_layout_derives_grid_metadata_from_declared_axes():
     x = jnp.arange(24.0).reshape(3, 2, 4)
-    spec = eqft.FeatureSpec("features", "BCHW", "all", None, return_metadata=True)
+    spec = mxft.FeatureSpec("features", "BCHW", "all", None, return_metadata=True)
 
-    result = eqft.extract_features(EchoFeatures(), x, feature_spec=spec)
+    result = mxft.extract_features(EchoFeatures(), x, feature_spec=spec)
 
     assert jnp.array_equal(result.features, x)
     assert result.levels[0].input_size == (2, 4)
@@ -190,7 +190,7 @@ def test_dense_spatial_layout_derives_grid_metadata_from_declared_axes():
 )
 def test_contradictory_specs_are_rejected(kwargs):
     with pytest.raises(ValueError):
-        eqft.FeatureSpec(endpoint="features", **kwargs)
+        mxft.FeatureSpec(endpoint="features", **kwargs)
 
 
 @pytest.mark.parametrize(
@@ -205,7 +205,7 @@ def test_contradictory_specs_are_rejected(kwargs):
 )
 def test_invalid_endpoint_options_are_rejected(endpoint_options):
     with pytest.raises(ValueError):
-        eqft.FeatureSpec(
+        mxft.FeatureSpec(
             "intermediate_features",
             "BNC",
             "all",
@@ -216,7 +216,7 @@ def test_invalid_endpoint_options_are_rejected(endpoint_options):
 
 def test_mask_is_padding_polarity_and_all_padding_returns_zero():
     x = jnp.asarray([[1.0, 2.0], [3.0, 6.0], [50.0, 100.0]])
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="features",
         output_layout="BTC",
         token_selection="all",
@@ -224,10 +224,10 @@ def test_mask_is_padding_polarity_and_all_padding_returns_zero():
         mask_field="padding_mask",
     )
 
-    pooled = eqft.extract_features(
+    pooled = mxft.extract_features(
         EchoFeatures(), x, jnp.asarray([0, 0, 1]), feature_spec=spec
     )
-    all_padding = eqft.extract_features(
+    all_padding = mxft.extract_features(
         EchoFeatures(), x, jnp.ones((3,), dtype=jnp.int32), feature_spec=spec
     )
 
@@ -237,7 +237,7 @@ def test_mask_is_padding_polarity_and_all_padding_returns_zero():
 
 def test_last_valid_and_mask_shape_validation():
     x = jnp.arange(12.0).reshape(3, 4)
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="features",
         output_layout="BTC",
         token_selection="last_valid",
@@ -245,19 +245,19 @@ def test_last_valid_and_mask_shape_validation():
         mask_field="padding_mask",
     )
 
-    result = eqft.extract_features(
+    result = mxft.extract_features(
         EchoFeatures(), x, jnp.asarray([0, 0, 1]), feature_spec=spec
     )
 
     assert jnp.array_equal(result, x[1])
     with pytest.raises(ValueError, match="mask shape"):
-        eqft.extract_features(EchoFeatures(), x, jnp.asarray([0, 1]), feature_spec=spec)
+        mxft.extract_features(EchoFeatures(), x, jnp.asarray([0, 1]), feature_spec=spec)
 
 
 @pytest.mark.parametrize("exclude", (True, False))
 def test_prompt_tokens_are_conditionally_excluded(exclude):
     x = jnp.arange(10.0).reshape(5, 2)
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="features",
         output_layout="BNC",
         token_selection="patches",
@@ -265,7 +265,7 @@ def test_prompt_tokens_are_conditionally_excluded(exclude):
         exclude_prompt_tokens=exclude,
     )
 
-    result = eqft.extract_features(PromptTokenFeatures(), x, feature_spec=spec)
+    result = mxft.extract_features(PromptTokenFeatures(), x, feature_spec=spec)
     expected_tokens = x[3:] if exclude else jnp.concatenate([x[1:3], x[3:]])
 
     assert jnp.array_equal(result, jnp.mean(expected_tokens, axis=0))
@@ -280,7 +280,7 @@ def test_spatial_metadata_preserves_row_major_patch_order_and_prefixes(
 ):
     model = SpatialTokenFeatures(prefix_tokens=prefix_tokens)
     image = jnp.arange(24.0).reshape(1, 4, 6)
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         "features",
         "BNC",
         "patches",
@@ -289,15 +289,15 @@ def test_spatial_metadata_preserves_row_major_patch_order_and_prefixes(
         return_metadata=True,
     )
 
-    result = eqft.extract_features(model, image, feature_spec=spec)
+    result = mxft.extract_features(model, image, feature_spec=spec)
 
-    assert isinstance(result, eqft.FeatureResult)
+    assert isinstance(result, mxft.FeatureResult)
     assert jnp.array_equal(
         result.features[:, 0],
         jnp.asarray([0.0, 2.0, 4.0, 12.0, 14.0, 16.0]),
     )
     assert result.levels == (
-        eqft.FeatureLevelMetadata(
+        mxft.FeatureLevelMetadata(
             layer_index=None,
             feature_width=1,
             source_layout="BNC",
@@ -329,9 +329,9 @@ def test_spatial_metadata_covers_square_rectangular_and_patch14_profiles(
 ):
     model = SpatialTokenFeatures(patch_size=patch_size)
     image = jnp.zeros((3, *shape), dtype=jnp.bfloat16)
-    spec = eqft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
+    spec = mxft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
 
-    result = eqft.extract_features(model, image, feature_spec=spec)
+    result = mxft.extract_features(model, image, feature_spec=spec)
 
     assert result.features.dtype == jnp.bfloat16
     assert result.levels[0].grid_size == expected_grid
@@ -340,28 +340,28 @@ def test_spatial_metadata_covers_square_rectangular_and_patch14_profiles(
 
 def test_spatial_metadata_reports_padding_and_rejects_unsupported_geometry():
     image = jnp.zeros((1, 5, 7))
-    spec = eqft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
+    spec = mxft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
 
-    padded = eqft.extract_features(
+    padded = mxft.extract_features(
         SpatialTokenFeatures(pad=True), image, feature_spec=spec
     )
     assert padded.levels[0].grid_size == (3, 4)
     assert padded.levels[0].patch_padding == (1, 1)
 
     with pytest.raises(ValueError, match="divisible"):
-        eqft.extract_features(SpatialTokenFeatures(pad=False), image, feature_spec=spec)
+        mxft.extract_features(SpatialTokenFeatures(pad=False), image, feature_spec=spec)
 
 
 def test_spatial_metadata_requires_a_model_contract_for_token_grids():
-    spec = eqft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
+    spec = mxft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
     with pytest.raises(ValueError, match="does not publish feature_metadata"):
-        eqft.extract_features(EchoFeatures(), jnp.ones((4, 3)), feature_spec=spec)
+        mxft.extract_features(EchoFeatures(), jnp.ones((4, 3)), feature_spec=spec)
 
 
 def test_spatial_metadata_rejects_a_grid_that_disagrees_with_tokens():
-    spec = eqft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
+    spec = mxft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
     with pytest.raises(ValueError, match="token count"):
-        eqft.extract_features(
+        mxft.extract_features(
             IncorrectSpatialMetadata(),
             jnp.ones((1, 4, 6)),
             feature_spec=spec,
@@ -371,7 +371,7 @@ def test_spatial_metadata_rejects_a_grid_that_disagrees_with_tokens():
 @pytest.mark.parametrize("normalization", ("l2", "standardize"))
 def test_normalization_applies_only_to_feature_axis(normalization):
     x = jnp.asarray([[3.0, 4.0], [1.0, 3.0]])
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="features",
         output_layout="BC",
         token_selection="all",
@@ -379,7 +379,7 @@ def test_normalization_applies_only_to_feature_axis(normalization):
         normalize=normalization,
     )
 
-    result = eqft.extract_features(EchoFeatures(), x, feature_spec=spec)
+    result = mxft.extract_features(EchoFeatures(), x, feature_spec=spec)
 
     if normalization == "l2":
         expected = x / jnp.linalg.norm(x, axis=-1, keepdims=True)
@@ -393,7 +393,7 @@ def test_normalization_applies_only_to_feature_axis(normalization):
 @pytest.mark.parametrize("method", ("last", "mean", "concat"))
 def test_layer_aggregation_is_executable(method):
     x = jnp.arange(12.0).reshape(3, 4)
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="layers",
         output_layout="BTC",
         token_selection="all",
@@ -401,7 +401,7 @@ def test_layer_aggregation_is_executable(method):
         layer_aggregation={"method": method},
     )
 
-    result = eqft.extract_features(LayerFeatures(), x, feature_spec=spec)
+    result = mxft.extract_features(LayerFeatures(), x, feature_spec=spec)
 
     if method == "last":
         expected = jnp.mean(x + 2, axis=0)
@@ -413,7 +413,7 @@ def test_layer_aggregation_is_executable(method):
 
 
 def test_preprocessing_fingerprint_is_required_and_checked():
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="features",
         output_layout="BC",
         token_selection="all",
@@ -423,15 +423,15 @@ def test_preprocessing_fingerprint_is_required_and_checked():
     x = jnp.ones((4,))
 
     with pytest.raises(ValueError, match="no observed fingerprint"):
-        eqft.extract_features(EchoFeatures(), x, feature_spec=spec)
+        mxft.extract_features(EchoFeatures(), x, feature_spec=spec)
     with pytest.raises(ValueError, match="fingerprint mismatch"):
-        eqft.extract_features(
+        mxft.extract_features(
             EchoFeatures(),
             x,
             feature_spec=spec,
             observed_preprocessing_fingerprint="sha256:other",
         )
-    result = eqft.extract_features(
+    result = mxft.extract_features(
         EchoFeatures(),
         x,
         feature_spec=spec,
@@ -441,15 +441,15 @@ def test_preprocessing_fingerprint_is_required_and_checked():
 
 
 def test_feature_extractor_and_linear_probe_forward_the_spec():
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="features",
         output_layout="BTC",
         token_selection="all",
         pooling="mean_token",
     )
     x = jnp.arange(12.0).reshape(3, 4)
-    extractor = eqft.FeatureExtractor(EchoFeatures(), feature_spec=spec)
-    probe = eqft.LinearProbe(EchoFeatures(), eqft.IdentityHead(), feature_spec=spec)
+    extractor = mxft.FeatureExtractor(EchoFeatures(), feature_spec=spec)
+    probe = mxft.LinearProbe(EchoFeatures(), mxft.IdentityHead(), feature_spec=spec)
 
     expected = jnp.mean(x, axis=0)
     assert jnp.array_equal(eqx.filter_jit(extractor)(x), expected)
@@ -470,10 +470,10 @@ def test_explicit_vision_spec_matches_native_readout():
         key=key,
     )
     x = jr.normal(jr.PRNGKey(11), (3, 16, 16))
-    spec = eqft.FeatureSpec("forward_features", "BNC", "all", "native")
+    spec = mxft.FeatureSpec("forward_features", "BNC", "all", "native")
 
-    explicit = eqft.extract_features(model, x, feature_spec=spec, key=key)
-    fallback = eqft.extract_features(model, x, pool="auto", key=key)
+    explicit = mxft.extract_features(model, x, feature_spec=spec, key=key)
+    fallback = mxft.extract_features(model, x, pool="auto", key=key)
 
     assert jnp.allclose(explicit, fallback)
 
@@ -483,7 +483,7 @@ def test_dinov2_explicit_specs_match_normalized_native_outputs(
 ):
     model, image, key = dinov2_vits14_reg_small
     preprocessing_id = "preprocessing:sha256:dinov2-test"
-    final_cls = eqft.FeatureSpec(
+    final_cls = mxft.FeatureSpec(
         endpoint="forward_features",
         output_layout="BNC",
         token_selection="cls",
@@ -491,7 +491,7 @@ def test_dinov2_explicit_specs_match_normalized_native_outputs(
         normalize="none",
         preprocessing_fingerprint=preprocessing_id,
     )
-    final_patch_mean = eqft.FeatureSpec(
+    final_patch_mean = mxft.FeatureSpec(
         endpoint="forward_features",
         output_layout="BNC",
         token_selection="patches",
@@ -502,7 +502,7 @@ def test_dinov2_explicit_specs_match_normalized_native_outputs(
     )
 
     native = model.forward_features(image, key=key, inference=True)
-    cls = eqft.extract_features(
+    cls = mxft.extract_features(
         model,
         image,
         feature_spec=final_cls,
@@ -510,7 +510,7 @@ def test_dinov2_explicit_specs_match_normalized_native_outputs(
         key=key,
         inference=True,
     )
-    patch_mean = eqft.extract_features(
+    patch_mean = mxft.extract_features(
         model,
         image,
         feature_spec=final_patch_mean,
@@ -537,7 +537,7 @@ def test_dinov2_explicit_specs_match_normalized_native_outputs(
 def test_dinov2_explicit_specs_support_jit_and_vmap(dinov2_vits14_reg_small):
     model, image, key = dinov2_vits14_reg_small
     preprocessing_id = "preprocessing:sha256:dinov2-test"
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="forward_features",
         output_layout="BNC",
         token_selection="patches",
@@ -548,7 +548,7 @@ def test_dinov2_explicit_specs_support_jit_and_vmap(dinov2_vits14_reg_small):
     )
 
     def extract_one(sample, sample_key):
-        return eqft.extract_features(
+        return mxft.extract_features(
             model,
             sample,
             feature_spec=spec,
@@ -570,10 +570,10 @@ def test_dinov2_explicit_specs_support_jit_and_vmap(dinov2_vits14_reg_small):
 
 def test_feature_result_supports_jit_vmap_and_gradients():
     model = SpatialTokenFeatures(prefix_tokens=("cls",))
-    spec = eqft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
+    spec = mxft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
 
     def extract_one(image):
-        return eqft.extract_features(model, image, feature_spec=spec)
+        return mxft.extract_features(model, image, feature_spec=spec)
 
     image = jnp.arange(24.0).reshape(1, 4, 6)
     eager = extract_one(image)
@@ -603,7 +603,7 @@ def test_vit_separate_intermediates_preserve_indices_prefixes_and_norm():
         key=key,
     )
     image = jr.normal(jr.PRNGKey(103), (3, 16, 16))
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         "intermediate_features",
         "BNC",
         "all",
@@ -613,7 +613,7 @@ def test_vit_separate_intermediates_preserve_indices_prefixes_and_norm():
         return_metadata=True,
     )
 
-    result = eqft.extract_features(model, image, feature_spec=spec, key=key)
+    result = mxft.extract_features(model, image, feature_spec=spec, key=key)
     expected = model.intermediate_features(
         image,
         key=key,
@@ -622,7 +622,7 @@ def test_vit_separate_intermediates_preserve_indices_prefixes_and_norm():
         apply_norm=True,
     )
 
-    assert isinstance(result, eqft.FeatureResult)
+    assert isinstance(result, mxft.FeatureResult)
     assert len(result.features) == 2
     assert all(
         jnp.allclose(actual, reference)
@@ -645,7 +645,7 @@ def test_vit_separate_intermediates_preserve_indices_prefixes_and_norm():
         model,
     )
     low_precision = eqx.filter_jit(
-        lambda current_model, sample: eqft.extract_features(
+        lambda current_model, sample: mxft.extract_features(
             current_model,
             sample,
             feature_spec=spec,
@@ -667,7 +667,7 @@ def test_feature_spec_endpoint_options_conflict_with_runtime_arguments():
         num_classes=0,
         key=key,
     )
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         "intermediate_features",
         "BNC",
         "all",
@@ -677,7 +677,7 @@ def test_feature_spec_endpoint_options_conflict_with_runtime_arguments():
     )
 
     with pytest.raises(ValueError, match="conflict with runtime arguments"):
-        eqft.extract_features(
+        mxft.extract_features(
             model,
             jnp.ones((3, 16, 16)),
             feature_spec=spec,
@@ -690,7 +690,7 @@ def test_dinov2_explicit_spec_does_not_fall_back_from_invalid_endpoint(
     dinov2_vits14_reg_small,
 ):
     model, image, key = dinov2_vits14_reg_small
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="missing_features",
         output_layout="BNC",
         token_selection="cls",
@@ -698,7 +698,7 @@ def test_dinov2_explicit_spec_does_not_fall_back_from_invalid_endpoint(
     )
 
     with pytest.raises(ValueError, match="missing component"):
-        eqft.extract_features(model, image, feature_spec=spec, key=key)
+        mxft.extract_features(model, image, feature_spec=spec, key=key)
 
 
 def test_explicit_audio_spec_matches_native_readout():
@@ -717,10 +717,10 @@ def test_explicit_audio_spec_matches_native_readout():
         key=key,
     )
     x = jr.normal(jr.PRNGKey(13), (16, 16))
-    spec = eqft.FeatureSpec("forward_features", "BNC", "all", "native")
+    spec = mxft.FeatureSpec("forward_features", "BNC", "all", "native")
 
-    explicit = eqft.extract_features(model, x, feature_spec=spec, key=key)
-    fallback = eqft.extract_features(model, x, pool="auto", key=key)
+    explicit = mxft.extract_features(model, x, feature_spec=spec, key=key)
+    fallback = mxft.extract_features(model, x, pool="auto", key=key)
 
     assert jnp.allclose(explicit, fallback)
 
@@ -737,7 +737,7 @@ def test_explicit_language_spec_matches_native_readout():
     )
     ids = jnp.asarray([1, 2, 3, 4])
     padding_mask = jnp.asarray([0, 0, 0, 1])
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         "features",
         "BTC",
         "all",
@@ -745,7 +745,7 @@ def test_explicit_language_spec_matches_native_readout():
         mask_field="padding_mask",
     )
 
-    explicit = eqft.extract_features(
+    explicit = mxft.extract_features(
         model, ids, padding_mask, feature_spec=spec, key=key
     )
     native = model(ids, padding_mask, key=key, inference=True)
@@ -772,9 +772,9 @@ def test_explicit_tabular_spec_preserves_native_prediction_rows():
     x = jr.normal(jr.PRNGKey(16), (8, 4))
     y = jr.randint(jr.PRNGKey(17), (8,), 0, 4)
     n_train = 5
-    spec = eqft.FeatureSpec("__call__", "BC", "all", None)
+    spec = mxft.FeatureSpec("__call__", "BC", "all", None)
 
-    explicit = eqft.extract_features(model, x, y, n_train, feature_spec=spec, key=key)
+    explicit = mxft.extract_features(model, x, y, n_train, feature_spec=spec, key=key)
     native = model(x, y, n_train, key=key, inference=True)
 
     assert explicit.shape == (3, 4)

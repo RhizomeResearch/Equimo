@@ -83,6 +83,12 @@ devenv shell -- uv run pytest -q                                                
 - **Distribution tests (`tests/test_distribution.py`):** Compares any existing `dist/` archives against current source
   and `pyproject.toml` version; rebuild with `uv build --clear --no-sources` (or into a staging dir) when stale archives
   fail.
+- **Executable docs:** `tests/test_docs_snippets.py` executes every `python` fence in `README.md` and `docs/`. Keep
+  untagged blocks offline and tiny; tag downloads `docs-test:network` (run with `MERISTAX_DOCS_NETWORK=1`), optional
+  modules `docs-test:requires=<module>`, and never let an untagged block depend on a tagged one. Examples use
+  `mx`-prefixed aliases (`mxvm`, `mxam`, `mxtm`, `mxtsm`, `mxft` for `meristax.finetune`), never Equimo-era names such
+  as `eqft` or `em`. Verify the Auxinax guide with `PYTHONPATH=<auxinax checkout>/src`, since Auxinax is not a
+  dependency.
 - **Markdown licenses, `artifact-staging/`, and large fixtures:** Escape numbered legal clauses as `4\.` in Markdown
   licenses so `mdformat --wrap 120` does not renumber them to `1.`. `artifact-staging/` is Syncthing-ignored but **not**
   git- or pytest-ignored—clean scratch files there (or add a local `.gitignore` / `conftest.py` `collect_ignore_glob`)

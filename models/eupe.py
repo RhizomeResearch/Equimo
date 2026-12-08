@@ -259,14 +259,14 @@ def convert(args):
     except ImportError as exc:
         raise ImportError("`torch`, Equinox, JAX, and NumPy are required") from exc
 
-    import meristax.vision.models as em
+    import meristax.vision.models as mxvm
     from meristax.conversion.utils import convert_torch_to_equinox
     from meristax.serialization import save_model
 
     info = VARIANTS[args.variant]
     key = jax.random.PRNGKey(args.seed)
     print(f"Converting {args.variant}...")
-    eupe = getattr(em, args.variant)()
+    eupe = getattr(mxvm, args.variant)()
     torch_hub_cfg = {
         "repo_or_dir": str(args.source_dir),
         "model": args.variant,

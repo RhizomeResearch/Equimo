@@ -2,7 +2,7 @@
 
 # Modality and integration namespaces
 
-Public audio, language, tabular, and vision modality namespaces.
+Public audio, language, and vision modality namespaces.
 
 [Fine-tuning overview](../index.md) | [API reference index](index.md)
 

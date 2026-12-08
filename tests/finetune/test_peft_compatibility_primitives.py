@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 import meristax.finetune.merging as merging
 import meristax.finetune.serialization as serialization
 from meristax.finetune import FineTuneBundleError
@@ -75,7 +75,7 @@ def _rope_decoder_model(*, decoder_base: float, head_base: float):
 
 
 def _decoder_is_head(path, leaf):
-    tags = eqft.canonical_tags_for_path(path, leaf) - {"head"}
+    tags = mxft.canonical_tags_for_path(path, leaf) - {"head"}
     return tags | {"head"} if path[0] == "decoder" else tags
 
 

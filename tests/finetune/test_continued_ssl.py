@@ -7,14 +7,14 @@ import jax
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.vision.models.vit import VisionTransformer
 
 
 def test_continued_ssl_default_applies_lora_and_unfreezes_last_block(
     tiny_vision_transformer,
 ):
-    ssl_plan = eqft.continued_ssl_adaptation(
+    ssl_plan = mxft.continued_ssl_adaptation(
         tiny_vision_transformer,
         key=jr.PRNGKey(0),
     )
@@ -30,9 +30,9 @@ def test_continued_ssl_default_applies_lora_and_unfreezes_last_block(
 
 
 def test_continued_ssl_trainable_spec_can_skip_peft_and_blocks(tiny_vision_transformer):
-    spec = eqft.continued_ssl_trainable_spec(
+    spec = mxft.continued_ssl_trainable_spec(
         tiny_vision_transformer,
-        eqft.ContinuedSSLAdaptationConfig(
+        mxft.ContinuedSSLAdaptationConfig(
             peft=None,
             unfreeze_blocks=0,
             train_norm=False,
@@ -44,12 +44,12 @@ def test_continued_ssl_trainable_spec_can_skip_peft_and_blocks(tiny_vision_trans
 
 
 def test_supervised_after_ssl_uses_existing_delta_and_head(tiny_vision_transformer):
-    adapted = eqft.apply_lora(
+    adapted = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(rank=2, alpha=4),
+        mxft.LoRAConfig(rank=2, alpha=4),
         key=jr.PRNGKey(0),
     )
-    supervised = eqft.supervised_after_ssl(adapted)
+    supervised = mxft.supervised_after_ssl(adapted)
 
     assert supervised.stage == "supervised_after_ssl"
     assert supervised.metadata["reuse_ssl_delta"] is True
@@ -62,9 +62,9 @@ def test_supervised_after_ssl_requires_key_when_not_reusing_delta(
     tiny_vision_transformer,
 ):
     with pytest.raises(ValueError, match="PRNG key"):
-        eqft.supervised_after_ssl(
+        mxft.supervised_after_ssl(
             tiny_vision_transformer,
-            eqft.SupervisedAfterSSLConfig(reuse_ssl_delta=False),
+            mxft.SupervisedAfterSSLConfig(reuse_ssl_delta=False),
         )
 
 
@@ -80,11 +80,11 @@ def test_continued_ssl_counts_blocks_across_vit_chunks(policy, expected):
         num_classes=2,
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.continued_ssl_trainable_spec(
+        trainable=mxft.continued_ssl_trainable_spec(
             model,
-            eqft.ContinuedSSLAdaptationConfig(
+            mxft.ContinuedSSLAdaptationConfig(
                 peft=None,
                 unfreeze_blocks=1,
                 unfreeze_policy=policy,

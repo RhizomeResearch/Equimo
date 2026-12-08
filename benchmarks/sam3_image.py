@@ -21,7 +21,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.core.layers.attention import with_attention_implementation
 from meristax.language import sam31_text
 from meristax.serialization import load_weights
@@ -89,9 +89,9 @@ def _measure_inference(model: Sam3, image: jax.Array, prompt: ConceptPrompt) -> 
 
 
 def _train(
-    model: Sam3, image: jax.Array, prompt: ConceptPrompt, spec: eqft.TrainableSpec
+    model: Sam3, image: jax.Array, prompt: ConceptPrompt, spec: mxft.TrainableSpec
 ) -> dict:
-    plan = eqft.prepare_finetune(model, trainable=spec)
+    plan = mxft.prepare_finetune(model, trainable=spec)
     trainable = plan.trainable
 
     def loss_of(trainable: eqx.Module) -> jax.Array:
@@ -159,13 +159,13 @@ def main() -> None:
     if args.mode == "inference":
         result = _measure_inference(model, image, prompt)
     elif args.mode == "head":
-        result = _train(model, image, prompt, eqft.TrainableSpec(mode="head"))
+        result = _train(model, image, prompt, mxft.TrainableSpec(mode="head"))
     else:
-        model = eqft.apply_lora(
+        model = mxft.apply_lora(
             model,
-            eqft.LoRAConfig(
+            mxft.LoRAConfig(
                 rank=LORA_RANK,
-                target=eqft.TargetSpec(
+                target=mxft.TargetSpec(
                     tags_any=(
                         "attention.q",
                         "attention.k",
@@ -181,7 +181,7 @@ def main() -> None:
             model,
             image,
             prompt,
-            eqft.TrainableSpec(mode="peft", method_name="lora", train_head=False),
+            mxft.TrainableSpec(mode="peft", method_name="lora", train_head=False),
         )
     print(json.dumps({"mode": args.mode, **result}, indent=2))
 

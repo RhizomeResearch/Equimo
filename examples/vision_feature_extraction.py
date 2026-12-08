@@ -2,14 +2,14 @@
 
 import jax.random as jr
 
-import meristax.vision.models as em
+import meristax.vision.models as mxvm
 
 
 def main() -> None:
     key = jr.PRNGKey(0)
     model_key, image_key, logits_key, features_key = jr.split(key, 4)
 
-    model = em.VisionTransformer(
+    model = mxvm.VisionTransformer(
         img_size=64,
         in_channels=3,
         dim=64,

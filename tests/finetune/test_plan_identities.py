@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.finetune.inspection import make_trainable_report
 from meristax.vision.models.vit import VisionTransformer
 
@@ -29,19 +29,19 @@ def _probe(kind: str, *, depths=(2, 2, 1)):
         key=jr.PRNGKey(0),
     )
     if kind == "pooled":
-        return eqft.make_linear_probe(
+        return mxft.make_linear_probe(
             backbone,
             in_features=8,
             out_features=3,
             key=jr.PRNGKey(1),
-            feature_spec=eqft.FeatureSpec("features", "BNC", "cls", None),
+            feature_spec=mxft.FeatureSpec("features", "BNC", "cls", None),
         )
-    return eqft.vision.make_dense_probe(
+    return mxft.vision.make_dense_probe(
         backbone,
         in_features=8,
         out_features=3,
         key=jr.PRNGKey(1),
-        feature_spec=eqft.FeatureSpec(
+        feature_spec=mxft.FeatureSpec(
             "features", "BNC", "patches", None, return_metadata=True
         ),
     )
@@ -54,9 +54,9 @@ def _selected_ids(plan):
 @pytest.mark.parametrize("kind", ("pooled", "dense"))
 def test_last_two_blocks_cross_chunks_and_freeze_other_backbone_leaves(kind):
     model = _probe(kind)
-    plan = eqft.partial_ft_last_k_blocks(model, k=2, train_norm=False)
+    plan = mxft.partial_ft_last_k_blocks(model, k=2, train_norm=False)
     expected = {
-        eqft.path_to_str(("backbone", "blocks", chunk, "blocks", block, *leaf))
+        mxft.path_to_str(("backbone", "blocks", chunk, "blocks", block, *leaf))
         for chunk, block in ((1, 1), (2, 0))
         for leaf in (
             ("prenorm", "weight"),
@@ -90,21 +90,21 @@ def test_last_two_blocks_cross_chunks_and_freeze_other_backbone_leaves(kind):
 def test_invalid_block_count_and_empty_head_fail():
     model = _probe("pooled")
     with pytest.raises(ValueError, match="k"):
-        eqft.partial_ft_last_k_blocks(model, k=6)
+        mxft.partial_ft_last_k_blocks(model, k=6)
     with pytest.raises(ValueError, match="depth range"):
-        eqft.prepare_finetune(
+        mxft.prepare_finetune(
             model,
-            trainable=eqft.TrainableSpec(mode="partial", depth_range=(4, 6)),
+            trainable=mxft.TrainableSpec(mode="partial", depth_range=(4, 6)),
         )
     with pytest.raises(ValueError, match="no trainable"):
-        eqft.prepare_finetune(
-            {"weight": jnp.ones(2)}, trainable=eqft.TrainableSpec(mode="head")
+        mxft.prepare_finetune(
+            {"weight": jnp.ones(2)}, trainable=mxft.TrainableSpec(mode="head")
         )
 
 
 def test_last_two_block_indices_use_numeric_execution_order():
     model = _probe("pooled", depths=(2, 9, 1))
-    plan = eqft.partial_ft_last_k_blocks(model, k=2, train_norm=False)
+    plan = mxft.partial_ft_last_k_blocks(model, k=2, train_norm=False)
     selected_blocks = {
         row.physical_path[2:5]
         for row in plan.report.parameters
@@ -122,35 +122,35 @@ def test_last_two_block_indices_use_numeric_execution_order():
 
 def test_inconsistent_optimizer_labels_fail():
     with pytest.raises(ValueError, match="inconsistent learning rate"):
-        eqft.prepare_finetune(
+        mxft.prepare_finetune(
             _probe("pooled"),
-            trainable=eqft.TrainableSpec(mode="full"),
-            labels=eqft.LLRDConfig(block_label_format="all_blocks"),
+            trainable=mxft.TrainableSpec(mode="full"),
+            labels=mxft.LLRDConfig(block_label_format="all_blocks"),
         )
 
 
 def test_duplicate_logical_id_report_fails():
     model = {"one": jnp.ones(1), "two": jnp.ones(1)}
     metadata = {
-        "one": eqft.ParamInfo(path=("one",), logical_id="duplicate"),
-        "two": eqft.ParamInfo(path=("two",), logical_id="duplicate"),
+        "one": mxft.ParamInfo(path=("one",), logical_id="duplicate"),
+        "two": mxft.ParamInfo(path=("two",), logical_id="duplicate"),
     }
     with pytest.raises(ValueError, match="Duplicate logical"):
         make_trainable_report(model, metadata)
 
 
 def test_adalora_leaf_roles_and_groups_are_complete(tiny_vision_transformer):
-    model = eqft.apply_adalora(
+    model = mxft.apply_adalora(
         tiny_vision_transformer,
-        eqft.AdaLoRAConfig(
+        mxft.AdaLoRAConfig(
             rank=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
         key=jr.PRNGKey(9),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft", method_name="adalora", train_head=False
         ),
     )
@@ -165,41 +165,41 @@ def test_adalora_leaf_roles_and_groups_are_complete(tiny_vision_transformer):
         "adalora_Q_decay",
     }
     assert plan.trainable.blocks[0].attn.proj.base.weight is None
-    eqft.validate_plan(plan)
+    mxft.validate_plan(plan)
 
 
 def test_logical_ids_escape_paths_and_expected_guards():
     model = {"a.b": jnp.ones(2), "a": {"b": jnp.zeros(2)}}
-    plan = eqft.prepare_finetune(model, trainable=eqft.TrainableSpec(mode="full"))
+    plan = mxft.prepare_finetune(model, trainable=mxft.TrainableSpec(mode="full"))
     assert _selected_ids(plan) == {"a.b", "a\\.b"}
     with pytest.raises(ValueError, match="unexpected"):
-        eqft.prepare_finetune(
+        mxft.prepare_finetune(
             model,
-            trainable=eqft.TrainableSpec(mode="full", expected_logical_ids=("a.b",)),
+            trainable=mxft.TrainableSpec(mode="full", expected_logical_ids=("a.b",)),
         )
     with pytest.raises(ValueError, match="missing"):
-        eqft.resolve_target(
+        mxft.resolve_target(
             model,
-            eqft.TargetSpec(include=("a",), expected_logical_ids=("a.b", "renamed")),
+            mxft.TargetSpec(include=("a",), expected_logical_ids=("a.b", "renamed")),
         )
 
 
 def test_report_roundtrip_and_structure_fingerprint():
     model = _probe("pooled")
-    spec = eqft.TrainableSpec(mode="head")
-    plan = eqft.prepare_finetune(model, trainable=spec)
+    spec = mxft.TrainableSpec(mode="head")
+    plan = mxft.prepare_finetune(model, trainable=spec)
     payload = json.loads(json.dumps(plan.report.to_dict()))
     assert payload["schema_version"] == 1
     assert payload["model_signature"].startswith("sha256:")
     assert payload["plan_fingerprint"].startswith("sha256:")
-    assert len(payload["parameters"]) == len(eqft.iter_param_paths(model))
-    eqft.validate_plan(plan, expected_fingerprint=payload["plan_fingerprint"])
+    assert len(payload["parameters"]) == len(mxft.iter_param_paths(model))
+    mxft.validate_plan(plan, expected_fingerprint=payload["plan_fingerprint"])
     changed_value = eqx.tree_at(
         lambda tree: tree.head.linear.weight,
         model,
         model.head.linear.weight + 1,
     )
-    same_structure = eqft.prepare_finetune(changed_value, trainable=spec)
+    same_structure = mxft.prepare_finetune(changed_value, trainable=spec)
     assert same_structure.report.plan_fingerprint == plan.report.plan_fingerprint
     changed_shape = eqx.tree_at(
         lambda tree: tree.head.linear.weight,
@@ -207,7 +207,7 @@ def test_report_roundtrip_and_structure_fingerprint():
         jnp.ones((4, 8), dtype=jnp.float32),
     )
     assert (
-        eqft.prepare_finetune(changed_shape, trainable=spec).report.model_signature
+        mxft.prepare_finetune(changed_shape, trainable=spec).report.model_signature
         != plan.report.model_signature
     )
     changed_dtype = eqx.tree_at(
@@ -216,23 +216,23 @@ def test_report_roundtrip_and_structure_fingerprint():
         model.head.linear.weight.astype(jnp.bfloat16),
     )
     assert (
-        eqft.prepare_finetune(changed_dtype, trainable=spec).report.model_signature
+        mxft.prepare_finetune(changed_dtype, trainable=spec).report.model_signature
         != plan.report.model_signature
     )
-    renamed = eqft.prepare_finetune(
-        {"probe": model}, trainable=eqft.TrainableSpec(mode="full")
+    renamed = mxft.prepare_finetune(
+        {"probe": model}, trainable=mxft.TrainableSpec(mode="full")
     )
     with pytest.raises(ValueError, match="fingerprint"):
-        eqft.validate_plan(renamed, expected_fingerprint=payload["plan_fingerprint"])
+        mxft.validate_plan(renamed, expected_fingerprint=payload["plan_fingerprint"])
     with pytest.raises(ValueError, match="Optimizer groups"):
-        eqft.validate_plan(replace(plan, group_specs={}))
+        mxft.validate_plan(replace(plan, group_specs={}))
 
 
 @pytest.mark.parametrize("kind", ("pooled", "dense"))
 def test_momentum_decay_updates_only_selected_leaves(kind):
     model = _probe(kind)
-    plan = eqft.partial_ft_last_k_blocks(model, k=2, train_norm=False)
-    before = dict(eqft.iter_param_leaves(model))
+    plan = mxft.partial_ft_last_k_blocks(model, k=2, train_norm=False)
+    before = dict(mxft.iter_param_leaves(model))
     trainable = plan.trainable
     velocity = jax.tree.map(
         lambda leaf: jnp.zeros_like(leaf) if eqx.is_inexact_array(leaf) else None,
@@ -258,9 +258,9 @@ def test_momentum_decay_updates_only_selected_leaves(kind):
             trainable,
             velocity,
         )
-    after = dict(eqft.iter_param_leaves(plan.combine(trainable)))
+    after = dict(mxft.iter_param_leaves(plan.combine(trainable)))
     for path, old in before.items():
-        if eqft.path_to_str(path) in _selected_ids(plan):
+        if mxft.path_to_str(path) in _selected_ids(plan):
             assert not jnp.array_equal(old, after[path])
         else:
             assert jnp.array_equal(old, after[path])

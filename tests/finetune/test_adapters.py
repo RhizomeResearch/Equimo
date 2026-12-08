@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 
@@ -20,9 +20,9 @@ class _KeyAwareIdentity(eqx.Module):
 
 def test_adapter_zero_up_identity(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    adapted = eqft.apply_adapters(
+    adapted = mxft.apply_adapters(
         tiny_vision_transformer,
-        eqft.AdapterConfig(bottleneck=3, placement="after_mlp"),
+        mxft.AdapterConfig(bottleneck=3, placement="after_mlp"),
         key=jr.PRNGKey(0),
     )
 
@@ -30,14 +30,14 @@ def test_adapter_zero_up_identity(tiny_vision_transformer):
 
 
 def test_adapter_after_mlp_trainable_leaves(tiny_vision_transformer):
-    adapted = eqft.apply_adapters(
+    adapted = mxft.apply_adapters(
         tiny_vision_transformer,
-        eqft.AdapterConfig(bottleneck=3, placement="after_mlp"),
+        mxft.AdapterConfig(bottleneck=3, placement="after_mlp"),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         adapted,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft", method_name="adapter", train_head=True
         ),
     )
@@ -49,14 +49,14 @@ def test_adapter_after_mlp_trainable_leaves(tiny_vision_transformer):
 
 
 def test_adapter_train_base_includes_wrapped_base_leaves(tiny_vision_transformer):
-    adapted = eqft.apply_adapters(
+    adapted = mxft.apply_adapters(
         tiny_vision_transformer,
-        eqft.AdapterConfig(bottleneck=3, placement="after_mlp", train_base=True),
+        mxft.AdapterConfig(bottleneck=3, placement="after_mlp", train_base=True),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         adapted,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="adapter"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="adapter"),
     )
 
     assert adapted.blocks[0].mlp.train_base
@@ -65,14 +65,14 @@ def test_adapter_train_base_includes_wrapped_base_leaves(tiny_vision_transformer
 
 
 def test_adapter_both_placement(tiny_vision_transformer):
-    adapted = eqft.apply_adapters(
+    adapted = mxft.apply_adapters(
         tiny_vision_transformer,
-        eqft.AdapterConfig(bottleneck=3, placement="both"),
+        mxft.AdapterConfig(bottleneck=3, placement="both"),
         key=jr.PRNGKey(0),
     )
 
-    assert isinstance(adapted.blocks[0].attn, eqft.OutputAdapterModule)
-    assert isinstance(adapted.blocks[0].mlp, eqft.OutputAdapterModule)
+    assert isinstance(adapted.blocks[0].attn, mxft.OutputAdapterModule)
+    assert isinstance(adapted.blocks[0].mlp, mxft.OutputAdapterModule)
     assert len(adapted.blocks[0].attn.adapters) == 1
     assert len(adapted.blocks[0].mlp.adapters) == 1
     assert len(adapted.blocks[1].attn.adapters) == 1
@@ -80,13 +80,13 @@ def test_adapter_both_placement(tiny_vision_transformer):
 
 
 def test_adapter_config_spec_fields_and_residual_scale(tiny_vision_transformer):
-    config = eqft.AdapterConfig(
+    config = mxft.AdapterConfig(
         bottleneck=3,
         residual_scale_init=0.5,
         pre_norm=False,
         train_base=False,
     )
-    adapted = eqft.apply_adapters(
+    adapted = mxft.apply_adapters(
         tiny_vision_transformer,
         config,
         key=jr.PRNGKey(0),
@@ -98,14 +98,14 @@ def test_adapter_config_spec_fields_and_residual_scale(tiny_vision_transformer):
 
 def test_adapter_pre_norm_inserts_trainable_adapter_norm(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    adapted = eqft.apply_adapters(
+    adapted = mxft.apply_adapters(
         tiny_vision_transformer,
-        eqft.AdapterConfig(bottleneck=3, placement="after_mlp", pre_norm=True),
+        mxft.AdapterConfig(bottleneck=3, placement="after_mlp", pre_norm=True),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         adapted,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="adapter"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="adapter"),
     )
 
     assert isinstance(adapted.blocks[0].mlp.adapters[0].norm, eqx.nn.LayerNorm)
@@ -115,13 +115,13 @@ def test_adapter_pre_norm_inserts_trainable_adapter_norm(tiny_vision_transformer
 
 
 def test_parallel_adapter_config_uses_parallel_wrapper(tiny_vision_transformer):
-    adapted = eqft.apply_adapters(
+    adapted = mxft.apply_adapters(
         tiny_vision_transformer,
-        eqft.ParallelAdapterConfig(bottleneck=3),
+        mxft.ParallelAdapterConfig(bottleneck=3),
         key=jr.PRNGKey(0),
     )
 
-    assert isinstance(adapted.blocks[0], eqft.ParallelAdapterBlock)
+    assert isinstance(adapted.blocks[0], mxft.ParallelAdapterBlock)
     assert adapted.blocks[0].adapter.down.out_features == 3
     wrapper = eqx.tree_at(
         lambda block: block.base,
@@ -138,14 +138,14 @@ def test_parallel_adapter_config_uses_parallel_wrapper(tiny_vision_transformer):
 def test_parallel_adapter_train_base_includes_wrapped_base_leaves(
     tiny_vision_transformer,
 ):
-    adapted = eqft.apply_adapters(
+    adapted = mxft.apply_adapters(
         tiny_vision_transformer,
-        eqft.ParallelAdapterConfig(bottleneck=3, train_base=True),
+        mxft.ParallelAdapterConfig(bottleneck=3, train_base=True),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         adapted,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="adapter"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="adapter"),
     )
 
     assert adapted.blocks[0].train_base
@@ -154,9 +154,9 @@ def test_parallel_adapter_train_base_includes_wrapped_base_leaves(
 
 
 def test_adapter_delta_roundtrip(tmp_path, tiny_vision_transformer):
-    adapted = eqft.apply_adapters(
+    adapted = mxft.apply_adapters(
         tiny_vision_transformer,
-        eqft.AdapterConfig(bottleneck=3, placement="after_mlp"),
+        mxft.AdapterConfig(bottleneck=3, placement="after_mlp"),
         key=jr.PRNGKey(0),
     )
     adapter = adapted.blocks[0].mlp.adapters[0]
@@ -169,8 +169,8 @@ def test_adapter_delta_roundtrip(tmp_path, tiny_vision_transformer):
     x = jnp.ones((2, 3))
     path = tmp_path / "adapter.eqft"
 
-    eqft.save_delta(adapted, path, method="adapter")
-    loaded = eqft.load_delta(tiny_vision_transformer, path)
+    mxft.save_delta(adapted, path, method="adapter")
+    loaded = mxft.load_delta(tiny_vision_transformer, path)
 
     assert jnp.allclose(adapted(x), loaded(x), atol=1e-6)
     assert isinstance(loaded.blocks[0].mlp.adapters[0].down, eqx.nn.Linear)
@@ -184,15 +184,15 @@ def test_adapter_delta_roundtrip(tmp_path, tiny_vision_transformer):
 
 
 def test_adapter_pre_norm_delta_roundtrip(tmp_path, tiny_vision_transformer):
-    adapted = eqft.apply_adapters(
+    adapted = mxft.apply_adapters(
         tiny_vision_transformer,
-        eqft.AdapterConfig(bottleneck=3, placement="after_mlp", pre_norm=True),
+        mxft.AdapterConfig(bottleneck=3, placement="after_mlp", pre_norm=True),
         key=jr.PRNGKey(0),
     )
     path = tmp_path / "adapter_pre_norm.eqft"
 
-    eqft.save_delta(adapted, path, method="adapter")
-    loaded = eqft.load_delta(tiny_vision_transformer, path)
+    mxft.save_delta(adapted, path, method="adapter")
+    loaded = mxft.load_delta(tiny_vision_transformer, path)
 
     assert isinstance(loaded.blocks[0].mlp.adapters[0].norm, eqx.nn.LayerNorm)
     assert jnp.array_equal(
@@ -203,13 +203,13 @@ def test_adapter_pre_norm_delta_roundtrip(tmp_path, tiny_vision_transformer):
 
 def test_adaptformer_parallel_mlp_identity(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    adapted = eqft.apply_adaptformer(
+    adapted = mxft.apply_adaptformer(
         tiny_vision_transformer,
-        eqft.AdaptFormerConfig(bottleneck=3),
+        mxft.AdaptFormerConfig(bottleneck=3),
         key=jr.PRNGKey(0),
     )
 
-    assert isinstance(adapted.blocks[0], eqft.AdaptFormerBlock)
+    assert isinstance(adapted.blocks[0], mxft.AdaptFormerBlock)
     assert jnp.allclose(tiny_vision_transformer(x), adapted(x), atol=1e-6)
     wrapper = eqx.tree_at(
         lambda block: block.base,
@@ -221,22 +221,22 @@ def test_adaptformer_parallel_mlp_identity(tiny_vision_transformer):
         jnp.ones((2, 4)),
         jr.PRNGKey(1),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         adapted,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="adaptformer"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="adaptformer"),
     )
     assert plan.trainable.blocks[0].adapter.scale is not None
 
 
 def test_adaptformer_paper_profile_freezes_fixed_scale(tiny_vision_transformer):
-    adapted = eqft.apply_adaptformer(
+    adapted = mxft.apply_adaptformer(
         tiny_vision_transformer,
-        eqft.AdaptFormerConfig.paper_chen2022(),
+        mxft.AdaptFormerConfig.paper_chen2022(),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         adapted,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="adaptformer"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="adaptformer"),
     )
 
     assert adapted.blocks[0].adapter.adapter.activation == "relu"
@@ -247,16 +247,16 @@ def test_adaptformer_paper_profile_freezes_fixed_scale(tiny_vision_transformer):
 
 @pytest.fixture
 def adapter_bank(tiny_vision_transformer):
-    model = eqft.add_adapter(
+    model = mxft.add_adapter(
         tiny_vision_transformer,
         name="dataset_a",
-        config=eqft.AdapterConfig(bottleneck=3, placement="after_mlp"),
+        config=mxft.AdapterConfig(bottleneck=3, placement="after_mlp"),
         key=jr.PRNGKey(0),
     )
-    model = eqft.add_adapter(
+    model = mxft.add_adapter(
         model,
         name="dataset_b",
-        config=eqft.AdapterConfig(bottleneck=3, placement="after_mlp"),
+        config=mxft.AdapterConfig(bottleneck=3, placement="after_mlp"),
         key=jr.PRNGKey(1),
     )
     return model
@@ -264,33 +264,33 @@ def adapter_bank(tiny_vision_transformer):
 
 def test_named_adapter_bank_switches_active_adapter(adapter_bank):
     model = adapter_bank
-    model = eqft.set_active_adapter(model, "dataset_b")
+    model = mxft.set_active_adapter(model, "dataset_b")
 
     assert model.blocks[0].mlp.adapter_names == ("dataset_a", "dataset_b")
     assert model.blocks[0].mlp.active_adapter == "dataset_b"
     with pytest.raises(ValueError, match="not found"):
-        eqft.set_active_adapter(model, "missing")
+        mxft.set_active_adapter(model, "missing")
 
 
 def test_adapter_bank_config_supports_policy_and_multiple_active(adapter_bank):
     model = adapter_bank
 
     with pytest.raises(ValueError, match="Multiple active"):
-        eqft.configure_adapter_bank(
+        mxft.configure_adapter_bank(
             model,
-            eqft.AdapterBankConfig(active=("dataset_a", "dataset_b")),
+            mxft.AdapterBankConfig(active=("dataset_a", "dataset_b")),
         )
 
-    configured = eqft.configure_adapter_bank(
+    configured = mxft.configure_adapter_bank(
         model,
-        eqft.AdapterBankConfig(
+        mxft.AdapterBankConfig(
             active=("dataset_a", "dataset_b"),
             allow_multiple_active=True,
         ),
     )
-    ignored = eqft.configure_adapter_bank(
+    ignored = mxft.configure_adapter_bank(
         model,
-        eqft.AdapterBankConfig(active="missing", missing_adapter_policy="ignore"),
+        mxft.AdapterBankConfig(active="missing", missing_adapter_policy="ignore"),
     )
 
     assert configured.blocks[0].mlp.active_adapter == ("dataset_a", "dataset_b")
@@ -299,9 +299,9 @@ def test_adapter_bank_config_supports_policy_and_multiple_active(adapter_bank):
 
 def test_adapter_fusion_attaches_attention_to_named_banks(adapter_bank):
     model = adapter_bank
-    fused = eqft.apply_adapter_fusion(
+    fused = mxft.apply_adapter_fusion(
         model,
-        eqft.AdapterFusionConfig(fusion_dropout=0.0),
+        mxft.AdapterFusionConfig(fusion_dropout=0.0),
         key=jr.PRNGKey(2),
     )
     adapter_outputs = (jnp.zeros((4,)), jnp.zeros((4,)))
@@ -310,7 +310,7 @@ def test_adapter_fusion_attaches_attention_to_named_banks(adapter_bank):
         adapter_outputs,
     )
 
-    assert isinstance(fused.blocks[0].mlp.adapter_fusion, eqft.AdapterFusion)
+    assert isinstance(fused.blocks[0].mlp.adapter_fusion, mxft.AdapterFusion)
     assert fused.blocks[0].mlp.active_adapter == ("dataset_a", "dataset_b")
     assert fused.blocks[0].mlp.adapter_fusion.query.in_features == 4
     assert fused.blocks[0].mlp.adapter_fusion.key.in_features == 4
@@ -321,7 +321,7 @@ def test_adapter_fusion_attaches_attention_to_named_banks(adapter_bank):
 
 @pytest.mark.parametrize("dtype", (jnp.float32, jnp.bfloat16))
 def test_adapter_fusion_attention_uses_adapter_keys(dtype):
-    fusion = eqft.AdapterFusion(2, 2, key=jr.PRNGKey(0))
+    fusion = mxft.AdapterFusion(2, 2, key=jr.PRNGKey(0))
     fusion = eqx.tree_at(
         lambda module: (
             module.query.weight,
@@ -351,35 +351,35 @@ def test_adapter_fusion_attention_uses_adapter_keys(dtype):
 
 
 def test_adapter_fusion_respects_configured_placement(tiny_vision_transformer):
-    model = eqft.add_adapter(
+    model = mxft.add_adapter(
         tiny_vision_transformer,
         name="dataset_a",
-        config=eqft.AdapterConfig(bottleneck=3, placement="both"),
+        config=mxft.AdapterConfig(bottleneck=3, placement="both"),
         key=jr.PRNGKey(0),
     )
-    model = eqft.add_adapter(
+    model = mxft.add_adapter(
         model,
         name="dataset_b",
-        config=eqft.AdapterConfig(bottleneck=3, placement="both"),
+        config=mxft.AdapterConfig(bottleneck=3, placement="both"),
         key=jr.PRNGKey(1),
     )
 
-    fused = eqft.apply_adapter_fusion(
+    fused = mxft.apply_adapter_fusion(
         model,
-        eqft.AdapterFusionConfig(placement=("after_mlp",)),
+        mxft.AdapterFusionConfig(placement=("after_mlp",)),
         key=jr.PRNGKey(2),
     )
 
     assert fused.blocks[0].attn.adapter_fusion is None
-    assert isinstance(fused.blocks[0].mlp.adapter_fusion, eqft.AdapterFusion)
+    assert isinstance(fused.blocks[0].mlp.adapter_fusion, mxft.AdapterFusion)
 
 
 def test_adapter_fusion_trainable_spec_freezes_task_adapters(adapter_bank):
     model = adapter_bank
-    fused = eqft.apply_adapter_fusion(model, key=jr.PRNGKey(2))
-    plan = eqft.prepare_finetune(
+    fused = mxft.apply_adapter_fusion(model, key=jr.PRNGKey(2))
+    plan = mxft.prepare_finetune(
         fused,
-        trainable=eqft.adapter_fusion_trainable_spec(train_head=False),
+        trainable=mxft.adapter_fusion_trainable_spec(train_head=False),
     )
 
     assert plan.trainable.blocks[0].mlp.adapter_fusion.query.weight is not None
@@ -393,7 +393,7 @@ def test_adapter_fusion_delta_roundtrip(
     tmp_path, tiny_vision_transformer, adapter_bank
 ):
     model = adapter_bank
-    fused = eqft.apply_adapter_fusion(model, key=jr.PRNGKey(2))
+    fused = mxft.apply_adapter_fusion(model, key=jr.PRNGKey(2))
     trained = eqx.tree_at(
         lambda m: m.blocks[0].mlp.adapter_fusion.query.weight,
         fused,
@@ -401,10 +401,10 @@ def test_adapter_fusion_delta_roundtrip(
     )
     path = tmp_path / "adapter_fusion.eqft"
 
-    eqft.save_delta(trained, path, method="adapter")
-    loaded = eqft.load_delta(tiny_vision_transformer, path)
+    mxft.save_delta(trained, path, method="adapter")
+    loaded = mxft.load_delta(tiny_vision_transformer, path)
 
-    assert isinstance(loaded.blocks[0].mlp.adapter_fusion, eqft.AdapterFusion)
+    assert isinstance(loaded.blocks[0].mlp.adapter_fusion, mxft.AdapterFusion)
     assert jnp.array_equal(
         loaded.blocks[0].mlp.adapter_fusion.query.weight,
         trained.blocks[0].mlp.adapter_fusion.query.weight,
@@ -412,31 +412,31 @@ def test_adapter_fusion_delta_roundtrip(
 
 
 def test_named_adapter_bank_rejects_duplicate_and_parallel(tiny_vision_transformer):
-    model = eqft.add_adapter(
+    model = mxft.add_adapter(
         tiny_vision_transformer,
         name="dataset_a",
-        config=eqft.AdapterConfig(bottleneck=3, placement="after_mlp"),
+        config=mxft.AdapterConfig(bottleneck=3, placement="after_mlp"),
         key=jr.PRNGKey(0),
     )
 
     with pytest.raises(ValueError, match="already exists"):
-        eqft.add_adapter(
+        mxft.add_adapter(
             model,
             name="dataset_a",
-            config=eqft.AdapterConfig(bottleneck=3, placement="after_mlp"),
+            config=mxft.AdapterConfig(bottleneck=3, placement="after_mlp"),
             key=jr.PRNGKey(1),
         )
     with pytest.raises(ValueError, match="support"):
-        eqft.add_adapter(
+        mxft.add_adapter(
             tiny_vision_transformer,
             name="parallel",
-            config=eqft.AdapterConfig(bottleneck=3, placement="parallel"),
+            config=mxft.AdapterConfig(bottleneck=3, placement="parallel"),
             key=jr.PRNGKey(2),
         )
 
 
 @pytest.mark.parametrize(
-    "adapter_cls", (eqft.BottleneckAdapter, eqft.AdaptFormerAdapter)
+    "adapter_cls", (mxft.BottleneckAdapter, mxft.AdaptFormerAdapter)
 )
 def test_adapter_output_keeps_activation_dtype(adapter_cls):
     adapter = adapter_cls(4, 2, key=jr.PRNGKey(0), up_init="kaiming_uniform")

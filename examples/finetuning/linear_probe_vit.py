@@ -4,7 +4,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 class TinyBackbone(eqx.Module):
@@ -21,12 +21,12 @@ class TinyBackbone(eqx.Module):
 
 key = jr.PRNGKey(0)
 model = TinyBackbone(key=key)
-probe = eqft.make_linear_probe(
+probe = mxft.make_linear_probe(
     model,
     in_features=4,
     out_features=10,
     key=key,
-    feature_spec=eqft.FeatureSpec(
+    feature_spec=mxft.FeatureSpec(
         endpoint="features",
         output_layout="BNC",
         token_selection="cls",
@@ -34,6 +34,6 @@ probe = eqft.make_linear_probe(
         normalize="none",
     ),
 )
-plan = eqft.prepare_finetune(probe, trainable=eqft.TrainableSpec(mode="head"))
+plan = mxft.prepare_finetune(probe, trainable=mxft.TrainableSpec(mode="head"))
 
 print(plan.report)

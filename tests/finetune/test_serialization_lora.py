@@ -9,19 +9,19 @@ import jax.numpy as jnp
 import jax.random as jr
 import jax.tree_util as jtu
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.vision.models import VisionTransformer
 
 from fixtures import TinyVisionTransformer
 
 
 def _trained_like_lora(model):
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         model,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=2,
             alpha=4.0,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
@@ -37,10 +37,10 @@ def _trained_like_lora(model):
 @pytest.mark.parametrize(
     "spec, needs_base",
     (
-        (eqft.TrainableSpec(mode="peft", train_head=False), False),
-        (eqft.TrainableSpec(mode="peft"), True),
-        (eqft.TrainableSpec(mode="peft", train_head=False, train_bias=True), True),
-        (eqft.TrainableSpec(mode="full"), True),
+        (mxft.TrainableSpec(mode="peft", train_head=False), False),
+        (mxft.TrainableSpec(mode="peft"), True),
+        (mxft.TrainableSpec(mode="peft", train_head=False, train_bias=True), True),
+        (mxft.TrainableSpec(mode="full"), True),
     ),
     ids=("adapters-only", "head", "bias", "full"),
 )
@@ -52,9 +52,9 @@ def test_save_delta_requires_base_model_only_for_unrepresentable_trainables(
 
     if needs_base:
         with pytest.raises(ValueError, match="requires base_model"):
-            eqft.save_delta(lora, path, spec=spec)
+            mxft.save_delta(lora, path, spec=spec)
     else:
-        eqft.save_delta(lora, path, spec=spec)
+        mxft.save_delta(lora, path, spec=spec)
         assert path.exists()
 
 
@@ -64,8 +64,8 @@ def test_lora_delta_roundtrip(tmp_path):
     x = jnp.ones((2, 3))
     path = tmp_path / "delta.eqft"
 
-    eqft.save_delta(lora, path)
-    loaded = eqft.load_delta(model, path)
+    mxft.save_delta(lora, path)
+    loaded = mxft.load_delta(model, path)
 
     assert jnp.allclose(lora(x), loaded(x), atol=1e-6)
 
@@ -103,12 +103,12 @@ def test_lora_delta_saved_with_stored_rope_frequencies_loads(tmp_path):
         model,
         _StoredFreqs(model.local_pos_embed.patch_rope.freqs),
     )
-    old_lora = eqft.apply_lora(old_base, eqft.LoRAConfig(rank=2), key=jr.PRNGKey(1))
+    old_lora = mxft.apply_lora(old_base, mxft.LoRAConfig(rank=2), key=jr.PRNGKey(1))
     path = tmp_path / "delta.eqft"
-    bundle = eqft.save_delta(old_lora, path)
+    bundle = mxft.save_delta(old_lora, path)
     assert bundle.architecture_hash and bundle.base_checkpoint_id
 
-    loaded = eqft.load_delta(model, path)
+    loaded = mxft.load_delta(model, path)
 
     assert jnp.array_equal(
         loaded.blocks[0].blocks[0].attn.qkv.lora_A,
@@ -127,15 +127,15 @@ def test_delta_that_changed_stored_rope_frequencies_raises_targeted_error(tmp_pa
         lambda trained: trained.local_pos_embed.patch_rope.freqs, old_base, freqs * 0.9
     )
     path = tmp_path / "full.eqft"
-    eqft.save_delta(
-        old_trained, path, base_model=old_base, spec=eqft.TrainableSpec(mode="full")
+    mxft.save_delta(
+        old_trained, path, base_model=old_base, spec=mxft.TrainableSpec(mode="full")
     )
 
     with pytest.raises(
-        eqft.FineTuneBundleError,
+        mxft.FineTuneBundleError,
         match=r"local_pos_embed\.patch_rope\.freqs.*equimo<2\.8",
     ):
-        eqft.load_delta(model, path)
+        mxft.load_delta(model, path)
 
 
 def test_lora_delta_incompatible_shape_raises(tmp_path):
@@ -143,36 +143,36 @@ def test_lora_delta_incompatible_shape_raises(tmp_path):
     lora = _trained_like_lora(model)
     incompatible = TinyVisionTransformer(dim=5, hidden_dim=10, key=jr.PRNGKey(1))
     path = tmp_path / "delta.eqft"
-    eqft.save_delta(lora, path)
+    mxft.save_delta(lora, path)
 
-    with pytest.raises(eqft.FineTuneBundleError, match="architecture hash mismatch"):
-        eqft.load_delta(incompatible, path)
+    with pytest.raises(mxft.FineTuneBundleError, match="architecture hash mismatch"):
+        mxft.load_delta(incompatible, path)
 
 
 def test_lora_delta_rejects_a_base_with_other_rope_periods(tmp_path):
     model = _rope_vision_transformer()
     other = _rope_vision_transformer(base=1000.0)
-    lora = eqft.apply_lora(model, eqft.LoRAConfig(rank=2), key=jr.PRNGKey(1))
+    lora = mxft.apply_lora(model, mxft.LoRAConfig(rank=2), key=jr.PRNGKey(1))
     path = tmp_path / "delta.eqft"
-    eqft.save_delta(lora, path)
+    mxft.save_delta(lora, path)
 
     arrays = [
         jtu.tree_leaves(eqx.filter(base, eqx.is_array)) for base in (model, other)
     ]
     assert all(jnp.array_equal(a, b) for a, b in zip(*arrays, strict=True))
-    with pytest.raises(eqft.FineTuneBundleError, match="base checkpoint mismatch"):
-        eqft.load_delta(other, path)
+    with pytest.raises(mxft.FineTuneBundleError, match="base checkpoint mismatch"):
+        mxft.load_delta(other, path)
 
 
 @pytest.mark.parametrize("method", ("adalora", "lora_fa", "fourierft"))
 def test_lora_family_delta_roundtrip(method, tmp_path):
     model = TinyVisionTransformer(key=jr.PRNGKey(0))
-    target = eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0)
+    target = mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0)
 
     if method == "adalora":
-        adapted = eqft.apply_adalora(
+        adapted = mxft.apply_adalora(
             model,
-            eqft.AdaLoRAConfig(rank=2, target=target),
+            mxft.AdaLoRAConfig(rank=2, target=target),
             key=jr.PRNGKey(1),
         )
         module = adapted.blocks[0].attn.proj
@@ -182,12 +182,12 @@ def test_lora_family_delta_roundtrip(method, tmp_path):
             jnp.asarray([0.1, -0.2], dtype=module.singular.dtype),
         )
         adapted = eqx.tree_at(lambda item: item.blocks[0].attn.proj, adapted, module)
-        expected_type = eqft.AdaLoRAModule
+        expected_type = mxft.AdaLoRAModule
         trained_leaf = "singular"
     elif method == "lora_fa":
-        adapted = eqft.apply_lora_fa(
+        adapted = mxft.apply_lora_fa(
             model,
-            eqft.LoRAFAConfig(rank=2, target=target),
+            mxft.LoRAFAConfig(rank=2, target=target),
             key=jr.PRNGKey(1),
         )
         module = adapted.blocks[0].attn.proj
@@ -197,12 +197,12 @@ def test_lora_family_delta_roundtrip(method, tmp_path):
             jnp.full_like(module.lora_fa_B, 0.05),
         )
         adapted = eqx.tree_at(lambda item: item.blocks[0].attn.proj, adapted, module)
-        expected_type = eqft.LoRAFALinear
+        expected_type = mxft.LoRAFALinear
         trained_leaf = "lora_fa_B"
     else:
-        adapted = eqft.apply_fourierft(
+        adapted = mxft.apply_fourierft(
             model,
-            eqft.FourierFTConfig(
+            mxft.FourierFTConfig(
                 num_coefficients=2,
                 target=target,
                 frequency_selection="low_frequency",
@@ -215,12 +215,12 @@ def test_lora_family_delta_roundtrip(method, tmp_path):
             jnp.asarray([0.25, -0.125], dtype=module.coefficients_real.dtype),
         )
         adapted = eqx.tree_at(lambda item: item.blocks[0].attn.proj, adapted, module)
-        expected_type = eqft.FourierFTLinear
+        expected_type = mxft.FourierFTLinear
         trained_leaf = "coefficients_real"
 
     path = tmp_path / f"{method}.eqft"
-    bundle = eqft.save_delta(adapted, path, method="lora")
-    loaded = eqft.load_delta(model, path)
+    bundle = mxft.save_delta(adapted, path, method="lora")
+    loaded = mxft.load_delta(model, path)
 
     loaded_module = loaded.blocks[0].attn.proj
     assert bundle.adapter_config["entries"]
@@ -238,12 +238,12 @@ def test_lora_family_delta_roundtrip(method, tmp_path):
 
 def test_delta_roundtrip_preserves_trainable_head_and_base_weight(tmp_path):
     base = TinyVisionTransformer(key=jr.PRNGKey(0))
-    adapted = eqft.apply_lora(
+    adapted = mxft.apply_lora(
         base,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=2,
             train_base=True,
-            target=eqft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
+            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
         ),
         key=jr.PRNGKey(1),
     )
@@ -257,15 +257,15 @@ def test_delta_roundtrip_preserves_trainable_head_and_base_weight(tmp_path):
         adapted,
         adapted.blocks[0].attn.proj.base.weight - 0.125,
     )
-    spec = eqft.TrainableSpec(
+    spec = mxft.TrainableSpec(
         mode="peft",
         method_name="lora",
         train_head=True,
     )
     path = tmp_path / "trained-base-and-head.eqft"
 
-    bundle = eqft.save_delta(adapted, path, base_model=base, spec=spec, method="lora")
-    loaded = eqft.load_delta(base, path)
+    bundle = mxft.save_delta(adapted, path, base_model=base, spec=spec, method="lora")
+    loaded = mxft.load_delta(base, path)
 
     assert bundle.delta_tree
     assert jnp.array_equal(loaded.head.weight, adapted.head.weight)

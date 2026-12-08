@@ -7,7 +7,7 @@ from pathlib import Path
 import equinox as eqx
 import jax.numpy as jnp
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 from fixtures import (
     EXPECTED_PARAM_COUNTS,
@@ -22,9 +22,9 @@ from fixtures import (
 
 
 def test_import_meristax_finetune():
-    assert eqft.TargetSpec(tags_any=("attention.qkv",)).tags_any == ("attention.qkv",)
-    assert eqft.TrainableSpec(mode="head").mode == "head"
-    assert eqft.LLRDConfig().decay == 0.75
+    assert mxft.TargetSpec(tags_any=("attention.qkv",)).tags_any == ("attention.qkv",)
+    assert mxft.TrainableSpec(mode="head").mode == "head"
+    assert mxft.LLRDConfig().decay == 0.75
 
 
 def test_required_public_api_exports():
@@ -93,19 +93,19 @@ def test_required_public_api_exports():
         "vpt_deep",
     }
 
-    assert not {name for name in required if not hasattr(eqft, name)}
+    assert not {name for name in required if not hasattr(mxft, name)}
 
 
 def test_recipe_namespaces_export_direct_helpers():
-    assert eqft.recipes.lora_transformer is eqft.lora_transformer
-    assert hasattr(eqft.recipes, "lora_transformer_all_linear")
-    assert hasattr(eqft.recipes, "vpt_deep")
-    assert hasattr(eqft.recipes, "task_adapter_bank")
-    assert hasattr(eqft.vision, "dense_feature_adapter")
-    assert hasattr(eqft.vision, "DenseProbe")
-    assert hasattr(eqft.vision, "make_dense_probe")
-    assert hasattr(eqft.audio, "adapter_ast")
-    assert hasattr(eqft.language, "prefix_encoder")
+    assert mxft.recipes.lora_transformer is mxft.lora_transformer
+    assert hasattr(mxft.recipes, "lora_transformer_all_linear")
+    assert hasattr(mxft.recipes, "vpt_deep")
+    assert hasattr(mxft.recipes, "task_adapter_bank")
+    assert hasattr(mxft.vision, "dense_feature_adapter")
+    assert hasattr(mxft.vision, "DenseProbe")
+    assert hasattr(mxft.vision, "make_dense_probe")
+    assert hasattr(mxft.audio, "adapter_ast")
+    assert hasattr(mxft.language, "prefix_encoder")
 
 
 def test_tiny_fixture_param_counts(finetune_key):
@@ -143,9 +143,9 @@ def test_param_identities_mark_tied_alias_groups():
     shared = jnp.ones((2,), dtype=jnp.float32)
     model = _TiedLeaves(shared, shared)
 
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(mode="full"),
+        trainable=mxft.TrainableSpec(mode="full"),
     )
 
     assert plan.identities.left.alias_group is not None
@@ -153,8 +153,8 @@ def test_param_identities_mark_tied_alias_groups():
 
 
 def test_finetune_core_does_not_import_optimizer_libraries():
-    finetune_root = Path(eqft.__file__).parent
+    finetune_root = Path(mxft.__file__).parent
     source = "\n".join(path.read_text() for path in finetune_root.rglob("*.py"))
 
     assert "import optax" not in source
-    assert "import rollfast" not in source
+    assert "import auxinax" not in source

@@ -8,7 +8,7 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.registry import _MODEL_REGISTRY
 from meristax.vision.models import VisionTransformer
 from cases.model_cases import (
@@ -112,15 +112,15 @@ def test_classless_vit_supports_patch_features_and_rejects_cls_selection():
     )
     sample = jr.normal(jr.PRNGKey(21), (3, 16, 16))
     native = model.forward_features(sample, key=key, inference=True)
-    patch_spec = eqft.FeatureSpec(
+    patch_spec = mxft.FeatureSpec(
         "forward_features",
         "BNC",
         "patches",
         "mean_patch",
     )
-    cls_spec = eqft.FeatureSpec("forward_features", "BNC", "cls", None)
+    cls_spec = mxft.FeatureSpec("forward_features", "BNC", "cls", None)
 
-    patches = eqft.extract_features(
+    patches = mxft.extract_features(
         model,
         sample,
         feature_spec=patch_spec,
@@ -135,7 +135,7 @@ def test_classless_vit_supports_patch_features_and_rejects_cls_selection():
         atol=1e-6,
     )
     with pytest.raises(ValueError, match="requires x_norm_cls_token"):
-        eqft.extract_features(
+        mxft.extract_features(
             model,
             sample,
             feature_spec=cls_spec,

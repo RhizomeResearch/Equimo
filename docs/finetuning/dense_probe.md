@@ -1,113 +1,137 @@
-# Spatial Linear Probe
+# Spatial linear probe
 
-`meristax.finetune.vision.make_dense_probe` composes an explicit spatial feature contract with a pointwise `LinearHead`.
-One call consumes one image and returns raw class-first logits shaped `(classes, grid_h, grid_w)`. Map the probe with
-`jax.vmap` to obtain `(batch, classes, grid_h, grid_w)`.
+`meristax.finetune.vision.make_dense_probe` composes an explicit spatial feature contract with a pointwise `LinearHead`,
+giving a per-patch linear readout for dense tasks such as semantic segmentation probing. One call consumes one image and
+returns raw class-first logits shaped `(classes, grid_h, grid_w)`; map it with `jax.vmap` to get
+`(batch, classes, grid_h, grid_w)`. For an image-level readout, use the [linear probe](linear_probe.md) instead.
+
+## Build a probe
+
+The example uses a tiny random-init ViT. Images are unbatched `(channels, height, width)` float arrays; a 32x32 image
+with 8x8 patches gives a 4x4 grid. The probe defaults to `inference=True`, so evaluation needs no key.
 
 ```python
+from dataclasses import asdict
+from pathlib import Path
+
 import jax
+import jax.numpy as jnp
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
+import meristax.vision.models as mxvm
+from meristax.serialization import load_weights, save_model
 
+backbone_config = dict(
+    img_size=32, in_channels=3, dim=32, patch_size=8, num_heads=2, depths=[2], num_classes=0
+)
+backbone = mxvm.VisionTransformer(**backbone_config, key=jr.PRNGKey(0))
 
-spatial_features = eqft.FeatureSpec(
+spatial_features = mxft.FeatureSpec(
     endpoint="forward_features",
     output_layout="BNC",
     token_selection="patches",
     pooling=None,
     return_metadata=True,
 )
-probe = eqft.vision.make_dense_probe(
-    model,
-    in_features=384,
-    out_features=3,
-    key=jr.PRNGKey(0),
+probe = mxft.vision.make_dense_probe(
+    backbone,
+    in_features=32,  # backbone width
+    out_features=3,  # classes
+    key=jr.PRNGKey(1),
     feature_spec=spatial_features,
 )
 
+image = jr.normal(jr.PRNGKey(2), (3, 32, 32))
+images = jr.normal(jr.PRNGKey(3), (2, 3, 32, 32))
 logits = probe(image)
 batch_logits = jax.vmap(probe)(images)
+assert logits.shape == (3, 4, 4)
+assert batch_logits.shape == (2, 3, 4, 4)
 ```
 
-The feature specification is required and must describe either row-major `BNC` patch tokens or all features from a
-`BCHW` endpoint. It must be unpooled and set `return_metadata=True`. Token outputs are reshaped only from the published
-`grid_size`; the probe never infers a square grid from the token count. Prefix tokens are removed by the feature
-contract before projection. Channel-first feature maps are moved to a last-axis linear projection and returned in
-class-first order.
+The feature specification is required. It must describe either row-major `BNC` patch tokens
+(`token_selection="patches"`) or all features of a `BCHW` endpoint (`token_selection="all"`), be unpooled, keep a single
+feature level, and set `return_metadata=True`. Token outputs are reshaped only from the `grid_size` the backbone
+publishes through its `feature_metadata` hook; the probe never infers a square grid from the token count. Prefix tokens
+(class, register) are removed by the feature contract before projection. Channel-first feature maps are moved to a
+last-axis linear projection and returned in class-first order.
 
-The constructor rejects absent geometry, multiple separate feature levels, feature/head width mismatches, and a head
-whose input or output width differs from the declared configuration. It performs no spatial interpolation or loss
-calculation.
+`make_dense_probe` replaces the backbone's head with an identity when one resolves, and rejects a user-supplied `head`
+whose input or output width differs from `in_features` and `out_features`. At call time the probe rejects missing grid
+geometry, several feature levels, and a feature width that differs from the head. It performs no spatial interpolation
+and computes no loss: upsample the logits to the label resolution in your training code.
+
+For a backbone that is not a Meristax ViT, see
+[`examples/finetuning/dense_probe_vit.py`](../../examples/finetuning/dense_probe_vit.py), which implements the
+`features` and `feature_metadata` endpoints on a small custom module.
 
 ## Trainability
 
-The wrapper owns separate `backbone` and `head` fields, so the usual head-only plan applies:
+The probe owns separate `backbone` and `head` fields, so the head-only plan of a linear probe applies unchanged:
 
 ```python
-head_only = eqft.prepare_finetune(
-    probe,
-    trainable=eqft.TrainableSpec(mode="head"),
-)
+head_only = mxft.prepare_finetune(probe, trainable=mxft.TrainableSpec(mode="head"))
+assert head_only.report.target_paths == ("head.linear.weight", "head.linear.bias")
 ```
 
-Select transformer blocks by their explicit paths when exact block membership is part of the recipe:
+To train the head plus chosen transformer blocks, select them by path prefix. Meristax ViTs store blocks in chunks, so
+the second block of the first chunk is `backbone.blocks.0.blocks.1`:
 
 ```python
-head_and_blocks = eqft.prepare_finetune(
+head_and_blocks = mxft.prepare_finetune(
     probe,
-    trainable=eqft.TrainableSpec(
+    trainable=mxft.TrainableSpec(
         mode="surgical",
-        target=eqft.TargetSpec(
-            include=(
-                "head",
-                "backbone.blocks.0.blocks.10",
-                "backbone.blocks.0.blocks.11",
-            )
-        ),
+        target=mxft.TargetSpec(include=("head", "backbone.blocks.0.blocks.1")),
     ),
 )
+print(head_and_blocks.report.trainable_params, "of", head_and_blocks.report.total_params)
 ```
+
+`mxft.partial_ft_last_k_blocks(probe, k=1, train_norm=False)` selects the last `k` blocks in execution order without
+spelling out paths; see [full and partial fine-tuning](partial_full.md).
 
 ## Full-model checkpoints
 
-Use the ordinary full-model checkpoint API for a probe and a partially tuned backbone. Record the wrapper, complete
-backbone constructor configuration, feature specification, head dimensions and initialization, and output layout in
-`model_config`:
+Store a probe with a partially tuned backbone as a full model with `meristax.serialization.save_model`; PEFT deltas
+(`save_delta`) do not cover it. Record everything needed to rebuild the wrapper in `model_config`: the backbone
+constructor arguments, the feature specification, the head dimensions, the output layout, and the plan fingerprint.
 
 ```python
-from dataclasses import asdict
-
-from meristax.serialization import load_weights, save_model
-
-
+tuned = head_and_blocks.combine(head_and_blocks.trainable)  # after training
 model_config = {
     "wrapper": "dense_probe",
     "backbone": backbone_config,
-    "base_checkpoint_sha256": base_checkpoint_sha256,
     "feature_spec": asdict(spatial_features),
-    "head": {
-        "in_features": 384,
-        "out_features": 3,
-        "bias": True,
-        "weight_init": "trunc_normal_0.02",
-        "bias_init": 0.0,
-    },
+    "head": {"in_features": 32, "out_features": 3},
     "output_layout": "CHW",
-    "trainability_report": head_and_blocks.report.to_dict(),
-    "evaluated_parameter_view": "optimizer",
+    "plan_fingerprint": head_and_blocks.report.plan_fingerprint,
 }
-save_model(path, probe, model_config)
+archive = save_model(Path("dense_probe"), tuned, model_config)  # writes dense_probe.tar.lz4
 
-# Construct the same wrapper and static configuration before loading arrays.
-restored = load_weights(
-    probe_template,
-    path=path,
-    expected_model_config=model_config,
+# Rebuild the same wrapper and static configuration, then load the arrays into it.
+template = mxft.vision.make_dense_probe(
+    mxvm.VisionTransformer(**backbone_config, key=jr.PRNGKey(10)),
+    in_features=32,
+    out_features=3,
+    key=jr.PRNGKey(11),
+    feature_spec=spatial_features,
 )
+restored = load_weights(template, path=archive, expected_model_config=model_config)
+assert jnp.allclose(restored(image), tuned(image))
+
+restored_plan = mxft.prepare_finetune(
+    restored,
+    trainable=mxft.TrainableSpec(
+        mode="surgical",
+        target=mxft.TargetSpec(include=("head", "backbone.blocks.0.blocks.1")),
+    ),
+)
+mxft.validate_plan(restored_plan, expected_fingerprint=model_config["plan_fingerprint"])
 ```
 
-`expected_model_config` rejects a checkpoint recorded for different head dimensions, feature extraction, trainability
-plan, parameter view, or output layout. Validate the restored plan against the recorded fingerprint before an optimizer
-owns its parameters. See [Serialization](serialization.md) for integrity and archive behavior. A complete offline
-example is available in `examples/finetuning/dense_probe_vit.py`.
+`expected_model_config` makes `load_weights` raise `ValueError` when the archive was recorded with a different
+configuration, such as other head dimensions, feature extraction, or output layout. Validate the rebuilt plan against
+the recorded fingerprint before an optimizer takes ownership of its parameters. See [Serialization](serialization.md)
+for archive integrity and limits, and [Checkpoints](../checkpoints.md) for the full-model format.

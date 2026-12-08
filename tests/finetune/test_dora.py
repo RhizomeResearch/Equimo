@@ -8,14 +8,14 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 def test_dora_zero_update_preserves_base_outputs(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    dora = eqft.apply_dora(
+    dora = mxft.apply_dora(
         tiny_vision_transformer,
-        eqft.DoRAConfig(rank=2, alpha=4.0),
+        mxft.DoRAConfig(rank=2, alpha=4.0),
         key=jr.PRNGKey(0),
     )
 
@@ -24,18 +24,18 @@ def test_dora_zero_update_preserves_base_outputs(tiny_vision_transformer):
 
 def test_dora_gradients_flow_to_magnitude_and_low_rank(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    dora = eqft.apply_dora(
+    dora = mxft.apply_dora(
         tiny_vision_transformer,
-        eqft.DoRAConfig(
+        mxft.DoRAConfig(
             rank=2,
             alpha=4.0,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         dora,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="dora"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="dora"),
     )
 
     def loss_fn(trainable):
@@ -51,19 +51,19 @@ def test_dora_gradients_flow_to_magnitude_and_low_rank(tiny_vision_transformer):
 
 
 def test_dora_train_base_includes_wrapped_base_leaves(tiny_vision_transformer):
-    dora = eqft.apply_dora(
+    dora = mxft.apply_dora(
         tiny_vision_transformer,
-        eqft.DoRAConfig(
+        mxft.DoRAConfig(
             rank=2,
             alpha=4.0,
             train_base=True,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         dora,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="dora"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="dora"),
     )
 
     assert plan.trainable.blocks[0].attn.proj.magnitude is not None
@@ -74,13 +74,13 @@ def test_dora_train_base_includes_wrapped_base_leaves(tiny_vision_transformer):
 
 
 def test_dora_magnitude_init_base_weight_norm(tiny_vision_transformer):
-    dora = eqft.apply_dora(
+    dora = mxft.apply_dora(
         tiny_vision_transformer,
-        eqft.DoRAConfig(
+        mxft.DoRAConfig(
             rank=2,
             alpha=4.0,
             magnitude_init="base_weight_norm",
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
@@ -93,23 +93,23 @@ def test_dora_magnitude_init_base_weight_norm(tiny_vision_transformer):
 
 def test_dora_factored_norm_matches_dense_norm(tiny_vision_transformer):
     x = jnp.ones((4,), dtype=jnp.float32)
-    dense = eqft.apply_dora(
+    dense = mxft.apply_dora(
         tiny_vision_transformer,
-        eqft.DoRAConfig(
+        mxft.DoRAConfig(
             rank=2,
             alpha=4.0,
             norm_impl="dense",
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
-    factored = eqft.apply_dora(
+    factored = mxft.apply_dora(
         tiny_vision_transformer,
-        eqft.DoRAConfig(
+        mxft.DoRAConfig(
             rank=2,
             alpha=4.0,
             norm_impl="factored",
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
@@ -138,13 +138,13 @@ def test_dora_factored_norm_matches_dense_norm(tiny_vision_transformer):
 
 def test_dora_detached_norm_changes_low_rank_gradient(tiny_vision_transformer):
     def make_module(norm_gradient: str):
-        model = eqft.apply_dora(
+        model = mxft.apply_dora(
             tiny_vision_transformer,
-            eqft.DoRAConfig(
+            mxft.DoRAConfig(
                 rank=2,
                 alpha=4.0,
                 norm_gradient=norm_gradient,
-                target=eqft.TargetSpec(tags_any=("attention.proj",)),
+                target=mxft.TargetSpec(tags_any=("attention.proj",)),
             ),
             key=jr.PRNGKey(0),
         )
@@ -172,26 +172,26 @@ def test_dora_detached_norm_changes_low_rank_gradient(tiny_vision_transformer):
 
 def test_dora_magnitude_init_rejects_unsupported_policy(tiny_vision_transformer):
     with pytest.raises(ValueError, match="magnitude_init"):
-        eqft.apply_dora(
+        mxft.apply_dora(
             tiny_vision_transformer,
-            eqft.DoRAConfig(
+            mxft.DoRAConfig(
                 rank=2,
                 alpha=4.0,
                 magnitude_init="zeros",
-                target=eqft.TargetSpec(tags_any=("attention.proj",)),
+                target=mxft.TargetSpec(tags_any=("attention.proj",)),
             ),
             key=jr.PRNGKey(0),
         )
 
 
 def test_dora_dropout_requires_key_and_affects_low_rank_branch(tiny_vision_transformer):
-    dora = eqft.apply_dora(
+    dora = mxft.apply_dora(
         tiny_vision_transformer,
-        eqft.DoRAConfig(
+        mxft.DoRAConfig(
             rank=2,
             alpha=4.0,
             dropout=0.5,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
@@ -213,12 +213,12 @@ def test_dora_dropout_requires_key_and_affects_low_rank_branch(tiny_vision_trans
 
 def test_dora_merge_removes_wrappers_and_preserves_outputs(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    model = eqft.apply_dora(
+    model = mxft.apply_dora(
         tiny_vision_transformer,
-        eqft.DoRAConfig(
+        mxft.DoRAConfig(
             rank=2,
             alpha=4.0,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
@@ -229,8 +229,8 @@ def test_dora_merge_removes_wrappers_and_preserves_outputs(tiny_vision_transform
         jnp.full_like(model.blocks[0].attn.proj.lora_B, 0.1),
     )
 
-    merged = eqft.merge_dora(model)
+    merged = mxft.merge_dora(model)
 
-    assert not isinstance(merged.blocks[0].attn.proj, eqft.DoRALinear)
+    assert not isinstance(merged.blocks[0].attn.proj, mxft.DoRALinear)
     assert not jnp.allclose(model(x), tiny_vision_transformer(x), atol=1e-6)
     assert jnp.allclose(model(x), merged(x), atol=1e-6)

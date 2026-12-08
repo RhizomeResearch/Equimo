@@ -4,7 +4,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 class TinyBlock(eqx.Module):
@@ -37,14 +37,14 @@ class TinyASTLike(eqx.Module):
 
 
 model = TinyASTLike(key=jr.PRNGKey(0))
-adapted = eqft.apply_adapters(
+adapted = mxft.apply_adapters(
     model,
-    eqft.AdapterConfig(bottleneck=2),
+    mxft.AdapterConfig(bottleneck=2),
     key=jr.PRNGKey(1),
 )
-plan = eqft.prepare_finetune(
+plan = mxft.prepare_finetune(
     adapted,
-    trainable=eqft.TrainableSpec(
+    trainable=mxft.TrainableSpec(
         mode="peft",
         method_name="adapter",
         train_head=True,

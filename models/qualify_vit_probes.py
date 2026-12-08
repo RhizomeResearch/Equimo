@@ -26,7 +26,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.serialization import CheckpointLimits, load_weights
 from meristax.vision.models import dinov3_vits16_pretrain_lvd1689m
 
@@ -63,10 +63,10 @@ def read_json(path: Path) -> dict:
     return value
 
 
-def probe_specs() -> tuple[eqft.FeatureSpec, eqft.FeatureSpec]:
+def probe_specs() -> tuple[mxft.FeatureSpec, mxft.FeatureSpec]:
     return (
-        eqft.FeatureSpec("forward_features", "BNC", "cls", None),
-        eqft.FeatureSpec(
+        mxft.FeatureSpec("forward_features", "BNC", "cls", None),
+        mxft.FeatureSpec(
             "forward_features", "BNC", "patches", None, return_metadata=True
         ),
     )
@@ -74,14 +74,14 @@ def probe_specs() -> tuple[eqft.FeatureSpec, eqft.FeatureSpec]:
 
 def build_probes(backbone):
     pooled_spec, spatial_spec = probe_specs()
-    pooled = eqft.make_linear_probe(
+    pooled = mxft.make_linear_probe(
         backbone,
         in_features=384,
         out_features=10,
         key=jr.PRNGKey(51),
         feature_spec=pooled_spec,
     )
-    spatial = eqft.vision.make_dense_probe(
+    spatial = mxft.vision.make_dense_probe(
         backbone,
         in_features=384,
         out_features=3,
@@ -159,14 +159,14 @@ def compare_case(pooled, spatial, reference_dir: Path, name: str) -> dict:
     if patch_reference.shape != (grid[0] * grid[1], 384):
         raise ValueError(f"Reference patch geometry is invalid for {name}.")
     key = jr.PRNGKey(42)
-    pooled_features = eqft.extract_features(
+    pooled_features = mxft.extract_features(
         pooled.backbone,
         image,
         feature_spec=pooled.feature_spec,
         key=key,
         inference=True,
     )
-    spatial_features = eqft.extract_features(
+    spatial_features = mxft.extract_features(
         spatial.backbone,
         image,
         feature_spec=spatial.feature_spec,

@@ -7,7 +7,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 from fixtures import flat_graph_tagger
 
@@ -23,9 +23,9 @@ def test_predicate_order_root_and_nested_prefixes():
             "loose",
         )
 
-    paths = eqft.resolve_target_paths(
+    paths = mxft.resolve_target_paths(
         model,
-        eqft.TargetSpec(predicate=predicate, exclude=("*.bias",)),
+        mxft.TargetSpec(predicate=predicate, exclude=("*.bias",)),
     )
     assert paths == ("a.0.weight", "loose")
     assert calls == [
@@ -37,21 +37,21 @@ def test_predicate_order_root_and_nested_prefixes():
         ("a", 0),
         ("ab",),
     ]
-    assert eqft.resolve_target_paths(
-        linear, eqft.TargetSpec(predicate=eqft.is_linear)
+    assert mxft.resolve_target_paths(
+        linear, mxft.TargetSpec(predicate=mxft.is_linear)
     ) == ("weight", "bias")
     assert (
-        eqft.resolve_target_paths(
-            model, eqft.TargetSpec(predicate=lambda p, n: False, allow_empty=True)
+        mxft.resolve_target_paths(
+            model, mxft.TargetSpec(predicate=lambda p, n: False, allow_empty=True)
         )
         == ()
     )
 
 
 def test_selector_tags_qkv(tiny_vision_transformer):
-    paths = eqft.resolve_target_paths(
+    paths = mxft.resolve_target_paths(
         tiny_vision_transformer,
-        eqft.TargetSpec(tags_any=("attention.qkv",)),
+        mxft.TargetSpec(tags_any=("attention.qkv",)),
     )
 
     assert paths == (
@@ -63,9 +63,9 @@ def test_selector_tags_qkv(tiny_vision_transformer):
 
 
 def test_selector_broad_attention_and_mlp_tags(tiny_vision_transformer):
-    paths = eqft.resolve_target_paths(
+    paths = mxft.resolve_target_paths(
         tiny_vision_transformer,
-        eqft.TargetSpec(tags_any=("attention", "mlp")),
+        mxft.TargetSpec(tags_any=("attention", "mlp")),
     )
 
     assert "blocks.0.attn.qkv.weight" in paths
@@ -75,31 +75,31 @@ def test_selector_broad_attention_and_mlp_tags(tiny_vision_transformer):
 
 
 def test_selector_tags_patch_embed(tiny_vision_transformer):
-    paths = eqft.resolve_target_paths(
+    paths = mxft.resolve_target_paths(
         tiny_vision_transformer,
-        eqft.TargetSpec(tags_any=("embedding.patch",)),
+        mxft.TargetSpec(tags_any=("embedding.patch",)),
     )
 
     assert paths == ("patch_embed.proj.weight", "patch_embed.proj.bias")
 
 
 def test_selector_glob_qkv(tiny_vision_transformer):
-    semantic_paths = eqft.resolve_target_paths(
+    semantic_paths = mxft.resolve_target_paths(
         tiny_vision_transformer,
-        eqft.TargetSpec(tags_any=("attention.qkv",)),
+        mxft.TargetSpec(tags_any=("attention.qkv",)),
     )
-    glob_paths = eqft.resolve_target_paths(
+    glob_paths = mxft.resolve_target_paths(
         tiny_vision_transformer,
-        eqft.TargetSpec(include=("*.blocks.*.attn.qkv",)),
+        mxft.TargetSpec(include=("*.blocks.*.attn.qkv",)),
     )
 
     assert glob_paths == semantic_paths
 
 
 def test_selector_exclude_pos_embed(tiny_vision_transformer):
-    paths = eqft.resolve_target_paths(
+    paths = mxft.resolve_target_paths(
         tiny_vision_transformer,
-        eqft.TargetSpec(include=("*",), exclude=("*.pos_embed", "*.cls_token")),
+        mxft.TargetSpec(include=("*",), exclude=("*.pos_embed", "*.cls_token")),
     )
 
     assert "patch_embed.proj.weight" in paths
@@ -109,9 +109,9 @@ def test_selector_exclude_pos_embed(tiny_vision_transformer):
 
 
 def test_selector_callable_linear(tiny_linear_mlp):
-    paths = eqft.resolve_target_paths(
+    paths = mxft.resolve_target_paths(
         tiny_linear_mlp,
-        eqft.TargetSpec(predicate=eqft.is_linear),
+        mxft.TargetSpec(predicate=mxft.is_linear),
     )
 
     assert paths == ("fc1.weight", "fc1.bias", "fc2.weight", "fc2.bias")
@@ -119,16 +119,16 @@ def test_selector_callable_linear(tiny_linear_mlp):
 
 def test_selector_empty_raises(tiny_vision_transformer):
     with pytest.raises(ValueError, match="missing.tag"):
-        eqft.resolve_target_paths(
+        mxft.resolve_target_paths(
             tiny_vision_transformer,
-            eqft.TargetSpec(tags_any=("missing.tag",)),
+            mxft.TargetSpec(tags_any=("missing.tag",)),
         )
 
 
 def test_depth_resolution_for_blocks(tiny_vision_transformer):
-    paths = eqft.resolve_target_paths(
+    paths = mxft.resolve_target_paths(
         tiny_vision_transformer,
-        eqft.TargetSpec(tags_any=("block",), min_depth=1, max_depth=1),
+        mxft.TargetSpec(tags_any=("block",), min_depth=1, max_depth=1),
     )
 
     assert paths
@@ -137,11 +137,11 @@ def test_depth_resolution_for_blocks(tiny_vision_transformer):
 
 
 def test_info_predicate_sees_tagger_depth_and_module_tags(flat_graph_model):
-    target = eqft.TargetSpec(
+    target = mxft.TargetSpec(
         info_predicate=lambda info: info.depth == 0 and "norm" in info.tags
     )
 
-    paths = eqft.resolve_target_paths(
+    paths = mxft.resolve_target_paths(
         flat_graph_model, target, tagger=flat_graph_tagger
     )
 
@@ -156,12 +156,12 @@ def test_empty_info_predicate_selection_names_the_predicate(tiny_linear_mlp):
         return False
 
     with pytest.raises(ValueError, match="info_predicate=never"):
-        eqft.resolve_target(tiny_linear_mlp, eqft.TargetSpec(info_predicate=never))
+        mxft.resolve_target(tiny_linear_mlp, mxft.TargetSpec(info_predicate=never))
 
 
 def test_globs_match_dotted_keys_unescaped(flat_graph_model):
-    paths = eqft.resolve_target_paths(
-        flat_graph_model, eqft.TargetSpec(include=("*blocks.0.mlp.*",))
+    paths = mxft.resolve_target_paths(
+        flat_graph_model, mxft.TargetSpec(include=("*blocks.0.mlp.*",))
     )
 
     assert set(paths) == {
@@ -176,9 +176,9 @@ def test_predicates_see_any_equinox_conv_module():
     conv = eqx.nn.Conv(2, 2, 2, 3, key=jr.PRNGKey(0))
     model = {"conv": conv, "scale": jnp.ones(2)}
 
-    paths = eqft.resolve_target_paths(
+    paths = mxft.resolve_target_paths(
         model,
-        eqft.TargetSpec(predicate=lambda path, leaf: type(leaf) is eqx.nn.Conv),
+        mxft.TargetSpec(predicate=lambda path, leaf: type(leaf) is eqx.nn.Conv),
     )
 
     assert set(paths) == {"conv.weight", "conv.bias"}

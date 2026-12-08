@@ -34,7 +34,15 @@ The model takes `[3, 1008, 1008]`, resized without keeping the aspect ratio and 
 deviation 0.5. Meristax does not preprocess images; use your data pipeline. The output below is produced at the original
 image size, so results map back to the source pixels even though the aspect ratio changed.
 
-```python
+The examples read `image.png`. To run them without a photo of your own, write a stand-in:
+
+```python docs-test:requires=PIL
+from PIL import Image
+
+Image.new("RGB", (640, 480), (240, 190, 40)).save("image.png")
+```
+
+```python docs-test:requires=PIL
 import jax.numpy as jnp
 from PIL import Image
 
@@ -47,7 +55,7 @@ output_size = (source.height, source.width)
 
 ## Finding every instance of a concept
 
-```python
+```python docs-test:network docs-test:requires=PIL,ftfy,regex
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -84,6 +92,15 @@ detection, and `presence` is the probability that the concept appears at all; ea
 cap are dropped.
 
 Text is limited to 32 tokens, including the start and end tokens. Longer text is truncated with the end token kept.
+`ClipBpeTokenizer` reads the CLIP vocabulary shipped with Meristax, so it works offline:
+
+```python docs-test:requires=ftfy,regex
+from meristax.language import ClipBpeTokenizer
+
+token_ids, padding_mask = ClipBpeTokenizer().encode(["yellow school bus"])
+assert token_ids.shape == padding_mask.shape == (1, 32)
+assert int((~padding_mask).sum()) == 5  # start, three words, end
+```
 
 ### Box exemplars
 
@@ -94,7 +111,7 @@ boxes are `x1 y1 x2 y2` and points `x y` in those original pixels. Labels defaul
 With exemplars and no concept, `encode_concept` encodes the placeholder text the reference uses, because an empty text
 gives substantially different detections:
 
-```python
+```python docs-test:network docs-test:requires=PIL,ftfy,regex
 prompt = encode_concept(
     text,
     tokenizer,
@@ -112,7 +129,7 @@ The interactive head works from the features `encode_image` returned. Points and
 the 1008 x 1008 image, or in original pixels with `source_size`. Point labels are 1 for positive, 0 for negative and -1
 for padding, default to positive, and any other value raises.
 
-```python
+```python docs-test:network docs-test:requires=PIL,ftfy,regex
 from meristax.vision.models.sam3 import InteractivePrompt
 from meristax.vision.ops import resize_bilinear
 
@@ -157,7 +174,7 @@ experimental. Its decisions, object IDs and masks are checked against the refere
 On a GPU, use cuDNN attention: it runs a frame about 2.5 times faster than XLA attention, and XLA runs out of memory on
 a 16 GB GPU at four buckets in bfloat16 (see [the performance notes](performance.md)).
 
-```python
+```python docs-test:skip
 from meristax.core.layers.attention import with_attention_implementation
 from meristax.vision.models.sam3.video import Sam3VideoTracker
 
@@ -194,7 +211,7 @@ takes about a minute on an RTX 4080.
 To stop tracking an object, call `remove_object`. It disappears from every frame not yet returned, and frames already
 returned keep it:
 
-```python
+```python docs-test:skip
 tracker.remove_object(object_id=3)
 ```
 
@@ -202,7 +219,7 @@ A later detection of the same object starts a new object with a new ID, and an I
 
 To add an object the detector missed, call `add_object` with a frame, its index and positive and negative points:
 
-```python
+```python docs-test:skip
 track = tracker.add_object(
     frame_index=40,
     frame=frames[40],
@@ -229,7 +246,7 @@ mkdir frames
 ffmpeg -ss 5 -t 5 -i clip.mp4 -an -vf fps=12 frames/%04d.png
 ```
 
-```python
+```python docs-test:skip
 from pathlib import Path
 
 import equinox as eqx

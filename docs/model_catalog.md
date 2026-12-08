@@ -19,16 +19,19 @@ that registry. The central catalog contains only provider module paths, not a se
 
 ## Authority inventory
 
-| Modality | Variant authority  | Constructor source                                                   | Pretrained identifier source                                        | Input contract source                                                    | Conversion/reference evidence                                                                | Current gap                                                                              |
-| -------- | ------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Vision   | `_VIT_REGISTRY`    | matching factory and `_build_vit()` in `vision/models/vit.py`        | `_build_vit()` uses the variant key; README advertises availability | `in_channels` and `img_size` from merged registry config                 | `models/torch_models.py`; `dinov2_vits14_reg_reference.npz` entry in the provenance manifest | Only `dinov2_vits14_reg` is catalog-covered                                              |
-| Audio    | `_AST_REGISTRY`    | matching factory and `_build_ast()` in `audio/models/ast.py`         | `_AST_PRETRAINED_VARIANTS`                                          | `input_tdim` and `input_fdim` from merged registry config                | `models/ast.py`; AudioSet fixture entry in the provenance manifest                           | Only the AudioSet variant is catalog-covered; raw-waveform preprocessing is out of scope |
-| Tabular  | `_TABPFN_REGISTRY` | matching factory and `_build_tabpfn()` in `tabular/models/tabpfn.py` | `_TABPFN_PRETRAINED_IDENTIFIERS`, falling back to the variant key   | symbolic row/column inputs plus classification bounds from merged config | `models/tabpfn3.py`; default classifier fixture entry in the provenance manifest             | Only the default classifier is catalog-covered                                           |
+| Modality    | Variant authority  | Constructor source                                                   | Pretrained identifier source                                                 | Input contract source                                                    | Conversion/reference evidence                                                                | Current gap                                                                                |
+| ----------- | ------------------ | -------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Vision      | `_VIT_REGISTRY`    | matching factory and `_build_vit()` in `vision/models/vit.py`        | `_build_vit()` uses the variant key; `docs/pretrained.md` lists availability | `in_channels` and `img_size` from merged registry config                 | `models/torch_models.py`; `dinov2_vits14_reg_reference.npz` entry in the provenance manifest | Only `dinov2_vits14_reg` is catalog-covered                                                |
+| Audio       | `_AST_REGISTRY`    | matching factory and `_build_ast()` in `audio/models/ast.py`         | `_AST_PRETRAINED_VARIANTS`                                                   | `input_tdim` and `input_fdim` from merged registry config                | `models/ast.py`; AudioSet fixture entry in the provenance manifest                           | Only the AudioSet variant is catalog-covered; raw-waveform preprocessing is out of scope   |
+| Tabular     | `_TABPFN_REGISTRY` | matching factory and `_build_tabpfn()` in `tabular/models/tabpfn.py` | `_TABPFN_PRETRAINED_IDENTIFIERS`, falling back to the variant key            | symbolic row/column inputs plus classification bounds from merged config | `models/tabpfn3.py`; default classifier fixture entry in the provenance manifest             | Only the default classifier is catalog-covered                                             |
+| Time series | `_T0_REGISTRY`     | matching factory and `_build_t0()` in `timeseries/models/t0.py`      | `_T0_PRETRAINED_IDENTIFIERS`                                                 | symbolic `(variates, time)` backbone inputs                              | `models/t0.py`; `t0_alpha_reference.npz` entry in the provenance manifest                    | Only `t0_alpha` is catalog-covered; the inputs describe the raw backbone, not `T0.predict` |
 
-All 23 concrete identifiers in the README pretrained examples map to a private variant authority, and none collide after
-lowercase normalization. The README's EUPE statement is a family-level availability claim rather than an additional
-concrete identifier. Twenty concrete legacy identifiers remain intentionally outside this prototype and are labeled as
-such in the README.
+Every pinned identifier in `meristax._pretrained.PRETRAINED_ARCHIVE_SHA256` is lowercase, so none collide after
+normalization, and all of them except the TIPS text encoders (`tips_*_text`, loaded with `load_weights`) are keys of a
+private variant authority with a public factory of the same name. Only the four representative identifiers above are
+catalog-covered; the others remain intentionally outside this prototype. `docs/pretrained.md` lists every pinned
+identifier by family and holds the catalog-covered list between `model-catalog` markers, and
+`tests/test_model_catalog.py` checks both against the source.
 
 ## API boundary and migration
 
@@ -38,8 +41,9 @@ existing factory and never loads a checkpoint unless the caller passes `pretrain
 instantiate no models, perform no network access, and import no conversion-only dependencies.
 
 Follow-up migrations should add one modality-owned provider entry at a time, with a reference/provenance pointer and
-README drift coverage in the same change. Once coverage is broad enough to test the descriptor against additional
-families and missing-checkpoint cases, maintainers can decide whether to stabilize this module or revise the contract.
+`docs/pretrained.md` drift coverage in the same change. Once coverage is broad enough to test the descriptor against
+additional families and missing-checkpoint cases, maintainers can decide whether to stabilize this module or revise the
+contract.
 
 Rejected alternatives:
 

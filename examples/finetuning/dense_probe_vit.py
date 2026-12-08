@@ -5,7 +5,7 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 class PatchBackbone(eqx.Module):
@@ -39,14 +39,14 @@ class PatchBackbone(eqx.Module):
         }
 
 
-spec = eqft.FeatureSpec(
+spec = mxft.FeatureSpec(
     endpoint="features",
     output_layout="BNC",
     token_selection="patches",
     pooling=None,
     return_metadata=True,
 )
-probe = eqft.vision.make_dense_probe(
+probe = mxft.vision.make_dense_probe(
     PatchBackbone(),
     in_features=4,
     out_features=3,

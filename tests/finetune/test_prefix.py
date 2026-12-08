@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.core.layers import Attention, RotaryFactors
 from meristax.vision.layers.attention import MaskedKeyAttention
 from meristax.vision.models.pmd import PMDAttention
@@ -15,14 +15,14 @@ from _jaxpr_utils import assert_prng_free_jaxpr
 
 
 def test_prefix_trainable_only_prefixes(tiny_vision_transformer):
-    prefixed = eqft.apply_prefixes(
+    prefixed = mxft.apply_prefixes(
         tiny_vision_transformer,
-        eqft.PrefixConfig(num_prefix_tokens=2),
+        mxft.PrefixConfig(num_prefix_tokens=2),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         prefixed,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft", method_name="prefix", train_head=False
         ),
     )
@@ -34,14 +34,14 @@ def test_prefix_trainable_only_prefixes(tiny_vision_transformer):
 
 
 def test_prefix_projection_builds_kv_state(tiny_vision_transformer):
-    prefixed = eqft.apply_prefixes(
+    prefixed = mxft.apply_prefixes(
         tiny_vision_transformer,
-        eqft.PrefixConfig(num_prefix_tokens=2, prefix_projection=True),
+        mxft.PrefixConfig(num_prefix_tokens=2, prefix_projection=True),
         key=jr.PRNGKey(0),
     )
 
     projection = prefixed.prefix_projections[0]
-    assert isinstance(projection, eqft.PrefixProjection)
+    assert isinstance(projection, mxft.PrefixProjection)
     assert jnp.array_equal(
         prefixed.base.blocks[0].attn.state,
         projection(prefixed.prefixes[0]),
@@ -49,9 +49,9 @@ def test_prefix_projection_builds_kv_state(tiny_vision_transformer):
 
 
 def test_prefix_projection_can_be_disabled(tiny_vision_transformer):
-    prefixed = eqft.apply_prefixes(
+    prefixed = mxft.apply_prefixes(
         tiny_vision_transformer,
-        eqft.PrefixConfig(num_prefix_tokens=2, prefix_projection=False),
+        mxft.PrefixConfig(num_prefix_tokens=2, prefix_projection=False),
         key=jr.PRNGKey(0),
     )
 
@@ -60,26 +60,26 @@ def test_prefix_projection_can_be_disabled(tiny_vision_transformer):
 
 def test_prefix_direct_kv_is_explicitly_unsupported(tiny_vision_transformer):
     with pytest.raises(ValueError, match="direct_kv"):
-        eqft.apply_prefixes(
+        mxft.apply_prefixes(
             tiny_vision_transformer,
-            eqft.PrefixConfig(num_prefix_tokens=2, direct_kv=True),
+            mxft.PrefixConfig(num_prefix_tokens=2, direct_kv=True),
             key=jr.PRNGKey(0),
         )
 
 
 def test_prefix_target_rejects_unsupported_target(tiny_vision_transformer):
     with pytest.raises(ValueError, match="target"):
-        eqft.apply_prefixes(
+        mxft.apply_prefixes(
             tiny_vision_transformer,
-            eqft.PrefixConfig(num_prefix_tokens=2, target=("attention.q",)),
+            mxft.PrefixConfig(num_prefix_tokens=2, target=("attention.q",)),
             key=jr.PRNGKey(0),
         )
 
 
 def test_prefix_dropout_requires_key_when_training(tiny_vision_transformer):
-    prefixed = eqft.apply_prefixes(
+    prefixed = mxft.apply_prefixes(
         tiny_vision_transformer,
-        eqft.PrefixConfig(num_prefix_tokens=2, prefix_dropout=0.5),
+        mxft.PrefixConfig(num_prefix_tokens=2, prefix_dropout=0.5),
         key=jr.PRNGKey(0),
     )
     attention = prefixed.base.blocks[0].attn
@@ -91,9 +91,9 @@ def test_prefix_dropout_requires_key_when_training(tiny_vision_transformer):
 
 
 def test_prefix_attention_extends_key_value_mask(tiny_vision_transformer):
-    prefixed = eqft.apply_prefixes(
+    prefixed = mxft.apply_prefixes(
         tiny_vision_transformer,
-        eqft.PrefixConfig(num_prefix_tokens=2),
+        mxft.PrefixConfig(num_prefix_tokens=2),
         key=jr.PRNGKey(0),
     )
     attention = prefixed.base.blocks[0].attn
@@ -115,9 +115,9 @@ def test_prefix_attention_extends_key_value_mask(tiny_vision_transformer):
 def test_prefix_attention_supports_interleaved_rotary_and_leading_axes(
     tiny_vision_transformer,
 ):
-    prefixed = eqft.apply_prefixes(
+    prefixed = mxft.apply_prefixes(
         tiny_vision_transformer,
-        eqft.PrefixConfig(num_prefix_tokens=2),
+        mxft.PrefixConfig(num_prefix_tokens=2),
         key=jr.PRNGKey(0),
     )
     attention = prefixed.base.blocks[0].attn
@@ -135,9 +135,9 @@ def test_prefix_attention_supports_interleaved_rotary_and_leading_axes(
 
 
 def test_prefixes_receive_gradients(tiny_vision_transformer):
-    prefixed = eqft.apply_prefixes(
+    prefixed = mxft.apply_prefixes(
         tiny_vision_transformer,
-        eqft.PrefixConfig(num_prefix_tokens=2),
+        mxft.PrefixConfig(num_prefix_tokens=2),
         key=jr.PRNGKey(0),
     )
     x = jnp.ones((2, 3))
@@ -159,7 +159,7 @@ def test_prefix_attention_keeps_the_query_and_value_biases_of_its_base():
         (jnp.linspace(-1.0, 1.0, 8), jnp.linspace(2.0, -2.0, 8)),
     )
     # With no prefix tokens the wrapper must compute exactly the base attention.
-    wrapped = eqft.PrefixAttention(base, jnp.zeros((2, 2, 0, 4)))
+    wrapped = mxft.PrefixAttention(base, jnp.zeros((2, 2, 0, 4)))
     x = jr.normal(jr.PRNGKey(1), (5, 8))
 
     assert jnp.allclose(
@@ -180,8 +180,8 @@ def test_prefix_attention_keeps_the_masked_key_bias_of_its_base():
 
     # A masked key bias is the same as a fused projection with a zero key bias.
     assert jnp.allclose(
-        eqft.PrefixAttention(masked, state)(x, inference=True),
-        eqft.PrefixAttention(plain, state)(x, inference=True),
+        mxft.PrefixAttention(masked, state)(x, inference=True),
+        mxft.PrefixAttention(plain, state)(x, inference=True),
         atol=1e-6,
     )
 
@@ -189,15 +189,15 @@ def test_prefix_attention_keeps_the_masked_key_bias_of_its_base():
 def test_set_dropout_rate_survives_a_prefix_bundle_round_trip(
     tiny_vision_transformer, tmp_path
 ):
-    prefixed = eqft.apply_prefixes(
+    prefixed = mxft.apply_prefixes(
         tiny_vision_transformer,
-        eqft.PrefixConfig(num_prefix_tokens=2, prefix_dropout=0.1),
+        mxft.PrefixConfig(num_prefix_tokens=2, prefix_dropout=0.1),
         key=jr.PRNGKey(0),
     )
     path = tmp_path / "prefix.eqft"
 
-    eqft.save_delta(eqft.set_dropout_rate(prefixed, 0.3), path, method="prefix")
-    loaded = eqft.load_delta(tiny_vision_transformer, path)
+    mxft.save_delta(mxft.set_dropout_rate(prefixed, 0.3), path, method="prefix")
+    loaded = mxft.load_delta(tiny_vision_transformer, path)
 
     assert loaded.config.prefix_dropout == 0.3
     assert loaded.base.blocks[0].attn.prefix_dropout == 0.3

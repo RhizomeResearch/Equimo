@@ -10,7 +10,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from cases.finetune_cases import (
     FINETUNE_MODE_CASES,
     PEFT_CASES,
@@ -46,7 +46,7 @@ def test_trainable_mode_partitions_and_recombines_a_real_model(case):
     key = jr.PRNGKey(70)
     invocation = build_model_invocation(case.model_name, key)
     model = case.adapt(invocation.model, key)
-    plan = eqft.prepare_finetune(model, trainable=case.spec)
+    plan = mxft.prepare_finetune(model, trainable=case.spec)
     combined = plan.combine(plan.trainable)
 
     assert jax.tree.structure(combined) == jax.tree.structure(model)
@@ -64,9 +64,9 @@ def test_trainable_mode_partitions_and_recombines_a_real_model(case):
 )
 def test_real_model_full_finetune_combination_is_jittable(model_name):
     invocation = build_model_invocation(model_name, jr.PRNGKey(71))
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         invocation.model,
-        trainable=eqft.TrainableSpec(mode="full"),
+        trainable=mxft.TrainableSpec(mode="full"),
     )
 
     def inference(*args):
@@ -83,7 +83,7 @@ def test_real_model_full_finetune_combination_is_jittable(model_name):
 
 
 def test_every_public_peft_config_family_has_a_real_model_case():
-    assert {case.config_type for case in PEFT_CASES} == set(get_args(eqft.PEFTConfig))
+    assert {case.config_type for case in PEFT_CASES} == set(get_args(mxft.PEFTConfig))
 
 
 @pytest.mark.parametrize(
@@ -95,9 +95,9 @@ def test_peft_config_applies_to_and_partitions_a_real_vit(case):
     key = jr.PRNGKey(72)
     invocation = build_model_invocation("vit", key)
     adapted = case.apply(invocation.model, case.config, key)
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         adapted,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="peft",
             method_name=case.config_type.__name__.removesuffix("Config").lower(),
             train_head=False,
@@ -130,10 +130,10 @@ def _with_lora_dropout_on_every_linear(model, key):
             get_path(model, path[:-1]), eqx.nn.Linear
         )
 
-    adapted = eqft.apply_lora(
+    adapted = mxft.apply_lora(
         model,
-        eqft.LoRAConfig(
-            rank=2, dropout=0.5, target=eqft.TargetSpec(predicate=is_linear_weight)
+        mxft.LoRAConfig(
+            rank=2, dropout=0.5, target=mxft.TargetSpec(predicate=is_linear_weight)
         ),
         key=key,
     )
@@ -141,11 +141,11 @@ def _with_lora_dropout_on_every_linear(model, key):
     return jax.tree.map(
         lambda node: (
             eqx.tree_at(lambda m: m.lora_B, node, jnp.full_like(node.lora_B, 0.1))
-            if isinstance(node, eqft.LoRALinear)
+            if isinstance(node, mxft.LoRALinear)
             else node
         ),
         adapted,
-        is_leaf=lambda node: isinstance(node, eqft.LoRALinear),
+        is_leaf=lambda node: isinstance(node, mxft.LoRALinear),
     )
 
 
@@ -171,23 +171,23 @@ def test_lora_dropout_reaches_fastervit_position_bias_mlps(hat):
         del leaf
         return path[-1] == "weight" and any("cpb_mlp" in str(part) for part in path)
 
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         model,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=2,
             dropout=0.5,
-            target=eqft.TargetSpec(predicate=is_position_bias_weight),
+            target=mxft.TargetSpec(predicate=is_position_bias_weight),
         ),
         key=jr.PRNGKey(1),
     )
     model = jax.tree.map(
         lambda node: (
             eqx.tree_at(lambda m: m.lora_B, node, jnp.full_like(node.lora_B, 0.1))
-            if isinstance(node, eqft.LoRALinear)
+            if isinstance(node, mxft.LoRALinear)
             else node
         ),
         model,
-        is_leaf=lambda node: isinstance(node, eqft.LoRALinear),
+        is_leaf=lambda node: isinstance(node, mxft.LoRALinear),
     )
     x = jr.normal(jr.PRNGKey(2), (3, 64, 64))
     # Compiled, because FasterViT runs slowly op by op.
@@ -309,10 +309,10 @@ def _lingbot_with_key_bias():
 @pytest.mark.parametrize(
     "apply",
     (
-        partial(eqft.apply_lora, config=eqft.LoRAConfig()),
-        partial(eqft.apply_lora, config=eqft.LoRAConfig(dropout=0.5)),
-        partial(eqft.apply_dora, config=eqft.DoRAConfig()),
-        lambda model, key: eqft.apply_ia3(model, eqft.IA3Config()),
+        partial(mxft.apply_lora, config=mxft.LoRAConfig()),
+        partial(mxft.apply_lora, config=mxft.LoRAConfig(dropout=0.5)),
+        partial(mxft.apply_dora, config=mxft.DoRAConfig()),
+        lambda model, key: mxft.apply_ia3(model, mxft.IA3Config()),
     ),
     ids=("lora", "lora-dropout", "dora", "ia3"),
 )
@@ -364,10 +364,10 @@ def _perturb_qkv_wrappers(model, key):
 @pytest.mark.parametrize(
     "apply",
     (
-        partial(eqft.apply_lora, config=eqft.LoRAConfig()),
-        partial(eqft.apply_dora, config=eqft.DoRAConfig()),
-        lambda model, key: eqft.apply_ia3(model, eqft.IA3Config()),
-        partial(eqft.apply_scale_shift, config=eqft.ScaleShiftConfig()),
+        partial(mxft.apply_lora, config=mxft.LoRAConfig()),
+        partial(mxft.apply_dora, config=mxft.DoRAConfig()),
+        lambda model, key: mxft.apply_ia3(model, mxft.IA3Config()),
+        partial(mxft.apply_scale_shift, config=mxft.ScaleShiftConfig()),
     ),
     ids=("lora", "dora", "ia3", "scale-shift"),
 )
@@ -377,7 +377,7 @@ def test_merging_peft_on_masked_key_qkv_keeps_the_outputs(apply):
     image = jr.normal(jr.PRNGKey(85), (3, 32, 32))
 
     assert all(hasattr(block.attn.qkv, "base") for block in _vit_blocks(adapted))
-    merged = eqft.merge_peft(adapted)
+    merged = mxft.merge_peft(adapted)
     assert all(
         isinstance(block.attn.qkv, eqx.nn.Linear) for block in _vit_blocks(merged)
     )
@@ -395,12 +395,12 @@ def _vit_blocks(model):
 @pytest.mark.parametrize(
     "apply",
     (
-        partial(eqft.apply_adapters, config=eqft.AdapterConfig(bottleneck=2)),
+        partial(mxft.apply_adapters, config=mxft.AdapterConfig(bottleneck=2)),
         partial(
-            eqft.apply_adapters,
-            config=eqft.AdapterConfig(bottleneck=2, placement="parallel"),
+            mxft.apply_adapters,
+            config=mxft.AdapterConfig(bottleneck=2, placement="parallel"),
         ),
-        partial(eqft.apply_adaptformer, config=eqft.AdaptFormerConfig(bottleneck=2)),
+        partial(mxft.apply_adaptformer, config=mxft.AdaptFormerConfig(bottleneck=2)),
     ),
     ids=("serial", "parallel", "adaptformer"),
 )

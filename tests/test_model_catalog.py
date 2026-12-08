@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
 from meristax.catalog import (
     ModelVariant,
     _load_catalog,
@@ -184,11 +185,11 @@ def test_query_does_not_import_conversion_only_dependencies():
     assert "meristax.conversion" not in set(sys.modules) - before
 
 
-def test_readme_catalog_block_matches_covered_pretrained_identifiers():
-    readme = (ROOT / "README.md").read_text()
+def test_pretrained_docs_catalog_block_matches_covered_identifiers():
+    page = (ROOT / "docs" / "pretrained.md").read_text()
     match = re.search(
         r"<!-- model-catalog:begin -->(.*?)<!-- model-catalog:end -->",
-        readme,
+        page,
         flags=re.DOTALL,
     )
     assert match is not None
@@ -199,3 +200,11 @@ def test_readme_catalog_block_matches_covered_pretrained_identifiers():
         if descriptor.pretrained.identifier is not None
     )
     assert documented == expected
+
+
+def test_pretrained_docs_list_every_pinned_identifier():
+    page = (ROOT / "docs" / "pretrained.md").read_text()
+    documented = set(re.findall(r"`([a-z0-9_]+)`", page))
+    assert set(PRETRAINED_ARCHIVE_SHA256) <= documented, sorted(
+        set(PRETRAINED_ARCHIVE_SHA256) - documented
+    )

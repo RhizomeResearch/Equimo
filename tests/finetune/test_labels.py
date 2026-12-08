@@ -5,7 +5,7 @@ from __future__ import annotations
 import jax.random as jr
 import jax.tree_util as jtu
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 from fixtures import TinyVisionTransformer
 
@@ -14,15 +14,15 @@ def _infos(plan):
     return [
         leaf
         for leaf in jtu.tree_leaves(plan.param_info)
-        if isinstance(leaf, eqft.ParamInfo)
+        if isinstance(leaf, mxft.ParamInfo)
     ]
 
 
 def test_weight_decay_labels(tiny_vision_transformer):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(mode="full"),
-        labels=eqft.LLRDConfig(decay=0.75),
+        trainable=mxft.TrainableSpec(mode="full"),
+        labels=mxft.LLRDConfig(decay=0.75),
     )
 
     for info in _infos(plan):
@@ -33,13 +33,13 @@ def test_weight_decay_labels(tiny_vision_transformer):
 
 
 def test_labels_match_trainable_tree(tiny_vision_transformer):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="full",
-            freeze=eqft.TargetSpec(tags_any=("embedding.patch",)),
+            freeze=mxft.TargetSpec(tags_any=("embedding.patch",)),
         ),
-        labels=eqft.LLRDConfig(decay=0.75),
+        labels=mxft.LLRDConfig(decay=0.75),
     )
 
     for info in _infos(plan):
@@ -50,9 +50,9 @@ def test_labels_match_trainable_tree(tiny_vision_transformer):
 
 
 def test_make_param_labels_direct(tiny_vision_transformer):
-    labels = eqft.make_param_labels(
+    labels = mxft.make_param_labels(
         tiny_vision_transformer,
-        eqft.LLRDConfig(decay=0.75),
+        mxft.LLRDConfig(decay=0.75),
     )
 
     assert labels.head.weight == "head_decay"
@@ -61,13 +61,13 @@ def test_make_param_labels_direct(tiny_vision_transformer):
 
 
 def test_make_param_labels_leaves_buffers_unlabeled(tiny_vision_transformer):
-    model = eqft.apply_vera(
+    model = mxft.apply_vera(
         tiny_vision_transformer,
-        eqft.VeRAConfig(rank=3, target=eqft.TargetSpec(tags_any=("attention.proj",))),
+        mxft.VeRAConfig(rank=3, target=mxft.TargetSpec(tags_any=("attention.proj",))),
         key=jr.PRNGKey(0),
     )
 
-    labels = eqft.make_param_labels(model)
+    labels = mxft.make_param_labels(model)
 
     proj = labels.blocks[0].attn.proj
     assert (proj.vera_A, proj.vera_B) == (None, None)
@@ -77,10 +77,10 @@ def test_make_param_labels_leaves_buffers_unlabeled(tiny_vision_transformer):
 def test_group_spec_metadata_aggregates_mixed_embedding_roles():
     model = TinyVisionTransformer(num_reg_tokens=2)
 
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(mode="full"),
-        labels=eqft.LLRDConfig(),
+        trainable=mxft.TrainableSpec(mode="full"),
+        labels=mxft.LLRDConfig(),
     )
 
     group = plan.group_specs["embed_no_decay"]

@@ -7,13 +7,13 @@ import jax.numpy as jnp
 import pytest
 import equinox as eqx
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.finetune.paths import key_path_to_path
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 
 def test_l2_sp_zero_for_identical_models(tiny_vision_transformer):
-    loss = eqft.l2_sp_loss(tiny_vision_transformer, tiny_vision_transformer)
+    loss = mxft.l2_sp_loss(tiny_vision_transformer, tiny_vision_transformer)
 
     assert loss == jnp.asarray(0.0)
 
@@ -22,8 +22,8 @@ def test_l2_sp_reduction_and_explicit_coefficient():
     model = jnp.array([1.0, 3.0])
     reference = jnp.array([0.0, 1.0])
 
-    unscaled = eqft.l2_sp_loss(model, reference)
-    scaled_sum = eqft.l2_sp_loss(
+    unscaled = mxft.l2_sp_loss(model, reference)
+    scaled_sum = mxft.l2_sp_loss(
         model,
         reference,
         coefficient=0.5,
@@ -43,11 +43,11 @@ def test_l2_sp_respects_default_excluded_tags(tiny_vision_transformer):
     )
     model = eqx.tree_at(lambda m: m.head, tiny_vision_transformer, changed_head)
 
-    excluded = eqft.l2_sp_loss(model, tiny_vision_transformer)
-    included = eqft.l2_sp_loss(
+    excluded = mxft.l2_sp_loss(model, tiny_vision_transformer)
+    included = mxft.l2_sp_loss(
         model,
         tiny_vision_transformer,
-        config=eqft.L2SPConfig(shared_mask="all"),
+        config=mxft.L2SPConfig(shared_mask="all"),
     )
 
     assert excluded == jnp.asarray(0.0)
@@ -58,21 +58,21 @@ def test_l2_sp_beta_penalizes_new_head_weights():
     model = {"backbone": jnp.array([2.0]), "head": jnp.array([3.0, 4.0])}
     reference = {"backbone": jnp.array([1.0]), "head": jnp.array([0.0, 0.0])}
 
-    loss = eqft.l2_sp_loss(
+    loss = mxft.l2_sp_loss(
         model,
         reference,
-        config=eqft.L2SPConfig(alpha=0.2, beta=0.4),
+        config=mxft.L2SPConfig(alpha=0.2, beta=0.4),
     )
 
     assert jnp.allclose(loss, jnp.asarray(5.1))
 
 
 def test_adapter_and_task_vector_norm_penalties(tiny_vision_transformer):
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jax.random.PRNGKey(0),
     )
@@ -81,42 +81,42 @@ def test_adapter_and_task_vector_norm_penalties(tiny_vision_transformer):
         tiny_vision_transformer,
         tiny_vision_transformer.head.weight + 1.0,
     )
-    vector = eqft.task_vector(tiny_vision_transformer, tuned_head, include_head=True)
+    vector = mxft.task_vector(tiny_vision_transformer, tuned_head, include_head=True)
 
-    assert eqft.adapter_norm_loss(lora) > 0.0
-    assert eqft.task_vector_norm_loss(vector, reduction="sum") == jnp.asarray(
+    assert mxft.adapter_norm_loss(lora) > 0.0
+    assert mxft.task_vector_norm_loss(vector, reduction="sum") == jnp.asarray(
         tiny_vision_transformer.head.weight.size,
         dtype=jnp.float32,
     )
 
 
-_ATTENTION_PROJECTIONS = eqft.TargetSpec(tags_any=("attention.proj",))
+_ATTENTION_PROJECTIONS = mxft.TargetSpec(tags_any=("attention.proj",))
 
 
 @pytest.mark.parametrize(
     "apply_peft",
     (
-        lambda model: eqft.apply_lora_fa(
-            model, eqft.LoRAFAConfig(rank=2), key=jax.random.PRNGKey(0)
+        lambda model: mxft.apply_lora_fa(
+            model, mxft.LoRAFAConfig(rank=2), key=jax.random.PRNGKey(0)
         ),
-        lambda model: eqft.apply_randlora(
-            model, eqft.RandLoRAConfig(), key=jax.random.PRNGKey(0)
+        lambda model: mxft.apply_randlora(
+            model, mxft.RandLoRAConfig(), key=jax.random.PRNGKey(0)
         ),
-        lambda model: eqft.apply_vera(
-            model, eqft.VeRAConfig(), key=jax.random.PRNGKey(0)
+        lambda model: mxft.apply_vera(
+            model, mxft.VeRAConfig(), key=jax.random.PRNGKey(0)
         ),
-        lambda model: eqft.apply_fourierft(
+        lambda model: mxft.apply_fourierft(
             model,
-            eqft.FourierFTConfig(num_coefficients=4, target=_ATTENTION_PROJECTIONS),
+            mxft.FourierFTConfig(num_coefficients=4, target=_ATTENTION_PROJECTIONS),
             key=jax.random.PRNGKey(0),
         ),
-        lambda model: eqft.apply_adalora(
+        lambda model: mxft.apply_adalora(
             model,
-            eqft.AdaLoRAConfig(target=_ATTENTION_PROJECTIONS),
+            mxft.AdaLoRAConfig(target=_ATTENTION_PROJECTIONS),
             key=jax.random.PRNGKey(0),
         ),
-        lambda model: eqft.apply_orthogonal_adapters(
-            model, eqft.OrthogonalAdapterConfig(target=_ATTENTION_PROJECTIONS)
+        lambda model: mxft.apply_orthogonal_adapters(
+            model, mxft.OrthogonalAdapterConfig(target=_ATTENTION_PROJECTIONS)
         ),
     ),
     ids=("lora_fa", "randlora", "vera", "fourierft", "adalora", "orthogonal"),
@@ -125,10 +125,10 @@ def test_regularizers_treat_every_peft_method_as_adapters(
     tiny_vision_transformer, apply_peft
 ):
     model = apply_peft(tiny_vision_transformer)
-    plan = eqft.prepare_finetune(
-        model, trainable=eqft.TrainableSpec(mode="peft", train_head=False)
+    plan = mxft.prepare_finetune(
+        model, trainable=mxft.TrainableSpec(mode="peft", train_head=False)
     )
-    adapter_paths = {path for path, _ in eqft.iter_param_leaves(plan.trainable)}
+    adapter_paths = {path for path, _ in mxft.iter_param_leaves(plan.trainable)}
     assert adapter_paths
     # Every adapter leaf moves away from the reference; nothing else does.
     tuned = jax.tree_util.tree_map_with_path(
@@ -139,14 +139,14 @@ def test_regularizers_treat_every_peft_method_as_adapters(
     )
     expected_norm = sum(
         jnp.sum(jnp.square(leaf))
-        for path, leaf in eqft.iter_param_leaves(tuned)
+        for path, leaf in mxft.iter_param_leaves(tuned)
         if path in adapter_paths
     )
 
-    l2_sp = eqft.l2_sp_loss(
-        tuned, model, config=eqft.L2SPConfig(shared_mask="backbone")
+    l2_sp = mxft.l2_sp_loss(
+        tuned, model, config=mxft.L2SPConfig(shared_mask="backbone")
     )
-    adapter_norm = eqft.adapter_norm_loss(tuned, reduction="sum")
+    adapter_norm = mxft.adapter_norm_loss(tuned, reduction="sum")
 
     assert l2_sp == jnp.asarray(0.0)
     assert jnp.allclose(adapter_norm, expected_norm, rtol=1e-6)
@@ -159,11 +159,11 @@ def test_l2_sp_new_head_penalty_reads_head_tags_not_field_names():
 
     model = _MemoryHeads(jnp.ones(3), jnp.array([3.0, 4.0]))
     reference = _MemoryHeads(jnp.zeros(3), jnp.zeros(2))
-    config = eqft.L2SPConfig(alpha=0.0, beta=2.0, new_mask="head")
+    config = mxft.L2SPConfig(alpha=0.0, beta=2.0, new_mask="head")
 
     # Only the tagged head is new: beta / 2 * (3**2 + 4**2).
-    assert jnp.allclose(eqft.l2_sp_loss(model, reference, config=config), 25.0)
-    assert eqft.l2_sp_loss(
+    assert jnp.allclose(mxft.l2_sp_loss(model, reference, config=config), 25.0)
+    assert mxft.l2_sp_loss(
         model, reference, config=config, tagger=lambda path, leaf: frozenset()
     ) == jnp.asarray(0.0)
 
@@ -173,8 +173,8 @@ def test_ewc_loss_uses_supplied_fisher_diagonal():
     anchor = jnp.array([0.0, 1.0])
     fisher = jnp.array([2.0, 0.5])
 
-    loss = eqft.ewc_loss(model, anchor, fisher)
-    scaled_mean = eqft.ewc_loss(
+    loss = mxft.ewc_loss(model, anchor, fisher)
+    scaled_mean = mxft.ewc_loss(
         model,
         anchor,
         fisher,
@@ -188,16 +188,16 @@ def test_ewc_loss_uses_supplied_fisher_diagonal():
 
 def test_ewc_config_rejects_non_diagonal_fisher():
     with pytest.raises(ValueError, match="diagonal"):
-        eqft.ewc_loss(
+        mxft.ewc_loss(
             jnp.array([1.0]),
             jnp.array([0.0]),
             jnp.array([1.0]),
-            config=eqft.EWCConfig(fisher="full"),  # type: ignore[arg-type]
+            config=mxft.EWCConfig(fisher="full"),  # type: ignore[arg-type]
         )
 
 
 def test_mixout_config_matches_metadata_defaults():
-    config = eqft.MixoutConfig()
+    config = mxft.MixoutConfig()
 
     assert config.p == 0.1
     assert config.anchor == "pretrained"
@@ -211,7 +211,7 @@ def test_mixout_leaf_matches_anchor_preserving_formula():
     keep_prob = 0.5
     mask = jax.random.bernoulli(key, keep_prob, leaf.shape)
 
-    mixed = eqft.mixout_leaf(leaf, anchor, key=key, p=0.5)
+    mixed = mxft.mixout_leaf(leaf, anchor, key=key, p=0.5)
 
     assert jnp.array_equal(
         mixed,
@@ -223,7 +223,7 @@ def test_mixout_tree_inference_and_probability_validation():
     tree = {"weight": jnp.array([1.0, 2.0]), "name": "leaf"}
     anchor = {"weight": jnp.array([0.0, 0.0]), "name": "anchor"}
 
-    mixed = eqft.mixout_tree(
+    mixed = mxft.mixout_tree(
         tree,
         anchor,
         key=jax.random.PRNGKey(0),
@@ -234,7 +234,7 @@ def test_mixout_tree_inference_and_probability_validation():
     assert jnp.array_equal(mixed["weight"], tree["weight"])
     assert mixed["name"] == "leaf"
     assert_prng_free_jaxpr(
-        lambda weight, key: eqft.mixout_tree(
+        lambda weight, key: mxft.mixout_tree(
             {"weight": weight},
             {"weight": jnp.zeros_like(weight)},
             key=key,
@@ -245,7 +245,7 @@ def test_mixout_tree_inference_and_probability_validation():
         jax.random.PRNGKey(0),
     )
     with pytest.raises(ValueError, match="0 <= p < 1"):
-        eqft.mixout_leaf(
+        mxft.mixout_leaf(
             jnp.array([1.0]),
             jnp.array([0.0]),
             key=jax.random.PRNGKey(0),
@@ -258,7 +258,7 @@ def test_feature_distillation_stops_teacher_gradient():
     teacher = jnp.array([[2.0, 4.0]])
 
     grad_teacher = jax.grad(
-        lambda teacher_features: eqft.feature_distillation_loss(
+        lambda teacher_features: mxft.feature_distillation_loss(
             student,
             teacher_features,
         )
@@ -268,11 +268,11 @@ def test_feature_distillation_stops_teacher_gradient():
 
 
 def test_feature_distillation_dense_preset_and_scaling():
-    config = eqft.FeatureDistillationConfig.dense(normalize_features=False)
+    config = mxft.FeatureDistillationConfig.dense(normalize_features=False)
     student = jnp.array([[1.0, 2.0]])
     teacher = jnp.array([[2.0, 4.0]])
 
-    loss = eqft.feature_distillation_loss(
+    loss = mxft.feature_distillation_loss(
         student,
         teacher,
         config=config,
@@ -290,7 +290,7 @@ def test_select_feature_taps_from_mapping_by_name_and_percentage():
         "late": jnp.array([3.0]),
     }
 
-    selected = eqft.select_feature_taps(taps, ("middle", "100%"))
+    selected = mxft.select_feature_taps(taps, ("middle", "100%"))
 
     assert jnp.array_equal(selected[0], jnp.array([2.0]))
     assert jnp.array_equal(selected[1], jnp.array([3.0]))
@@ -303,7 +303,7 @@ def test_select_feature_taps_from_sequence_by_index_and_percentage():
         jnp.array([3.0]),
     )
 
-    selected = eqft.select_feature_taps(taps, ("1", "100%"))
+    selected = mxft.select_feature_taps(taps, ("1", "100%"))
 
     assert jnp.array_equal(selected[0], jnp.array([2.0]))
     assert jnp.array_equal(selected[1], jnp.array([3.0]))
@@ -314,13 +314,13 @@ def test_feature_distillation_from_taps_stops_teacher_gradient():
         "early": jnp.array([[1.0, 2.0]]),
         "late": jnp.array([[2.0, 4.0]]),
     }
-    config = eqft.FeatureDistillationConfig(
+    config = mxft.FeatureDistillationConfig(
         layers=("early", "late"),
         normalize_features=False,
     )
 
     grad_early, grad_late = jax.grad(
-        lambda early, late: eqft.feature_distillation_loss_from_taps(
+        lambda early, late: mxft.feature_distillation_loss_from_taps(
             student,
             {"early": early, "late": late},
             config=config,
@@ -336,11 +336,11 @@ def test_feature_distillation_from_taps_stops_teacher_gradient():
 
 
 def test_feature_distillation_from_taps_aggregates_selected_layers():
-    config = eqft.FeatureDistillationConfig(
+    config = mxft.FeatureDistillationConfig(
         layers=("early", "late"),
         normalize_features=False,
     )
-    loss = eqft.feature_distillation_loss_from_taps(
+    loss = mxft.feature_distillation_loss_from_taps(
         {
             "early": jnp.array([0.0]),
             "late": jnp.array([0.0]),
@@ -362,11 +362,11 @@ def test_delta_attention_loss_matches_reference_channel_formula():
     teacher = {"layer": jnp.zeros((1, 2, 2, 2), dtype=jnp.float32)}
     attention = {"layer": jnp.asarray([0.25, 0.75], dtype=jnp.float32)}
 
-    loss = eqft.delta_attention_loss(
+    loss = mxft.delta_attention_loss(
         student,
         teacher,
         attention,
-        config=eqft.DELTAAttentionConfig(layers=("layer",)),
+        config=mxft.DELTAAttentionConfig(layers=("layer",)),
     )
 
     assert jnp.allclose(loss, jnp.asarray(4.875))
@@ -378,7 +378,7 @@ def test_delta_attention_loss_stops_teacher_gradient():
     attention = jnp.ones((1,), dtype=jnp.float32)
 
     grad_teacher = jax.grad(
-        lambda teacher_features: eqft.delta_attention_loss(
+        lambda teacher_features: mxft.delta_attention_loss(
             student,
             teacher_features,
             attention,
@@ -387,20 +387,20 @@ def test_delta_attention_loss_stops_teacher_gradient():
 
     assert jnp.array_equal(grad_teacher, jnp.zeros_like(teacher))
     assert (
-        eqft.delta_attention_aux_loss_spec().registry_key
+        mxft.delta_attention_aux_loss_spec().registry_key
         == "meristax.delta_attention_loss"
     )
 
 
 def test_select_feature_taps_errors_are_clear():
     with pytest.raises(ValueError, match="empty"):
-        eqft.select_feature_taps({}, ("50%",))
+        mxft.select_feature_taps({}, ("50%",))
     with pytest.raises(ValueError, match="requires named taps"):
-        eqft.select_feature_taps((jnp.array([1.0]),), ("late",))
+        mxft.select_feature_taps((jnp.array([1.0]),), ("late",))
     with pytest.raises(ValueError, match="Percentage"):
-        eqft.select_feature_taps({"early": jnp.array([1.0])}, ("0%",))
+        mxft.select_feature_taps({"early": jnp.array([1.0])}, ("0%",))
     with pytest.raises(ValueError, match="not found"):
-        eqft.select_feature_taps({"early": jnp.array([1.0])}, ("late",))
+        mxft.select_feature_taps({"early": jnp.array([1.0])}, ("late",))
 
 
 def test_regularizers_read_heads_adapters_and_buffers_from_the_tagger():
@@ -417,17 +417,17 @@ def test_regularizers_read_heads_adapters_and_buffers_from_the_tagger():
 
     def tagger_adding(extra):
         def tagger(path, leaf):
-            return eqft.canonical_tags_for_path(path, leaf) | extra.get(path[0], set())
+            return mxft.canonical_tags_for_path(path, leaf) | extra.get(path[0], set())
 
         return tagger
 
-    loss = eqft.l2_sp_loss(
+    loss = mxft.l2_sp_loss(
         model,
         reference,
-        config=eqft.L2SPConfig(alpha=0.2, beta=0.4),
+        config=mxft.L2SPConfig(alpha=0.2, beta=0.4),
         tagger=tagger_adding({"out": {"head"}, "constant": {"buffer"}}),
     )
-    adapter_loss = eqft.adapter_norm_loss(
+    adapter_loss = mxft.adapter_norm_loss(
         model,
         reduction="sum",
         tagger=tagger_adding({"backbone": {"lora"}, "constant": {"buffer", "lora"}}),
@@ -446,7 +446,7 @@ class _DeclaresTags(eqx.Module):
 
     def parameter_tags(self, path, leaf):
         extra = {"backbone": {"lora"}, "out": {"head"}, "constant": {"buffer"}}
-        return eqft.canonical_tags_for_path(path, leaf) | extra[path[0]]
+        return mxft.canonical_tags_for_path(path, leaf) | extra[path[0]]
 
 
 def test_regularizers_use_the_tagger_a_model_declares_and_skip_its_buffers():
@@ -454,11 +454,11 @@ def test_regularizers_use_the_tagger_a_model_declares_and_skip_its_buffers():
     reference = _DeclaresTags(jnp.array([1.0]), jnp.zeros(2), jnp.zeros(1))
     fisher = _DeclaresTags(jnp.array([2.0]), jnp.ones(2), jnp.ones(1))
 
-    l2_sp = eqft.l2_sp_loss(
-        model, reference, config=eqft.L2SPConfig(alpha=0.2, beta=0.4)
+    l2_sp = mxft.l2_sp_loss(
+        model, reference, config=mxft.L2SPConfig(alpha=0.2, beta=0.4)
     )
-    adapter = eqft.adapter_norm_loss(model, reduction="sum")
-    ewc = eqft.ewc_loss(model, reference, fisher)
+    adapter = mxft.adapter_norm_loss(model, reduction="sum")
+    ewc = mxft.ewc_loss(model, reference, fisher)
 
     # Only the head is penalized, as new: beta / 2 * 5**2.
     assert jnp.allclose(l2_sp, jnp.asarray(5.0))

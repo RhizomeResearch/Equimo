@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 class TinyLinearModel(eqx.Module):
@@ -21,20 +21,20 @@ class TinyLinearModel(eqx.Module):
 
 
 def test_rank_masked_lora_delta_roundtrip(tmp_path, tiny_vision_transformer):
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.StaticRankMaskedLoRAConfig(
+        mxft.StaticRankMaskedLoRAConfig(
             rank=4,
             target_rank=2,
             rank_mask_init="target_rank",
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
     path = tmp_path / "rank_mask.eqft"
 
-    eqft.save_delta(model, path)
-    loaded = eqft.load_delta(tiny_vision_transformer, path)
+    mxft.save_delta(model, path)
+    loaded = mxft.load_delta(tiny_vision_transformer, path)
 
     assert jnp.array_equal(
         loaded.blocks[0].attn.proj.rank_mask,
@@ -45,19 +45,19 @@ def test_rank_masked_lora_delta_roundtrip(tmp_path, tiny_vision_transformer):
 def test_rank_masked_lora_default_starts_all_initial_ranks_active(
     tiny_vision_transformer,
 ):
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.StaticRankMaskedLoRAConfig(
+        mxft.StaticRankMaskedLoRAConfig(
             rank=4,
             initial_rank=4,
             target_rank=2,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="lora", train_head=False),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="lora", train_head=False),
     )
 
     assert jnp.array_equal(
@@ -68,13 +68,13 @@ def test_rank_masked_lora_default_starts_all_initial_ranks_active(
 
 
 def _rank_masked_linear_lora():
-    return eqft.apply_lora(
+    return mxft.apply_lora(
         TinyLinearModel(),
-        eqft.StaticRankMaskedLoRAConfig(
+        mxft.StaticRankMaskedLoRAConfig(
             rank=4,
             initial_rank=4,
             target_rank=2,
-            target=eqft.TargetSpec(predicate=eqft.is_linear),
+            target=mxft.TargetSpec(predicate=mxft.is_linear),
         ),
         key=jr.PRNGKey(0),
     )
@@ -83,27 +83,27 @@ def _rank_masked_linear_lora():
 def test_lora_rank_groups_use_canonical_path_strings():
     model = _rank_masked_linear_lora()
 
-    assert eqft.lora_rank_groups(model) == {"linear": 4}
+    assert mxft.lora_rank_groups(model) == {"linear": 4}
 
 
 def test_apply_lora_rank_pattern_updates_rank_masks():
     model = _rank_masked_linear_lora()
     mask = jnp.array([True, False, True, False])
 
-    updated = eqft.apply_lora_rank_pattern(model, {"linear": mask})
+    updated = mxft.apply_lora_rank_pattern(model, {"linear": mask})
 
     assert jnp.array_equal(updated.linear.rank_mask, mask)
 
 
 def test_apply_lora_rank_pattern_keeps_wrapper_metadata():
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         TinyLinearModel(),
-        eqft.PiSSAConfig(rank=2, target=eqft.TargetSpec(predicate=eqft.is_linear)),
+        mxft.PiSSAConfig(rank=2, target=mxft.TargetSpec(predicate=mxft.is_linear)),
         key=jr.PRNGKey(0),
     )
     assert model.linear.metadata
 
-    updated = eqft.apply_lora_rank_pattern(model, {"linear": jnp.array([True, False])})
+    updated = mxft.apply_lora_rank_pattern(model, {"linear": jnp.array([True, False])})
 
     assert updated.linear.metadata == model.linear.metadata
 
@@ -112,13 +112,13 @@ def test_apply_lora_rank_pattern_validates_paths_and_shapes():
     model = _rank_masked_linear_lora()
 
     with pytest.raises(ValueError, match="unknown LoRA/AdaLoRA module paths"):
-        eqft.apply_lora_rank_pattern(
+        mxft.apply_lora_rank_pattern(
             model,
             {"missing": jnp.ones((4,), dtype=jnp.bool_)},
         )
 
     with pytest.raises(ValueError, match=r"shape \(4,\)"):
-        eqft.apply_lora_rank_pattern(
+        mxft.apply_lora_rank_pattern(
             model,
             {"linear": jnp.ones((3,), dtype=jnp.bool_)},
         )
@@ -126,23 +126,23 @@ def test_apply_lora_rank_pattern_validates_paths_and_shapes():
 
 def test_apply_lora_rank_pattern_rejects_merged_modules():
     model = _rank_masked_linear_lora()
-    merged = eqft.merge_lora(model)
+    merged = mxft.merge_lora(model)
 
     with pytest.raises(ValueError, match="merged LoRA module"):
-        eqft.apply_lora_rank_pattern(
+        mxft.apply_lora_rank_pattern(
             merged,
             {"linear": jnp.ones((4,), dtype=jnp.bool_)},
         )
 
 
 def test_rank_mask_affects_unmerged_lora_forward():
-    model = eqft.apply_lora(
+    model = mxft.apply_lora(
         TinyLinearModel(),
-        eqft.StaticRankMaskedLoRAConfig(
+        mxft.StaticRankMaskedLoRAConfig(
             rank=2,
             initial_rank=2,
             target_rank=1,
-            target=eqft.TargetSpec(predicate=eqft.is_linear),
+            target=mxft.TargetSpec(predicate=mxft.is_linear),
         ),
         key=jr.PRNGKey(0),
     )
@@ -159,7 +159,7 @@ def test_rank_mask_affects_unmerged_lora_forward():
         model,
         (lora_A, lora_B),
     )
-    masked = eqft.apply_lora_rank_pattern(
+    masked = mxft.apply_lora_rank_pattern(
         model,
         {"linear": jnp.array([True, False])},
     )

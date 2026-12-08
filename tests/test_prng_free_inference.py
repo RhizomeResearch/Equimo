@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.core._prng import fold_in_for_mode, site_key, split_for_mode
 from meristax.vision.models import (
     dinov3_convnext_tiny_pretrain_lvd1689m,
@@ -213,9 +213,9 @@ def test_lora_dropout_keeps_static_inference_prng_free():
     ).build(jr.PRNGKey(5))
     adapted = replace(
         invocation,
-        model=eqft.apply_lora(
+        model=mxft.apply_lora(
             invocation.model,
-            eqft.LoRAConfig(rank=2, dropout=0.5),
+            mxft.LoRAConfig(rank=2, dropout=0.5),
             key=jr.PRNGKey(6),
         ),
     )

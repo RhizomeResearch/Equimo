@@ -10,14 +10,14 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.finetune.peft._common import apply_last_axis
 from meristax.vision.models.vit import VisionTransformer
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 
 def test_projection_head_signatures_use_feature_vocabulary():
-    for head_cls in (eqft.ProjectionHead, eqft.ContrastiveProjectionHead):
+    for head_cls in (mxft.ProjectionHead, mxft.ContrastiveProjectionHead):
         parameters = inspect.signature(head_cls).parameters
 
         assert "in_features" in parameters
@@ -33,7 +33,7 @@ class KeyInferenceHead(eqx.Module):
 
 def test_multilabel_head_raw_logits():
     key = jr.PRNGKey(0)
-    head = eqft.MultiLabelHead(4, 3, key=key)
+    head = mxft.MultiLabelHead(4, 3, key=key)
     x = jnp.ones((4,))
 
     logits = head(x)
@@ -44,7 +44,7 @@ def test_multilabel_head_raw_logits():
 
 def test_ctc_head_frame_logits():
     key = jr.PRNGKey(1)
-    head = eqft.CTCHead(4, 7, key=key)
+    head = mxft.CTCHead(4, 7, key=key)
     x = jnp.ones((5, 4))
 
     logits = head(x)
@@ -55,7 +55,7 @@ def test_ctc_head_frame_logits():
 
 def test_contrastive_projection_head_normalizes():
     key = jr.PRNGKey(2)
-    head = eqft.ContrastiveProjectionHead(
+    head = mxft.ContrastiveProjectionHead(
         in_features=4,
         out_features=3,
         key=key,
@@ -70,7 +70,7 @@ def test_contrastive_projection_head_normalizes():
 
 def test_dense_feature_adapter_projects_last_axis():
     key = jr.PRNGKey(3)
-    adapter = eqft.DenseFeatureAdapter(4, 2, key=key, activation="relu")
+    adapter = mxft.DenseFeatureAdapter(4, 2, key=key, activation="relu")
     x = jnp.ones((3, 5, 4))
 
     y = adapter(x)
@@ -80,7 +80,7 @@ def test_dense_feature_adapter_projects_last_axis():
 
 def test_layer_norm_readout_head_shapes():
     key = jr.PRNGKey(4)
-    head = eqft.LayerNormReadoutHead(4, eqft.LinearHead(4, 3, key=key))
+    head = mxft.LayerNormReadoutHead(4, mxft.LinearHead(4, 3, key=key))
 
     y = head(jnp.arange(4, dtype=jnp.float32))
     y_batched = head(jnp.arange(24, dtype=jnp.float32).reshape(2, 3, 4))
@@ -90,7 +90,7 @@ def test_layer_norm_readout_head_shapes():
 
 
 def test_layer_norm_readout_head_forwards_key_and_inference():
-    head = eqft.LayerNormReadoutHead(4, KeyInferenceHead())
+    head = mxft.LayerNormReadoutHead(4, KeyInferenceHead())
 
     y = head(
         jnp.arange(4, dtype=jnp.float32),
@@ -105,7 +105,7 @@ def test_layer_norm_readout_head_forwards_key_and_inference():
 @pytest.mark.parametrize("dtype", (jnp.float32, jnp.bfloat16))
 def test_attention_pooling_classifier_head_shapes_and_mask(dtype):
     key = jr.PRNGKey(6)
-    head = eqft.AttentionPoolingClassifierHead(
+    head = mxft.AttentionPoolingClassifierHead(
         4,
         3,
         key=key,
@@ -127,7 +127,7 @@ def test_attention_pooling_classifier_head_shapes_and_mask(dtype):
 
 
 def test_mlp_head_static_inference_is_prng_free():
-    head = eqft.MLPHead(
+    head = mxft.MLPHead(
         in_features=4,
         out_features=3,
         hidden_dim=8,
@@ -147,9 +147,9 @@ def test_mlp_head_static_inference_is_prng_free():
 def test_attention_pooling_classifier_head_validates_inputs():
     key = jr.PRNGKey(7)
     with pytest.raises(ValueError, match="divisible"):
-        eqft.AttentionPoolingClassifierHead(4, 3, key=key, embed_dim=10, num_heads=3)
+        mxft.AttentionPoolingClassifierHead(4, 3, key=key, embed_dim=10, num_heads=3)
 
-    head = eqft.AttentionPoolingClassifierHead(
+    head = mxft.AttentionPoolingClassifierHead(
         4,
         3,
         key=key,
@@ -163,7 +163,7 @@ def test_attention_pooling_classifier_head_validates_inputs():
 
 
 def test_attention_pooling_classifier_head_requires_dropout_key():
-    head = eqft.AttentionPoolingClassifierHead(
+    head = mxft.AttentionPoolingClassifierHead(
         4,
         3,
         key=jr.PRNGKey(8),
@@ -177,10 +177,10 @@ def test_attention_pooling_classifier_head_requires_dropout_key():
 
 
 def _lora_on_every_linear(module):
-    wrapped = eqft.apply_lora(
+    wrapped = mxft.apply_lora(
         module,
-        eqft.LoRAConfig(
-            rank=2, dropout=0.5, target=eqft.TargetSpec(predicate=eqft.is_linear)
+        mxft.LoRAConfig(
+            rank=2, dropout=0.5, target=mxft.TargetSpec(predicate=mxft.is_linear)
         ),
         key=jr.PRNGKey(10),
     )
@@ -189,29 +189,29 @@ def _lora_on_every_linear(module):
             eqx.tree_at(
                 lambda wrapper: wrapper.lora_B, node, jnp.full_like(node.lora_B, 0.1)
             )
-            if isinstance(node, eqft.LoRALinear)
+            if isinstance(node, mxft.LoRALinear)
             else node
         ),
         wrapped,
-        is_leaf=lambda node: isinstance(node, eqft.LoRALinear),
+        is_leaf=lambda node: isinstance(node, mxft.LoRALinear),
     )
 
 
 _HEADS = {
-    "LinearHead": lambda key: eqft.LinearHead(4, 3, key=key),
-    "MultiLabelHead": lambda key: eqft.MultiLabelHead(4, 3, key=key),
-    "CTCHead": lambda key: eqft.CTCHead(4, 3, key=key),
-    "MLPHead": lambda key: eqft.MLPHead(4, 3, key=key),
-    "ProjectionHead": lambda key: eqft.ProjectionHead(4, 3, key=key),
-    "ContrastiveProjectionHead": lambda key: eqft.ContrastiveProjectionHead(
+    "LinearHead": lambda key: mxft.LinearHead(4, 3, key=key),
+    "MultiLabelHead": lambda key: mxft.MultiLabelHead(4, 3, key=key),
+    "CTCHead": lambda key: mxft.CTCHead(4, 3, key=key),
+    "MLPHead": lambda key: mxft.MLPHead(4, 3, key=key),
+    "ProjectionHead": lambda key: mxft.ProjectionHead(4, 3, key=key),
+    "ContrastiveProjectionHead": lambda key: mxft.ContrastiveProjectionHead(
         4, 3, key=key
     ),
-    "DenseFeatureAdapter": lambda key: eqft.DenseFeatureAdapter(4, 3, key=key),
-    "AttentionPoolingClassifierHead": lambda key: eqft.AttentionPoolingClassifierHead(
+    "DenseFeatureAdapter": lambda key: mxft.DenseFeatureAdapter(4, 3, key=key),
+    "AttentionPoolingClassifierHead": lambda key: mxft.AttentionPoolingClassifierHead(
         4, 3, key=key, embed_dim=4, num_heads=2
     ),
-    "LayerNormReadoutHead": lambda key: eqft.LayerNormReadoutHead(
-        4, eqft.MLPHead(4, 3, key=key)
+    "LayerNormReadoutHead": lambda key: mxft.LayerNormReadoutHead(
+        4, mxft.MLPHead(4, 3, key=key)
     ),
 }
 
@@ -225,7 +225,7 @@ def test_heads_hand_their_key_and_mode_to_wrapped_linears(make_head):
     first, second = (head(x, key=jr.PRNGKey(seed), inference=False) for seed in (1, 2))
 
     assert head._needs_key
-    assert jnp.allclose(evaluated, eqft.merge_peft(head)(x, inference=True), atol=1e-5)
+    assert jnp.allclose(evaluated, mxft.merge_peft(head)(x, inference=True), atol=1e-5)
     assert not jnp.allclose(first, second)
 
 
@@ -245,8 +245,8 @@ def test_model_heads_with_dropout_get_the_model_key_and_mode():
         num_classes=3,
         key=jr.PRNGKey(0),
     )
-    model = eqft.replace_head(
-        model, eqft.MLPHead(8, 3, key=jr.PRNGKey(1), hidden_dim=16, dropout=0.5)
+    model = mxft.replace_head(
+        model, mxft.MLPHead(8, 3, key=jr.PRNGKey(1), hidden_dim=16, dropout=0.5)
     )
     image = jr.normal(jr.PRNGKey(2), (3, 16, 16))
 
@@ -263,8 +263,8 @@ def test_model_heads_with_dropout_get_the_model_key_and_mode():
 
 @pytest.mark.parametrize("inference", (None, False, True))
 def test_layer_norm_readout_head_passes_the_mode_on_unchanged(inference):
-    inner = eqft.MLPHead(4, 3, key=jr.PRNGKey(1), hidden_dim=16, dropout=0.5)
-    head = eqft.LayerNormReadoutHead(4, inner)
+    inner = mxft.MLPHead(4, 3, key=jr.PRNGKey(1), hidden_dim=16, dropout=0.5)
+    head = mxft.LayerNormReadoutHead(4, inner)
     x = jnp.linspace(-1.0, 1.0, 4)
     key = jr.PRNGKey(2)
 
@@ -294,7 +294,7 @@ class _MinusKeyedNoise(eqx.Module):
 def test_layer_norm_readout_head_draws_norm_and_head_randomness_independently():
     head = eqx.tree_at(
         lambda h: h.norm,
-        eqft.LayerNormReadoutHead(4, _MinusKeyedNoise()),
+        mxft.LayerNormReadoutHead(4, _MinusKeyedNoise()),
         _KeyedNoise(),
     )
     out = head(jnp.ones(4), key=jr.PRNGKey(0), inference=False)

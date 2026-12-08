@@ -6,7 +6,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 
 def _nonzero_lora(model):
@@ -21,18 +21,18 @@ def _nonzero_lora(model):
 
 def test_lora_merge_equivalence(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=2,
             alpha=4.0,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
     lora = _nonzero_lora(lora)
 
-    merged = eqft.merge_lora(lora)
+    merged = mxft.merge_lora(lora)
 
     assert merged.blocks[0].attn.proj.merged is True
     assert jnp.allclose(lora(x), merged(x), atol=1e-6)
@@ -40,18 +40,18 @@ def test_lora_merge_equivalence(tiny_vision_transformer):
 
 def test_lora_unmerge_roundtrip(tiny_vision_transformer):
     x = jnp.ones((2, 3))
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         tiny_vision_transformer,
-        eqft.LoRAConfig(
+        mxft.LoRAConfig(
             rank=2,
             alpha=4.0,
-            target=eqft.TargetSpec(tags_any=("attention.proj",)),
+            target=mxft.TargetSpec(tags_any=("attention.proj",)),
         ),
         key=jr.PRNGKey(0),
     )
     lora = _nonzero_lora(lora)
 
-    unmerged = eqft.unmerge_lora(eqft.merge_lora(lora))
+    unmerged = mxft.unmerge_lora(mxft.merge_lora(lora))
 
     assert unmerged.blocks[0].attn.proj.merged is False
     assert jnp.allclose(lora(x), unmerged(x), atol=1e-6)

@@ -10,7 +10,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.audio.models import AudioSpectrogramTransformer
 from meristax.language.models import CausalTextTransformer, TextTransformerEncoder
 from meristax.tabular.models import TabPFN
@@ -41,7 +41,7 @@ class ModelInvocation:
     model: Any
     args: tuple[jax.Array, ...]
     kwargs: dict[str, Any]
-    spec: eqft.FeatureSpec
+    spec: mxft.FeatureSpec
     expected: jax.Array
     key: jax.Array
 
@@ -107,7 +107,7 @@ def _token_invocation(
         model=model,
         args=(sample,),
         kwargs={},
-        spec=eqft.FeatureSpec("features", "BNC", "all", "global_avg"),
+        spec=mxft.FeatureSpec("features", "BNC", "all", "global_avg"),
         expected=jnp.mean(tokens, axis=0),
         key=key,
     )
@@ -124,7 +124,7 @@ def _spatial_invocation(
         model=model,
         args=(sample,),
         kwargs={},
-        spec=eqft.FeatureSpec("features", "BCHW", "all", "global_avg"),
+        spec=mxft.FeatureSpec("features", "BCHW", "all", "global_avg"),
         expected=jnp.mean(feature_map, axis=(1, 2)),
         key=key,
     )
@@ -149,7 +149,7 @@ def _build_vit(key: jax.Array) -> ModelInvocation:
         model=model,
         args=(sample,),
         kwargs={},
-        spec=eqft.FeatureSpec(
+        spec=mxft.FeatureSpec(
             "forward_features",
             "BNC",
             "patches",
@@ -183,7 +183,7 @@ def _build_eomt(key: jax.Array) -> ModelInvocation:
         model=model,
         args=(sample,),
         kwargs={},
-        spec=eqft.FeatureSpec("features", "BNC", "all", "global_avg"),
+        spec=mxft.FeatureSpec("features", "BNC", "all", "global_avg"),
         expected=jnp.mean(tokens, axis=0),
         key=model_key,
     )
@@ -224,7 +224,7 @@ def _build_pmt(key: jax.Array) -> ModelInvocation:
         model=model,
         args=(sample,),
         kwargs={},
-        spec=eqft.FeatureSpec("features", "BNC", "all", "global_avg"),
+        spec=mxft.FeatureSpec("features", "BNC", "all", "global_avg"),
         expected=jnp.mean(tokens, axis=0),
         key=model_key,
     )
@@ -250,7 +250,7 @@ def _build_ast(key: jax.Array) -> ModelInvocation:
         model=model,
         args=(sample,),
         kwargs={},
-        spec=eqft.FeatureSpec(
+        spec=mxft.FeatureSpec(
             "forward_features",
             "BNC",
             "frames",
@@ -492,7 +492,7 @@ def _build_text_transformer(key: jax.Array) -> ModelInvocation:
         model=model,
         args=(ids, padding_mask),
         kwargs={},
-        spec=eqft.FeatureSpec(
+        spec=mxft.FeatureSpec(
             "features",
             "BTC",
             "all",
@@ -526,7 +526,7 @@ def _build_tabpfn(key: jax.Array) -> ModelInvocation:
         model=model,
         args=(x, y),
         kwargs={"n_train": 3},
-        spec=eqft.FeatureSpec("__call__", "BC", "all", None),
+        spec=mxft.FeatureSpec("__call__", "BC", "all", None),
         expected=model(x, y, n_train=3, key=model_key, inference=True),
         key=model_key,
     )
@@ -563,7 +563,7 @@ def _build_t0(key: jax.Array) -> ModelInvocation:
         model=model,
         args=(values, mask, group_ids, variate_type),
         kwargs={},
-        spec=eqft.FeatureSpec("features", "BNC", "all", "mean_token"),
+        spec=mxft.FeatureSpec("features", "BNC", "all", "mean_token"),
         expected=jnp.mean(tokens, axis=0),
         key=model_key,
     )
@@ -598,7 +598,7 @@ def _build_deq(key: jax.Array) -> ModelInvocation:
         model=model,
         args=(sample,),
         kwargs={"n_last_blocks": 1},
-        spec=eqft.FeatureSpec(
+        spec=mxft.FeatureSpec(
             "intermediate_features",
             "BCHW",
             "all",
@@ -630,7 +630,7 @@ def _build_causal_text_transformer(key: jax.Array) -> ModelInvocation:
         model=model,
         args=(ids, padding_mask),
         kwargs={},
-        spec=eqft.FeatureSpec(
+        spec=mxft.FeatureSpec(
             "features",
             "BTC",
             "all",
@@ -706,7 +706,7 @@ def extract_features(
     *args: jax.Array,
     key: jax.Array | None,
 ) -> jax.Array:
-    return eqft.extract_features(
+    return mxft.extract_features(
         invocation.model,
         *args,
         feature_spec=invocation.spec,

@@ -6,7 +6,7 @@ import inspect
 
 import jax.random as jr
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.finetune.language import recipes
 
 
@@ -28,8 +28,8 @@ def test_language_recipes_work_on_tiny_text(tiny_text_encoder):
         out_features=3,
         key=jr.PRNGKey(2),
     )
-    frozen = eqft.prepare_finetune(
-        tiny_text_encoder, trainable=eqft.TrainableSpec(mode="frozen")
+    frozen = mxft.prepare_finetune(
+        tiny_text_encoder, trainable=mxft.TrainableSpec(mode="frozen")
     )
 
     assert lora.blocks[0].attn.qkv.lora_A.shape[0] == 2

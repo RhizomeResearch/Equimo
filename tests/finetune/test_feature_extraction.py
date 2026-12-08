@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.finetune import feature_extraction, pooling
 from meristax.audio.models import AudioSpectrogramTransformer
 from meristax.language.models import TextTransformerEncoder
@@ -73,9 +73,9 @@ class IntermediateTokenModel(eqx.Module):
 
 def test_replace_head_preserves_backbone(tiny_vision_transformer):
     key = jr.PRNGKey(0)
-    new_head = eqft.LinearHead(4, 5, key=key)
+    new_head = mxft.LinearHead(4, 5, key=key)
 
-    replaced = eqft.replace_head(tiny_vision_transformer, new_head)
+    replaced = mxft.replace_head(tiny_vision_transformer, new_head)
 
     assert_tree_allclose(replaced.head, new_head)
     assert replaced.head(jnp.ones((4,))).shape == (5,)
@@ -86,14 +86,14 @@ def test_replace_head_preserves_backbone(tiny_vision_transformer):
 def test_optional_dispatch_preserves_supported_inference_argument():
     x = jnp.ones((2, 3))
 
-    features = eqft.extract_features(
+    features = mxft.extract_features(
         InferenceOnlyFeatureModel(),
         x,
         pool="none",
         key=jr.PRNGKey(0),
         inference=False,
     )
-    probe = eqft.LinearProbe(
+    probe = mxft.LinearProbe(
         InferenceOnlyFeatureModel(),
         InferenceOnlyHead(),
         pool="none",
@@ -108,18 +108,18 @@ def test_optional_dispatch_preserves_supported_inference_argument():
 
 def test_replace_head_validates_input_features(tiny_vision_transformer):
     with pytest.raises(ValueError, match="input-feature mismatch"):
-        eqft.replace_head(
+        mxft.replace_head(
             tiny_vision_transformer,
-            eqft.LinearHead(5, 3, key=jr.PRNGKey(0)),
+            mxft.LinearHead(5, 3, key=jr.PRNGKey(0)),
         )
 
 
 def test_extract_features_pool_cls_and_mean_patch(tiny_vision_transformer):
     x = jnp.ones((2, 3))
 
-    cls = eqft.extract_features(tiny_vision_transformer, x, pool="cls")
-    mean_patch = eqft.extract_features(tiny_vision_transformer, x, pool="mean_patch")
-    cls_patch_mean = eqft.extract_features(
+    cls = mxft.extract_features(tiny_vision_transformer, x, pool="cls")
+    mean_patch = mxft.extract_features(tiny_vision_transformer, x, pool="mean_patch")
+    cls_patch_mean = mxft.extract_features(
         tiny_vision_transformer,
         x,
         pool="cls_patch_mean",
@@ -147,11 +147,11 @@ def test_extract_features_real_vit_uses_normalized_readouts():
 
     raw = model.features(x, key=key, inference=True)
     normalized = jax.vmap(model.norm)(raw)
-    cls = eqft.extract_features(model, x, pool="cls", key=key, inference=True)
-    mean_patch = eqft.extract_features(
+    cls = mxft.extract_features(model, x, pool="cls", key=key, inference=True)
+    mean_patch = mxft.extract_features(
         model, x, pool="mean_patch", key=key, inference=True
     )
-    unpooled = eqft.extract_features(model, x, pool="none", key=key, inference=True)
+    unpooled = mxft.extract_features(model, x, pool="none", key=key, inference=True)
 
     assert jnp.allclose(cls, normalized[0])
     assert jnp.allclose(mean_patch, jnp.mean(normalized[2:], axis=0))
@@ -162,7 +162,7 @@ def test_extract_features_cls_patch_mean_excludes_register_tokens():
     model = TinyVisionTransformer(num_reg_tokens=2, key=jr.PRNGKey(0))
     x = jnp.ones((2, 3))
 
-    pooled = eqft.extract_features(model, x, pool="cls_patch_mean")
+    pooled = mxft.extract_features(model, x, pool="cls_patch_mean")
     features = model.features(x)
     expected = jnp.concatenate([features[0], jnp.mean(features[3:], axis=0)], axis=0)
 
@@ -175,7 +175,7 @@ def test_extract_features_auto_pool_audio_uses_native_token_readout(
 ):
     x = jnp.ones((2, 6))
 
-    auto = eqft.extract_features(tiny_ast_like_encoder, x, pool="auto")
+    auto = mxft.extract_features(tiny_ast_like_encoder, x, pool="auto")
     features = tiny_ast_like_encoder.features(x)
 
     assert jnp.allclose(auto, 0.5 * (features[0] + features[1]))
@@ -201,7 +201,7 @@ def test_extract_features_real_ast_auto_excludes_prefix_tokens(global_pool):
     native = model.forward_features(x, key=key, inference=True)
     patches = native["x_norm_patchtokens"]
 
-    pooled = eqft.extract_features(model, x, pool="auto", key=key, inference=True)
+    pooled = mxft.extract_features(model, x, pool="auto", key=key, inference=True)
 
     if global_pool == "avg":
         expected = jnp.mean(patches, axis=0)
@@ -236,8 +236,8 @@ def test_extract_features_real_ast_auto_uses_normalized_cls_dist_readout():
     native = model.forward_features(x, key=key, inference=True)
     raw = model.features(x, key=key, inference=True)
 
-    pooled = eqft.extract_features(model, x, pool="auto", key=key, inference=True)
-    unpooled = eqft.extract_features(model, x, pool=None, key=key, inference=True)
+    pooled = mxft.extract_features(model, x, pool="auto", key=key, inference=True)
+    unpooled = mxft.extract_features(model, x, pool=None, key=key, inference=True)
 
     expected = 0.5 * (native["x_norm_cls_token"] + native["x_norm_dist_token"])
     assert jnp.allclose(pooled, expected)
@@ -247,8 +247,8 @@ def test_extract_features_real_ast_auto_uses_normalized_cls_dist_readout():
 def test_extract_features_auto_pool_text_uses_mean_token(tiny_text_encoder):
     token_ids = jnp.asarray([0, 1, 2])
 
-    auto = eqft.extract_features(tiny_text_encoder, token_ids, pool="auto")
-    mean_token = eqft.extract_features(tiny_text_encoder, token_ids, pool="mean_token")
+    auto = mxft.extract_features(tiny_text_encoder, token_ids, pool="auto")
+    mean_token = mxft.extract_features(tiny_text_encoder, token_ids, pool="mean_token")
 
     assert jnp.allclose(auto, mean_token)
 
@@ -284,7 +284,7 @@ def test_extract_features_real_text_masks_padding(
     )
 
     if mask_as_keyword:
-        pooled = eqft.extract_features(
+        pooled = mxft.extract_features(
             model,
             ids,
             padding_mask=padding_mask,
@@ -292,7 +292,7 @@ def test_extract_features_real_text_masks_padding(
             key=key,
             inference=True,
         )
-        changed = eqft.extract_features(
+        changed = mxft.extract_features(
             model,
             changed_ids,
             padding_mask=padding_mask,
@@ -301,10 +301,10 @@ def test_extract_features_real_text_masks_padding(
             inference=True,
         )
     else:
-        pooled = eqft.extract_features(
+        pooled = mxft.extract_features(
             model, ids, padding_mask, pool="auto", key=key, inference=True
         )
-        changed = eqft.extract_features(
+        changed = mxft.extract_features(
             model, changed_ids, padding_mask, pool="auto", key=key, inference=True
         )
     features = model.features(ids, padding_mask, key=key, inference=True)
@@ -317,13 +317,13 @@ def test_extract_features_real_text_masks_padding(
 def test_extract_features_auto_pool_conv_features_uses_global_average():
     x = jnp.arange(12.0, dtype=jnp.float32).reshape(3, 2, 2)
 
-    pooled = eqft.extract_features(ConvFeatureModel(), x, pool="auto")
+    pooled = mxft.extract_features(ConvFeatureModel(), x, pool="auto")
 
     assert jnp.array_equal(pooled, jnp.mean(x, axis=(1, 2)))
 
 
 def test_extract_features_drops_optional_key_for_plain_features():
-    features = eqft.extract_features(
+    features = mxft.extract_features(
         NoKwargFeatureModel(),
         jnp.ones((4,)),
         pool="cls",
@@ -335,19 +335,19 @@ def test_extract_features_drops_optional_key_for_plain_features():
 
 def test_linear_probe_trainable_only_head(tiny_vision_transformer):
     key = jr.PRNGKey(1)
-    probe = eqft.make_linear_probe(
+    probe = mxft.make_linear_probe(
         tiny_vision_transformer,
         in_features=4,
         out_features=3,
         key=key,
         pool="cls",
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         probe,
-        trainable=eqft.TrainableSpec(mode="head"),
+        trainable=mxft.TrainableSpec(mode="head"),
     )
 
-    assert isinstance(probe.backbone.head, eqft.IdentityHead)
+    assert isinstance(probe.backbone.head, mxft.IdentityHead)
     assert plan.trainable.head.linear.weight is not None
     assert plan.trainable.backbone.patch_embed.proj.weight is None
     assert plan.trainable.backbone.blocks[0].attn.qkv.weight is None
@@ -356,7 +356,7 @@ def test_linear_probe_trainable_only_head(tiny_vision_transformer):
 
 def test_linear_probe_supports_cls_patch_mean(tiny_vision_transformer):
     key = jr.PRNGKey(1)
-    probe = eqft.make_linear_probe(
+    probe = mxft.make_linear_probe(
         tiny_vision_transformer,
         in_features=8,
         out_features=3,
@@ -374,8 +374,8 @@ def test_linear_probe_cls_patch_mean_layer_norm_readout_is_trainable(
     tiny_vision_transformer,
 ):
     key = jr.PRNGKey(2)
-    head = eqft.LayerNormReadoutHead(8, eqft.LinearHead(8, 3, key=key))
-    probe = eqft.make_linear_probe(
+    head = mxft.LayerNormReadoutHead(8, mxft.LinearHead(8, 3, key=key))
+    probe = mxft.make_linear_probe(
         tiny_vision_transformer,
         in_features=8,
         out_features=3,
@@ -383,9 +383,9 @@ def test_linear_probe_cls_patch_mean_layer_norm_readout_is_trainable(
         pool="cls_patch_mean",
         head=head,
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         probe,
-        trainable=eqft.TrainableSpec(mode="head"),
+        trainable=mxft.TrainableSpec(mode="head"),
     )
 
     y = probe(jnp.ones((2, 3)))
@@ -401,8 +401,8 @@ def test_linear_probe_cls_patch_mean_layer_norm_readout_is_trainable(
 @pytest.mark.parametrize(
     ("head", "message"),
     (
-        (eqft.LinearHead(5, 3, key=jr.PRNGKey(20)), "input-feature mismatch"),
-        (eqft.LinearHead(4, 2, key=jr.PRNGKey(21)), "output-feature mismatch"),
+        (mxft.LinearHead(5, 3, key=jr.PRNGKey(20)), "input-feature mismatch"),
+        (mxft.LinearHead(4, 2, key=jr.PRNGKey(21)), "output-feature mismatch"),
     ),
 )
 def test_make_linear_probe_rejects_inspectable_head_dimension_mismatch(
@@ -411,7 +411,7 @@ def test_make_linear_probe_rejects_inspectable_head_dimension_mismatch(
     message,
 ):
     with pytest.raises(ValueError, match=message):
-        eqft.make_linear_probe(
+        mxft.make_linear_probe(
             tiny_vision_transformer,
             in_features=4,
             out_features=3,
@@ -422,7 +422,7 @@ def test_make_linear_probe_rejects_inspectable_head_dimension_mismatch(
 
 
 def test_feature_extractor_filter_jit(tiny_vision_transformer):
-    extractor = eqft.FeatureExtractor(tiny_vision_transformer, pool="cls")
+    extractor = mxft.FeatureExtractor(tiny_vision_transformer, pool="cls")
     x = jnp.ones((2, 3))
 
     features = eqx.filter_jit(extractor)(x)
@@ -436,7 +436,7 @@ def test_attention_pool_input_from_forward_features():
         "x_norm_patchtokens": jnp.ones((3, 4), dtype=jnp.float32) * 2.0,
     }
 
-    tokens = eqft.make_attention_pool_input_from_forward_features(
+    tokens = mxft.make_attention_pool_input_from_forward_features(
         features,
         prepend_cls_token=True,
         l2_normalize_cls=True,
@@ -453,7 +453,7 @@ def test_attention_pool_input_from_intermediates_concatenates_layers():
     cls0 = jnp.ones((4,), dtype=jnp.float32)
     cls1 = cls0 * 3.0
 
-    tokens = eqft.make_attention_pool_input_from_intermediates(
+    tokens = mxft.make_attention_pool_input_from_intermediates(
         ((patch0, cls0), (patch1, cls1)),
         2,
         prepend_cls_token=True,
@@ -466,7 +466,7 @@ def test_attention_pool_input_from_intermediates_concatenates_layers():
 
 def test_attention_pool_probe_uses_intermediate_features_and_trains_head_only():
     key = jr.PRNGKey(6)
-    probe = eqft.make_attention_pool_probe(
+    probe = mxft.make_attention_pool_probe(
         IntermediateTokenModel(),
         in_features=8,
         out_features=3,
@@ -479,7 +479,7 @@ def test_attention_pool_probe_uses_intermediate_features_and_trains_head_only():
     x = jnp.ones((2, 4), dtype=jnp.float32)
 
     y = probe(x, key=jr.PRNGKey(7), inference=True)
-    plan = eqft.prepare_finetune(probe, trainable=eqft.TrainableSpec(mode="head"))
+    plan = mxft.prepare_finetune(probe, trainable=mxft.TrainableSpec(mode="head"))
 
     assert y.shape == (3,)
     assert plan.trainable.head.input_proj.weight is not None
@@ -502,14 +502,14 @@ def test_replace_head_checks_conv_channels(in_channels, sample, match):
     head = eqx.nn.Conv2d(in_channels, 6, 1, key=jr.PRNGKey(1))
 
     with pytest.raises(ValueError, match=match):
-        eqft.replace_head(model, head, sample_features=sample)
+        mxft.replace_head(model, head, sample_features=sample)
 
 
 def test_replace_head_accepts_channels_first_samples_for_conv_heads():
     model = _ConvHeadModel(eqx.nn.Conv2d(4, 3, 1, key=jr.PRNGKey(0)))
     head = eqx.nn.Conv2d(4, 6, 1, key=jr.PRNGKey(1))
 
-    replaced = eqft.replace_head(model, head, sample_features=jnp.ones((4, 2, 2)))
+    replaced = mxft.replace_head(model, head, sample_features=jnp.ones((4, 2, 2)))
 
     assert jnp.array_equal(replaced.head.weight, head.weight)
 
@@ -538,7 +538,7 @@ def _distinct_keys(keys):
 
 def test_linear_probe_gives_backbone_and_head_their_own_keys():
     keys = []
-    probe = eqft.LinearProbe(
+    probe = mxft.LinearProbe(
         _EchoFeatures(jnp.ones((2, 3)), keys), _KeyRecordingHead(keys), pool="none"
     )
 
@@ -560,7 +560,7 @@ def test_feature_spec_gives_endpoint_and_pooling_their_own_keys(
         return pool(features, padding_mask, sequence_axis, feature_axis, key)
 
     monkeypatch.setattr(feature_extraction, "_attention_pool_explicit", recording_pool)
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="features",
         output_layout="BNC",
         token_selection="all",
@@ -570,7 +570,7 @@ def test_feature_spec_gives_endpoint_and_pooling_their_own_keys(
     x = jnp.ones((2, 4, 3))
     features = (x, x) if layer_aggregation else x
 
-    eqft.extract_features(
+    mxft.extract_features(
         _EchoFeatures(features, keys),
         jnp.ones(()),
         feature_spec=spec,
@@ -593,7 +593,7 @@ def test_extract_features_gives_backbone_and_attention_pool_their_own_keys(
 
     monkeypatch.setattr(pooling, "AttentionPool", recording_pool)
 
-    eqft.extract_features(
+    mxft.extract_features(
         _EchoFeatures(jnp.ones((4, 3)), keys),
         jnp.ones(()),
         pool="attention",
@@ -608,20 +608,20 @@ def test_extract_features_gives_backbone_and_attention_pool_their_own_keys(
 def _attention_pooled_features(model, mode, inference):
     key = jr.PRNGKey(0)
     if mode == "linear_probe":
-        probe = eqft.LinearProbe(model, eqft.IdentityHead(), pool="attention")
+        probe = mxft.LinearProbe(model, mxft.IdentityHead(), pool="attention")
         return probe(jnp.ones(()), key=key, inference=inference)
     if mode == "pool":
-        return eqft.extract_features(
+        return mxft.extract_features(
             model, jnp.ones(()), pool="attention", key=key, inference=inference
         )
-    spec = eqft.FeatureSpec(
+    spec = mxft.FeatureSpec(
         endpoint="features",
         output_layout="BNC",
         token_selection="all",
         pooling="attention",
         layer_aggregation={"method": "separate"} if mode == "separate" else None,
     )
-    return eqft.extract_features(
+    return mxft.extract_features(
         model, jnp.ones(()), feature_spec=spec, key=key, inference=inference
     )
 

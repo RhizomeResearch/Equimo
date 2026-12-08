@@ -14,19 +14,19 @@ import jax.numpy as jnp
 import lz4.frame
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 import meristax.finetune.serialization as serialization
 from meristax.serialization import CheckpointLimits
 
-LORA_PROJ = eqft.LoRAConfig(
+LORA_PROJ = mxft.LoRAConfig(
     rank=2,
     alpha=4.0,
-    target=eqft.TargetSpec(tags_any=("attention.proj",)),
+    target=mxft.TargetSpec(tags_any=("attention.proj",)),
 )
 
 
 def _lora_model(base):
-    return eqft.apply_lora(base, LORA_PROJ, key=jr.PRNGKey(0))
+    return mxft.apply_lora(base, LORA_PROJ, key=jr.PRNGKey(0))
 
 
 def _read_archive(path):
@@ -50,7 +50,7 @@ def _write_archive(path, members):
 def test_finetune_bundle_has_required_lora_metadata(tmp_path, tiny_vision_transformer):
     model = _lora_model(tiny_vision_transformer)
 
-    bundle = eqft.save_delta(model, tmp_path / "lora.eqft")
+    bundle = mxft.save_delta(model, tmp_path / "lora.eqft")
 
     assert bundle.method == "lora"
     assert bundle.schema_version == 1
@@ -85,11 +85,11 @@ def test_lora_delta_bundle_roundtrip(tmp_path, tiny_vision_transformer):
     model = _lora_model(tiny_vision_transformer)
     path = tmp_path / "lora.eqft"
 
-    bundle = eqft.save_delta(
+    bundle = mxft.save_delta(
         model, path, base_model=tiny_vision_transformer, spec=LORA_PROJ
     )
-    loaded_bundle = eqft.load_finetune_bundle(path)
-    loaded_model = eqft.load_delta(tiny_vision_transformer, path)
+    loaded_bundle = mxft.load_finetune_bundle(path)
+    loaded_model = mxft.load_delta(tiny_vision_transformer, path)
 
     assert loaded_bundle.method == bundle.method
     assert bundle.selector_spec["target"]["tags_any"] == ("attention.proj",)
@@ -112,7 +112,7 @@ def test_bundle_carries_model_state_snapshot_and_hash(
     }
     path = tmp_path / "stateful-lora.eqft"
 
-    bundle = eqft.save_delta(
+    bundle = mxft.save_delta(
         model,
         path,
         base_model=tiny_vision_transformer,
@@ -120,7 +120,7 @@ def test_bundle_carries_model_state_snapshot_and_hash(
         method="lora",
         model_state=model_state,
     )
-    loaded = eqft.load_finetune_bundle(path)
+    loaded = mxft.load_finetune_bundle(path)
 
     assert bundle.metadata["model_state_present"] is True
     assert bundle.metadata["model_state_hash"].startswith("sha256:")
@@ -140,7 +140,7 @@ def test_bundle_records_recalibration_marker_without_model_state(
     model = _lora_model(tiny_vision_transformer)
     path = tmp_path / "recalibrate-lora.eqft"
 
-    bundle = eqft.save_delta(
+    bundle = mxft.save_delta(
         model,
         path,
         base_model=tiny_vision_transformer,
@@ -148,7 +148,7 @@ def test_bundle_records_recalibration_marker_without_model_state(
         method="lora",
         recalibration_required=True,
     )
-    loaded = eqft.load_finetune_bundle(path)
+    loaded = mxft.load_finetune_bundle(path)
 
     assert bundle.model_state is None
     assert bundle.metadata["model_state_present"] is False
@@ -164,19 +164,19 @@ def test_delta_rejects_same_architecture_different_base_checkpoint(
 ):
     model = _lora_model(tiny_vision_transformer)
     path = tmp_path / "lora.eqft"
-    bundle = eqft.save_delta(model, path)
+    bundle = mxft.save_delta(model, path)
     different_base = tiny_vision_transformer.__class__(key=jr.PRNGKey(123))
 
     assert bundle.base_checkpoint_id.startswith("sha256:")
-    with pytest.raises(eqft.FineTuneBundleError, match="base checkpoint mismatch"):
-        eqft.load_delta(different_base, path)
+    with pytest.raises(mxft.FineTuneBundleError, match="base checkpoint mismatch"):
+        mxft.load_delta(different_base, path)
 
 
 def test_delta_file_is_pickle_free_archive(tmp_path, tiny_vision_transformer):
     model = _lora_model(tiny_vision_transformer)
     path = tmp_path / "lora.eqft"
 
-    eqft.save_delta(model, path)
+    mxft.save_delta(model, path)
 
     with lz4.frame.open(path, "rb") as archive:
         with tarfile.open(fileobj=archive, mode="r") as tar:
@@ -198,26 +198,26 @@ def test_delta_file_is_pickle_free_archive(tmp_path, tiny_vision_transformer):
 
 def test_bundle_rejects_corrupted_arrays(tmp_path):
     path = tmp_path / "bundle.eqft"
-    bundle = eqft.FineTuneBundle(method="lora", delta_tree={"value": jnp.ones((1,))})
-    eqft.save_finetune_bundle(path, bundle)
+    bundle = mxft.FineTuneBundle(method="lora", delta_tree={"value": jnp.ones((1,))})
+    mxft.save_finetune_bundle(path, bundle)
     members = _read_archive(path)
     arrays = bytearray(members["arrays.eqx"])
     arrays[-1] ^= 1
     members["arrays.eqx"] = bytes(arrays)
     _write_archive(path, members)
 
-    with pytest.raises(eqft.FineTuneBundleError, match="checksum mismatch"):
-        eqft.load_finetune_bundle(path)
+    with pytest.raises(mxft.FineTuneBundleError, match="checksum mismatch"):
+        mxft.load_finetune_bundle(path)
 
 
 def test_bundle_rejects_oversized_arrays_member(tmp_path, monkeypatch):
     path = tmp_path / "bundle.eqft"
-    bundle = eqft.FineTuneBundle(method="lora", delta_tree={"value": jnp.ones((1,))})
-    eqft.save_finetune_bundle(path, bundle)
+    bundle = mxft.FineTuneBundle(method="lora", delta_tree={"value": jnp.ones((1,))})
+    mxft.save_finetune_bundle(path, bundle)
     monkeypatch.setattr(serialization, "_MAX_ARRAY_BYTES", 1)
 
-    with pytest.raises(eqft.FineTuneBundleError, match="size limit"):
-        eqft.load_finetune_bundle(path)
+    with pytest.raises(mxft.FineTuneBundleError, match="size limit"):
+        mxft.load_finetune_bundle(path)
 
 
 @pytest.mark.parametrize(
@@ -234,18 +234,18 @@ def test_bundle_reader_limits_precede_array_loading(
     tmp_path, monkeypatch, field, value, message
 ):
     path = tmp_path / "bundle.eqft"
-    bundle = eqft.FineTuneBundle(
+    bundle = mxft.FineTuneBundle(
         method="lora",
         delta_tree={"first": jnp.ones((2,)), "second": jnp.ones((2,))},
     )
-    eqft.save_finetune_bundle(path, bundle)
+    mxft.save_finetune_bundle(path, bundle)
     monkeypatch.setattr(
         serialization.eqx,
         "tree_deserialise_leaves",
         lambda *args, **kwargs: pytest.fail("Array allocation started"),
     )
-    with pytest.raises(eqft.FineTuneBundleError, match=message):
-        eqft.load_finetune_bundle(
+    with pytest.raises(mxft.FineTuneBundleError, match=message):
+        mxft.load_finetune_bundle(
             path,
             limits=replace(CheckpointLimits(), **{field: value}),
         )
@@ -253,17 +253,17 @@ def test_bundle_reader_limits_precede_array_loading(
 
 def test_bundle_rejects_duplicate_manifest_keys(tmp_path):
     path = tmp_path / "bundle.eqft"
-    eqft.save_finetune_bundle(
+    mxft.save_finetune_bundle(
         path,
-        eqft.FineTuneBundle(method="lora", delta_tree={"value": jnp.ones((1,))}),
+        mxft.FineTuneBundle(method="lora", delta_tree={"value": jnp.ones((1,))}),
     )
     members = _read_archive(path)
     members["manifest.json"] = (
         b'{"format":"meristax.finetune.bundle","format":"meristax.finetune.bundle"}'
     )
     _write_archive(path, members)
-    with pytest.raises(eqft.FineTuneBundleError, match="Duplicate manifest key"):
-        eqft.load_finetune_bundle(path)
+    with pytest.raises(mxft.FineTuneBundleError, match="Duplicate manifest key"):
+        mxft.load_finetune_bundle(path)
 
 
 def test_failed_bundle_save_preserves_existing_file(tmp_path, monkeypatch):
@@ -275,17 +275,17 @@ def test_failed_bundle_save_preserves_existing_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(serialization.eqx, "tree_serialise_leaves", fail_serialization)
     with pytest.raises(RuntimeError, match="serialization failed"):
-        eqft.save_finetune_bundle(path, eqft.FineTuneBundle(method="lora"))
+        mxft.save_finetune_bundle(path, mxft.FineTuneBundle(method="lora"))
 
     assert path.read_bytes() == b"existing bundle"
 
 
 def test_bundle_schema_version_is_validated(tmp_path):
     path = tmp_path / "bad.eqft"
-    bundle = eqft.FineTuneBundle(method="lora", schema_version=999)
+    bundle = mxft.FineTuneBundle(method="lora", schema_version=999)
 
-    with pytest.raises(eqft.FineTuneBundleError, match="schema_version"):
-        eqft.save_finetune_bundle(path, bundle)
+    with pytest.raises(mxft.FineTuneBundleError, match="schema_version"):
+        mxft.save_finetune_bundle(path, bundle)
 
 
 def test_lora_bundle_missing_path_raises_bundle_error(
@@ -293,10 +293,10 @@ def test_lora_bundle_missing_path_raises_bundle_error(
 ):
     model = _lora_model(tiny_vision_transformer)
     path = tmp_path / "lora.eqft"
-    bundle = eqft.save_delta(model, path)
+    bundle = mxft.save_delta(model, path)
     entries = [dict(entry) for entry in bundle.adapter_config["entries"]]
     entries[0]["path"] = "blocks.99.attn.proj"
     bad_bundle = replace(bundle, adapter_config={"entries": entries})
 
-    with pytest.raises(eqft.FineTuneBundleError, match="logical-ID table mismatch"):
-        eqft.load_delta(tiny_vision_transformer, bad_bundle)
+    with pytest.raises(mxft.FineTuneBundleError, match="logical-ID table mismatch"):
+        mxft.load_delta(tiny_vision_transformer, bad_bundle)

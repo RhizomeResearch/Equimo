@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.core.layers.dropout import DropPathAdd
 
 from fixtures import FLAT_GRAPH_BUFFERS, assert_tree_allclose, flat_graph_tagger
@@ -46,7 +46,7 @@ class _StochasticLPFTModel(eqx.Module):
 
 
 def _head_weight_as_position_tagger(path, leaf):
-    tags = set(eqft.canonical_tags_for_path(path, leaf))
+    tags = set(mxft.canonical_tags_for_path(path, leaf))
     if path == ("head", "weight"):
         tags.add("embedding.position")
     return frozenset(tags)
@@ -54,7 +54,7 @@ def _head_weight_as_position_tagger(path, leaf):
 
 def test_lpft_stage1_plan_disables_non_head_stochastic_regularization():
     model = _StochasticLPFTModel(key=jr.PRNGKey(0))
-    recipe = eqft.lpft()
+    recipe = mxft.lpft()
 
     plan = recipe.stage1_plan(model)
     stage1_model = plan.combine()
@@ -69,8 +69,8 @@ def test_lpft_stage1_plan_disables_non_head_stochastic_regularization():
 
 def test_lpft_stage1_policy_can_leave_stochastic_regularization_unchanged():
     model = _StochasticLPFTModel(key=jr.PRNGKey(0))
-    recipe = eqft.lpft(
-        stage1_policy=eqft.StagePolicy(deterministic_frozen_backbone=False)
+    recipe = mxft.lpft(
+        stage1_policy=mxft.StagePolicy(deterministic_frozen_backbone=False)
     )
 
     stage1_model = recipe.stage1_plan(model).combine()
@@ -81,7 +81,7 @@ def test_lpft_stage1_policy_can_leave_stochastic_regularization_unchanged():
 
 def test_lpft_stage2_transfers_head_and_restores_base_regularization():
     model = _StochasticLPFTModel(key=jr.PRNGKey(0))
-    recipe = eqft.lpft(stage2_labels=eqft.LLRDConfig(decay=0.5))
+    recipe = mxft.lpft(stage2_labels=mxft.LLRDConfig(decay=0.5))
     stage1 = recipe.prepare_stage1(model)
     trained_head = eqx.tree_at(
         lambda head: head.linear.weight,
@@ -112,18 +112,18 @@ def test_lpft_stage2_transfers_head_and_restores_base_regularization():
 def test_lpft_stage1_noops_for_model_without_stochastic_regularization(
     tiny_vision_transformer,
 ):
-    stage1 = eqft.lpft().prepare_stage1(tiny_vision_transformer)
+    stage1 = mxft.lpft().prepare_stage1(tiny_vision_transformer)
 
     assert_tree_allclose(stage1.model, tiny_vision_transformer)
 
 
 def test_lpft_stage_transition_preserves_head(tiny_vision_transformer):
     key = jr.PRNGKey(0)
-    trained_like = eqft.replace_head(
+    trained_like = mxft.replace_head(
         tiny_vision_transformer,
-        eqft.LinearHead(4, 4, key=key),
+        mxft.LinearHead(4, 4, key=key),
     )
-    recipe = eqft.lpft()
+    recipe = mxft.lpft()
 
     stage2 = recipe.stage2_plan(trained_like)
 
@@ -131,21 +131,21 @@ def test_lpft_stage_transition_preserves_head(tiny_vision_transformer):
 
 
 def test_lpft_stage2_rejects_unsupported_head_reset(tiny_vision_transformer):
-    recipe = eqft.lpft(preserve_trained_head=False)
+    recipe = mxft.lpft(preserve_trained_head=False)
 
     with pytest.raises(ValueError, match="preserve_trained_head=True"):
         recipe.stage2_plan(tiny_vision_transformer)
 
 
 def test_full_ft_llrd_recipe_freezes_patch_embed(tiny_vision_transformer):
-    plan = eqft.full_ft_llrd(tiny_vision_transformer, decay=0.75)
+    plan = mxft.full_ft_llrd(tiny_vision_transformer, decay=0.75)
 
     assert plan.trainable.patch_embed.proj.weight is None
     assert "block_01_decay" in plan.group_specs
 
 
 def test_full_ft_llrd_recipe_accepts_custom_tagger(tiny_vision_transformer):
-    plan = eqft.full_ft_llrd(
+    plan = mxft.full_ft_llrd(
         tiny_vision_transformer,
         tagger=_head_weight_as_position_tagger,
     )
@@ -156,19 +156,19 @@ def test_full_ft_llrd_recipe_accepts_custom_tagger(tiny_vision_transformer):
 
 
 def test_full_ft_llrd_recipe_accepts_label_policy(tiny_vision_transformer):
-    plan = eqft.full_ft_llrd(
+    plan = mxft.full_ft_llrd(
         tiny_vision_transformer,
         decay=0.1,
-        labels=eqft.LLRDConfig.uniform(),
+        labels=mxft.LLRDConfig.uniform(),
     )
 
     assert plan.group_specs["block_00_decay"].lr_multiplier == pytest.approx(1.0)
 
 
 def test_head_plus_norm_recipe_accepts_config(tiny_vision_transformer):
-    plan = eqft.head_plus_norm(
+    plan = mxft.head_plus_norm(
         tiny_vision_transformer,
-        eqft.HeadPlusNormConfig(train_head=False, train_norm=True),
+        mxft.HeadPlusNormConfig(train_head=False, train_norm=True),
     )
 
     assert plan.trainable.head.weight is None
@@ -176,9 +176,9 @@ def test_head_plus_norm_recipe_accepts_config(tiny_vision_transformer):
 
 
 def test_head_plus_norm_config_controls_norm_scale_and_bias(tiny_vision_transformer):
-    plan = eqft.head_plus_norm(
+    plan = mxft.head_plus_norm(
         tiny_vision_transformer,
-        eqft.HeadPlusNormConfig(
+        mxft.HeadPlusNormConfig(
             train_head=False,
             train_norm=True,
             train_norm_scale=False,
@@ -191,9 +191,9 @@ def test_head_plus_norm_config_controls_norm_scale_and_bias(tiny_vision_transfor
 
 
 def test_head_plus_norm_config_can_include_embeddings(tiny_vision_transformer):
-    plan = eqft.head_plus_norm(
+    plan = mxft.head_plus_norm(
         tiny_vision_transformer,
-        eqft.HeadPlusNormConfig(
+        mxft.HeadPlusNormConfig(
             train_head=False,
             train_norm=False,
             include_embeddings=True,
@@ -208,9 +208,9 @@ def test_head_plus_norm_config_can_include_embeddings(tiny_vision_transformer):
 
 
 def test_head_plus_norm_recipe_uses_custom_tagger(tiny_vision_transformer):
-    plan = eqft.head_plus_norm(
+    plan = mxft.head_plus_norm(
         tiny_vision_transformer,
-        eqft.HeadPlusNormConfig(
+        mxft.HeadPlusNormConfig(
             train_head=False,
             train_norm=False,
             include_positional_parameters=True,
@@ -223,7 +223,7 @@ def test_head_plus_norm_recipe_uses_custom_tagger(tiny_vision_transformer):
 
 
 def _token_leaves_as_head_and_norm_tagger(path, leaf):
-    tags = set(eqft.canonical_tags_for_path(path, leaf))
+    tags = set(mxft.canonical_tags_for_path(path, leaf))
     if path == ("pos_embed",):
         tags.add("head")
     if path == ("cls_token",):
@@ -235,7 +235,7 @@ def _token_leaves_as_head_and_norm_tagger(path, leaf):
     ("config", "tagger", "expected"),
     (
         (
-            eqft.HeadPlusNormConfig(
+            mxft.HeadPlusNormConfig(
                 train_head=False,
                 train_norm=False,
                 include_positional_parameters=True,
@@ -246,7 +246,7 @@ def _token_leaves_as_head_and_norm_tagger(path, leaf):
         (
             # Without scales and biases, a norm-tagged leaf trains only when
             # its name is neither, as the tagged class token's is.
-            eqft.HeadPlusNormConfig(
+            mxft.HeadPlusNormConfig(
                 train_norm_scale=False,
                 train_norm_bias=False,
             ),
@@ -259,7 +259,7 @@ def _token_leaves_as_head_and_norm_tagger(path, leaf):
 def test_head_plus_norm_spec_selects_by_the_tagger_given_to_prepare_finetune(
     tiny_vision_transformer, config, tagger, expected
 ):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer, trainable=config.trainable_spec(), tagger=tagger
     )
 
@@ -267,9 +267,9 @@ def test_head_plus_norm_spec_selects_by_the_tagger_given_to_prepare_finetune(
 
 
 def test_partial_unfreeze_config_controls_span_and_embeddings(tiny_vision_transformer):
-    plan = eqft.partial_unfreeze(
+    plan = mxft.partial_unfreeze(
         tiny_vision_transformer,
-        eqft.PartialUnfreezeConfig(
+        mxft.PartialUnfreezeConfig(
             fraction=0.5,
             train_embeddings=True,
             train_positional_parameters=True,
@@ -283,9 +283,9 @@ def test_partial_unfreeze_config_controls_span_and_embeddings(tiny_vision_transf
 
 
 def test_partial_unfreeze_recipe_uses_custom_tagger(tiny_vision_transformer):
-    plan = eqft.partial_unfreeze(
+    plan = mxft.partial_unfreeze(
         tiny_vision_transformer,
-        eqft.PartialUnfreezeConfig(
+        mxft.PartialUnfreezeConfig(
             fraction=0.5,
             train_head=False,
             train_norm=False,
@@ -299,7 +299,7 @@ def test_partial_unfreeze_recipe_uses_custom_tagger(tiny_vision_transformer):
 
 
 def test_partial_ft_last_k_blocks_accepts_custom_tagger(tiny_vision_transformer):
-    plan = eqft.partial_ft_last_k_blocks(
+    plan = mxft.partial_ft_last_k_blocks(
         tiny_vision_transformer,
         k=1,
         tagger=_head_weight_as_position_tagger,
@@ -310,8 +310,8 @@ def test_partial_ft_last_k_blocks_accepts_custom_tagger(tiny_vision_transformer)
 
 
 def test_lpft_stage_plans_accept_custom_tagger(tiny_vision_transformer):
-    recipe = eqft.lpft()
-    direct_stage2 = eqft.prepare_finetune(
+    recipe = mxft.lpft()
+    direct_stage2 = mxft.prepare_finetune(
         tiny_vision_transformer,
         trainable=recipe.stage2,
         labels=recipe.stage2_labels,
@@ -335,7 +335,7 @@ def test_lpft_stage_plans_accept_custom_tagger(tiny_vision_transformer):
 
 
 def test_vision_partial_recipe_uses_last_blocks(tiny_vision_transformer):
-    plan = eqft.recipes.partial_ft_last_k_blocks(
+    plan = mxft.recipes.partial_ft_last_k_blocks(
         tiny_vision_transformer,
         k=1,
     )
@@ -345,22 +345,22 @@ def test_vision_partial_recipe_uses_last_blocks(tiny_vision_transformer):
 
 
 def test_recommended_recipe_aliases_work(tiny_vision_transformer):
-    lora = eqft.recipes.lora_transformer(
+    lora = mxft.recipes.lora_transformer(
         tiny_vision_transformer,
         key=jr.PRNGKey(0),
         rank=2,
     )
-    lora_all = eqft.recipes.lora_transformer_all_linear(
+    lora_all = mxft.recipes.lora_transformer_all_linear(
         tiny_vision_transformer,
         key=jr.PRNGKey(1),
         rank=2,
     )
-    prompted = eqft.recipes.vpt_deep(
+    prompted = mxft.recipes.vpt_deep(
         tiny_vision_transformer,
         key=jr.PRNGKey(2),
         num_tokens=2,
     )
-    bank = eqft.recipes.task_adapter_bank(
+    bank = mxft.recipes.task_adapter_bank(
         tiny_vision_transformer,
         key=jr.PRNGKey(3),
         names=("task_a", "task_b"),
@@ -384,13 +384,13 @@ def test_norm_recipes_select_registered_norm_layers_by_module_tag():
         eqx.nn.LayerNorm(2), eqx.nn.Linear(2, 2, key=jr.PRNGKey(0))
     )
 
-    head_plus_norm = eqft.head_plus_norm(
-        model, eqft.HeadPlusNormConfig(train_head=False)
+    head_plus_norm = mxft.head_plus_norm(
+        model, mxft.HeadPlusNormConfig(train_head=False)
     )
-    bitfit = eqft.prepare_finetune(
+    bitfit = mxft.prepare_finetune(
         model,
-        trainable=eqft.bitfit_trainable_spec(
-            eqft.BitFitConfig(train_head=False, include_linear_bias=False)
+        trainable=mxft.bitfit_trainable_spec(
+            mxft.BitFitConfig(train_head=False, include_linear_bias=False)
         ),
     )
 
@@ -405,13 +405,13 @@ def test_norm_recipes_select_registered_norm_layers_by_module_tag():
     ("make_plan", "selects"),
     (
         (
-            lambda model: eqft.head_plus_norm(model, tagger=flat_graph_tagger),
+            lambda model: mxft.head_plus_norm(model, tagger=flat_graph_tagger),
             lambda name, leaf: name == "head.fc" or name.endswith(("norm", "norm1")),
         ),
         (
-            lambda model: eqft.partial_unfreeze(
+            lambda model: mxft.partial_unfreeze(
                 model,
-                eqft.PartialUnfreezeConfig(
+                mxft.PartialUnfreezeConfig(
                     fraction=0.5, train_head=False, train_norm=False
                 ),
                 tagger=flat_graph_tagger,
@@ -419,10 +419,10 @@ def test_norm_recipes_select_registered_norm_layers_by_module_tag():
             lambda name, leaf: name.startswith("blocks.1."),
         ),
         (
-            lambda model: eqft.prepare_finetune(
+            lambda model: mxft.prepare_finetune(
                 model,
-                trainable=eqft.bitfit_trainable_spec(
-                    eqft.BitFitConfig(train_head=False)
+                trainable=mxft.bitfit_trainable_spec(
+                    mxft.BitFitConfig(train_head=False)
                 ),
                 tagger=flat_graph_tagger,
             ),
@@ -430,9 +430,9 @@ def test_norm_recipes_select_registered_norm_layers_by_module_tag():
         ),
         (
             lambda model: (
-                eqft.continued_ssl_adaptation(
+                mxft.continued_ssl_adaptation(
                     model,
-                    eqft.ContinuedSSLAdaptationConfig(peft=None, train_norm=False),
+                    mxft.ContinuedSSLAdaptationConfig(peft=None, train_norm=False),
                     key=jr.PRNGKey(0),
                     tagger=flat_graph_tagger,
                 ).plan
@@ -448,8 +448,8 @@ def test_recipes_use_the_plan_tagger_on_flat_graphs(
     plan = make_plan(flat_graph_model)
 
     expected = {
-        eqft.path_to_str(path)
-        for path, _ in eqft.iter_param_leaves(flat_graph_model)
+        mxft.path_to_str(path)
+        for path, _ in mxft.iter_param_leaves(flat_graph_model)
         if path[0] == "modules"
         and selects(path[1], path[2])
         and path not in FLAT_GRAPH_BUFFERS
@@ -458,15 +458,15 @@ def test_recipes_use_the_plan_tagger_on_flat_graphs(
 
 
 def test_llrd_recipes_run_on_models_without_a_patch_embedding(flat_graph_model):
-    full = eqft.full_ft_llrd(flat_graph_model, decay=0.5, tagger=flat_graph_tagger)
-    partial = eqft.partial_ft_last_k_blocks(
+    full = mxft.full_ft_llrd(flat_graph_model, decay=0.5, tagger=flat_graph_tagger)
+    partial = mxft.partial_ft_last_k_blocks(
         flat_graph_model, k=1, train_norm=False, tagger=flat_graph_tagger
     )
 
     assert full.param_info.modules["blocks.0.mlp.fc1"].weight.lr_multiplier == 0.5
     assert {path for path in partial.report.target_paths if "blocks" in path} == {
-        eqft.path_to_str(path)
-        for path, _ in eqft.iter_param_leaves(flat_graph_model)
+        mxft.path_to_str(path)
+        for path, _ in mxft.iter_param_leaves(flat_graph_model)
         if str(path[1]).startswith("blocks.1.") and path not in FLAT_GRAPH_BUFFERS
     }
 
@@ -474,20 +474,20 @@ def test_llrd_recipes_run_on_models_without_a_patch_embedding(flat_graph_model):
 @pytest.mark.parametrize(
     "recipe",
     (
-        eqft.lora_transformer,
-        eqft.lora_transformer_all_linear,
+        mxft.lora_transformer,
+        mxft.lora_transformer_all_linear,
     ),
 )
 def test_lora_recipes_skip_tagger_buffers(recipe, flat_graph_model):
     model = recipe(flat_graph_model, key=jr.PRNGKey(0), tagger=flat_graph_tagger)
 
-    assert isinstance(model.modules["blocks.0.attn.qkv"], eqft.LoRAMergedLinear)
+    assert isinstance(model.modules["blocks.0.attn.qkv"], mxft.LoRAMergedLinear)
     assert type(model.modules["blocks.1.attn.qkv"]) is eqx.nn.Linear
 
 
 def test_dropout_exclusion_is_ignored_without_dropout_modules(flat_graph_model):
     # ``norm`` names several modules, which an exclusion otherwise rejects.
-    model = eqft.set_dropout_rate(
+    model = mxft.set_dropout_rate(
         flat_graph_model, 0.1, exclude="norm", tagger=flat_graph_tagger
     )
 
@@ -497,10 +497,10 @@ def test_dropout_exclusion_is_ignored_without_dropout_modules(flat_graph_model):
 def test_recipes_use_the_tagger_a_model_declares(
     flat_graph_model, declared_flat_graph_model
 ):
-    declared = eqft.partial_ft_last_k_blocks(
+    declared = mxft.partial_ft_last_k_blocks(
         declared_flat_graph_model, k=1, train_norm=False
     )
-    explicit = eqft.partial_ft_last_k_blocks(
+    explicit = mxft.partial_ft_last_k_blocks(
         flat_graph_model, k=1, train_norm=False, tagger=flat_graph_tagger
     )
 

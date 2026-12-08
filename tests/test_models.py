@@ -11,7 +11,7 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-import meristax.vision.models as em
+import meristax.vision.models as mxvm
 from meristax.serialization import load_weights
 from meristax.timeseries.models import t0_alpha
 from meristax.core.layers.rotary import apply_rotary
@@ -54,7 +54,7 @@ def test_make_drop_path_schedule_zero_rate():
 
 def test_vit_classification():
     key = jr.PRNGKey(0)
-    model = em.VisionTransformer(
+    model = mxvm.VisionTransformer(
         img_size=64,
         in_channels=3,
         dim=64,
@@ -71,7 +71,7 @@ def test_vit_classification():
 
 def test_vit_cls_patch_mean_global_pool():
     key = jr.PRNGKey(0)
-    model = em.VisionTransformer(
+    model = mxvm.VisionTransformer(
         img_size=64,
         in_channels=3,
         dim=64,
@@ -93,7 +93,7 @@ def test_vit_rope():
     # RoPE requires dynamic_img_size=True so patch_embed returns (c, h, w)
     # allowing H and W to be read from spatial dims.
     key = jr.PRNGKey(1)
-    model = em.VisionTransformer(
+    model = mxvm.VisionTransformer(
         img_size=64,
         in_channels=3,
         dim=64,
@@ -117,7 +117,7 @@ def test_vit_rope():
 
 def test_vit_private_block_runner_preserves_untransformed_features():
     key = jr.PRNGKey(2)
-    model = em.VisionTransformer(
+    model = mxvm.VisionTransformer(
         img_size=32,
         in_channels=3,
         dim=16,
@@ -162,7 +162,7 @@ def test_vit_private_block_runner_preserves_untransformed_features():
 
 def test_vit_intermediate_features_last_block_matches_features():
     key = jr.PRNGKey(2)
-    model = em.VisionTransformer(
+    model = mxvm.VisionTransformer(
         img_size=64,
         in_channels=3,
         dim=32,
@@ -188,7 +188,7 @@ def test_vit_intermediate_features_last_block_matches_features():
 
 def test_vit_forward_features_without_class_token_has_no_cls_token():
     key = jr.PRNGKey(3)
-    model = em.VisionTransformer(
+    model = mxvm.VisionTransformer(
         img_size=32,
         in_channels=3,
         dim=16,
@@ -216,7 +216,7 @@ def test_vit_forward_features_without_class_token_has_no_cls_token():
 def test_fused_reduceformer():
     key = jr.PRNGKey(42)
     x = jr.normal(key, (3, 64, 64))
-    model = em.reduceformer_backbone_b1(
+    model = mxvm.reduceformer_backbone_b1(
         in_channels=3, num_classes=10, fuse_mbconv=True, key=key
     )
     y_hat = model(x, key=key)
@@ -229,7 +229,7 @@ def test_fused_reduceformer():
 @pytest.mark.parametrize("hat", [False, True])
 def test_fastervit_runs_window_stages(hat):
     key = jr.PRNGKey(0)
-    model = em.FasterViT(
+    model = mxvm.FasterViT(
         img_size=64,
         in_channels=3,
         dim=8,
@@ -257,7 +257,7 @@ def test_fastervit_runs_window_stages(hat):
 @pytest.mark.parametrize("norm_layer", ["layernorm", "rmsnorm"])
 def test_shvit_classification(norm_layer):
     key = jr.PRNGKey(0)
-    model = em.SHViT(
+    model = mxvm.SHViT(
         in_channels=3,
         dim=[8],
         pdim=[4],
@@ -299,7 +299,7 @@ def _group_norm_groups(module):
     ("build", "expected"),
     [
         (
-            lambda: em.SHViT(
+            lambda: mxvm.SHViT(
                 in_channels=3,
                 dim=[64, 128],
                 pdim=[16, 32],
@@ -314,7 +314,7 @@ def _group_norm_groups(module):
             {1, 4},
         ),
         (
-            lambda: em.ReduceFormer(
+            lambda: mxvm.ReduceFormer(
                 in_channels=3,
                 widths=[16, 32],
                 depths=[1, 1],
@@ -327,7 +327,7 @@ def _group_norm_groups(module):
             {4},
         ),
         (
-            lambda: em.LowFormer(
+            lambda: mxvm.LowFormer(
                 in_channels=3,
                 widths=[8, 16, 32],
                 depths=[1, 1, 1],
@@ -361,7 +361,7 @@ def test_models_cap_every_group_norm(build, expected):
     ],
 )
 def test_lowformer_presets_follow_the_official_layout(variant, expected):
-    model = eqx.filter_eval_shape(getattr(em, variant), num_classes=0, key=KEY)
+    model = eqx.filter_eval_shape(getattr(mxvm, variant), num_classes=0, key=KEY)
 
     features = eqx.filter_eval_shape(
         lambda m, x: m.features(x, inference=True), model, jnp.zeros((3, 64, 64))
@@ -372,7 +372,7 @@ def test_lowformer_presets_follow_the_official_layout(variant, expected):
 
 def test_lowformer_preset_runs_at_224_pixels():
     key = jr.PRNGKey(0)
-    model = em.lowformer_backbone_b0(num_classes=NUM_CLASSES, key=key)
+    model = mxvm.lowformer_backbone_b0(num_classes=NUM_CLASSES, key=key)
 
     y_hat = model(jnp.zeros((3, 224, 224)), inference=True)
 
@@ -440,7 +440,7 @@ def test_partialformer_foreground_ratios_tuple():
 
 
 def test_convnext_intermediate_features_returns_native_stage_outputs():
-    model = em.ConvNeXt(
+    model = mxvm.ConvNeXt(
         in_channels=3,
         depths=[1, 1],
         dims=[32, 64],
@@ -462,7 +462,7 @@ def test_convnext_intermediate_features_returns_native_stage_outputs():
 
 
 def test_convnext_drop_path():
-    model = em.ConvNeXt(
+    model = mxvm.ConvNeXt(
         in_channels=3,
         depths=[2, 2],
         dims=[32, 64],
@@ -477,7 +477,7 @@ def test_convnext_drop_path():
 
 
 def test_convnext_bfloat16_training_and_checkpointing_preserve_accuracy():
-    model_f32 = em.ConvNeXt(
+    model_f32 = mxvm.ConvNeXt(
         in_channels=3,
         depths=[1, 2],
         dims=[8, 16],
@@ -530,7 +530,7 @@ def test_convnext_bfloat16_training_and_checkpointing_preserve_accuracy():
 def test_convnext_global_pool_accumulates_in_float32():
     # A 64x64 spatial map of values around 1.0 + 1e-3 swamps a bfloat16 running sum
     # (4096 has ULP 32 in bfloat16), while float32 accumulation preserves the offset.
-    model = em.ConvNeXt(
+    model = mxvm.ConvNeXt(
         in_channels=3,
         depths=[1],
         dims=[8],
@@ -546,7 +546,7 @@ def test_convnext_global_pool_accumulates_in_float32():
     )
     spatial = spatial.at[:, 0, 0].add(jnp.bfloat16(0.5))
 
-    class _FixedFeatures(em.ConvNeXt):
+    class _FixedFeatures(mxvm.ConvNeXt):
         def features(self, x, key=None, inference=None, **kwargs):
             del x, key, inference, kwargs
             return spatial
@@ -570,12 +570,12 @@ import jax.numpy as jnp
 import jax.random as jr
 from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
 import numpy as np
-import meristax.vision.models as em
+import meristax.vision.models as mxvm
 
 devices = jax.devices()
 assert len(devices) == 4
 k = jr.PRNGKey(0)
-model = em.ConvNeXt(
+model = mxvm.ConvNeXt(
     in_channels=3,
     depths=[1, 1],
     dims=[8, 16],
@@ -683,7 +683,7 @@ for grads in (dp_grads, fsdp_grads, tp_grads):
     (
         (dinov3_vits16_pretrain_lvd1689m, jnp.float32),
         # The EUPE checkpoints store periods rounded to bfloat16.
-        (em.eupe_vits16, jnp.bfloat16),
+        (mxvm.eupe_vits16, jnp.bfloat16),
     ),
     ids=("dinov3", "eupe"),
 )
@@ -705,7 +705,7 @@ def test_dinov3_local_rope_config_matches_official(factory, periods_dtype):
 
 def test_vision_transformer_rejects_unknown_constructor_options():
     with pytest.raises(TypeError, match="local_pos_embed_config"):
-        em.VisionTransformer(
+        mxvm.VisionTransformer(
             img_size=64,
             in_channels=3,
             dim=64,
@@ -718,7 +718,7 @@ def test_vision_transformer_rejects_unknown_constructor_options():
 
 
 def test_lingbot_vits16_rectangular_features():
-    model = em.lingbot_vits16()
+    model = mxvm.lingbot_vits16()
     image = jr.normal(KEY, (3, 32, 48))
     features = model.forward_features(image, key=KEY, inference=True)
 
@@ -767,7 +767,7 @@ def test_lingbot_vits16_matches_pinned_reference():
     jax.config.update("jax_default_matmul_precision", "highest")
     with np.load(reference_path, allow_pickle=False) as reference:
         model = load_weights(
-            em.lingbot_vits16(),
+            mxvm.lingbot_vits16(),
             path=archive,
             expected_sha256=provenance["converted_archive_sha256"],
             expected_model_config=record["model_config"],
@@ -886,7 +886,7 @@ def test_vit5_rope_matches_official_interleaved_reference():
 @pytest.fixture(scope="module")
 def deq_model():
     """Default ``deq_convnext_t`` preset (prenorm_add + projected + entry)."""
-    return em.deq_convnext_t(in_channels=3, num_classes=NUM_CLASSES, key=KEY)
+    return mxvm.deq_convnext_t(in_channels=3, num_classes=NUM_CLASSES, key=KEY)
 
 
 def test_deq_forward(deq_model):
@@ -906,7 +906,7 @@ def test_deq_forward_training_mode():
     stochastic ops; without this the fixed point does not exist. This test
     just verifies the training-mode forward runs and produces finite outputs.
     """
-    model = em.deq_convnext_t(
+    model = mxvm.deq_convnext_t(
         in_channels=3,
         num_classes=NUM_CLASSES,
         drop_path_rate=0.1,
@@ -920,7 +920,7 @@ def test_deq_forward_training_mode():
 
 def test_deq_features():
     """features() returns a 3D feature map + the aux list."""
-    model = em.deq_convnext_t(
+    model = mxvm.deq_convnext_t(
         in_channels=3,
         num_classes=0,
         key=KEY,
@@ -942,7 +942,7 @@ def test_deq_aux_structure(deq_model):
 
 def test_deq_solver_converges():
     """Solver must report convergence below tolerance and not burn max_steps."""
-    model = em.deq_convnext_t(
+    model = mxvm.deq_convnext_t(
         in_channels=3,
         num_classes=NUM_CLASSES,
         fpi_tol=1e-3,
@@ -959,7 +959,7 @@ def test_deq_solver_converges():
 
 def test_deq_fixed_point_consistency():
     """At convergence, ``f(z*, x) ≈ z*`` must hold within solver tolerance."""
-    model = em.deq_convnext_t(
+    model = mxvm.deq_convnext_t(
         in_channels=3,
         num_classes=0,
         key=KEY,
@@ -1040,7 +1040,7 @@ def test_deq_injector_stabilizer_strategy_combos(injector, stabilizer, strategy)
     top. For a finiteness-only smoke matrix over all 32 combos, see
     ``test_implicit.py::test_deqblock_all_combinations_run``.
     """
-    model = em.deq_convnext_t(
+    model = mxvm.deq_convnext_t(
         in_channels=3,
         num_classes=NUM_CLASSES,
         fpi_injector=injector,

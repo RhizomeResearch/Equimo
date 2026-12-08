@@ -39,7 +39,7 @@ Fine-tuning bundle and delta persistence helpers. (6 symbols)
 
 ## [Modality and integration namespaces](integrations.md)
 
-Public audio, language, tabular, and vision modality namespaces. (3 symbols)
+Public audio, language, and vision modality namespaces. (3 symbols)
 
 ## [Inspection and model surgery](inspection-surgery.md)
 

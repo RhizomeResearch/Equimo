@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import meristax.vision.models as em
+import meristax.vision.models as mxvm
 from meristax.conversion.utils import convert_torch_to_equinox
 from meristax.serialization import load_weights, save_model
 
@@ -92,7 +92,7 @@ def main(argv=None):
         "act_layer": "gelu",
     }
 
-    siglip2 = em.VisionTransformer(
+    siglip2 = mxvm.VisionTransformer(
         **siglip2_config,
         key=key,
     )
@@ -158,7 +158,7 @@ def main(argv=None):
     )
 
     _ = load_weights(
-        em.VisionTransformer(**siglip2_config, key=key),
+        mxvm.VisionTransformer(**siglip2_config, key=key),
         path=args.output_dir / f"{args.variant}.tar.lz4",
     )
 

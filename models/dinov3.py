@@ -18,7 +18,7 @@ import numpy as np
 from einops import rearrange
 from jax.tree_util import GetAttrKey, SequenceKey
 
-import meristax.vision.models as em
+import meristax.vision.models as mxvm
 from meristax.conversion.utils import (
     convert_torch_to_equinox,
     expand_torch_tensor,
@@ -485,7 +485,7 @@ def _convert_convnext_variant(
         return
 
     print(f"Converting {name}...")
-    model = getattr(em, name)(pretrained=False, key=key)
+    model = getattr(mxvm, name)(pretrained=False, key=key)
     depths = [len(chunk.blocks) for chunk in model.blocks]
     base_cfg, variant_cfg = _CONVNEXT_REGISTRY[name]
     model_cfg = base_cfg | variant_cfg
@@ -643,7 +643,7 @@ def _convert_convnext_variant(
             compression=True,
         )
         restored = load_weights(
-            getattr(em, name)(pretrained=False, key=key), path=staged
+            getattr(mxvm, name)(pretrained=False, key=key), path=staged
         )
         restored = eqx.nn.inference_mode(restored, True)
         np.testing.assert_array_equal(
@@ -842,7 +842,7 @@ def main(argv=None):
                 name=name,
                 arr=arr,
             )
-            dinov3 = em.VisionTransformer(
+            dinov3 = mxvm.VisionTransformer(
                 **cfg,
                 key=key,
             )
@@ -857,7 +857,7 @@ def main(argv=None):
                 torch=torch,
             )
         else:
-            dinov3 = em.VisionTransformer(
+            dinov3 = mxvm.VisionTransformer(
                 **cfg,
                 key=key,
             )
@@ -900,7 +900,7 @@ def main(argv=None):
         del dinov3
         gc.collect()
 
-        loaded = em.VisionTransformer(
+        loaded = mxvm.VisionTransformer(
             **cfg,
             key=key,
         )

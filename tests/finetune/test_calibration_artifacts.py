@@ -7,32 +7,32 @@ from dataclasses import replace
 import jax.numpy as jnp
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.serialization import CheckpointLimits
 import meristax.finetune.serialization as serialization
 
 
 def _artifacts():
-    state = eqft.initialize_calibration_collector(
+    state = mxft.initialize_calibration_collector(
         kind="activation_svd",
         logical_parameter_dims={"a": 2, "b": 2},
         base_checkpoint_hash="sha256:checkpoint",
         data_fingerprint="sha256:data",
         rank=1,
     )
-    state = eqft.update_calibration_collector(
+    state = mxft.update_calibration_collector(
         state,
         {"a": jnp.eye(2), "b": jnp.asarray([[2.0, 0.0], [0.0, 1.0]])},
         sample_count={"a": 2, "b": 2},
     )
-    return eqft.finalize_calibration_collector(state)
+    return mxft.finalize_calibration_collector(state)
 
 
 def test_calibration_artifact_codec_roundtrip(tmp_path):
     path = tmp_path / "calibration.eqft"
     artifacts = _artifacts()
-    eqft.save_calibration_artifacts(path, artifacts)
-    loaded = eqft.load_calibration_artifacts(path)
+    mxft.save_calibration_artifacts(path, artifacts)
+    loaded = mxft.load_calibration_artifacts(path)
 
     assert tuple(loaded) == ("a", "b")
     for logical_id in artifacts:
@@ -58,13 +58,13 @@ def test_calibration_artifact_codec_roundtrip(tmp_path):
 
 def test_calibration_reader_enforces_array_limit(tmp_path, monkeypatch):
     path = tmp_path / "calibration.eqft"
-    eqft.save_calibration_artifacts(path, _artifacts())
+    mxft.save_calibration_artifacts(path, _artifacts())
     monkeypatch.setattr(
         "meristax.finetune.serialization.eqx.tree_deserialise_leaves",
         lambda *args, **kwargs: pytest.fail("Array allocation started"),
     )
-    with pytest.raises(eqft.FineTuneBundleError, match="allocation"):
-        eqft.load_calibration_artifacts(
+    with pytest.raises(mxft.FineTuneBundleError, match="allocation"):
+        mxft.load_calibration_artifacts(
             path,
             limits=replace(CheckpointLimits(), max_total_array_bytes=1),
         )
@@ -120,7 +120,7 @@ def test_artifact_codec_rejects_mixed_or_duplicate_identity(
     tmp_path, mutation, message
 ):
     with pytest.raises(ValueError, match=message):
-        eqft.save_calibration_artifacts(
+        mxft.save_calibration_artifacts(
             tmp_path / "invalid.eqft", mutation(_artifacts())
         )
 
@@ -128,7 +128,7 @@ def test_artifact_codec_rejects_mixed_or_duplicate_identity(
 def test_regmean_rejects_wrong_artifact_kind():
     artifact = next(iter(_artifacts().values()))
     with pytest.raises(ValueError, match="input_covariance"):
-        eqft.regmean_merge([jnp.eye(2)], [artifact])
+        mxft.regmean_merge([jnp.eye(2)], [artifact])
 
 
 @pytest.mark.parametrize("value", [jnp.nan, jnp.inf, -jnp.inf])
@@ -142,7 +142,7 @@ def test_calibration_artifacts_reject_non_finite_statistics(tmp_path, value):
     )
 
     with pytest.raises(ValueError, match="finite"):
-        eqft.save_calibration_artifacts(tmp_path / "invalid.eqft", artifacts)
+        mxft.save_calibration_artifacts(tmp_path / "invalid.eqft", artifacts)
 
 
 def test_failed_calibration_save_preserves_existing_file(tmp_path, monkeypatch):
@@ -154,6 +154,6 @@ def test_failed_calibration_save_preserves_existing_file(tmp_path, monkeypatch):
 
     monkeypatch.setattr(serialization.eqx, "tree_serialise_leaves", fail_serialization)
     with pytest.raises(RuntimeError, match="serialization failed"):
-        eqft.save_calibration_artifacts(path, _artifacts())
+        mxft.save_calibration_artifacts(path, _artifacts())
 
     assert path.read_bytes() == b"existing calibration"

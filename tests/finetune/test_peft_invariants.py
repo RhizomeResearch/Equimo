@@ -13,7 +13,7 @@ import jax.random as jr
 import jax.tree_util as jtu
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 from meristax.core.layers._apply import _apply_linear
 from meristax.core.parameters import buffer_mask
 from meristax.finetune.peft.base import get_path
@@ -27,9 +27,9 @@ from fixtures import FLAT_GRAPH_BUFFERS, flat_graph_tagger
     [
         pytest.param(
             partial(
-                eqft.apply_lora,
-                config=eqft.LoRAConfig(
-                    rank=2, target=eqft.TargetSpec(tags_any=("attention.proj",))
+                mxft.apply_lora,
+                config=mxft.LoRAConfig(
+                    rank=2, target=mxft.TargetSpec(tags_any=("attention.proj",))
                 ),
                 key=jr.PRNGKey(0),
             ),
@@ -37,9 +37,9 @@ from fixtures import FLAT_GRAPH_BUFFERS, flat_graph_tagger
         ),
         pytest.param(
             partial(
-                eqft.apply_dora,
-                config=eqft.DoRAConfig(
-                    rank=2, target=eqft.TargetSpec(tags_any=("attention.proj",))
+                mxft.apply_dora,
+                config=mxft.DoRAConfig(
+                    rank=2, target=mxft.TargetSpec(tags_any=("attention.proj",))
                 ),
                 key=jr.PRNGKey(0),
             ),
@@ -47,51 +47,51 @@ from fixtures import FLAT_GRAPH_BUFFERS, flat_graph_tagger
         ),
         pytest.param(
             partial(
-                eqft.apply_adapters,
-                config=eqft.AdapterConfig(bottleneck=2),
+                mxft.apply_adapters,
+                config=mxft.AdapterConfig(bottleneck=2),
                 key=jr.PRNGKey(0),
             ),
             id="adapters",
         ),
         pytest.param(
             partial(
-                eqft.apply_prompts,
-                config=eqft.PromptConfig(num_tokens=2),
+                mxft.apply_prompts,
+                config=mxft.PromptConfig(num_tokens=2),
                 key=jr.PRNGKey(0),
             ),
             id="prompts",
         ),
         pytest.param(
             partial(
-                eqft.apply_prefixes,
-                config=eqft.PrefixConfig(num_prefix_tokens=2),
+                mxft.apply_prefixes,
+                config=mxft.PrefixConfig(num_prefix_tokens=2),
                 key=jr.PRNGKey(0),
             ),
             id="prefixes",
         ),
         pytest.param(
             partial(
-                eqft.apply_scale_shift,
-                config=eqft.ScaleShiftConfig(
-                    target=eqft.TargetSpec(include=("*.norm",))
+                mxft.apply_scale_shift,
+                config=mxft.ScaleShiftConfig(
+                    target=mxft.TargetSpec(include=("*.norm",))
                 ),
             ),
             id="scale_shift",
         ),
         pytest.param(
             partial(
-                eqft.apply_ia3,
-                config=eqft.IA3Config(
-                    target=eqft.TargetSpec(tags_any=("attention.proj",))
+                mxft.apply_ia3,
+                config=mxft.IA3Config(
+                    target=mxft.TargetSpec(tags_any=("attention.proj",))
                 ),
             ),
             id="ia3",
         ),
         pytest.param(
             partial(
-                eqft.apply_vera,
-                config=eqft.VeRAConfig(
-                    rank=3, target=eqft.TargetSpec(tags_any=("attention.proj",))
+                mxft.apply_vera,
+                config=mxft.VeRAConfig(
+                    rank=3, target=mxft.TargetSpec(tags_any=("attention.proj",))
                 ),
                 key=jr.PRNGKey(0),
             ),
@@ -110,7 +110,7 @@ def test_peft_wrappers_filter_jit_and_vmap(apply, tiny_vision_transformer):
     assert y_batch.shape == (2, 2)
 
 
-_PROJ = eqft.TargetSpec(tags_any=("attention.proj",))
+_PROJ = mxft.TargetSpec(tags_any=("attention.proj",))
 
 
 @pytest.mark.parametrize(
@@ -118,84 +118,84 @@ _PROJ = eqft.TargetSpec(tags_any=("attention.proj",))
     [
         pytest.param(
             partial(
-                eqft.apply_lora,
-                config=eqft.LoRAConfig(rank=2, target=_PROJ),
+                mxft.apply_lora,
+                config=mxft.LoRAConfig(rank=2, target=_PROJ),
                 key=jr.PRNGKey(0),
             ),
             id="lora",
         ),
         pytest.param(
             partial(
-                eqft.apply_adalora,
-                config=eqft.AdaLoRAConfig(rank=2, target=_PROJ),
+                mxft.apply_adalora,
+                config=mxft.AdaLoRAConfig(rank=2, target=_PROJ),
                 key=jr.PRNGKey(0),
             ),
             id="adalora",
         ),
         pytest.param(
             partial(
-                eqft.apply_lora_fa,
-                config=eqft.LoRAFAConfig(rank=2, target=_PROJ),
+                mxft.apply_lora_fa,
+                config=mxft.LoRAFAConfig(rank=2, target=_PROJ),
                 key=jr.PRNGKey(0),
             ),
             id="lora_fa",
         ),
         pytest.param(
             partial(
-                eqft.apply_randlora,
-                config=eqft.RandLoRAConfig(rank=1, basis_count=2, target=_PROJ),
+                mxft.apply_randlora,
+                config=mxft.RandLoRAConfig(rank=1, basis_count=2, target=_PROJ),
                 key=jr.PRNGKey(0),
             ),
             id="randlora",
         ),
         pytest.param(
             partial(
-                eqft.apply_fourierft,
-                config=eqft.FourierFTConfig(num_coefficients=2, target=_PROJ),
+                mxft.apply_fourierft,
+                config=mxft.FourierFTConfig(num_coefficients=2, target=_PROJ),
                 key=jr.PRNGKey(0),
             ),
             id="fourierft",
         ),
         pytest.param(
             partial(
-                eqft.apply_dora,
-                config=eqft.DoRAConfig(rank=2, target=_PROJ),
+                mxft.apply_dora,
+                config=mxft.DoRAConfig(rank=2, target=_PROJ),
                 key=jr.PRNGKey(0),
             ),
             id="dora",
         ),
         pytest.param(
             partial(
-                eqft.apply_vera,
-                config=eqft.VeRAConfig(rank=3, target=_PROJ),
+                mxft.apply_vera,
+                config=mxft.VeRAConfig(rank=3, target=_PROJ),
                 key=jr.PRNGKey(0),
             ),
             id="vera",
         ),
         pytest.param(
-            partial(eqft.apply_ia3, config=eqft.IA3Config(target=_PROJ)),
+            partial(mxft.apply_ia3, config=mxft.IA3Config(target=_PROJ)),
             id="ia3",
         ),
         pytest.param(
             partial(
-                eqft.apply_orthogonal_adapters,
-                config=eqft.OrthogonalAdapterConfig(target=_PROJ),
+                mxft.apply_orthogonal_adapters,
+                config=mxft.OrthogonalAdapterConfig(target=_PROJ),
             ),
             id="orthogonal",
         ),
         pytest.param(
             partial(
-                eqft.apply_scale_shift,
-                config=eqft.ScaleShiftConfig(
-                    target=eqft.TargetSpec(include=("*.norm",))
+                mxft.apply_scale_shift,
+                config=mxft.ScaleShiftConfig(
+                    target=mxft.TargetSpec(include=("*.norm",))
                 ),
             ),
             id="scale_shift",
         ),
         pytest.param(
             partial(
-                eqft.apply_adapters,
-                config=eqft.AdapterConfig(bottleneck=2),
+                mxft.apply_adapters,
+                config=mxft.AdapterConfig(bottleneck=2),
                 key=jr.PRNGKey(0),
             ),
             id="adapters",
@@ -220,39 +220,39 @@ def test_applying_a_method_twice_wraps_each_module_once(apply, tiny_vision_trans
     ("apply", "buffer_names"),
     [
         pytest.param(
-            partial(eqft.apply_vera, config=eqft.VeRAConfig(rank=3, target=_PROJ)),
+            partial(mxft.apply_vera, config=mxft.VeRAConfig(rank=3, target=_PROJ)),
             {"vera_A", "vera_B"},
             id="vera",
         ),
         pytest.param(
-            partial(eqft.apply_lora_fa, config=eqft.LoRAFAConfig(rank=2, alpha=4.0)),
+            partial(mxft.apply_lora_fa, config=mxft.LoRAFAConfig(rank=2, alpha=4.0)),
             {"frozen_A", "correction_matrix"},
             id="lora_fa",
         ),
         pytest.param(
             partial(
-                eqft.apply_lora_fa,
-                config=eqft.LoRAFAConfig(rank=2, alpha=4.0, custom_vjp=False),
+                mxft.apply_lora_fa,
+                config=mxft.LoRAFAConfig(rank=2, alpha=4.0, custom_vjp=False),
             ),
             {"frozen_A", "correction_matrix"},
             id="lora_fa_autodiff",
         ),
         pytest.param(
             partial(
-                eqft.apply_randlora,
-                config=eqft.RandLoRAConfig(rank=1, basis_count=2, target=_PROJ),
+                mxft.apply_randlora,
+                config=mxft.RandLoRAConfig(rank=1, basis_count=2, target=_PROJ),
             ),
             {"random_A", "random_B"},
             id="randlora",
         ),
         pytest.param(
-            partial(eqft.apply_lora, config=eqft.PiSSAConfig(rank=2, target=_PROJ)),
+            partial(mxft.apply_lora, config=mxft.PiSSAConfig(rank=2, target=_PROJ)),
             {"base_weight_delta"},
             id="pissa",
         ),
         pytest.param(
             partial(
-                eqft.apply_adaptformer, config=eqft.AdaptFormerConfig.paper_chen2022()
+                mxft.apply_adaptformer, config=mxft.AdaptFormerConfig.paper_chen2022()
             ),
             {"scale"},
             id="adaptformer_fixed_scale",
@@ -275,7 +275,7 @@ def test_peft_buffers_get_no_gradient_and_are_never_trained(
     } == buffer_names
 
     grads = eqx.filter_grad(lambda m: jnp.sum(m(jnp.ones((2, 3)))))(model)
-    plan = eqft.prepare_finetune(model, trainable=eqft.TrainableSpec(mode="full"))
+    plan = mxft.prepare_finetune(model, trainable=mxft.TrainableSpec(mode="full"))
 
     def leaks(is_buffer, grad, trainable):
         if not is_buffer:
@@ -288,8 +288,8 @@ def test_peft_buffers_get_no_gradient_and_are_never_trained(
     ]
 
 
-_QKV = eqft.TargetSpec(tags_any=("attention.qkv",))
-_FC2 = eqft.TargetSpec(tags_any=("mlp.fc2",))
+_QKV = mxft.TargetSpec(tags_any=("attention.qkv",))
+_FC2 = mxft.TargetSpec(tags_any=("mlp.fc2",))
 # blocks.1.attn.qkv holds a buffer weight and blocks.0.mlp.fc2 a buffer bias.
 _QKV_LAYERS = ("blocks.0.attn.qkv", "blocks.1.attn.qkv")
 # IA3 and scale/shift rewrite biases too, so they skip blocks.0.mlp.fc2.
@@ -300,60 +300,60 @@ _FC2_LAYERS = ("blocks.1.mlp.fc2", "blocks.0.mlp.fc2")
     ("apply", "target", "wrapper"),
     [
         pytest.param(
-            lambda model, target, tagger: eqft.apply_lora(
+            lambda model, target, tagger: mxft.apply_lora(
                 model,
-                eqft.LoRAConfig(rank=2, target=target),
+                mxft.LoRAConfig(rank=2, target=target),
                 key=jr.PRNGKey(0),
                 tagger=tagger,
             ),
             _QKV,
-            eqft.LoRAMergedLinear,
+            mxft.LoRAMergedLinear,
             id="lora",
         ),
         pytest.param(
-            lambda model, target, tagger: eqft.apply_dora(
+            lambda model, target, tagger: mxft.apply_dora(
                 model,
-                eqft.DoRAConfig(rank=2, target=target),
+                mxft.DoRAConfig(rank=2, target=target),
                 key=jr.PRNGKey(0),
                 tagger=tagger,
             ),
             _QKV,
-            eqft.DoRAMergedLinear,
+            mxft.DoRAMergedLinear,
             id="dora",
         ),
         pytest.param(
-            lambda model, target, tagger: eqft.apply_vera(
+            lambda model, target, tagger: mxft.apply_vera(
                 model,
-                eqft.VeRAConfig(rank=2, target=target),
+                mxft.VeRAConfig(rank=2, target=target),
                 key=jr.PRNGKey(0),
                 tagger=tagger,
             ),
             _QKV,
-            eqft.VeRALinear,
+            mxft.VeRALinear,
             id="vera",
         ),
         pytest.param(
-            lambda model, target, tagger: eqft.apply_orthogonal_adapters(
-                model, eqft.OrthogonalAdapterConfig(target=target), tagger=tagger
+            lambda model, target, tagger: mxft.apply_orthogonal_adapters(
+                model, mxft.OrthogonalAdapterConfig(target=target), tagger=tagger
             ),
             _QKV,
-            eqft.OrthogonalLinear,
+            mxft.OrthogonalLinear,
             id="orthogonal",
         ),
         pytest.param(
-            lambda model, target, tagger: eqft.apply_ia3(
-                model, eqft.IA3Config(target=target), tagger=tagger
+            lambda model, target, tagger: mxft.apply_ia3(
+                model, mxft.IA3Config(target=target), tagger=tagger
             ),
             _FC2,
-            eqft.IA3Linear,
+            mxft.IA3Linear,
             id="ia3",
         ),
         pytest.param(
-            lambda model, target, tagger: eqft.apply_scale_shift(
-                model, eqft.ScaleShiftConfig(target=target), tagger=tagger
+            lambda model, target, tagger: mxft.apply_scale_shift(
+                model, mxft.ScaleShiftConfig(target=target), tagger=tagger
             ),
             _FC2,
-            eqft.ScaleShiftWrapper,
+            mxft.ScaleShiftWrapper,
             id="scale_shift",
         ),
     ],
@@ -369,12 +369,12 @@ def test_peft_methods_never_wrap_modules_with_tagger_buffers(
 
 
 def test_peft_target_of_only_buffer_modules_raises(flat_graph_model):
-    target = eqft.TargetSpec(tags_all=("attention.qkv", "block.1"))
+    target = mxft.TargetSpec(tags_all=("attention.qkv", "block.1"))
 
     with pytest.raises(ValueError, match="weight leaves are buffers"):
-        eqft.apply_lora(
+        mxft.apply_lora(
             flat_graph_model,
-            eqft.LoRAConfig(target=target),
+            mxft.LoRAConfig(target=target),
             key=jr.PRNGKey(0),
             tagger=flat_graph_tagger,
         )
@@ -386,8 +386,8 @@ def test_peft_targets_skip_loose_arrays_carrying_layer_tags(flat_graph_model):
         return flat_graph_tagger(path, leaf) | extra
 
     for apply in (
-        partial(eqft.apply_lora, key=jr.PRNGKey(0)),
-        eqft.apply_orthogonal_adapters,
+        partial(mxft.apply_lora, key=jr.PRNGKey(0)),
+        mxft.apply_orthogonal_adapters,
     ):
         model = apply(flat_graph_model, tagger=tagger)
 
@@ -398,16 +398,16 @@ def test_peft_targets_skip_loose_arrays_carrying_layer_tags(flat_graph_model):
     ("apply", "merged_type"),
     (
         (
-            lambda model, **kwargs: eqft.apply_lora(
-                model, eqft.LoRAConfig(rank=2, target=_QKV), **kwargs
+            lambda model, **kwargs: mxft.apply_lora(
+                model, mxft.LoRAConfig(rank=2, target=_QKV), **kwargs
             ),
-            eqft.LoRAMergedLinear,
+            mxft.LoRAMergedLinear,
         ),
         (
-            lambda model, **kwargs: eqft.apply_dora(
-                model, eqft.DoRAConfig(rank=2, target=_QKV), **kwargs
+            lambda model, **kwargs: mxft.apply_dora(
+                model, mxft.DoRAConfig(rank=2, target=_QKV), **kwargs
             ),
-            eqft.DoRAMergedLinear,
+            mxft.DoRAMergedLinear,
         ),
     ),
     ids=("lora", "dora"),
@@ -428,44 +428,44 @@ def _proj_model(dtype=jnp.float32):
 
 
 _LINEAR_WRAPPERS = {
-    "lora": lambda m: eqft.apply_lora(
-        m, eqft.LoRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    "lora": lambda m: mxft.apply_lora(
+        m, mxft.LoRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
     ),
-    "lora_fa_frozen_A": lambda m: eqft.apply_lora_fa(
+    "lora_fa_frozen_A": lambda m: mxft.apply_lora_fa(
         m,
-        eqft.LoRAFAConfig(rank=2, gradient_mode="frozen_A", target=_PROJ),
+        mxft.LoRAFAConfig(rank=2, gradient_mode="frozen_A", target=_PROJ),
         key=jr.PRNGKey(0),
     ),
-    "lora_fa_corrected": lambda m: eqft.apply_lora_fa(
-        m, eqft.LoRAFAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    "lora_fa_corrected": lambda m: mxft.apply_lora_fa(
+        m, mxft.LoRAFAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
     ),
-    "randlora": lambda m: eqft.apply_randlora(
-        m, eqft.RandLoRAConfig(target=_PROJ), key=jr.PRNGKey(0)
+    "randlora": lambda m: mxft.apply_randlora(
+        m, mxft.RandLoRAConfig(target=_PROJ), key=jr.PRNGKey(0)
     ),
-    "fourierft": lambda m: eqft.apply_fourierft(
-        m, eqft.FourierFTConfig(num_coefficients=4, seed=0, target=_PROJ)
+    "fourierft": lambda m: mxft.apply_fourierft(
+        m, mxft.FourierFTConfig(num_coefficients=4, seed=0, target=_PROJ)
     ),
-    "adalora": lambda m: eqft.apply_adalora(
-        m, eqft.AdaLoRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    "adalora": lambda m: mxft.apply_adalora(
+        m, mxft.AdaLoRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
     ),
-    "dora_dense": lambda m: eqft.apply_dora(
-        m, eqft.DoRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    "dora_dense": lambda m: mxft.apply_dora(
+        m, mxft.DoRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
     ),
-    "dora_factored": lambda m: eqft.apply_dora(
+    "dora_factored": lambda m: mxft.apply_dora(
         m,
-        eqft.DoRAConfig(rank=2, norm_impl="factored", target=_PROJ),
+        mxft.DoRAConfig(rank=2, norm_impl="factored", target=_PROJ),
         key=jr.PRNGKey(0),
     ),
-    "ia3": lambda m: eqft.apply_ia3(m, eqft.IA3Config(target=_PROJ)),
-    "vera": lambda m: eqft.apply_vera(
-        m, eqft.VeRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    "ia3": lambda m: mxft.apply_ia3(m, mxft.IA3Config(target=_PROJ)),
+    "vera": lambda m: mxft.apply_vera(
+        m, mxft.VeRAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
     ),
-    "orthogonal": lambda m: eqft.apply_orthogonal_adapters(
-        m, eqft.OrthogonalAdapterConfig(target=_PROJ)
+    "orthogonal": lambda m: mxft.apply_orthogonal_adapters(
+        m, mxft.OrthogonalAdapterConfig(target=_PROJ)
     ),
-    "boft": lambda m: eqft.apply_orthogonal_adapters(
+    "boft": lambda m: mxft.apply_orthogonal_adapters(
         m,
-        eqft.OrthogonalAdapterConfig(
+        mxft.OrthogonalAdapterConfig(
             parameterization="butterfly_cayley", block_size=2, target=_PROJ
         ),
     ),
@@ -515,9 +515,9 @@ _BFLOAT16_DENSE_WEIGHTS = {
     "orthogonal_delta": (_LINEAR_WRAPPERS["orthogonal"], "delta_weight"),
     "boft_effective": (_LINEAR_WRAPPERS["boft"], "effective_weight"),
     "fourierft_delta": (
-        lambda m: eqft.apply_fourierft(
+        lambda m: mxft.apply_fourierft(
             m,
-            eqft.FourierFTConfig(
+            mxft.FourierFTConfig(
                 num_coefficients=4,
                 seed=0,
                 coefficient_dtype="bfloat16",
@@ -579,11 +579,11 @@ def test_dora_factored_norm_stays_finite_for_float16_bases():
 
 _MERGE_CASES = {
     **_LINEAR_WRAPPERS,
-    "scale_shift": lambda m: eqft.apply_scale_shift(
-        m, eqft.ScaleShiftConfig(target=_PROJ)
+    "scale_shift": lambda m: mxft.apply_scale_shift(
+        m, mxft.ScaleShiftConfig(target=_PROJ)
     ),
-    "pissa": lambda m: eqft.apply_lora(
-        m, eqft.PiSSAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
+    "pissa": lambda m: mxft.apply_lora(
+        m, mxft.PiSSAConfig(rank=2, target=_PROJ), key=jr.PRNGKey(0)
     ),
 }
 
@@ -599,7 +599,7 @@ def test_merge_peft_returns_the_original_structure_with_trained_outputs(name):
     trained = _trained(_MERGE_CASES[name], model)
     x = jnp.linspace(-1.0, 1.0, 4)
 
-    merged = eqft.merge_peft(trained)
+    merged = mxft.merge_peft(trained)
 
     assert jtu.tree_structure(merged) == jtu.tree_structure(model)
     assert jnp.allclose(
@@ -626,7 +626,7 @@ def test_merge_peft_folds_stacked_wrappers_innermost_first(order):
         trained = _trained(_MERGE_CASES[name], trained)
     x = jnp.linspace(-1.0, 1.0, 4)
 
-    merged = eqft.merge_peft(trained)
+    merged = mxft.merge_peft(trained)
 
     assert jtu.tree_structure(merged) == jtu.tree_structure(model)
     assert jnp.allclose(
@@ -638,8 +638,8 @@ def test_segmented_ia3_runs_over_a_base_another_method_wrapped(
     tiny_vision_transformer,
 ):
     # The default IA3 target scales the k and v rows of the fused qkv layer.
-    model = eqft.apply_ia3(tiny_vision_transformer)
-    model = eqft.apply_lora(model, eqft.LoRAConfig(rank=2), key=jr.PRNGKey(0))
+    model = mxft.apply_ia3(tiny_vision_transformer)
+    model = mxft.apply_lora(model, mxft.LoRAConfig(rank=2), key=jr.PRNGKey(0))
     model = eqx.tree_at(
         lambda m: m.blocks[0].attn.qkv.base.lora_B,
         model,
@@ -647,18 +647,18 @@ def test_segmented_ia3_runs_over_a_base_another_method_wrapped(
     )
     x = jnp.ones((2, 3), dtype=jnp.float32)
 
-    assert isinstance(model.blocks[0].attn.qkv, eqft.IA3Linear)
+    assert isinstance(model.blocks[0].attn.qkv, mxft.IA3Linear)
     assert model.blocks[0].attn.qkv.projection_segments
-    assert isinstance(model.blocks[0].attn.qkv.base, eqft.LoRAMergedLinear)
-    assert jnp.allclose(model(x), eqft.merge_peft(model)(x), atol=1e-5)
+    assert isinstance(model.blocks[0].attn.qkv.base, mxft.LoRAMergedLinear)
+    assert jnp.allclose(model(x), mxft.merge_peft(model)(x), atol=1e-5)
 
 
 _DROPOUT_BASES = {
-    "lora": lambda m: eqft.apply_lora(
-        m, eqft.LoRAConfig(rank=2, dropout=0.5, target=_PROJ), key=jr.PRNGKey(4)
+    "lora": lambda m: mxft.apply_lora(
+        m, mxft.LoRAConfig(rank=2, dropout=0.5, target=_PROJ), key=jr.PRNGKey(4)
     ),
-    "dora": lambda m: eqft.apply_dora(
-        m, eqft.DoRAConfig(rank=2, dropout=0.5, target=_PROJ), key=jr.PRNGKey(4)
+    "dora": lambda m: mxft.apply_dora(
+        m, mxft.DoRAConfig(rank=2, dropout=0.5, target=_PROJ), key=jr.PRNGKey(4)
     ),
 }
 _OUTER_WRAPPERS = (
@@ -688,7 +688,7 @@ def test_stacked_wrappers_hand_a_dropout_base_the_key_and_mode(outer, inner):
     model = _trained(_DROPOUT_BASES[inner], model)
     wrapper = model["attn"]["proj"]
     x = jnp.linspace(-1.0, 1.0, 4)
-    expected = eqft.merge_peft(model)["attn"]["proj"](x)
+    expected = mxft.merge_peft(model)["attn"]["proj"](x)
 
     assert wrapper._needs_key
     assert jnp.allclose(wrapper(x, inference=True), expected, atol=1e-5)
@@ -728,7 +728,7 @@ class _KeyedLinear(eqx.Module):
 def test_wrapper_dropout_and_its_base_get_different_keys():
     calls = []
     base = _KeyedLinear(jnp.ones((6, 4)), None, calls)
-    wrapper = eqft.LoRALinear(
+    wrapper = mxft.LoRALinear(
         base,
         rank=2,
         alpha=2.0,
@@ -767,11 +767,11 @@ def test_merge_lora_folds_stacked_lora_family_wrappers(order):
     x = jnp.linspace(-1.0, 1.0, 4)
     expected = trained["attn"]["proj"](x)
 
-    merged = eqft.merge_lora(trained)
-    unmerged = eqft.unmerge_lora(merged)
-    unwrapped = eqft.merge_lora(trained, unwrap=True)
-    unwrapped_merged = eqft.merge_lora(merged, unwrap=True)
-    stripped = eqft.strip_lora(trained)
+    merged = mxft.merge_lora(trained)
+    unmerged = mxft.unmerge_lora(merged)
+    unwrapped = mxft.merge_lora(trained, unwrap=True)
+    unwrapped_merged = mxft.merge_lora(merged, unwrap=True)
+    stripped = mxft.strip_lora(trained)
 
     assert jnp.allclose(merged["attn"]["proj"](x), expected, atol=1e-5)
     assert jtu.tree_structure(unmerged) == jtu.tree_structure(trained)
@@ -788,11 +788,11 @@ def test_merge_lora_folds_stacked_lora_family_wrappers(order):
 @pytest.mark.parametrize(
     ("order", "merge"),
     (
-        (("lora", "ia3"), eqft.merge_lora),
-        (("lora", "vera"), partial(eqft.merge_lora, unwrap=True)),
-        (("ia3", "lora"), eqft.merge_ia3),
-        (("vera", "lora"), eqft.merge_vera),
-        (("scale_shift", "lora"), eqft.merge_scale_shift),
+        (("lora", "ia3"), mxft.merge_lora),
+        (("lora", "vera"), partial(mxft.merge_lora, unwrap=True)),
+        (("ia3", "lora"), mxft.merge_ia3),
+        (("vera", "lora"), mxft.merge_vera),
+        (("scale_shift", "lora"), mxft.merge_scale_shift),
     ),
 )
 def test_method_merges_send_stacks_of_other_methods_to_merge_peft(order, merge):
@@ -808,18 +808,18 @@ def test_method_merges_send_stacks_of_other_methods_to_merge_peft(order, merge):
     "apply",
     (
         partial(
-            eqft.apply_adapters,
-            config=eqft.AdapterConfig(bottleneck=2),
+            mxft.apply_adapters,
+            config=mxft.AdapterConfig(bottleneck=2),
             key=jr.PRNGKey(0),
         ),
         partial(
-            eqft.apply_prompts,
-            config=eqft.PromptConfig(num_tokens=2),
+            mxft.apply_prompts,
+            config=mxft.PromptConfig(num_tokens=2),
             key=jr.PRNGKey(0),
         ),
         partial(
-            eqft.apply_prefixes,
-            config=eqft.PrefixConfig(num_prefix_tokens=2),
+            mxft.apply_prefixes,
+            config=mxft.PrefixConfig(num_prefix_tokens=2),
             key=jr.PRNGKey(0),
         ),
     ),
@@ -827,26 +827,26 @@ def test_method_merges_send_stacks_of_other_methods_to_merge_peft(order, merge):
 )
 def test_merge_peft_refuses_wrappers_that_do_not_fold(apply, tiny_vision_transformer):
     with pytest.raises(ValueError, match="does not fold into weights"):
-        eqft.merge_peft(apply(tiny_vision_transformer))
+        mxft.merge_peft(apply(tiny_vision_transformer))
 
 
 def test_merge_peft_refuses_unmergeable_wrappers():
-    model = eqft.apply_ia3(_proj_model(), eqft.IA3Config(target=_PROJ, mergeable=False))
+    model = mxft.apply_ia3(_proj_model(), mxft.IA3Config(target=_PROJ, mergeable=False))
 
     with pytest.raises(ValueError, match="not mergeable"):
-        eqft.merge_peft(model)
+        mxft.merge_peft(model)
 
 
 @pytest.mark.parametrize(
     ("name", "merge"),
     (
-        ("lora", eqft.merge_lora),
-        ("pissa", eqft.merge_lora),
-        ("adalora", eqft.merge_lora),
-        ("lora_fa_corrected", eqft.merge_lora_fa),
-        ("randlora", eqft.merge_randlora),
-        ("fourierft", eqft.merge_fourierft),
-        ("orthogonal", eqft.merge_orthogonal_adapters),
+        ("lora", mxft.merge_lora),
+        ("pissa", mxft.merge_lora),
+        ("adalora", mxft.merge_lora),
+        ("lora_fa_corrected", mxft.merge_lora_fa),
+        ("randlora", mxft.merge_randlora),
+        ("fourierft", mxft.merge_fourierft),
+        ("orthogonal", mxft.merge_orthogonal_adapters),
     ),
 )
 @pytest.mark.parametrize("already_merged", (False, True))
@@ -865,18 +865,18 @@ def test_family_merges_unwrap_to_bare_modules(name, merge, already_merged):
 
 
 def test_flat_graph_lora_round_trip_trains_and_merges_back(flat_graph_model):
-    lora = eqft.apply_lora(
+    lora = mxft.apply_lora(
         flat_graph_model,
-        eqft.LoRAConfig(rank=2),
+        mxft.LoRAConfig(rank=2),
         key=jr.PRNGKey(0),
         tagger=flat_graph_tagger,
     )
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         lora,
-        trainable=eqft.TrainableSpec(mode="peft", method_name="lora"),
+        trainable=mxft.TrainableSpec(mode="peft", method_name="lora"),
         tagger=flat_graph_tagger,
     )
-    eqft.validate_plan(plan)
+    mxft.validate_plan(plan)
     x = jnp.linspace(-1.0, 1.0, 4, dtype=jnp.float16)
 
     def loss(trainable):
@@ -886,7 +886,7 @@ def test_flat_graph_lora_round_trip_trains_and_merges_back(flat_graph_model):
     grads = eqx.filter_grad(loss)(plan.trainable)
     step = jtu.tree_map(lambda p, g: p - 0.1 * g, plan.trainable, grads)
     trained = eqx.combine(step, plan.frozen)
-    merged = eqft.merge_peft(trained)
+    merged = mxft.merge_peft(trained)
 
     assert all(jnp.all(jnp.isfinite(g)) for g in jtu.tree_leaves(grads))
     assert jtu.tree_structure(merged) == jtu.tree_structure(flat_graph_model)
@@ -903,22 +903,22 @@ def test_flat_graph_lora_round_trip_trains_and_merges_back(flat_graph_model):
 
 
 def test_peft_targets_skip_buffers_the_model_declares(declared_flat_graph_model):
-    model = eqft.apply_lora(
-        declared_flat_graph_model, eqft.LoRAConfig(rank=2), key=jr.PRNGKey(0)
+    model = mxft.apply_lora(
+        declared_flat_graph_model, mxft.LoRAConfig(rank=2), key=jr.PRNGKey(0)
     )
 
-    assert isinstance(model.modules["blocks.0.attn.qkv"], eqft.LoRAMergedLinear)
+    assert isinstance(model.modules["blocks.0.attn.qkv"], mxft.LoRAMergedLinear)
     assert type(model.modules["blocks.1.attn.qkv"]) is eqx.nn.Linear
 
 
 @pytest.mark.parametrize(
     "apply",
     (
-        lambda m, **kw: eqft.apply_lora(
-            m, eqft.LoRAConfig(rank=2, **kw), key=jr.PRNGKey(0)
+        lambda m, **kw: mxft.apply_lora(
+            m, mxft.LoRAConfig(rank=2, **kw), key=jr.PRNGKey(0)
         ),
-        lambda m, **kw: eqft.apply_dora(
-            m, eqft.DoRAConfig(rank=2, **kw), key=jr.PRNGKey(0)
+        lambda m, **kw: mxft.apply_dora(
+            m, mxft.DoRAConfig(rank=2, **kw), key=jr.PRNGKey(0)
         ),
     ),
     ids=("lora", "dora"),
@@ -926,7 +926,7 @@ def test_peft_targets_skip_buffers_the_model_declares(declared_flat_graph_model)
 def test_wrapper_dropout_needs_the_mode_and_a_key_from_its_caller(
     apply, tiny_vision_transformer
 ):
-    target = eqft.TargetSpec(tags_any=("attention.proj",))
+    target = mxft.TargetSpec(tags_any=("attention.proj",))
     module = apply(tiny_vision_transformer, dropout=0.5, target=target)
     module = module.blocks[0].attn.proj
     module = eqx.tree_at(lambda m: m.lora_B, module, jnp.full_like(module.lora_B, 0.1))
@@ -964,12 +964,12 @@ class _TakesKeyOnly(eqx.Module):
 
 
 _HOSTS = {
-    "scale_shift": lambda base: eqft.ScaleShiftWrapper(base, eqft.ScaleShift(4)),
-    "serial_adapter": lambda base: eqft.SerialAdapterBlock(
-        base, (eqft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0)),)
+    "scale_shift": lambda base: mxft.ScaleShiftWrapper(base, mxft.ScaleShift(4)),
+    "serial_adapter": lambda base: mxft.SerialAdapterBlock(
+        base, (mxft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0)),)
     ),
-    "parallel_adapter": lambda base: eqft.ParallelAdapterBlock(
-        base, eqft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0))
+    "parallel_adapter": lambda base: mxft.ParallelAdapterBlock(
+        base, mxft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0))
     ),
 }
 
@@ -1015,30 +1015,30 @@ def test_wrappers_forward_a_key_their_caller_passed_by_position(host):
 
 
 _MODULE_WRAPPING_METHODS = {
-    "lora": lambda m, t: eqft.apply_lora(
-        m, eqft.LoRAConfig(rank=2, target=t), key=jr.PRNGKey(0)
+    "lora": lambda m, t: mxft.apply_lora(
+        m, mxft.LoRAConfig(rank=2, target=t), key=jr.PRNGKey(0)
     ),
-    "dora": lambda m, t: eqft.apply_dora(
-        m, eqft.DoRAConfig(rank=2, target=t), key=jr.PRNGKey(0)
+    "dora": lambda m, t: mxft.apply_dora(
+        m, mxft.DoRAConfig(rank=2, target=t), key=jr.PRNGKey(0)
     ),
-    "vera": lambda m, t: eqft.apply_vera(
-        m, eqft.VeRAConfig(rank=2, target=t), key=jr.PRNGKey(0)
+    "vera": lambda m, t: mxft.apply_vera(
+        m, mxft.VeRAConfig(rank=2, target=t), key=jr.PRNGKey(0)
     ),
-    "ia3": lambda m, t: eqft.apply_ia3(m, eqft.IA3Config(target=t)),
-    "scale_shift": lambda m, t: eqft.apply_scale_shift(
-        m, eqft.ScaleShiftConfig(target=t)
+    "ia3": lambda m, t: mxft.apply_ia3(m, mxft.IA3Config(target=t)),
+    "scale_shift": lambda m, t: mxft.apply_scale_shift(
+        m, mxft.ScaleShiftConfig(target=t)
     ),
-    "orthogonal": lambda m, t: eqft.apply_orthogonal_adapters(
-        m, eqft.OrthogonalAdapterConfig(target=t)
+    "orthogonal": lambda m, t: mxft.apply_orthogonal_adapters(
+        m, mxft.OrthogonalAdapterConfig(target=t)
     ),
-    "adapters": lambda m, t: eqft.apply_adapters(
-        m, eqft.AdapterConfig(target=t), key=jr.PRNGKey(0)
+    "adapters": lambda m, t: mxft.apply_adapters(
+        m, mxft.AdapterConfig(target=t), key=jr.PRNGKey(0)
     ),
-    "add_adapter": lambda m, t: eqft.add_adapter(
-        m, name="task", config=eqft.AdapterConfig(target=t), key=jr.PRNGKey(0)
+    "add_adapter": lambda m, t: mxft.add_adapter(
+        m, name="task", config=mxft.AdapterConfig(target=t), key=jr.PRNGKey(0)
     ),
-    "adaptformer": lambda m, t: eqft.apply_adaptformer(
-        m, eqft.AdaptFormerConfig(target=t), key=jr.PRNGKey(0)
+    "adaptformer": lambda m, t: mxft.apply_adaptformer(
+        m, mxft.AdaptFormerConfig(target=t), key=jr.PRNGKey(0)
     ),
 }
 
@@ -1050,7 +1050,7 @@ def test_module_wrapping_methods_reject_a_target_that_selects_no_module(
     apply, tiny_vision_transformer
 ):
     # pos_embed is a loose array: no module owns it as a weight or bias.
-    target = eqft.TargetSpec(include=("pos_embed",))
+    target = mxft.TargetSpec(include=("pos_embed",))
 
     with pytest.raises(ValueError, match="selected no module to wrap"):
         apply(tiny_vision_transformer, target)
@@ -1061,49 +1061,49 @@ def test_module_wrapping_methods_reject_a_target_that_selects_no_module(
 
 def _prefixed_vit_attention():
     vit = build_model_invocation("vit", jr.PRNGKey(0))
-    config = eqft.PrefixConfig(
+    config = mxft.PrefixConfig(
         num_prefix_tokens=2, prefix_projection=False, prefix_dropout=0.3
     )
-    model = eqft.apply_prefixes(vit.model, config, key=jr.PRNGKey(1))
+    model = mxft.apply_prefixes(vit.model, config, key=jr.PRNGKey(1))
     attention = next(
         node
         for node in jtu.tree_leaves(
-            model, is_leaf=lambda node: isinstance(node, eqft.PrefixAttention)
+            model, is_leaf=lambda node: isinstance(node, mxft.PrefixAttention)
         )
-        if isinstance(node, eqft.PrefixAttention)
+        if isinstance(node, mxft.PrefixAttention)
     )
     return partial(attention, jnp.ones((3, attention.base.qkv.in_features)))
 
 
 def _prompted_vit():
     vit = build_model_invocation("vit", jr.PRNGKey(0))
-    config = eqft.PromptConfig(num_tokens=2, prompt_dropout=0.3)
-    model = eqft.apply_prompts(vit.model, config, key=jr.PRNGKey(1))
+    config = mxft.PromptConfig(num_tokens=2, prompt_dropout=0.3)
+    model = mxft.apply_prompts(vit.model, config, key=jr.PRNGKey(1))
     return partial(model, *vit.args, **vit.kwargs)
 
 
 def _fused_adapters():
-    fusion = eqft.AdapterFusion(4, 2, key=jr.PRNGKey(0), dropout=0.3)
+    fusion = mxft.AdapterFusion(4, 2, key=jr.PRNGKey(0), dropout=0.3)
     return partial(fusion, jnp.ones((3, 4)), (jnp.ones((3, 4)), jnp.ones((3, 4))))
 
 
 _DROPOUT_LAYERS = {
     "MLPHead": lambda: partial(
-        eqft.MLPHead(4, 2, key=jr.PRNGKey(0), num_layers=2, dropout=0.3),
+        mxft.MLPHead(4, 2, key=jr.PRNGKey(0), num_layers=2, dropout=0.3),
         jnp.ones(4),
     ),
     "AttentionPoolingClassifierHead": lambda: partial(
-        eqft.AttentionPoolingClassifierHead(
+        mxft.AttentionPoolingClassifierHead(
             4, 2, key=jr.PRNGKey(0), embed_dim=4, num_heads=2, dropout=0.3
         ),
         jnp.ones((3, 4)),
     ),
     "DenseFeatureAdapter": lambda: partial(
-        eqft.DenseFeatureAdapter(4, 2, key=jr.PRNGKey(0), dropout=0.3), jnp.ones(4)
+        mxft.DenseFeatureAdapter(4, 2, key=jr.PRNGKey(0), dropout=0.3), jnp.ones(4)
     ),
     "adapter fusion": _fused_adapters,
     "adapter": lambda: partial(
-        eqft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0), dropout=0.3), jnp.ones(4)
+        mxft.BottleneckAdapter(4, 2, key=jr.PRNGKey(0), dropout=0.3), jnp.ones(4)
     ),
     "prompt": _prompted_vit,
     "prefix": _prefixed_vit_attention,

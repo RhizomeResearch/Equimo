@@ -735,7 +735,7 @@ def convert_one(identifier: str, entry: dict, output_dir: Path, seed: int) -> fl
             "`torch`, `timm`, Equinox, JAX, and NumPy are required"
         ) from exc
 
-    import meristax.vision.models as em
+    import meristax.vision.models as mxvm
     from meristax.conversion.utils import convert_torch_to_equinox
     from huggingface_hub import HfApi
 
@@ -763,7 +763,7 @@ def convert_one(identifier: str, entry: dict, output_dir: Path, seed: int) -> fl
         model_kwargs["stem_kwargs"] = variant_cfg["stem_kwargs"] | {
             "act_layer": "exactgelu"
         }
-    model = getattr(em, base_variant)(**model_kwargs)
+    model = getattr(mxvm, base_variant)(**model_kwargs)
 
     # Derived from the constructed model rather than hardcoded per size, so
     # VARIANTS doesn't need a `depths` table for all 16 distinct sizes.

@@ -7,7 +7,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-import meristax.finetune as eqft
+import meristax.finetune as mxft
 
 from fixtures import (
     FLAT_GRAPH_BUFFERS,
@@ -18,9 +18,9 @@ from fixtures import (
 
 
 def test_head_only_mask(tiny_vision_transformer):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(mode="head"),
+        trainable=mxft.TrainableSpec(mode="head"),
     )
 
     assert plan.trainable.head.weight is not None
@@ -31,9 +31,9 @@ def test_head_only_mask(tiny_vision_transformer):
 
 
 def test_head_plus_norm_mask(tiny_vision_transformer):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(mode="head_plus_norm"),
+        trainable=mxft.TrainableSpec(mode="head_plus_norm"),
     )
 
     assert plan.trainable.head.weight is not None
@@ -44,9 +44,9 @@ def test_head_plus_norm_mask(tiny_vision_transformer):
 
 
 def test_bitfit_mask_trains_biases_plus_head(tiny_vision_transformer):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(mode="bias", train_head=True),
+        trainable=mxft.TrainableSpec(mode="bias", train_head=True),
     )
 
     assert plan.trainable.head.weight is not None
@@ -56,9 +56,9 @@ def test_bitfit_mask_trains_biases_plus_head(tiny_vision_transformer):
 
 
 def test_bitfit_mask_can_skip_head_weight(tiny_vision_transformer):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(mode="bias", train_head=False),
+        trainable=mxft.TrainableSpec(mode="bias", train_head=False),
     )
 
     assert plan.trainable.head.weight is None
@@ -67,10 +67,10 @@ def test_bitfit_mask_can_skip_head_weight(tiny_vision_transformer):
 
 
 def test_bitfit_config_helper_builds_trainable_spec(tiny_vision_transformer):
-    spec = eqft.bitfit_trainable_spec(
-        eqft.BitFitConfig(train_head=False, include_norm_bias=False)
+    spec = mxft.bitfit_trainable_spec(
+        mxft.BitFitConfig(train_head=False, include_norm_bias=False)
     )
-    plan = eqft.prepare_finetune(tiny_vision_transformer, trainable=spec)
+    plan = mxft.prepare_finetune(tiny_vision_transformer, trainable=spec)
 
     assert plan.trainable.head.weight is None
     assert plan.trainable.head.bias is not None
@@ -79,14 +79,14 @@ def test_bitfit_config_helper_builds_trainable_spec(tiny_vision_transformer):
 
 
 def test_bitfit_config_can_skip_linear_biases(tiny_vision_transformer):
-    spec = eqft.bitfit_trainable_spec(
-        eqft.BitFitConfig(
+    spec = mxft.bitfit_trainable_spec(
+        mxft.BitFitConfig(
             train_head=False,
             include_linear_bias=False,
             include_norm_bias=True,
         )
     )
-    plan = eqft.prepare_finetune(tiny_vision_transformer, trainable=spec)
+    plan = mxft.prepare_finetune(tiny_vision_transformer, trainable=spec)
 
     assert plan.trainable.blocks[0].attn.qkv.bias is None
     assert plan.trainable.blocks[0].norm1.bias is not None
@@ -109,10 +109,10 @@ def test_bitfit_config_can_skip_conv_biases_whatever_their_case():
         eqx.nn.Linear(2, 2, key=keys[3]),
     )
 
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         model,
-        trainable=eqft.bitfit_trainable_spec(
-            eqft.BitFitConfig(include_conv_bias=False)
+        trainable=mxft.bitfit_trainable_spec(
+            mxft.BitFitConfig(include_conv_bias=False)
         ),
     )
 
@@ -120,14 +120,14 @@ def test_bitfit_config_can_skip_conv_biases_whatever_their_case():
 
 
 def test_bitfit_config_can_include_positional_parameters(tiny_vision_transformer):
-    spec = eqft.bitfit_trainable_spec(
-        eqft.BitFitConfig(
+    spec = mxft.bitfit_trainable_spec(
+        mxft.BitFitConfig(
             train_bias=False,
             train_head=False,
             include_positional_parameters=True,
         )
     )
-    plan = eqft.prepare_finetune(tiny_vision_transformer, trainable=spec)
+    plan = mxft.prepare_finetune(tiny_vision_transformer, trainable=spec)
 
     assert plan.trainable.pos_embed is not None
     assert plan.trainable.blocks[0].attn.qkv.bias is None
@@ -135,11 +135,11 @@ def test_bitfit_config_can_include_positional_parameters(tiny_vision_transformer
 
 
 def test_full_ft_patch_embed_frozen(tiny_vision_transformer):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="full",
-            freeze=eqft.TargetSpec(tags_any=("embedding.patch",)),
+            freeze=mxft.TargetSpec(tags_any=("embedding.patch",)),
         ),
     )
 
@@ -150,9 +150,9 @@ def test_full_ft_patch_embed_frozen(tiny_vision_transformer):
 
 
 def test_extract_subtree_returns_only_the_target(tiny_vision_transformer):
-    subtree = eqft.extract_subtree(
+    subtree = mxft.extract_subtree(
         tiny_vision_transformer,
-        eqft.TargetSpec(tags_any=("embedding.patch",)),
+        mxft.TargetSpec(tags_any=("embedding.patch",)),
     )
 
     assert subtree.head.weight is None
@@ -161,16 +161,16 @@ def test_extract_subtree_returns_only_the_target(tiny_vision_transformer):
 
 
 def test_frozen_patch_embed_does_not_change_after_one_step(tiny_vision_transformer):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="full",
-            freeze=eqft.TargetSpec(tags_any=("embedding.patch",)),
+            freeze=mxft.TargetSpec(tags_any=("embedding.patch",)),
         ),
     )
-    before = eqft.extract_subtree(
+    before = mxft.extract_subtree(
         tiny_vision_transformer,
-        eqft.TargetSpec(tags_any=("embedding.patch",)),
+        mxft.TargetSpec(tags_any=("embedding.patch",)),
     )
 
     def loss_fn(trainable):
@@ -193,9 +193,9 @@ def test_frozen_patch_embed_does_not_change_after_one_step(tiny_vision_transform
 
 
 def test_partial_ft_last_block(tiny_vision_transformer):
-    plan = eqft.prepare_finetune(
+    plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="partial",
             depth_range=(1, 2),
             train_head=True,
@@ -210,17 +210,17 @@ def test_partial_ft_last_block(tiny_vision_transformer):
 
 
 def test_surgical_input_feature_output_regions(tiny_vision_transformer):
-    input_plan = eqft.prepare_finetune(
+    input_plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="surgical",
             method_name="input",
             train_head=False,
         ),
     )
-    output_plan = eqft.prepare_finetune(
+    output_plan = mxft.prepare_finetune(
         tiny_vision_transformer,
-        trainable=eqft.TrainableSpec(
+        trainable=mxft.TrainableSpec(
             mode="surgical",
             method_name="output",
             train_head=True,
@@ -238,22 +238,22 @@ def test_surgical_input_feature_output_regions(tiny_vision_transformer):
 @pytest.mark.parametrize(
     "spec",
     (
-        eqft.TrainableSpec(mode="partial", depth_range=(1, 2), train_head=False),
-        eqft.TrainableSpec(mode="surgical", train_head=False),
-        eqft.TrainableSpec(
-            mode="peft", target=eqft.TargetSpec(min_depth=1), train_head=False
+        mxft.TrainableSpec(mode="partial", depth_range=(1, 2), train_head=False),
+        mxft.TrainableSpec(mode="surgical", train_head=False),
+        mxft.TrainableSpec(
+            mode="peft", target=mxft.TargetSpec(min_depth=1), train_head=False
         ),
     ),
     ids=("partial", "surgical", "min_depth"),
 )
 def test_depth_modes_use_tagger_depths(flat_graph_model, spec):
-    paths = eqft.masks.resolve_trainable_paths(
+    paths = mxft.masks.resolve_trainable_paths(
         flat_graph_model, spec, tagger=flat_graph_tagger
     )
 
     expected = {
         path
-        for path, _ in eqft.iter_param_leaves(flat_graph_model)
+        for path, _ in mxft.iter_param_leaves(flat_graph_model)
         if str(path[1]).startswith("blocks.1.")
     }
     assert paths == expected - FLAT_GRAPH_BUFFERS

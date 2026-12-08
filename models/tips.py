@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import meristax.vision.models as em
+import meristax.vision.models as mxvm
 from meristax.conversion.utils import convert_torch_to_equinox
 from meristax.serialization import save_model
 
@@ -198,7 +198,7 @@ def main():
 
         cfg = base_config | config
 
-        tips = em.VisionTransformer(
+        tips = mxvm.VisionTransformer(
             **cfg,
             key=key,
         )
