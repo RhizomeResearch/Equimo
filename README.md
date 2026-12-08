@@ -1,5 +1,11 @@
 # Equimo: Modern Multimodal Models in JAX/Equinox
 
+> **DEPRECATED**: Equimo has been renamed to **Meristax** (`meristax`, from *meristem*—a plant's reservoir of
+> undifferentiated stem cells). `Equimo 2.8.2` is the final release under the `Equimo` name and is no longer maintained.
+> Please migrate to [`meristax`](https://pypi.org/project/meristax/) (`pip install meristax`, v3.0.0+) at
+> [RhizomeResearch/meristax](https://github.com/RhizomeResearch/meristax). Existing pretrained archives under
+> `poiretclement/equimo` remain frozen for `equimo==2.x` users.
+
 **WARNING**: This is a research library implementing recent model architectures. The implementations are based on paper
 descriptions and may not be exact replicas of the original implementations. Use with caution in production environments.
 

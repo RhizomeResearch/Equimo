@@ -1,4 +1,6 @@
 import importlib.metadata
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -39,11 +41,11 @@ def test_stable_release_metadata_and_documents_are_present():
     pyproject = tomllib.loads((root / "pyproject.toml").read_text())["project"]
     package_metadata = importlib.metadata.metadata("equimo")
 
-    assert pyproject["version"] == "2.8.1"
-    assert package_metadata["Version"] == "2.8.1"
+    assert pyproject["version"] == "2.8.2"
+    assert package_metadata["Version"] == "2.8.2"
     assert package_metadata["License-Expression"] == "MIT AND Apache-2.0"
-    assert "Development Status :: 5 - Production/Stable" in pyproject["classifiers"]
-    assert "Development Status :: 5 - Production/Stable" in package_metadata.get_all(
+    assert "Development Status :: 7 - Inactive" in pyproject["classifiers"]
+    assert "Development Status :: 7 - Inactive" in package_metadata.get_all(
         "Classifier"
     )
     for relative_path in (
@@ -80,3 +82,23 @@ def test_stable_release_metadata_and_documents_are_present():
     assert "[NOTICE](NOTICE)" in readme
     assert "[pretrained-model license index](LICENSES/pretrained/README.md)" in readme
     assert "[T0 Apache-2.0 license](LICENSES/tfc-t0-APACHE-2.0.txt)" in readme
+
+
+def test_import_emits_deprecation_future_warning():
+    script = (
+        "import warnings\n"
+        "with warnings.catch_warnings(record=True) as caught:\n"
+        "    import equimo\n"
+        "assert equimo.__version__ == '2.8.2'\n"
+        "assert any(\n"
+        "    issubclass(w.category, FutureWarning) and 'meristax' in str(w.message)\n"
+        "    for w in caught\n"
+        ")\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

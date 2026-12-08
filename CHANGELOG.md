@@ -2,6 +2,15 @@
 
 All notable changes to Equimo are documented here. Equimo follows Semantic Versioning from version 2.0.0 onward.
 
+## [2.8.2] - 2026-12-08
+
+### Deprecated
+
+- **Final `Equimo` release:** Equimo has been renamed to `meristax` (v3.0.0+). Importing `equimo` now emits a
+  `FutureWarning` directing users to `pip install meristax` and `https://github.com/RhizomeResearch/meristax`. Package
+  metadata marks this distribution as `Development Status :: 7 - Inactive`. No runtime APIs or checkpoint formats were
+  broken relative to `2.8.1`.
+
 ## [2.8.1] - 2026-11-11
 
 ### Fixed

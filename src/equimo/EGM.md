@@ -5,8 +5,8 @@
 `equimo` is the installable package of a JAX/Equinox research library for multimodal models. The package root holds the
 infrastructure that every modality shares: a modality-scoped model-class registry, an experimental model-variant
 catalog, digest-pinned checkpoint save/download/load with resource limits, and general model and visualization helpers.
-`__init__.py` defines only `__version__`, so callers import from submodules (`equimo.serialization`,
-`equimo.vision.models`, ...).
+`__init__.py` defines `__version__` and emits an import-time `FutureWarning` announcing the rename to `meristax`, so
+callers import from submodules (`equimo.serialization`, `equimo.vision.models`, ...).
 
 The subpackages layer as follows:
 
@@ -130,6 +130,8 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/equimo/` w
 
 ### Side effects
 
+- Importing `equimo` (`[__init__.py]`) emits a `FutureWarning` announcing that `Equimo 2.8.2` is the final release and
+  directing callers to `meristax>=3.0.0`.
 - `[serialization.py:download]` makes a GET request to `repository` (HTTPS by default) and writes
   `~/.cache/equimo/{model}/{identifier}.tar.lz4` plus a JSON `.sha256` sidecar.
   `[serialization.py:_verify_cached_download]` rewrites the sidecar only when it is missing or its recorded size and
