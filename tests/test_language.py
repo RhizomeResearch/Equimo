@@ -10,13 +10,13 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-from equimo.core.layers import with_attention_implementation
-from equimo.language.models import (
+from meristax.core.layers import with_attention_implementation
+from meristax.language.models import (
     CausalTextTransformer,
     TextTransformerEncoder,
     sam31_text,
 )
-from equimo.registry import get_model_cls
+from meristax.registry import get_model_cls
 
 
 KEY = jr.PRNGKey(0)

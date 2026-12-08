@@ -8,242 +8,242 @@ Model soups, task vectors, and modern model-merging methods.
 
 ## Symbols
 
-- [`apply_task_vector`](#equimo-finetune-apply-task-vector)
-- [`breadcrumbs_task_vector`](#equimo-finetune-breadcrumbs-task-vector)
-- [`BreadcrumbsConfig`](#equimo-finetune-breadcrumbsconfig)
-- [`dare_task_vector`](#equimo-finetune-dare-task-vector)
-- [`DARETransform`](#equimo-finetune-daretransform)
-- [`fisher_merge`](#equimo-finetune-fisher-merge)
-- [`FisherMergeConfig`](#equimo-finetune-fishermergeconfig)
-- [`greedy_soup`](#equimo-finetune-greedy-soup)
-- [`GreedySoupConfig`](#equimo-finetune-greedysoupconfig)
-- [`interpolate_models`](#equimo-finetune-interpolate-models)
-- [`knots_task_vector`](#equimo-finetune-knots-task-vector)
-- [`KnOTSConfig`](#equimo-finetune-knotsconfig)
-- [`regmean_merge`](#equimo-finetune-regmean-merge)
-- [`RegMeanConfig`](#equimo-finetune-regmeanconfig)
-- [`task_vector`](#equimo-finetune-task-vector)
-- [`task_vector_bundle`](#equimo-finetune-task-vector-bundle)
-- [`TaskVector`](#equimo-finetune-taskvector)
-- [`TaskVectorConfig`](#equimo-finetune-taskvectorconfig)
-- [`ties_merge`](#equimo-finetune-ties-merge)
-- [`TIESConfig`](#equimo-finetune-tiesconfig)
-- [`uniform_soup`](#equimo-finetune-uniform-soup)
-- [`UniformSoupConfig`](#equimo-finetune-uniformsoupconfig)
-- [`WiSEFTConfig`](#equimo-finetune-wiseftconfig)
+- [`apply_task_vector`](#meristax-finetune-apply-task-vector)
+- [`breadcrumbs_task_vector`](#meristax-finetune-breadcrumbs-task-vector)
+- [`BreadcrumbsConfig`](#meristax-finetune-breadcrumbsconfig)
+- [`dare_task_vector`](#meristax-finetune-dare-task-vector)
+- [`DARETransform`](#meristax-finetune-daretransform)
+- [`fisher_merge`](#meristax-finetune-fisher-merge)
+- [`FisherMergeConfig`](#meristax-finetune-fishermergeconfig)
+- [`greedy_soup`](#meristax-finetune-greedy-soup)
+- [`GreedySoupConfig`](#meristax-finetune-greedysoupconfig)
+- [`interpolate_models`](#meristax-finetune-interpolate-models)
+- [`knots_task_vector`](#meristax-finetune-knots-task-vector)
+- [`KnOTSConfig`](#meristax-finetune-knotsconfig)
+- [`regmean_merge`](#meristax-finetune-regmean-merge)
+- [`RegMeanConfig`](#meristax-finetune-regmeanconfig)
+- [`task_vector`](#meristax-finetune-task-vector)
+- [`task_vector_bundle`](#meristax-finetune-task-vector-bundle)
+- [`TaskVector`](#meristax-finetune-taskvector)
+- [`TaskVectorConfig`](#meristax-finetune-taskvectorconfig)
+- [`ties_merge`](#meristax-finetune-ties-merge)
+- [`TIESConfig`](#meristax-finetune-tiesconfig)
+- [`uniform_soup`](#meristax-finetune-uniform-soup)
+- [`UniformSoupConfig`](#meristax-finetune-uniformsoupconfig)
+- [`WiSEFTConfig`](#meristax-finetune-wiseftconfig)
 
-<!-- equimo.finetune:apply_task_vector -->
+<!-- meristax.finetune:apply_task_vector -->
 
-<a id="equimo-finetune-apply-task-vector"></a>
+<a id="meristax-finetune-apply-task-vector"></a>
 
 ## `apply_task_vector`
 
 ```python
-equimo.finetune.apply_task_vector(base_model: 'PyTree', vector: 'TaskVector', *, scale: 'float' = 1.0, config: 'TaskVectorConfig | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_task_vector(base_model: 'PyTree', vector: 'TaskVector', *, scale: 'float' = 1.0, config: 'TaskVectorConfig | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Apply a task vector to a compatible base model.
 >
 > Pass the *tagger* the vector was extracted with, or none when the base model declares it.
 
-<!-- equimo.finetune:breadcrumbs_task_vector -->
+<!-- meristax.finetune:breadcrumbs_task_vector -->
 
-<a id="equimo-finetune-breadcrumbs-task-vector"></a>
+<a id="meristax-finetune-breadcrumbs-task-vector"></a>
 
 ## `breadcrumbs_task_vector`
 
 ```python
-equimo.finetune.breadcrumbs_task_vector(vector: 'TaskVector', *, bottom_fraction: 'float' = 0.05, top_fraction: 'float' = 0.01, config: 'BreadcrumbsConfig | None' = None) -> 'TaskVector'
+meristax.finetune.breadcrumbs_task_vector(vector: 'TaskVector', *, bottom_fraction: 'float' = 0.05, top_fraction: 'float' = 0.01, config: 'BreadcrumbsConfig | None' = None) -> 'TaskVector'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Remove the smallest and largest task-vector deltas by magnitude.
 
-<!-- equimo.finetune:BreadcrumbsConfig -->
+<!-- meristax.finetune:BreadcrumbsConfig -->
 
-<a id="equimo-finetune-breadcrumbsconfig"></a>
+<a id="meristax-finetune-breadcrumbsconfig"></a>
 
 ## `BreadcrumbsConfig`
 
 ```python
-class equimo.finetune.BreadcrumbsConfig(bottom_fraction: 'float' = 0.05, top_fraction: 'float' = 0.01, rescale: 'bool' = False, require_same_base_hash: 'bool' = True) -> None
+class meristax.finetune.BreadcrumbsConfig(bottom_fraction: 'float' = 0.05, top_fraction: 'float' = 0.01, rescale: 'bool' = False, require_same_base_hash: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Model Breadcrumbs merge metadata.
 
-<!-- equimo.finetune:dare_task_vector -->
+<!-- meristax.finetune:dare_task_vector -->
 
-<a id="equimo-finetune-dare-task-vector"></a>
+<a id="meristax-finetune-dare-task-vector"></a>
 
 ## `dare_task_vector`
 
 ```python
-equimo.finetune.dare_task_vector(vector: 'TaskVector', *, drop_rate: 'float' = 0.9, key: 'jax.Array | None' = None, rescale: 'bool' = True, config: 'DARETransform | None' = None) -> 'TaskVector'
+meristax.finetune.dare_task_vector(vector: 'TaskVector', *, drop_rate: 'float' = 0.9, key: 'jax.Array | None' = None, rescale: 'bool' = True, config: 'DARETransform | None' = None) -> 'TaskVector'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Apply a static DARE mask to a task vector.
 
-<!-- equimo.finetune:DARETransform -->
+<!-- meristax.finetune:DARETransform -->
 
-<a id="equimo-finetune-daretransform"></a>
+<a id="meristax-finetune-daretransform"></a>
 
 ## `DARETransform`
 
 ```python
-class equimo.finetune.DARETransform(drop_rate: 'float' = 0.9, rescale: 'bool' = True, seed: 'int | None' = None, scope: 'str' = 'per_tensor') -> None
+class meristax.finetune.DARETransform(drop_rate: 'float' = 0.9, rescale: 'bool' = True, seed: 'int | None' = None, scope: 'str' = 'per_tensor') -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > DARE merge metadata.
 
-<!-- equimo.finetune:fisher_merge -->
+<!-- meristax.finetune:fisher_merge -->
 
-<a id="equimo-finetune-fisher-merge"></a>
+<a id="meristax-finetune-fisher-merge"></a>
 
 ## `fisher_merge`
 
 ```python
-equimo.finetune.fisher_merge(models: 'Sequence[PyTree]', fishers: 'Sequence[PyTree] | None' = None, *, eps: 'float' = 1e-08, config: 'FisherMergeConfig | None' = None) -> 'PyTree'
+meristax.finetune.fisher_merge(models: 'Sequence[PyTree]', fishers: 'Sequence[PyTree] | None' = None, *, eps: 'float' = 1e-08, config: 'FisherMergeConfig | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Fisher-weighted merge requiring external Fisher statistics.
 
-<!-- equimo.finetune:FisherMergeConfig -->
+<!-- meristax.finetune:FisherMergeConfig -->
 
-<a id="equimo-finetune-fishermergeconfig"></a>
+<a id="meristax-finetune-fishermergeconfig"></a>
 
 ## `FisherMergeConfig`
 
 ```python
-class equimo.finetune.FisherMergeConfig(fisher: 'str' = 'diagonal', normalize_fisher: 'bool' = True, eps: 'float' = 1e-08, require_statistics: 'bool' = True) -> None
+class meristax.finetune.FisherMergeConfig(fisher: 'str' = 'diagonal', normalize_fisher: 'bool' = True, eps: 'float' = 1e-08, require_statistics: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Fisher merge metadata.
 
-<!-- equimo.finetune:greedy_soup -->
+<!-- meristax.finetune:greedy_soup -->
 
-<a id="equimo-finetune-greedy-soup"></a>
+<a id="meristax-finetune-greedy-soup"></a>
 
 ## `greedy_soup`
 
 ```python
-equimo.finetune.greedy_soup(models: 'Sequence[PyTree]', score_fn: 'Callable[[PyTree], float]', *, higher_is_better: 'bool' = True, config: 'GreedySoupConfig | None' = None) -> 'tuple[PyTree, tuple[int, ...]]'
+meristax.finetune.greedy_soup(models: 'Sequence[PyTree]', score_fn: 'Callable[[PyTree], float]', *, higher_is_better: 'bool' = True, config: 'GreedySoupConfig | None' = None) -> 'tuple[PyTree, tuple[int, ...]]'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Greedily add models when the user-provided score improves.
 
-<!-- equimo.finetune:GreedySoupConfig -->
+<!-- meristax.finetune:GreedySoupConfig -->
 
-<a id="equimo-finetune-greedysoupconfig"></a>
+<a id="meristax-finetune-greedysoupconfig"></a>
 
 ## `GreedySoupConfig`
 
 ```python
-class equimo.finetune.GreedySoupConfig(sort_by: 'str' = 'validation_score_desc', start: 'str' = 'best_model', add_if_improves: 'bool' = True, min_delta: 'float' = 0.0, require_same_base_hash: 'bool' = True) -> None
+class meristax.finetune.GreedySoupConfig(sort_by: 'str' = 'validation_score_desc', start: 'str' = 'best_model', add_if_improves: 'bool' = True, min_delta: 'float' = 0.0, require_same_base_hash: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Configuration metadata for greedy model soups.
 
-<!-- equimo.finetune:interpolate_models -->
+<!-- meristax.finetune:interpolate_models -->
 
-<a id="equimo-finetune-interpolate-models"></a>
+<a id="meristax-finetune-interpolate-models"></a>
 
 ## `interpolate_models`
 
 ```python
-equimo.finetune.interpolate_models(base_model: 'PyTree', tuned_model: 'PyTree', *, alpha: 'float' = 0.5, include_head: 'bool' = False, config: 'WiSEFTConfig | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.interpolate_models(base_model: 'PyTree', tuned_model: 'PyTree', *, alpha: 'float' = 0.5, include_head: 'bool' = False, config: 'WiSEFTConfig | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Interpolate compatible model leaves.
 >
 > Head leaves are those *tagger*, else the tagger the base model declares, tags `head`; without either, those on a
 > `head` or `classifier` path.
 
-<!-- equimo.finetune:knots_task_vector -->
+<!-- meristax.finetune:knots_task_vector -->
 
-<a id="equimo-finetune-knots-task-vector"></a>
+<a id="meristax-finetune-knots-task-vector"></a>
 
 ## `knots_task_vector`
 
 ```python
-equimo.finetune.knots_task_vector(vectors: 'Sequence[TaskVector]', *, config: 'KnOTSConfig | None' = None) -> 'TaskVector'
+meristax.finetune.knots_task_vector(vectors: 'Sequence[TaskVector]', *, config: 'KnOTSConfig | None' = None) -> 'TaskVector'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Merge task vectors with a KnOTS-style shared left singular basis.
 
-<!-- equimo.finetune:KnOTSConfig -->
+<!-- meristax.finetune:KnOTSConfig -->
 
-<a id="equimo-finetune-knotsconfig"></a>
+<a id="meristax-finetune-knotsconfig"></a>
 
 ## `KnOTSConfig`
 
 ```python
-class equimo.finetune.KnOTSConfig(rank: 'int | None' = None, orientation: 'str' = 'out_in', basis_policy: 'str' = 'shared_left_svd', non_matrix_policy: 'str' = 'mean', require_same_base_hash: 'bool' = True) -> None
+class meristax.finetune.KnOTSConfig(rank: 'int | None' = None, orientation: 'str' = 'out_in', basis_policy: 'str' = 'shared_left_svd', non_matrix_policy: 'str' = 'mean', require_same_base_hash: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > KnOTS shared-left-basis merge metadata.
 
-<!-- equimo.finetune:regmean_merge -->
+<!-- meristax.finetune:regmean_merge -->
 
-<a id="equimo-finetune-regmean-merge"></a>
+<a id="meristax-finetune-regmean-merge"></a>
 
 ## `regmean_merge`
 
 ```python
-equimo.finetune.regmean_merge(models: 'Sequence[PyTree]', covariances: 'Sequence[PyTree] | None' = None, *, ridge: 'float' = 1e-05, config: 'RegMeanConfig | None' = None) -> 'PyTree'
+meristax.finetune.regmean_merge(models: 'Sequence[PyTree]', covariances: 'Sequence[PyTree] | None' = None, *, ridge: 'float' = 1e-05, config: 'RegMeanConfig | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > RegMean-style merge requiring external covariance statistics.
 
-<!-- equimo.finetune:RegMeanConfig -->
+<!-- meristax.finetune:RegMeanConfig -->
 
-<a id="equimo-finetune-regmeanconfig"></a>
+<a id="meristax-finetune-regmeanconfig"></a>
 
 ## `RegMeanConfig`
 
 ```python
-class equimo.finetune.RegMeanConfig(ridge: 'float' = 1e-05, covariance_normalization: 'str' = 'none', solver: 'str' = 'solve', non_matrix_policy: 'str' = 'mean', require_input_covariances: 'bool' = True, require_same_architecture_hash: 'bool' = True) -> None
+class meristax.finetune.RegMeanConfig(ridge: 'float' = 1e-05, covariance_normalization: 'str' = 'none', solver: 'str' = 'solve', non_matrix_policy: 'str' = 'mean', require_input_covariances: 'bool' = True, require_same_architecture_hash: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > RegMean merge metadata.
 
-<!-- equimo.finetune:task_vector -->
+<!-- meristax.finetune:task_vector -->
 
-<a id="equimo-finetune-task-vector"></a>
+<a id="meristax-finetune-task-vector"></a>
 
 ## `task_vector`
 
 ```python
-equimo.finetune.task_vector(base_model: 'PyTree', tuned_model: 'PyTree', *, include_head: 'bool' = False, config: 'TaskVectorConfig | None' = None, tagger: 'Tagger | None' = None) -> 'TaskVector'
+meristax.finetune.task_vector(base_model: 'PyTree', tuned_model: 'PyTree', *, include_head: 'bool' = False, config: 'TaskVectorConfig | None' = None, tagger: 'Tagger | None' = None) -> 'TaskVector'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Extract a task vector from compatible model leaves.
 >
@@ -252,119 +252,119 @@ Defined in `equimo.finetune.merging`.
 >
 > Apply the vector with the same tagger: its base hashes depend on it.
 
-<!-- equimo.finetune:task_vector_bundle -->
+<!-- meristax.finetune:task_vector_bundle -->
 
-<a id="equimo-finetune-task-vector-bundle"></a>
+<a id="meristax-finetune-task-vector-bundle"></a>
 
 ## `task_vector_bundle`
 
 ```python
-equimo.finetune.task_vector_bundle(vector: 'TaskVector', *, method: 'str', metadata: 'Mapping[str, Any] | None' = None, adapter_config: 'Mapping[str, Any] | None' = None) -> 'FineTuneBundle'
+meristax.finetune.task_vector_bundle(vector: 'TaskVector', *, method: 'str', metadata: 'Mapping[str, Any] | None' = None, adapter_config: 'Mapping[str, Any] | None' = None) -> 'FineTuneBundle'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Package a merged task vector as an in-memory fine-tuning bundle.
 >
 > The delta keeps its module layout, so `save_finetune_bundle` rejects it.
 
-<!-- equimo.finetune:TaskVector -->
+<!-- meristax.finetune:TaskVector -->
 
-<a id="equimo-finetune-taskvector"></a>
+<a id="meristax-finetune-taskvector"></a>
 
 ## `TaskVector`
 
 ```python
-class equimo.finetune.TaskVector(delta: 'PyTree', include_head: 'bool' = False, base_architecture_hash: 'str' = '', base_checkpoint_hash: 'str' = '', logical_id_table_hash: 'str' = '', metadata: 'Mapping[str, Any]' = <factory>) -> None
+class meristax.finetune.TaskVector(delta: 'PyTree', include_head: 'bool' = False, base_architecture_hash: 'str' = '', base_checkpoint_hash: 'str' = '', logical_id_table_hash: 'str' = '', metadata: 'Mapping[str, Any]' = <factory>) -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Difference PyTree from a base model to a fine-tuned model.
 
-<!-- equimo.finetune:TaskVectorConfig -->
+<!-- meristax.finetune:TaskVectorConfig -->
 
-<a id="equimo-finetune-taskvectorconfig"></a>
+<a id="meristax-finetune-taskvectorconfig"></a>
 
 ## `TaskVectorConfig`
 
 ```python
-class equimo.finetune.TaskVectorConfig(scale: 'float' = 1.0, mask: 'str' = 'floating_backbone', include_head: 'bool' = False, require_same_base_hash: 'bool' = True) -> None
+class meristax.finetune.TaskVectorConfig(scale: 'float' = 1.0, mask: 'str' = 'floating_backbone', include_head: 'bool' = False, require_same_base_hash: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Configuration for task-vector extraction/application.
 
-<!-- equimo.finetune:ties_merge -->
+<!-- meristax.finetune:ties_merge -->
 
-<a id="equimo-finetune-ties-merge"></a>
+<a id="meristax-finetune-ties-merge"></a>
 
 ## `ties_merge`
 
 ```python
-equimo.finetune.ties_merge(vectors: 'Sequence[TaskVector]', *, density: 'float' = 0.2, config: 'TIESConfig | None' = None) -> 'TaskVector'
+meristax.finetune.ties_merge(vectors: 'Sequence[TaskVector]', *, density: 'float' = 0.2, config: 'TIESConfig | None' = None) -> 'TaskVector'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Merge task vectors with a simple TIES-style sign consensus.
 
-<!-- equimo.finetune:TIESConfig -->
+<!-- meristax.finetune:TIESConfig -->
 
-<a id="equimo-finetune-tiesconfig"></a>
+<a id="meristax-finetune-tiesconfig"></a>
 
 ## `TIESConfig`
 
 ```python
-class equimo.finetune.TIESConfig(density: 'float' = 0.2, density_scope: 'str' = 'global', trim_by: 'str' = 'magnitude', sign_election: 'str' = 'sum', zero_sign: 'str' = 'zero', merge: 'str' = 'disjoint_mean', final_scale: 'float' = 1.0, require_same_base_hash: 'bool' = True) -> None
+class meristax.finetune.TIESConfig(density: 'float' = 0.2, density_scope: 'str' = 'global', trim_by: 'str' = 'magnitude', sign_election: 'str' = 'sum', zero_sign: 'str' = 'zero', merge: 'str' = 'disjoint_mean', final_scale: 'float' = 1.0, require_same_base_hash: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > TIES merge metadata.
 
-<!-- equimo.finetune:uniform_soup -->
+<!-- meristax.finetune:uniform_soup -->
 
-<a id="equimo-finetune-uniform-soup"></a>
+<a id="meristax-finetune-uniform-soup"></a>
 
 ## `uniform_soup`
 
 ```python
-equimo.finetune.uniform_soup(models: 'Sequence[PyTree]', *, weights: 'Sequence[float] | str' = 'equal', include_head: 'bool' = True, config: 'UniformSoupConfig | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.uniform_soup(models: 'Sequence[PyTree]', *, weights: 'Sequence[float] | str' = 'equal', include_head: 'bool' = True, config: 'UniformSoupConfig | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Return the weighted arithmetic mean of compatible model leaves.
 >
 > Head leaves are those *tagger*, else the tagger the base model declares, tags `head`; without either, those on a
 > `head` or `classifier` path.
 
-<!-- equimo.finetune:UniformSoupConfig -->
+<!-- meristax.finetune:UniformSoupConfig -->
 
-<a id="equimo-finetune-uniformsoupconfig"></a>
+<a id="meristax-finetune-uniformsoupconfig"></a>
 
 ## `UniformSoupConfig`
 
 ```python
-class equimo.finetune.UniformSoupConfig(weights: 'tuple[float, ...] | str' = 'equal', require_same_base_hash: 'bool' = True, strict_shapes: 'bool' = True, mask: 'str' = 'floating_compatible_leaves') -> None
+class meristax.finetune.UniformSoupConfig(weights: 'tuple[float, ...] | str' = 'equal', require_same_base_hash: 'bool' = True, strict_shapes: 'bool' = True, mask: 'str' = 'floating_compatible_leaves') -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Configuration for uniform model soups.
 
-<!-- equimo.finetune:WiSEFTConfig -->
+<!-- meristax.finetune:WiSEFTConfig -->
 
-<a id="equimo-finetune-wiseftconfig"></a>
+<a id="meristax-finetune-wiseftconfig"></a>
 
 ## `WiSEFTConfig`
 
 ```python
-class equimo.finetune.WiSEFTConfig(alpha: 'float' = 0.5, head_policy: 'str' = 'exclude', mask: 'str' = 'shared_backbone', include_head: 'bool' = False, strict_shapes: 'bool' = True, require_same_architecture_hash: 'bool' = True) -> None
+class meristax.finetune.WiSEFTConfig(alpha: 'float' = 0.5, head_policy: 'str' = 'exclude', mask: 'str' = 'shared_backbone', include_head: 'bool' = False, strict_shapes: 'bool' = True, require_same_architecture_hash: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.merging`.
+Defined in `meristax.finetune.merging`.
 
 > Configuration for WiSE-FT interpolation.

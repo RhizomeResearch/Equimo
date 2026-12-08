@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 

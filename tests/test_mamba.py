@@ -1,12 +1,12 @@
-"""Tests for equimo.core.layers.mamba."""
+"""Tests for meristax.core.layers.mamba."""
 
 import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.core.layers.mamba import Mamba2Mixer, get_mixer
-from equimo.core.layers.norm import RMSNormGated
+from meristax.core.layers.mamba import Mamba2Mixer, get_mixer
+from meristax.core.layers.norm import RMSNormGated
 
 # Shared fixtures
 

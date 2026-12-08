@@ -11,7 +11,7 @@ if __name__ == "__main__":
     if sys.path and Path(sys.path[0]).resolve() == script_dir:
         sys.path.pop(0)
 
-from equimo.serialization import DEFAULT_REPOSITORY_URL, download
+from meristax.serialization import DEFAULT_REPOSITORY_URL, download
 
 
 ROOT = Path(__file__).resolve().parents[1]

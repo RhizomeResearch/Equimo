@@ -7,14 +7,14 @@ import jax.numpy as jnp
 import pytest
 import equinox as eqx
 
-from equimo.core.layers.rotary import (
+from meristax.core.layers.rotary import (
     RotaryFactors,
     apply_rotary,
     apply_rotary_qk,
     insert_rotary_identity,
     make_1d_rotary_factors,
 )
-from equimo.tabular.layers.attention import _apply_rope
+from meristax.tabular.layers.attention import _apply_rope
 
 
 @pytest.mark.parametrize(

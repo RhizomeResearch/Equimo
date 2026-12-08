@@ -9,13 +9,13 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-from equimo.finetune.vision import eomt_full_finetune, pmt_head_finetune
-from equimo.serialization import load_weights, save_model
-from equimo.vision.models import EoMT, PMT, PMTConfig, VisionTransformer
-from equimo.vision.models.eomt import anneal_mask_state
-from equimo.vision.models.pmd import anneal_pmt_mask_state
-from equimo.vision.pmt_checkpoint import load_pmt_checkpoint, save_pmt_checkpoint
-from equimo.vision.query_training import (
+from meristax.finetune.vision import eomt_full_finetune, pmt_head_finetune
+from meristax.serialization import load_weights, save_model
+from meristax.vision.models import EoMT, PMT, PMTConfig, VisionTransformer
+from meristax.vision.models.eomt import anneal_mask_state
+from meristax.vision.models.pmd import anneal_pmt_mask_state
+from meristax.vision.pmt_checkpoint import load_pmt_checkpoint, save_pmt_checkpoint
+from meristax.vision.query_training import (
     QueryLossConfig,
     QueryTargets,
     prepare_query_loss,

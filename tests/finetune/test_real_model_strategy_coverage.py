@@ -10,17 +10,22 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 from cases.finetune_cases import (
     FINETUNE_MODE_CASES,
     PEFT_CASES,
     build_model_invocation,
 )
 from cases.model_cases import MODEL_CASES, extract_features
-from equimo.finetune.peft.base import get_path
-from equimo.finetune.config import TrainableMode
-from equimo.vision.models import FasterViT, lingbot_vits16
-from equimo.vision.models.sam3 import CommitPlan, ConceptPrompt, InteractivePrompt, Sam3
+from meristax.finetune.peft.base import get_path
+from meristax.finetune.config import TrainableMode
+from meristax.vision.models import FasterViT, lingbot_vits16
+from meristax.vision.models.sam3 import (
+    CommitPlan,
+    ConceptPrompt,
+    InteractivePrompt,
+    Sam3,
+)
 
 
 def test_every_stable_trainable_mode_has_a_real_model_case():

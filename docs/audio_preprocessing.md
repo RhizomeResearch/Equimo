@@ -1,7 +1,7 @@
 # Checkpoint-faithful AST waveform preprocessing
 
-Equimo exposes raw-waveform preprocessing only for the two AST checkpoints whose upstream contracts and end-to-end
-outputs are pinned in this repository. Install it with `pip install "equimo[audio]"`. The base package and precomputed
+Meristax exposes raw-waveform preprocessing only for the two AST checkpoints whose upstream contracts and end-to-end
+outputs are pinned in this repository. Install it with `pip install "meristax[audio]"`. The base package and precomputed
 spectrogram path do not import Torch or TorchAudio.
 
 ## Authoritative contracts
@@ -9,7 +9,7 @@ spectrogram path do not import Torch or TorchAudio.
 The contracts come from `transformers.ASTFeatureExtractor` 5.13.1 and the `preprocessor_config.json` files at the exact
 model revisions below.
 
-| Equimo variant                                    | Upstream checkpoint and revision                                                   | Frames |       Mean | Standard deviation |
+| Meristax variant                                  | Upstream checkpoint and revision                                                   | Frames |       Mean | Standard deviation |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------- | -----: | ---------: | -----------------: |
 | `ast_base_patch16_audioset_10_10_0_4593`          | `MIT/ast-finetuned-audioset-10-10-0.4593@f826b80d28226b62986cc218e5cec390b1096902` |   1024 | -4.2677393 |          4.5689974 |
 | `ast_base_patch16_speechcommands_v2_10_10_0_9812` | `MIT/ast-finetuned-speech-commands-v2@315b0b847a3ca207e68b718503ad72066612eacd`    |    128 |  -6.845978 |          5.5654526 |
@@ -20,7 +20,7 @@ Complete frames are retained from the start; excess frames are discarded at the 
 end before applying `(fbank - mean) / (2 * std)`. `AudioPreprocessingSpec` records these settings, the resampler
 settings, and checkpoint provenance as an immutable value.
 
-Upstream requires callers to provide 16 kHz samples. Equimo's explicitly recorded resampling policy uses TorchAudio's
+Upstream requires callers to provide 16 kHz samples. Meristax's explicitly recorded resampling policy uses TorchAudio's
 deterministic `sinc_interp_hann`, low-pass width 6, and rolloff 0.99. Channel-first arrays and PCM WAV channels are
 averaged to mono. Array amplitudes outside `[-1, 1]`, empty arrays, non-finite samples, and ambiguous dimensions are
 rejected.
@@ -46,7 +46,7 @@ codecs, remote media, streaming, training augmentation, and automatic checkpoint
 records upstream filter-bank arrays, AST class/distillation features, and logits for both pinned revisions. The fixture
 hashes and schemas live in `tests/data/reference_provenance.json`.
 
-With TorchAudio 2.11.0 and Transformers 5.13.1, Equimo's intermediate arrays were byte-identical to upstream.
+With TorchAudio 2.11.0 and Transformers 5.13.1, Meristax's intermediate arrays were byte-identical to upstream.
 Converted-model mean absolute errors were at most `4.1e-6`, under the existing `5e-4` checkpoint tolerance. On the
 reference Linux CPU environment, one-second AudioSet preprocessing averaged 2.3 ms after warm-up across ten runs. Peak
 process RSS was 534 MiB including Python, NumPy, Torch, and TorchAudio initialization; this is a pathology check, not a
@@ -57,6 +57,6 @@ Regenerate into a temporary directory for review:
 ```bash
 uv sync --locked --group dev --group reference --extra audio
 uv run --group reference --extra audio python models/audio_preprocessing.py \
-  --output-dir /tmp/equimo-audio-references
+  --output-dir /tmp/meristax-audio-references
 uv run python models/validate_references.py
 ```

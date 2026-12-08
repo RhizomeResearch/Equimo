@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from equimo.audio import (
+from meristax.audio import (
     get_ast_preprocessing_spec,
     load_ast_wav,
     preprocess_ast_waveform,
@@ -141,7 +141,7 @@ def test_missing_audio_extra_has_actionable_error(monkeypatch):
 
     assert exc_info.value.__cause__ is missing
     assert "'audio' extra" in str(exc_info.value)
-    assert 'pip install "equimo[audio]"' in str(exc_info.value)
+    assert 'pip install "meristax[audio]"' in str(exc_info.value)
 
 
 def test_load_ast_wav_decodes_pcm16_and_applies_channel_policy(tmp_path):

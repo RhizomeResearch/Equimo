@@ -1,4 +1,4 @@
-"""ONNX export coverage for every registered Equimo model family."""
+"""ONNX export coverage for every registered Meristax model family."""
 
 import jax
 import jax.numpy as jnp
@@ -9,8 +9,8 @@ import onnxruntime as ort
 import pytest
 from jax2onnx import to_onnx
 
-from equimo.core.ops import softmax
-from equimo.vision.layers.posemb import (
+from meristax.core.ops import softmax
+from meristax.vision.layers.posemb import (
     DinoRoPE,
     PosEmbMLPSwinv1D,
     PosEmbMLPSwinv2D,
@@ -37,7 +37,7 @@ def test_softmax_exports_the_jax_softmax_graph(variant):
         return lambda z: fn(z)
 
     # jax2onnx swaps in its own jax.nn.softmax during export, so the reference
-    # must look it up at call time, as Equimo's softmax does.
+    # must look it up at call time, as Meristax's softmax does.
     model, reference = (
         to_onnx(call(fn), inputs=[x], opset=18, input_names=["x"], output_names=["y"])
         for fn in (softmax, lambda z, **kwargs: jax.nn.softmax(z, **kwargs))

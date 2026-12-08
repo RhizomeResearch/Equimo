@@ -10,12 +10,12 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import equimo.finetune as eqft
-from equimo.audio.models import AudioSpectrogramTransformer
-from equimo.language.models import CausalTextTransformer, TextTransformerEncoder
-from equimo.tabular.models import TabPFN
-from equimo.timeseries.models import T0
-from equimo.vision.models import (
+import meristax.finetune as eqft
+from meristax.audio.models import AudioSpectrogramTransformer
+from meristax.language.models import CausalTextTransformer, TextTransformerEncoder
+from meristax.tabular.models import TabPFN
+from meristax.timeseries.models import T0
+from meristax.vision.models import (
     AttNet,
     ConvNeXt,
     DEQ,

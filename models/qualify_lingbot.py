@@ -17,10 +17,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from equimo._io import atomic_file
-from equimo.serialization import load_weights
-from equimo.vision.layers.posemb import VisionRoPE
-import equimo.vision.models as vision_models
+from meristax._io import atomic_file
+from meristax.serialization import load_weights
+from meristax.vision.layers.posemb import VisionRoPE
+import meristax.vision.models as vision_models
 from models.lingbot import SOURCE_REVISION, VARIANTS, sha256_file
 
 

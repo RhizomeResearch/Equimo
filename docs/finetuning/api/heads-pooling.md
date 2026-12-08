@@ -8,63 +8,63 @@ Task heads, pooling modules, probes, and feature-extraction helpers.
 
 ## Symbols
 
-- [`AttentionPool`](#equimo-finetune-attentionpool)
-- [`AttentionPoolingClassifierHead`](#equimo-finetune-attentionpoolingclassifierhead)
-- [`AttentionPoolingProbe`](#equimo-finetune-attentionpoolingprobe)
-- [`CLSPatchMeanPool`](#equimo-finetune-clspatchmeanpool)
-- [`CLSPool`](#equimo-finetune-clspool)
-- [`ContrastiveProjectionHead`](#equimo-finetune-contrastiveprojectionhead)
-- [`CTCHead`](#equimo-finetune-ctchead)
-- [`DenseFeatureAdapter`](#equimo-finetune-densefeatureadapter)
-- [`extract_features`](#equimo-finetune-extract-features)
-- [`FeatureExtractor`](#equimo-finetune-featureextractor)
-- [`FeatureLevelMetadata`](#equimo-finetune-featurelevelmetadata)
-- [`FeatureResult`](#equimo-finetune-featureresult)
-- [`GeMPool`](#equimo-finetune-gempool)
-- [`GlobalAveragePool`](#equimo-finetune-globalaveragepool)
-- [`IdentityHead`](#equimo-finetune-identityhead)
-- [`IdentityPool`](#equimo-finetune-identitypool)
-- [`LastTokenPool`](#equimo-finetune-lasttokenpool)
-- [`LayerNormReadoutHead`](#equimo-finetune-layernormreadouthead)
-- [`LinearHead`](#equimo-finetune-linearhead)
-- [`LinearProbe`](#equimo-finetune-linearprobe)
-- [`make_attention_pool_input_from_forward_features`](#equimo-finetune-make-attention-pool-input-from-forward-features)
-- [`make_attention_pool_input_from_intermediates`](#equimo-finetune-make-attention-pool-input-from-intermediates)
-- [`make_attention_pool_probe`](#equimo-finetune-make-attention-pool-probe)
-- [`make_linear_probe`](#equimo-finetune-make-linear-probe)
-- [`MeanFramePool`](#equimo-finetune-meanframepool)
-- [`MeanPatchPool`](#equimo-finetune-meanpatchpool)
-- [`MeanTokenPool`](#equimo-finetune-meantokenpool)
-- [`MLPHead`](#equimo-finetune-mlphead)
-- [`MultiLabelHead`](#equimo-finetune-multilabelhead)
-- [`pool_features`](#equimo-finetune-pool-features)
-- [`ProjectionHead`](#equimo-finetune-projectionhead)
+- [`AttentionPool`](#meristax-finetune-attentionpool)
+- [`AttentionPoolingClassifierHead`](#meristax-finetune-attentionpoolingclassifierhead)
+- [`AttentionPoolingProbe`](#meristax-finetune-attentionpoolingprobe)
+- [`CLSPatchMeanPool`](#meristax-finetune-clspatchmeanpool)
+- [`CLSPool`](#meristax-finetune-clspool)
+- [`ContrastiveProjectionHead`](#meristax-finetune-contrastiveprojectionhead)
+- [`CTCHead`](#meristax-finetune-ctchead)
+- [`DenseFeatureAdapter`](#meristax-finetune-densefeatureadapter)
+- [`extract_features`](#meristax-finetune-extract-features)
+- [`FeatureExtractor`](#meristax-finetune-featureextractor)
+- [`FeatureLevelMetadata`](#meristax-finetune-featurelevelmetadata)
+- [`FeatureResult`](#meristax-finetune-featureresult)
+- [`GeMPool`](#meristax-finetune-gempool)
+- [`GlobalAveragePool`](#meristax-finetune-globalaveragepool)
+- [`IdentityHead`](#meristax-finetune-identityhead)
+- [`IdentityPool`](#meristax-finetune-identitypool)
+- [`LastTokenPool`](#meristax-finetune-lasttokenpool)
+- [`LayerNormReadoutHead`](#meristax-finetune-layernormreadouthead)
+- [`LinearHead`](#meristax-finetune-linearhead)
+- [`LinearProbe`](#meristax-finetune-linearprobe)
+- [`make_attention_pool_input_from_forward_features`](#meristax-finetune-make-attention-pool-input-from-forward-features)
+- [`make_attention_pool_input_from_intermediates`](#meristax-finetune-make-attention-pool-input-from-intermediates)
+- [`make_attention_pool_probe`](#meristax-finetune-make-attention-pool-probe)
+- [`make_linear_probe`](#meristax-finetune-make-linear-probe)
+- [`MeanFramePool`](#meristax-finetune-meanframepool)
+- [`MeanPatchPool`](#meristax-finetune-meanpatchpool)
+- [`MeanTokenPool`](#meristax-finetune-meantokenpool)
+- [`MLPHead`](#meristax-finetune-mlphead)
+- [`MultiLabelHead`](#meristax-finetune-multilabelhead)
+- [`pool_features`](#meristax-finetune-pool-features)
+- [`ProjectionHead`](#meristax-finetune-projectionhead)
 
-<!-- equimo.finetune:AttentionPool -->
+<!-- meristax.finetune:AttentionPool -->
 
-<a id="equimo-finetune-attentionpool"></a>
+<a id="meristax-finetune-attentionpool"></a>
 
 ## `AttentionPool`
 
 ```python
-class equimo.finetune.AttentionPool(dim: 'int', *, key: 'jax.Array', eps: 'float' = 1e-12)
+class meristax.finetune.AttentionPool(dim: 'int', *, key: 'jax.Array', eps: 'float' = 1e-12)
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Single-query attention pooling over token features.
 
-<!-- equimo.finetune:AttentionPoolingClassifierHead -->
+<!-- meristax.finetune:AttentionPoolingClassifierHead -->
 
-<a id="equimo-finetune-attentionpoolingclassifierhead"></a>
+<a id="meristax-finetune-attentionpoolingclassifierhead"></a>
 
 ## `AttentionPoolingClassifierHead`
 
 ```python
-class equimo.finetune.AttentionPoolingClassifierHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', embed_dim: 'int' = 512, num_heads: 'int' = 8, dropout: 'float' = 0.0, bias: 'bool' = True)
+class meristax.finetune.AttentionPoolingClassifierHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', embed_dim: 'int' = 512, num_heads: 'int' = 8, dropout: 'float' = 0.0, bias: 'bool' = True)
 ```
 
-Defined in `equimo.finetune.heads`.
+Defined in `meristax.finetune.heads`.
 
 > FINO/DINOv3-style attention-pooling classifier head.
 >
@@ -72,411 +72,411 @@ Defined in `equimo.finetune.heads`.
 > projects tokens to `embed_dim`, layer-normalizes them, pools them with one learned multi-head query over K/V-projected
 > tokens, and applies a final linear classifier.
 
-<!-- equimo.finetune:AttentionPoolingProbe -->
+<!-- meristax.finetune:AttentionPoolingProbe -->
 
-<a id="equimo-finetune-attentionpoolingprobe"></a>
+<a id="meristax-finetune-attentionpoolingprobe"></a>
 
 ## `AttentionPoolingProbe`
 
 ```python
-class equimo.finetune.AttentionPoolingProbe(backbone: 'PyTree', head: 'AttentionPoolingClassifierHead', *, n_last_blocks: 'int | None' = None, prepend_cls_token: 'bool' = False, l2_normalize_cls: 'bool' = False)
+class meristax.finetune.AttentionPoolingProbe(backbone: 'PyTree', head: 'AttentionPoolingClassifierHead', *, n_last_blocks: 'int | None' = None, prepend_cls_token: 'bool' = False, l2_normalize_cls: 'bool' = False)
 ```
 
-Defined in `equimo.finetune.feature_extraction`.
+Defined in `meristax.finetune.feature_extraction`.
 
 > Backbone plus a FINO-style attention-pooling classifier head.
 
-<!-- equimo.finetune:CLSPatchMeanPool -->
+<!-- meristax.finetune:CLSPatchMeanPool -->
 
-<a id="equimo-finetune-clspatchmeanpool"></a>
+<a id="meristax-finetune-clspatchmeanpool"></a>
 
 ## `CLSPatchMeanPool`
 
 ```python
-class equimo.finetune.CLSPatchMeanPool(num_prefix_tokens: 'int' = 1, *, num_prompt_tokens: 'int' = 0)
+class meristax.finetune.CLSPatchMeanPool(num_prefix_tokens: 'int' = 1, *, num_prompt_tokens: 'int' = 0)
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Concatenate the CLS token with the mean over patch tokens.
 
-<!-- equimo.finetune:CLSPool -->
+<!-- meristax.finetune:CLSPool -->
 
-<a id="equimo-finetune-clspool"></a>
+<a id="meristax-finetune-clspool"></a>
 
 ## `CLSPool`
 
 ```python
-class equimo.finetune.CLSPool(index: 'int' = 0)
+class meristax.finetune.CLSPool(index: 'int' = 0)
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Return the CLS/prefix token at `index`.
 
-<!-- equimo.finetune:ContrastiveProjectionHead -->
+<!-- meristax.finetune:ContrastiveProjectionHead -->
 
-<a id="equimo-finetune-contrastiveprojectionhead"></a>
+<a id="meristax-finetune-contrastiveprojectionhead"></a>
 
 ## `ContrastiveProjectionHead`
 
 ```python
-class equimo.finetune.ContrastiveProjectionHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', hidden_dim: 'int | None' = None, num_layers: 'int' = 2, activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, l2_normalize: 'bool' = True, eps: 'float' = 1e-12)
+class meristax.finetune.ContrastiveProjectionHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', hidden_dim: 'int | None' = None, num_layers: 'int' = 2, activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, l2_normalize: 'bool' = True, eps: 'float' = 1e-12)
 ```
 
-Defined in `equimo.finetune.heads`.
+Defined in `meristax.finetune.heads`.
 
 > Projection head with optional L2 normalization.
 
-<!-- equimo.finetune:CTCHead -->
+<!-- meristax.finetune:CTCHead -->
 
-<a id="equimo-finetune-ctchead"></a>
+<a id="meristax-finetune-ctchead"></a>
 
 ## `CTCHead`
 
 ```python
-class equimo.finetune.CTCHead(in_features: 'int', vocab_size: 'int', *, key: 'jax.Array', blank_id: 'int' = 0, bias: 'bool' = True)
+class meristax.finetune.CTCHead(in_features: 'int', vocab_size: 'int', *, key: 'jax.Array', blank_id: 'int' = 0, bias: 'bool' = True)
 ```
 
-Defined in `equimo.finetune.heads`.
+Defined in `meristax.finetune.heads`.
 
 > Frame-level CTC head that returns raw logits.
 
-<!-- equimo.finetune:DenseFeatureAdapter -->
+<!-- meristax.finetune:DenseFeatureAdapter -->
 
-<a id="equimo-finetune-densefeatureadapter"></a>
+<a id="meristax-finetune-densefeatureadapter"></a>
 
 ## `DenseFeatureAdapter`
 
 ```python
-class equimo.finetune.DenseFeatureAdapter(in_features: 'int', out_features: 'int', *, key: 'jax.Array', activation: 'ActivationName' = 'identity', dropout: 'float' = 0.0, bias: 'bool' = True, weight_init: 'str' = 'trunc_normal_0.02', bias_init: 'float' = 0.0)
+class meristax.finetune.DenseFeatureAdapter(in_features: 'int', out_features: 'int', *, key: 'jax.Array', activation: 'ActivationName' = 'identity', dropout: 'float' = 0.0, bias: 'bool' = True, weight_init: 'str' = 'trunc_normal_0.02', bias_init: 'float' = 0.0)
 ```
 
-Defined in `equimo.finetune.heads`.
+Defined in `meristax.finetune.heads`.
 
 > Project dense or token features along the last axis.
 
-<!-- equimo.finetune:extract_features -->
+<!-- meristax.finetune:extract_features -->
 
-<a id="equimo-finetune-extract-features"></a>
+<a id="meristax-finetune-extract-features"></a>
 
 ## `extract_features`
 
 ```python
-equimo.finetune.extract_features(model: 'PyTree', *args, pool: 'PoolName | eqx.Module | None' = 'auto', feature_spec: 'FeatureSpec | None' = None, observed_preprocessing_fingerprint: 'str | None' = None, key: 'jax.Array | None' = None, inference: 'bool | None' = True, **kwargs) -> 'Any'
+meristax.finetune.extract_features(model: 'PyTree', *args, pool: 'PoolName | eqx.Module | None' = 'auto', feature_spec: 'FeatureSpec | None' = None, observed_preprocessing_fingerprint: 'str | None' = None, key: 'jax.Array | None' = None, inference: 'bool | None' = True, **kwargs) -> 'Any'
 ```
 
-Defined in `equimo.finetune.feature_extraction`.
+Defined in `meristax.finetune.feature_extraction`.
 
 > Extract features through an explicit spec or the compatibility fallback.
 >
 > A supplied `feature_spec` controls endpoint traversal and tensor post-processing. Without one, the native/heuristic
 > behavior is unchanged.
 
-<!-- equimo.finetune:FeatureExtractor -->
+<!-- meristax.finetune:FeatureExtractor -->
 
-<a id="equimo-finetune-featureextractor"></a>
+<a id="meristax-finetune-featureextractor"></a>
 
 ## `FeatureExtractor`
 
 ```python
-class equimo.finetune.FeatureExtractor(model: 'PyTree', *, pool: 'PoolName | eqx.Module | None' = 'auto', feature_spec: 'FeatureSpec | None' = None)
+class meristax.finetune.FeatureExtractor(model: 'PyTree', *, pool: 'PoolName | eqx.Module | None' = 'auto', feature_spec: 'FeatureSpec | None' = None)
 ```
 
-Defined in `equimo.finetune.feature_extraction`.
+Defined in `meristax.finetune.feature_extraction`.
 
 > Wrap a backbone and return pooled features.
 
-<!-- equimo.finetune:FeatureLevelMetadata -->
+<!-- meristax.finetune:FeatureLevelMetadata -->
 
-<a id="equimo-finetune-featurelevelmetadata"></a>
+<a id="meristax-finetune-featurelevelmetadata"></a>
 
 ## `FeatureLevelMetadata`
 
 ```python
-class equimo.finetune.FeatureLevelMetadata(layer_index: 'int | None', feature_width: 'int', source_layout: 'str', endpoint_normalization: 'str', post_normalization: 'str', prefix_tokens: 'tuple[str, ...]' = (), positional_configuration: 'tuple[tuple[str, str], ...]' = (), input_size: 'tuple[int, int] | None' = None, patch_size: 'tuple[int, int] | None' = None, patch_padding: 'tuple[int, int] | None' = None, grid_size: 'tuple[int, int] | None' = None, flatten_order: "Literal['row-major'] | None" = None) -> None
+class meristax.finetune.FeatureLevelMetadata(layer_index: 'int | None', feature_width: 'int', source_layout: 'str', endpoint_normalization: 'str', post_normalization: 'str', prefix_tokens: 'tuple[str, ...]' = (), positional_configuration: 'tuple[tuple[str, str], ...]' = (), input_size: 'tuple[int, int] | None' = None, patch_size: 'tuple[int, int] | None' = None, patch_padding: 'tuple[int, int] | None' = None, grid_size: 'tuple[int, int] | None' = None, flatten_order: "Literal['row-major'] | None" = None) -> None
 ```
 
-Defined in `equimo.finetune.feature_extraction`.
+Defined in `meristax.finetune.feature_extraction`.
 
 > Immutable geometry and provenance for one extracted feature level.
 
-<!-- equimo.finetune:FeatureResult -->
+<!-- meristax.finetune:FeatureResult -->
 
-<a id="equimo-finetune-featureresult"></a>
+<a id="meristax-finetune-featureresult"></a>
 
 ## `FeatureResult`
 
 ```python
-class equimo.finetune.FeatureResult(features: 'Any', levels: 'tuple[FeatureLevelMetadata, ...]') -> None
+class meristax.finetune.FeatureResult(features: 'Any', levels: 'tuple[FeatureLevelMetadata, ...]') -> None
 ```
 
-Defined in `equimo.finetune.feature_extraction`.
+Defined in `meristax.finetune.feature_extraction`.
 
 > Extracted arrays paired with static per-level feature metadata.
 
-<!-- equimo.finetune:GeMPool -->
+<!-- meristax.finetune:GeMPool -->
 
-<a id="equimo-finetune-gempool"></a>
+<a id="meristax-finetune-gempool"></a>
 
 ## `GeMPool`
 
 ```python
-class equimo.finetune.GeMPool(p: 'float' = 3.0, axis: 'int' = 0, eps: 'float' = 1e-06)
+class meristax.finetune.GeMPool(p: 'float' = 3.0, axis: 'int' = 0, eps: 'float' = 1e-06)
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Generalized mean pooling over a token/frame axis.
 
-<!-- equimo.finetune:GlobalAveragePool -->
+<!-- meristax.finetune:GlobalAveragePool -->
 
-<a id="equimo-finetune-globalaveragepool"></a>
+<a id="meristax-finetune-globalaveragepool"></a>
 
 ## `GlobalAveragePool`
 
 ```python
-class equimo.finetune.GlobalAveragePool() -> None
+class meristax.finetune.GlobalAveragePool() -> None
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Mean-pool all non-channel axes of dense channel-first features.
 
-<!-- equimo.finetune:IdentityHead -->
+<!-- meristax.finetune:IdentityHead -->
 
-<a id="equimo-finetune-identityhead"></a>
+<a id="meristax-finetune-identityhead"></a>
 
 ## `IdentityHead`
 
 ```python
-class equimo.finetune.IdentityHead() -> None
+class meristax.finetune.IdentityHead() -> None
 ```
 
-Defined in `equimo.finetune.heads`.
+Defined in `meristax.finetune.heads`.
 
 > Head that returns inputs unchanged.
 
-<!-- equimo.finetune:IdentityPool -->
+<!-- meristax.finetune:IdentityPool -->
 
-<a id="equimo-finetune-identitypool"></a>
+<a id="meristax-finetune-identitypool"></a>
 
 ## `IdentityPool`
 
 ```python
-class equimo.finetune.IdentityPool() -> None
+class meristax.finetune.IdentityPool() -> None
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Return features unchanged.
 
-<!-- equimo.finetune:LastTokenPool -->
+<!-- meristax.finetune:LastTokenPool -->
 
-<a id="equimo-finetune-lasttokenpool"></a>
+<a id="meristax-finetune-lasttokenpool"></a>
 
 ## `LastTokenPool`
 
 ```python
-class equimo.finetune.LastTokenPool() -> None
+class meristax.finetune.LastTokenPool() -> None
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Return the last token, or the last valid token under `mask`.
 
-<!-- equimo.finetune:LayerNormReadoutHead -->
+<!-- meristax.finetune:LayerNormReadoutHead -->
 
-<a id="equimo-finetune-layernormreadouthead"></a>
+<a id="meristax-finetune-layernormreadouthead"></a>
 
 ## `LayerNormReadoutHead`
 
 ```python
-class equimo.finetune.LayerNormReadoutHead(in_features: 'int', head: 'eqx.Module')
+class meristax.finetune.LayerNormReadoutHead(in_features: 'int', head: 'eqx.Module')
 ```
 
-Defined in `equimo.finetune.heads`.
+Defined in `meristax.finetune.heads`.
 
 > LayerNorm followed by a task head.
 
-<!-- equimo.finetune:LinearHead -->
+<!-- meristax.finetune:LinearHead -->
 
-<a id="equimo-finetune-linearhead"></a>
+<a id="meristax-finetune-linearhead"></a>
 
 ## `LinearHead`
 
 ```python
-class equimo.finetune.LinearHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', bias: 'bool' = True, weight_init: 'str' = 'trunc_normal_0.02', bias_init: 'float' = 0.0)
+class meristax.finetune.LinearHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', bias: 'bool' = True, weight_init: 'str' = 'trunc_normal_0.02', bias_init: 'float' = 0.0)
 ```
 
-Defined in `equimo.finetune.heads`.
+Defined in `meristax.finetune.heads`.
 
-> Linear task head with Equimo's fine-tuning defaults.
+> Linear task head with Meristax's fine-tuning defaults.
 
-<!-- equimo.finetune:LinearProbe -->
+<!-- meristax.finetune:LinearProbe -->
 
-<a id="equimo-finetune-linearprobe"></a>
+<a id="meristax-finetune-linearprobe"></a>
 
 ## `LinearProbe`
 
 ```python
-class equimo.finetune.LinearProbe(backbone: 'PyTree', head: 'eqx.Module', *, pool: 'PoolName | eqx.Module | None' = 'auto', feature_spec: 'FeatureSpec | None' = None)
+class meristax.finetune.LinearProbe(backbone: 'PyTree', head: 'eqx.Module', *, pool: 'PoolName | eqx.Module | None' = 'auto', feature_spec: 'FeatureSpec | None' = None)
 ```
 
-Defined in `equimo.finetune.feature_extraction`.
+Defined in `meristax.finetune.feature_extraction`.
 
 > Backbone feature extractor plus a trainable task head.
 
-<!-- equimo.finetune:make_attention_pool_input_from_forward_features -->
+<!-- meristax.finetune:make_attention_pool_input_from_forward_features -->
 
-<a id="equimo-finetune-make-attention-pool-input-from-forward-features"></a>
+<a id="meristax-finetune-make-attention-pool-input-from-forward-features"></a>
 
 ## `make_attention_pool_input_from_forward_features`
 
 ```python
-equimo.finetune.make_attention_pool_input_from_forward_features(features: 'dict[str, jax.Array | None]', *, prepend_cls_token: 'bool' = False, l2_normalize_cls: 'bool' = False, eps: 'float' = 1e-12) -> 'jax.Array'
+meristax.finetune.make_attention_pool_input_from_forward_features(features: 'dict[str, jax.Array | None]', *, prepend_cls_token: 'bool' = False, l2_normalize_cls: 'bool' = False, eps: 'float' = 1e-12) -> 'jax.Array'
 ```
 
-Defined in `equimo.finetune.feature_extraction`.
+Defined in `meristax.finetune.feature_extraction`.
 
 > Build attention-pool tokens from a normalized feature dictionary.
 
-<!-- equimo.finetune:make_attention_pool_input_from_intermediates -->
+<!-- meristax.finetune:make_attention_pool_input_from_intermediates -->
 
-<a id="equimo-finetune-make-attention-pool-input-from-intermediates"></a>
+<a id="meristax-finetune-make-attention-pool-input-from-intermediates"></a>
 
 ## `make_attention_pool_input_from_intermediates`
 
 ```python
-equimo.finetune.make_attention_pool_input_from_intermediates(intermediates, n_last_blocks: 'int', *, norm: 'eqx.Module | None' = None, num_prefix_tokens: 'int' = 0, has_cls_token: 'bool' = False, prepend_cls_token: 'bool' = False, l2_normalize_cls: 'bool' = False, eps: 'float' = 1e-12) -> 'jax.Array'
+meristax.finetune.make_attention_pool_input_from_intermediates(intermediates, n_last_blocks: 'int', *, norm: 'eqx.Module | None' = None, num_prefix_tokens: 'int' = 0, has_cls_token: 'bool' = False, prepend_cls_token: 'bool' = False, l2_normalize_cls: 'bool' = False, eps: 'float' = 1e-12) -> 'jax.Array'
 ```
 
-Defined in `equimo.finetune.feature_extraction`.
+Defined in `meristax.finetune.feature_extraction`.
 
 > Concatenate final intermediate token features along the feature axis.
 
-<!-- equimo.finetune:make_attention_pool_probe -->
+<!-- meristax.finetune:make_attention_pool_probe -->
 
-<a id="equimo-finetune-make-attention-pool-probe"></a>
+<a id="meristax-finetune-make-attention-pool-probe"></a>
 
 ## `make_attention_pool_probe`
 
 ```python
-equimo.finetune.make_attention_pool_probe(backbone: 'PyTree', *, in_features: 'int', out_features: 'int', key: 'jax.Array', n_last_blocks: 'int | None' = None, embed_dim: 'int' = 512, num_heads: 'int' = 8, dropout: 'float' = 0.0, bias: 'bool' = True, prepend_cls_token: 'bool' = False, l2_normalize_cls: 'bool' = False) -> 'AttentionPoolingProbe'
+meristax.finetune.make_attention_pool_probe(backbone: 'PyTree', *, in_features: 'int', out_features: 'int', key: 'jax.Array', n_last_blocks: 'int | None' = None, embed_dim: 'int' = 512, num_heads: 'int' = 8, dropout: 'float' = 0.0, bias: 'bool' = True, prepend_cls_token: 'bool' = False, l2_normalize_cls: 'bool' = False) -> 'AttentionPoolingProbe'
 ```
 
-Defined in `equimo.finetune.feature_extraction`.
+Defined in `meristax.finetune.feature_extraction`.
 
 > Build an attention-pooling probe with an identity backbone head.
 
-<!-- equimo.finetune:make_linear_probe -->
+<!-- meristax.finetune:make_linear_probe -->
 
-<a id="equimo-finetune-make-linear-probe"></a>
+<a id="meristax-finetune-make-linear-probe"></a>
 
 ## `make_linear_probe`
 
 ```python
-equimo.finetune.make_linear_probe(backbone: 'PyTree', *, in_features: 'int', out_features: 'int', key: 'jax.Array', pool: 'PoolName | eqx.Module | None' = 'auto', feature_spec: 'FeatureSpec | None' = None, head: 'eqx.Module | None' = None) -> 'LinearProbe'
+meristax.finetune.make_linear_probe(backbone: 'PyTree', *, in_features: 'int', out_features: 'int', key: 'jax.Array', pool: 'PoolName | eqx.Module | None' = 'auto', feature_spec: 'FeatureSpec | None' = None, head: 'eqx.Module | None' = None) -> 'LinearProbe'
 ```
 
-Defined in `equimo.finetune.feature_extraction`.
+Defined in `meristax.finetune.feature_extraction`.
 
 > Build a linear-probe wrapper with an identity backbone head.
 
-<!-- equimo.finetune:MeanFramePool -->
+<!-- meristax.finetune:MeanFramePool -->
 
-<a id="equimo-finetune-meanframepool"></a>
+<a id="meristax-finetune-meanframepool"></a>
 
 ## `MeanFramePool`
 
 ```python
-class equimo.finetune.MeanFramePool(axis: 'int' = 0, eps: 'float' = 1e-12)
+class meristax.finetune.MeanFramePool(axis: 'int' = 0, eps: 'float' = 1e-12)
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Alias module for audio/frame feature pooling.
 
-<!-- equimo.finetune:MeanPatchPool -->
+<!-- meristax.finetune:MeanPatchPool -->
 
-<a id="equimo-finetune-meanpatchpool"></a>
+<a id="meristax-finetune-meanpatchpool"></a>
 
 ## `MeanPatchPool`
 
 ```python
-class equimo.finetune.MeanPatchPool(num_prefix_tokens: 'int' = 1, *, num_prompt_tokens: 'int' = 0)
+class meristax.finetune.MeanPatchPool(num_prefix_tokens: 'int' = 1, *, num_prompt_tokens: 'int' = 0)
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Mean-pool patch tokens while excluding prefix/prompt tokens.
 
-<!-- equimo.finetune:MeanTokenPool -->
+<!-- meristax.finetune:MeanTokenPool -->
 
-<a id="equimo-finetune-meantokenpool"></a>
+<a id="meristax-finetune-meantokenpool"></a>
 
 ## `MeanTokenPool`
 
 ```python
-class equimo.finetune.MeanTokenPool(axis: 'int' = 0, eps: 'float' = 1e-12)
+class meristax.finetune.MeanTokenPool(axis: 'int' = 0, eps: 'float' = 1e-12)
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Mean-pool token or frame features.
 
-<!-- equimo.finetune:MLPHead -->
+<!-- meristax.finetune:MLPHead -->
 
-<a id="equimo-finetune-mlphead"></a>
+<a id="meristax-finetune-mlphead"></a>
 
 ## `MLPHead`
 
 ```python
-class equimo.finetune.MLPHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', hidden_dim: 'int | None' = None, num_layers: 'int' = 2, activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, bias: 'bool' = True)
+class meristax.finetune.MLPHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', hidden_dim: 'int | None' = None, num_layers: 'int' = 2, activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, bias: 'bool' = True)
 ```
 
-Defined in `equimo.finetune.heads`.
+Defined in `meristax.finetune.heads`.
 
 > Small MLP task head.
 
-<!-- equimo.finetune:MultiLabelHead -->
+<!-- meristax.finetune:MultiLabelHead -->
 
-<a id="equimo-finetune-multilabelhead"></a>
+<a id="meristax-finetune-multilabelhead"></a>
 
 ## `MultiLabelHead`
 
 ```python
-class equimo.finetune.MultiLabelHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', bias: 'bool' = True, bias_prior: 'float | None' = None)
+class meristax.finetune.MultiLabelHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', bias: 'bool' = True, bias_prior: 'float | None' = None)
 ```
 
-Defined in `equimo.finetune.heads`.
+Defined in `meristax.finetune.heads`.
 
 > Linear multi-label head that returns raw logits.
 
-<!-- equimo.finetune:pool_features -->
+<!-- meristax.finetune:pool_features -->
 
-<a id="equimo-finetune-pool-features"></a>
+<a id="meristax-finetune-pool-features"></a>
 
 ## `pool_features`
 
 ```python
-equimo.finetune.pool_features(features: 'jax.Array | dict', pool: 'PoolName | eqx.Module | None' = 'auto', **kwargs) -> 'jax.Array | dict'
+meristax.finetune.pool_features(features: 'jax.Array | dict', pool: 'PoolName | eqx.Module | None' = 'auto', **kwargs) -> 'jax.Array | dict'
 ```
 
-Defined in `equimo.finetune.pooling`.
+Defined in `meristax.finetune.pooling`.
 
 > Apply a pooling policy to feature arrays or return dictionaries unchanged.
 
-<!-- equimo.finetune:ProjectionHead -->
+<!-- meristax.finetune:ProjectionHead -->
 
-<a id="equimo-finetune-projectionhead"></a>
+<a id="meristax-finetune-projectionhead"></a>
 
 ## `ProjectionHead`
 
 ```python
-class equimo.finetune.ProjectionHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', hidden_dim: 'int | None' = None, num_layers: 'int' = 2, activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0)
+class meristax.finetune.ProjectionHead(in_features: 'int', out_features: 'int', *, key: 'jax.Array', hidden_dim: 'int | None' = None, num_layers: 'int' = 2, activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0)
 ```
 
-Defined in `equimo.finetune.heads`.
+Defined in `meristax.finetune.heads`.
 
 > Projection MLP used by contrastive or embedding tasks.

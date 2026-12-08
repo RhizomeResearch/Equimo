@@ -5,7 +5,7 @@ from __future__ import annotations
 import equinox as eqx
 import jax.random as jr
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 from fixtures import extract_paths
 

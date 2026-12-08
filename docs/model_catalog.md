@@ -2,8 +2,8 @@
 
 ## Decision
 
-Proceed with a bounded catalog prototype in `equimo.catalog`; do not declare the API stable until more variant families
-have been migrated. Catalog keys use the separate lowercase `<modality>/<variant>` namespace, for example
+Proceed with a bounded catalog prototype in `meristax.catalog`; do not declare the API stable until more variant
+families have been migrated. Catalog keys use the separate lowercase `<modality>/<variant>` namespace, for example
 `vision/dinov2_vits14_reg`. This avoids collisions with the existing model-class registry. A bare variant name is
 accepted only when it resolves uniquely.
 

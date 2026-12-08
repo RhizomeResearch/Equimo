@@ -7,8 +7,8 @@ import jax.numpy as jnp
 import pytest
 import equinox as eqx
 
-import equimo.finetune as eqft
-from equimo.finetune.paths import key_path_to_path
+import meristax.finetune as eqft
+from meristax.finetune.paths import key_path_to_path
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 
@@ -388,7 +388,7 @@ def test_delta_attention_loss_stops_teacher_gradient():
     assert jnp.array_equal(grad_teacher, jnp.zeros_like(teacher))
     assert (
         eqft.delta_attention_aux_loss_spec().registry_key
-        == "equimo.delta_attention_loss"
+        == "meristax.delta_attention_loss"
     )
 
 

@@ -3,8 +3,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.audio.models as am
-from equimo.registry import get_model_cls
+import meristax.audio.models as am
+from meristax.registry import get_model_cls
 
 
 KEY = jr.PRNGKey(0)

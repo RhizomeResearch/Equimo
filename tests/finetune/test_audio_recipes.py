@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import jax.random as jr
 
-from equimo.finetune.audio import recipes
+from meristax.finetune.audio import recipes
 
 
 def test_audio_recipes_work_on_tiny_ast(tiny_ast_like_encoder):

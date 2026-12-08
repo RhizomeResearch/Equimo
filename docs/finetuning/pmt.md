@@ -1,6 +1,6 @@
 # Plain mask transformer segmentation
 
-`equimo.vision.models.PMT` joins a frozen dynamic-size ViT to a trainable plain mask decoder (`PlainMaskDecoder`). The
+`meristax.vision.models.PMT` joins a frozen dynamic-size ViT to a trainable plain mask decoder (`PlainMaskDecoder`). The
 Small configuration is the default: 384 channels, six heads, six decoder blocks, four encoder taps at `(2, 5, 8, 11)`,
 and 100 queries. `PMTConfig.base()` and `PMTConfig.large()` select the corresponding author widths, heads, and taps;
 `PMTConfig.small(num_queries=200)` selects the author Small instance-segmentation query count.
@@ -13,8 +13,8 @@ width must be divisible by the encoder patch size.
 ```python
 import jax.random as jr
 
-from equimo.finetune.vision import pmt_head_finetune
-from equimo.vision.models import PMT, dinov3_vits16_pretrain_lvd1689m
+from meristax.finetune.vision import pmt_head_finetune
+from meristax.vision.models import PMT, dinov3_vits16_pretrain_lvd1689m
 
 backbone = dinov3_vits16_pretrain_lvd1689m(pretrained=True)
 model = PMT(backbone, num_classes=19, key=jr.PRNGKey(1),
@@ -39,7 +39,7 @@ limit.
 import equinox as eqx
 import jax
 
-from equimo.vision.models import PMTConfig
+from meristax.vision.models import PMTConfig
 
 model, state = eqx.nn.make_with_state(PMT)(
     backbone, 19, key=jr.PRNGKey(1),
@@ -69,11 +69,11 @@ of the encoder arrays plus the declared input view. Decoding rejects features fr
 descriptive `backbone_id` matches. The digest is computed when PMT is constructed; construct a new PMT if the encoder
 arrays are replaced or cast. `pmt_head_finetune` selects every decoder and lateral parameter while excluding the entire
 encoder, including its final norm, position components, and tokens. Matching and losses are available through
-`equimo.vision.query_training`; the caller supplies target sets and the training transaction. `encoder_features(image)`
-returns the final normalized frozen encoder tap in class/register/patch order. The existing `features(image)` endpoint
-returns the same array and accepts unused `key` and `inference` arguments for the library's generic feature interface.
-It does not contain decoder query tokens. For code that accepts either PMT or EoMT predictions, annotate the result with
-`equimo.vision.segmentation.QuerySegmentationOutput`.
+`meristax.vision.query_training`; the caller supplies target sets and the training transaction.
+`encoder_features(image)` returns the final normalized frozen encoder tap in class/register/patch order. The existing
+`features(image)` endpoint returns the same array and accepts unused `key` and `inference` arguments for the library's
+generic feature interface. It does not contain decoder query tokens. For code that accepts either PMT or EoMT
+predictions, annotate the result with `meristax.vision.segmentation.QuerySegmentationOutput`.
 
 For either Small backbone above with three output classes, the native `pmt_head_finetune` plan reports 29,204,740 total
 and 7,603,588 trainable parameters. GroupNorm has zero model-state bytes; BatchNorm has 12,304 bytes of running state
@@ -86,7 +86,7 @@ position and feature definitions are retained. A decoder trained on one backbone
 other, even when width and taps match.
 
 ```python
-from equimo.vision.pmt_checkpoint import (
+from meristax.vision.pmt_checkpoint import (
     load_pmt_checkpoint, load_pmt_decoder,
     save_pmt_checkpoint, save_pmt_decoder,
 )

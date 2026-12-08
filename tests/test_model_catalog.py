@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from equimo.catalog import (
+from meristax.catalog import (
     ModelVariant,
     _load_catalog,
     _resolve_model,
@@ -98,7 +98,7 @@ def test_representative_descriptors_are_complete_and_serializable():
 
 
 def test_catalog_derives_input_shape_from_modality_registry(monkeypatch):
-    vit = importlib.import_module("equimo.vision.models.vit")
+    vit = importlib.import_module("meristax.vision.models.vit")
     variant = "dinov2_vits14_reg"
     base_cfg, variant_cfg = vit._VIT_REGISTRY[variant]
     monkeypatch.setitem(
@@ -181,7 +181,7 @@ def test_query_does_not_import_conversion_only_dependencies():
         name.partition(".")[0] for name in set(sys.modules) - before
     }
     assert optional_roots.isdisjoint(newly_imported_roots)
-    assert "equimo.conversion" not in set(sys.modules) - before
+    assert "meristax.conversion" not in set(sys.modules) - before
 
 
 def test_readme_catalog_block_matches_covered_pretrained_identifiers():

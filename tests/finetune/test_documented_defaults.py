@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 DEFAULTS_DOC = Path(__file__).parents[2] / "docs" / "finetuning" / "method_defaults.md"

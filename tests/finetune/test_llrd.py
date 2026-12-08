@@ -6,8 +6,8 @@ import equinox as eqx
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.vision.models.vit import VisionTransformer
+import meristax.finetune as eqft
+from meristax.vision.models.vit import VisionTransformer
 
 from fixtures import TinyConvNeXtLike, TinyVisionTransformer, flat_graph_tagger
 

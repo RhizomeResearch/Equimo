@@ -1,7 +1,7 @@
 """Generate intermediate DINOv3 Small tensors for frozen-decoder qualification.
 
 Requires a pinned local Hugging Face snapshot and optional PyTorch/Transformers
-reference environment. The installed Equimo tests only read the NumPy output.
+reference environment. The installed Meristax tests only read the NumPy output.
 """
 
 from __future__ import annotations

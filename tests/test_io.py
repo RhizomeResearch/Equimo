@@ -20,8 +20,8 @@ import lz4.frame
 import numpy as np
 import pytest
 
-from equimo.registry import _MODEL_REGISTRY, get_model_cls, register_model
-from equimo.serialization import (
+from meristax.registry import _MODEL_REGISTRY, get_model_cls, register_model
+from meristax.serialization import (
     CheckpointLimits,
     CheckpointInfo,
     DEFAULT_REPOSITORY_URL,
@@ -31,8 +31,8 @@ from equimo.serialization import (
     load_weights,
     save_model,
 )
-from equimo.vision.io import _center_crop_square
-from equimo.vision.layers.posemb import VisionRoPE
+from meristax.vision.io import _center_crop_square
+from meristax.vision.layers.posemb import VisionRoPE
 from _optional import require_extra
 
 KEY = jr.PRNGKey(0)
@@ -232,12 +232,12 @@ class TestRegisterModel:
 
 class TestGetModelCls:
     def test_string_resolution_builtin(self):
-        from equimo.vision.models import VisionTransformer
+        from meristax.vision.models import VisionTransformer
 
         assert get_model_cls("vit") is VisionTransformer
 
     def test_string_case_insensitive(self):
-        from equimo.vision.models import VisionTransformer
+        from meristax.vision.models import VisionTransformer
 
         assert get_model_cls("VIT") is VisionTransformer
         assert get_model_cls("Vit") is VisionTransformer
@@ -454,7 +454,7 @@ class TestSaveLoadRoundTrip:
 
         metadata = json.loads((path / "metadata.json").read_text())
         weights = path / "weights.eqx"
-        assert metadata["format"] == "equimo.model.checkpoint"
+        assert metadata["format"] == "meristax.model.checkpoint"
         assert metadata["format_version"] == 1
         assert (
             metadata["weights_sha256"]
@@ -556,7 +556,7 @@ class TestSaveLoadRoundTrip:
 
         assert isinstance(info, CheckpointInfo)
         assert info.path == path
-        assert info.format == "equimo.model.checkpoint"
+        assert info.format == "meristax.model.checkpoint"
         assert info.format_version == 1
         assert (
             info.weights_sha256
@@ -570,7 +570,7 @@ class TestSaveLoadRoundTrip:
         )
         assert info.model_class == f"{_TinyModel.__module__}.{_TinyModel.__qualname__}"
         assert info.model_signature.startswith("sha256:")
-        assert isinstance(info.equimo_version, str)
+        assert isinstance(info.meristax_version, str)
         assert info.verified is True
         assert info.legacy is False
         with pytest.raises(FrozenInstanceError):
@@ -588,6 +588,66 @@ class TestSaveLoadRoundTrip:
         assert info.verified is True
         with pytest.raises(ValueError, match="model signature mismatch"):
             inspect_checkpoint(path, model=_TinyModel(7, 4, key=KEY))
+
+    def test_legacy_equimo_versioned_checkpoint_loads_into_meristax_model(
+        self, tmp_path
+    ):
+        from meristax.vision.layers.convolution import (
+            GenericGhostModule,
+            GhostBottleneck,
+        )
+
+        model = GenericGhostModule(in_channels=8, out_channels=16, key=KEY)
+        path = save_model(
+            tmp_path / "legacy_equimo_dir",
+            model,
+            {"in_channels": 8, "out_channels": 16},
+            compression=False,
+        )
+        metadata_path = path / "metadata.json"
+        metadata = json.loads(metadata_path.read_text())
+        assert metadata["format"] == "meristax.model.checkpoint"
+        assert metadata["model_class"].startswith("meristax.")
+        assert "meristax_version" in metadata
+
+        # Rewrite metadata as a versioned checkpoint produced by Equimo 2.x.
+        legacy_class = "equimo." + metadata["model_class"].removeprefix("meristax.")
+        metadata["format"] = "equimo.model.checkpoint"
+        metadata["model_class"] = legacy_class
+        metadata["equimo_version"] = "2.8.1"
+        metadata.pop("meristax_version")
+        metadata_path.write_text(json.dumps(metadata))
+
+        template = GenericGhostModule(in_channels=8, out_channels=16, key=jr.PRNGKey(1))
+        info = inspect_checkpoint(path, model=template)
+        assert info.verified is True
+        assert info.legacy is False
+        assert info.format == "equimo.model.checkpoint"
+        assert info.model_class == legacy_class
+        assert info.meristax_version == "2.8.1"
+
+        loaded = load_weights(template, path=path)
+        for expected_leaf, loaded_leaf in zip(
+            jax.tree_util.tree_leaves(eqx.filter(model, eqx.is_array)),
+            jax.tree_util.tree_leaves(eqx.filter(loaded, eqx.is_array)),
+            strict=True,
+        ):
+            assert jnp.array_equal(expected_leaf, loaded_leaf)
+
+        # A different Meristax class must still be rejected.
+        wrong_model = GhostBottleneck(
+            in_channels=8, mid_channels=16, out_channels=16, key=KEY
+        )
+        with pytest.raises(ValueError, match="model class mismatch"):
+            inspect_checkpoint(path, model=wrong_model)
+
+        # A native meristax checkpoint must not accept an equimo.* model_class.
+        metadata["format"] = "meristax.model.checkpoint"
+        metadata["meristax_version"] = "3.0.0"
+        metadata.pop("equimo_version")
+        metadata_path.write_text(json.dumps(metadata))
+        with pytest.raises(ValueError, match="model class mismatch"):
+            inspect_checkpoint(path, model=template)
 
     def test_inspect_checkpoint_rejects_corrupted_weights(self, tmp_path):
         path = save_model(
@@ -790,7 +850,7 @@ class TestSaveLoadRoundTrip:
         weights_path.write_bytes(payload)
         deserialise = MagicMock()
         monkeypatch.setattr(
-            "equimo.serialization.eqx.tree_deserialise_leaves",
+            "meristax.serialization.eqx.tree_deserialise_leaves",
             deserialise,
         )
 
@@ -806,7 +866,7 @@ class TestSaveLoadRoundTrip:
             self._model_config(),
             compression=False,
         )
-        from equimo import serialization
+        from meristax import serialization
 
         inspect = MagicMock(wraps=serialization._inspect_checkpoint)
         monkeypatch.setattr(serialization, "_inspect_checkpoint", inspect)
@@ -854,7 +914,7 @@ class TestSaveLoadRoundTrip:
             compression=False,
         )
         download = MagicMock(side_effect=AssertionError("unexpected download"))
-        monkeypatch.setattr("equimo.serialization._download", download)
+        monkeypatch.setattr("meristax.serialization._download", download)
 
         inspect_checkpoint(path)
 
@@ -870,7 +930,7 @@ class TestSaveLoadRoundTrip:
             raise RuntimeError("serialization failed")
 
         monkeypatch.setattr(
-            "equimo.serialization.eqx.tree_serialise_leaves", fail_serialization
+            "meristax.serialization.eqx.tree_serialise_leaves", fail_serialization
         )
         with pytest.raises(RuntimeError, match="serialization failed"):
             save_model(path, self._make_model(), self._model_config())
@@ -918,7 +978,7 @@ class TestSaveLoadRoundTrip:
         start_barrier = ctx.Barrier(2)
         result_queue = ctx.Queue()
         extraction_queue = ctx.Queue()
-        from equimo import serialization
+        from meristax import serialization
 
         original_extract = serialization._extract_model_archive
 
@@ -927,7 +987,9 @@ class TestSaveLoadRoundTrip:
             time.sleep(0.2)
             return original_extract(*args, **kwargs)
 
-        monkeypatch.setattr("equimo.serialization._extract_model_archive", slow_extract)
+        monkeypatch.setattr(
+            "meristax.serialization._extract_model_archive", slow_extract
+        )
 
         processes = [
             ctx.Process(
@@ -1024,7 +1086,7 @@ def _sha256(content):
 def _default_cache_path(identifier):
     # Archives from the default repository stay where earlier releases put them.
     model = identifier.split("_")[0]
-    return Path(f"~/.cache/equimo/{model}/{identifier}.tar.lz4").expanduser()
+    return Path(f"~/.cache/meristax/{model}/{identifier}.tar.lz4").expanduser()
 
 
 def _seed_cache(identifier, content, recorded=None):
@@ -1042,25 +1104,25 @@ class TestDownload:
         monkeypatch.setenv("HOME", str(tmp_path))
 
     def test_invalid_identifier_raises(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         with pytest.raises(ValueError, match="Unsafe model identifier"):
             download("../../malicious", repository="http://example.com")
 
     def test_identifier_with_slash_raises(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         with pytest.raises(ValueError):
             download("model/subdir", repository="http://example.com")
 
     def test_cached_file_returned_without_request(self):
         """If the archive already exists on disk, no HTTP request should be made."""
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_cache"
         cache_path = _seed_cache(identifier, b"")
 
-        with patch("equimo.serialization.requests.get") as mock_get:
+        with patch("meristax.serialization.requests.get") as mock_get:
             result = download(
                 identifier,
                 repository=DEFAULT_REPOSITORY_URL,
@@ -1071,13 +1133,13 @@ class TestDownload:
 
     def test_download_makes_get_request(self):
         """When archive is absent, a streaming GET must be issued."""
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         response = _archive_response(
             b"fake data", headers={"X-Linked-Etag": f'"{_sha256(b"fake data")}"'}
         )
         with patch(
-            "equimo.serialization.requests.get", return_value=response
+            "meristax.serialization.requests.get", return_value=response
         ) as mock_get:
             download("vit_test_dl_xyz", repository="http://example.com")
             mock_get.assert_called_once()
@@ -1087,18 +1149,18 @@ class TestDownload:
             assert call_kwargs.kwargs.get("verify") is True
 
     def test_cached_file_checksum_is_verified(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_checksum"
         _seed_cache(identifier, b"corrupted", recorded=_sha256(b"expected"))
 
-        with patch("equimo.serialization.requests.get") as mock_get:
+        with patch("meristax.serialization.requests.get") as mock_get:
             with pytest.raises(ValueError, match="checksum mismatch.*Delete the file"):
                 download(identifier, repository=DEFAULT_REPOSITORY_URL)
             mock_get.assert_not_called()
 
     def test_read_only_legacy_cache_remains_loadable(self, monkeypatch):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_read_only_cache"
         cache_path = _seed_cache(identifier, b"existing")
@@ -1106,8 +1168,8 @@ class TestDownload:
         def fail_checksum_write(*args, **kwargs):
             raise PermissionError("read-only cache")
 
-        monkeypatch.setattr("equimo._io.write_sha256_record", fail_checksum_write)
-        with patch("equimo.serialization.requests.get") as mock_get:
+        monkeypatch.setattr("meristax._io.write_sha256_record", fail_checksum_write)
+        with patch("meristax.serialization.requests.get") as mock_get:
             with pytest.warns(RuntimeWarning, match="read-only cache"):
                 result = download(
                     identifier,
@@ -1118,8 +1180,8 @@ class TestDownload:
         assert result == cache_path
 
     def test_unchanged_verified_cache_does_not_rehash(self, monkeypatch):
-        from equimo._io import write_sha256_record
-        from equimo.serialization import download
+        from meristax._io import write_sha256_record
+        from meristax.serialization import download
 
         identifier = "vit_test_verified_cache"
         cache_path = _seed_cache(identifier, b"verified")
@@ -1128,19 +1190,19 @@ class TestDownload:
         def fail_hash(*args, **kwargs):
             raise AssertionError("unchanged cache should not be rehashed")
 
-        monkeypatch.setattr("equimo._io.sha256_file", fail_hash)
-        with patch("equimo.serialization.requests.get") as mock_get:
+        monkeypatch.setattr("meristax._io.sha256_file", fail_hash)
+        with patch("meristax.serialization.requests.get") as mock_get:
             result = download(identifier, repository=DEFAULT_REPOSITORY_URL)
             mock_get.assert_not_called()
         assert result == cache_path
 
     def test_cache_verified_with_a_digest_is_trusted_without_one_later(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_recorded_cache"
         cache_path = _seed_cache(identifier, b"cached by an earlier release")
 
-        with patch("equimo.serialization.requests.get") as mock_get:
+        with patch("meristax.serialization.requests.get") as mock_get:
             download(
                 identifier,
                 repository=DEFAULT_REPOSITORY_URL,
@@ -1153,21 +1215,21 @@ class TestDownload:
     def test_cached_archive_with_another_trusted_digest_is_downloaded_again(
         self, pinned, monkeypatch
     ):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_repinned"
         cache_path = _seed_cache(identifier, b"old archive", recorded=_sha256(b"old"))
         kwargs = {}
         if pinned:
             monkeypatch.setattr(
-                "equimo.serialization.PRETRAINED_ARCHIVE_SHA256",
+                "meristax.serialization.PRETRAINED_ARCHIVE_SHA256",
                 {identifier: _sha256(b"new archive")},
             )
         else:
             kwargs["expected_sha256"] = _sha256(b"new archive")
 
         with patch(
-            "equimo.serialization.requests.get",
+            "meristax.serialization.requests.get",
             return_value=_archive_response(b"new archive"),
         ) as mock_get:
             result = download(identifier, repository=DEFAULT_REPOSITORY_URL, **kwargs)
@@ -1178,7 +1240,7 @@ class TestDownload:
         assert cache_path.read_bytes() == b"new archive"
 
     def test_other_repositories_do_not_share_the_default_cache(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_shared_name"
         default_path = _seed_cache(
@@ -1189,7 +1251,7 @@ class TestDownload:
         )
 
         with patch(
-            "equimo.serialization.requests.get", return_value=response
+            "meristax.serialization.requests.get", return_value=response
         ) as mock_get:
             other_path = download(identifier, repository="http://example.com")
             mock_get.assert_called_once()
@@ -1200,8 +1262,8 @@ class TestDownload:
         assert default_path.read_bytes() == b"default archive"
 
     def test_archive_is_committed_after_its_checksum_record(self, monkeypatch):
-        import equimo._io
-        from equimo.serialization import download
+        import meristax._io
+        from meristax.serialization import download
 
         identifier = "vit_test_record_first"
         cache_path = _default_cache_path(identifier)
@@ -1214,17 +1276,17 @@ class TestDownload:
                 records_at_commit.append(record_path.exists())
             replace(source, destination)
 
-        monkeypatch.setattr(equimo._io.os, "replace", checked_replace)
+        monkeypatch.setattr(meristax._io.os, "replace", checked_replace)
         response = _archive_response(
             b"archive", headers={"ETag": f'"{_sha256(b"archive")}"'}
         )
-        with patch("equimo.serialization.requests.get", return_value=response):
+        with patch("meristax.serialization.requests.get", return_value=response):
             download(identifier, repository=DEFAULT_REPOSITORY_URL)
         assert records_at_commit == [True]
 
     def test_interrupted_download_over_a_stale_archive_recovers(self, monkeypatch):
-        import equimo._io
-        from equimo.serialization import download
+        import meristax._io
+        from meristax.serialization import download
 
         identifier = "vit_test_interrupted"
         cache_path = _seed_cache(
@@ -1240,26 +1302,26 @@ class TestDownload:
         response = _archive_response(
             b"new archive", headers={"ETag": f'"{_sha256(b"new archive")}"'}
         )
-        with patch("equimo.serialization.requests.get", return_value=response):
-            monkeypatch.setattr(equimo._io.os, "replace", interrupted_replace)
+        with patch("meristax.serialization.requests.get", return_value=response):
+            monkeypatch.setattr(meristax._io.os, "replace", interrupted_replace)
             with pytest.raises(KeyboardInterrupt):
                 download(
                     identifier,
                     repository=DEFAULT_REPOSITORY_URL,
                     expected_sha256=_sha256(b"new archive"),
                 )
-            monkeypatch.setattr(equimo._io.os, "replace", replace)
+            monkeypatch.setattr(meristax._io.os, "replace", replace)
             assert download(identifier, repository=DEFAULT_REPOSITORY_URL) == (
                 cache_path
             )
         assert cache_path.read_bytes() == b"new archive"
 
     def test_download_rejects_expected_checksum_mismatch(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_expected_checksum"
         with patch(
-            "equimo.serialization.requests.get",
+            "meristax.serialization.requests.get",
             return_value=_archive_response(b"downloaded"),
         ):
             with pytest.raises(ValueError, match="checksum mismatch"):
@@ -1271,12 +1333,12 @@ class TestDownload:
         assert not _default_cache_path(identifier).exists()
 
     def test_rejected_download_keeps_the_cached_archive(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_kept_cache"
         cache_path = _seed_cache(identifier, b"cached", recorded=_sha256(b"cached"))
         with patch(
-            "equimo.serialization.requests.get",
+            "meristax.serialization.requests.get",
             return_value=_archive_response(b"downloaded"),
         ) as mock_get:
             with pytest.raises(ValueError, match="checksum mismatch"):
@@ -1292,18 +1354,18 @@ class TestDownload:
         assert cache_path.read_bytes() == b"cached"
 
     def test_download_without_a_trusted_digest_is_rejected(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_untrusted"
         response = _archive_response(b"downloaded", headers={"ETag": '"not-a-sha256"'})
-        with patch("equimo.serialization.requests.get", return_value=response):
+        with patch("meristax.serialization.requests.get", return_value=response):
             with pytest.raises(ValueError, match="expected_sha256"):
                 download(identifier, repository=DEFAULT_REPOSITORY_URL)
         response.iter_content.assert_not_called()
         assert not _default_cache_path(identifier).exists()
 
     def test_download_reads_the_digest_from_the_redirect(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_redirect_digest"
         redirect = MagicMock()
@@ -1313,25 +1375,25 @@ class TestDownload:
             b"archive", headers={"ETag": f'"{"b" * 64}"'}, history=[redirect]
         )
 
-        with patch("equimo.serialization.requests.get", return_value=response):
+        with patch("meristax.serialization.requests.get", return_value=response):
             path = download(identifier, repository=DEFAULT_REPOSITORY_URL)
         assert path == _default_cache_path(identifier)
         assert path.read_bytes() == b"archive"
 
     def test_cached_archive_without_a_trusted_digest_is_rejected(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         identifier = "vit_test_untrusted_cache"
         cache_path = _seed_cache(identifier, b"unknown origin")
 
-        with patch("equimo.serialization.requests.get") as mock_get:
+        with patch("meristax.serialization.requests.get") as mock_get:
             with pytest.raises(ValueError, match="expected_sha256"):
                 download(identifier, repository=DEFAULT_REPOSITORY_URL)
             mock_get.assert_not_called()
         assert not cache_path.with_name(f"{cache_path.name}.sha256").exists()
 
     def test_download_enforces_size_limit(self, monkeypatch):
-        from equimo import serialization
+        from meristax import serialization
 
         identifier = "vit_test_size_limit"
         response = _archive_response(
@@ -1339,16 +1401,16 @@ class TestDownload:
         )
         monkeypatch.setattr(serialization, "_MAX_DOWNLOAD_BYTES", 4)
 
-        with patch("equimo.serialization.requests.get", return_value=response):
+        with patch("meristax.serialization.requests.get", return_value=response):
             with pytest.raises(ValueError, match="size limit"):
                 serialization.download(identifier, repository=DEFAULT_REPOSITORY_URL)
         assert not _default_cache_path(identifier).exists()
 
     def test_default_repository_uses_embedded_archive_digest(self):
-        from equimo.serialization import download
+        from meristax.serialization import download
 
         with patch(
-            "equimo.serialization.requests.get",
+            "meristax.serialization.requests.get",
             return_value=_archive_response(b"not the pinned archive"),
         ):
             with pytest.raises(ValueError, match="checksum mismatch"):
@@ -1382,39 +1444,39 @@ class TestLoadImage:
         return str(path)
 
     def test_output_shape_chw(self, sample_image_path):
-        from equimo.vision.io import load_image
+        from meristax.vision.io import load_image
 
         out = load_image(sample_image_path)
         assert out.ndim == 3
         assert out.shape[0] == 3  # channels first
 
     def test_output_dtype_float32(self, sample_image_path):
-        from equimo.vision.io import load_image
+        from meristax.vision.io import load_image
 
         out = load_image(sample_image_path)
         assert out.dtype == jnp.float32
 
     def test_output_range_0_1(self, sample_image_path):
-        from equimo.vision.io import load_image
+        from meristax.vision.io import load_image
 
         out = load_image(sample_image_path)
         assert float(jnp.min(out)) >= 0.0
         assert float(jnp.max(out)) <= 1.0
 
     def test_grayscale_converted_to_rgb(self, grayscale_image_path):
-        from equimo.vision.io import load_image
+        from meristax.vision.io import load_image
 
         out = load_image(grayscale_image_path)
         assert out.shape[0] == 3
 
     def test_resize(self, sample_image_path):
-        from equimo.vision.io import load_image
+        from meristax.vision.io import load_image
 
         out = load_image(sample_image_path, size=32)
         assert out.shape == (3, 32, 32)
 
     def test_normalization_applied(self, sample_image_path):
-        from equimo.vision.io import load_image
+        from meristax.vision.io import load_image
 
         mean = [0.485, 0.456, 0.406]
         std = [0.229, 0.224, 0.225]
@@ -1423,7 +1485,7 @@ class TestLoadImage:
         assert not jnp.allclose(out_norm, out_raw)
 
     def test_normalization_formula(self, sample_image_path):
-        from equimo.vision.io import load_image
+        from meristax.vision.io import load_image
 
         mean = [0.5, 0.5, 0.5]
         std = [0.5, 0.5, 0.5]
@@ -1433,14 +1495,14 @@ class TestLoadImage:
         assert jnp.allclose(out_norm, expected, atol=1e-5)
 
     def test_center_crop(self, sample_image_path):
-        from equimo.vision.io import load_image
+        from meristax.vision.io import load_image
 
         out = load_image(sample_image_path, center_crop=True)
         _, h, w = out.shape
         assert h == w
 
     def test_center_crop_then_resize(self, sample_image_path):
-        from equimo.vision.io import load_image
+        from meristax.vision.io import load_image
 
         out = load_image(sample_image_path, center_crop=True, size=32)
         assert out.shape == (3, 32, 32)
@@ -1451,7 +1513,7 @@ class TestLoadImage:
         ids=("mean", "std"),
     )
     def test_normalization_requires_mean_and_std_together(self, stats):
-        from equimo.vision.io import load_image
+        from meristax.vision.io import load_image
 
         with pytest.raises(ValueError, match="mean and std"):
             load_image("unused.png", **stats)
@@ -1462,8 +1524,8 @@ def test_optional_extras_smoke(tmp_path):
     matplotlib = require_extra("matplotlib", "extras")
     require_extra("sklearn", "extras")
 
-    from equimo.utils import PCAVisualizer, plot_image_and_feature_map
-    from equimo.vision.io import load_image
+    from meristax.utils import PCAVisualizer, plot_image_and_feature_map
+    from meristax.vision.io import load_image
 
     matplotlib.use("Agg")
     image_path = tmp_path / "image.png"

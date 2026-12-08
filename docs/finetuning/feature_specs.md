@@ -31,7 +31,7 @@ is present, the existing native/heuristic route remains available for third-part
 - `endpoint` is an exact callable path. `features`, `forward_features`, and `__call__` select the corresponding native
   endpoint. Dotted attributes and integer tuple/list components are supported for directly callable layer paths. Missing
   or non-callable paths are errors; there is no explicit-spec endpoint inference.
-- `output_layout` describes the endpoint array. Batched ranks and Equimo's corresponding one-example ranks are both
+- `output_layout` describes the endpoint array. Batched ranks and Meristax's corresponding one-example ranks are both
   accepted: `BNC`/`BTC` use sequence axis `N`/`T` and final feature axis `C`; `BCT` uses channel axis `C` and final time
   axis `T`; `BCHW` uses channel axis `C` and spatial axes `H,W`; `BC` is an already-read-out feature matrix. Rank and
   mask shapes are validated.

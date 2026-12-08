@@ -10,9 +10,9 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.finetune.peft._common import apply_last_axis
-from equimo.vision.models.vit import VisionTransformer
+import meristax.finetune as eqft
+from meristax.finetune.peft._common import apply_last_axis
+from meristax.vision.models.vit import VisionTransformer
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 

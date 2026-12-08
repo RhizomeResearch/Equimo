@@ -15,7 +15,7 @@ if __name__ == "__main__":
 
 import numpy as np
 
-from equimo._pretrained import PRETRAINED_ARCHIVE_SHA256
+from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
 
 
 ROOT = Path(__file__).resolve().parent.parent

@@ -5,7 +5,7 @@ import re
 import tomllib
 
 from cases.pretrained_cases import PRETRAINED_FAMILY_PREFIXES
-from equimo._pretrained import PRETRAINED_ARCHIVE_SHA256
+from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
 
 
 ROOT = Path(__file__).parents[1]

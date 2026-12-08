@@ -1,6 +1,6 @@
-# Contributing to Equimo
+# Contributing to Meristax
 
-Equimo supports Python 3.12 and newer. Install [`uv`](https://docs.astral.sh/uv/getting-started/installation/) before
+Meristax supports Python 3.12 and newer. Install [`uv`](https://docs.astral.sh/uv/getting-started/installation/) before
 setting up a development checkout.
 
 ## Set up the repository
@@ -8,12 +8,12 @@ setting up a development checkout.
 Clone the repository and install the locked development environment:
 
 ```bash
-git clone https://github.com/clementpoiret/equimo.git
-cd equimo
+git clone https://github.com/RhizomeResearch/meristax.git
+cd meristax
 uv sync --locked --group dev
 ```
 
-This installs Equimo together with pytest, Ruff, mdformat, ty, and pre-commit. Activate the repository hooks once per
+This installs Meristax together with pytest, Ruff, mdformat, ty, and pre-commit. Activate the repository hooks once per
 checkout:
 
 ```bash

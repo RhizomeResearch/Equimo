@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from equimo.core.ops import (
+from meristax.core.ops import (
     inverse_sigmoid,
     log_softmax,
     softmax,

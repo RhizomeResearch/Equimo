@@ -2,20 +2,20 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.serialization as serialization
-from equimo.core.layers import (
+import meristax.serialization as serialization
+from meristax.core.layers import (
     Attention,
     BlockChunk,
     Mlp,
     SwiGluFused,
     apply_rotary_qk,
 )
-from equimo.registry import get_model_cls
-from equimo.timeseries import layers
-from equimo.timeseries.layers import registry as timeseries_registry
-from equimo.timeseries.layers.axis_attn import _time_rotary_factors
-from equimo.timeseries.models import Forecast, T0, t0, t0_alpha
-from equimo.timeseries.models.t0 import _T0_REGISTRY
+from meristax.registry import get_model_cls
+from meristax.timeseries import layers
+from meristax.timeseries.layers import registry as timeseries_registry
+from meristax.timeseries.layers.axis_attn import _time_rotary_factors
+from meristax.timeseries.models import Forecast, T0, t0, t0_alpha
+from meristax.timeseries.models.t0 import _T0_REGISTRY
 
 
 KEY = jr.PRNGKey(0)
@@ -202,7 +202,7 @@ def test_constructor_sorts_valid_quantile_levels():
     assert model.quantile_levels == (0.1, 0.5, 0.9)
 
 
-def test_reuses_equimo_blocks_and_t0_pattern():
+def test_reuses_meristax_blocks_and_t0_pattern():
     model = _tiny()
     assert isinstance(model.blocks[0], BlockChunk)
     assert isinstance(model.patch_encoder.projection.mlp, Mlp)

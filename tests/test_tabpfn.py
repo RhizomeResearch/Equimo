@@ -4,9 +4,9 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-from equimo.registry import get_model_cls
-from equimo.tabular import layers
-from equimo.tabular.models import (
+from meristax.registry import get_model_cls
+from meristax.tabular import layers
+from meristax.tabular.models import (
     TabPFN,
     tabpfn,
     tabpfn_regressor,

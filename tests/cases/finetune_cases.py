@@ -6,7 +6,7 @@ from typing import Any
 
 import jax
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 from cases.model_cases import MODEL_CASES, ModelInvocation
 
 

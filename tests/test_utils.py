@@ -1,7 +1,7 @@
 import jax.numpy as jnp
 import pytest
 
-from equimo.utils import pool_sd
+from meristax.utils import pool_sd
 
 
 def test_pool_sd_cls_patch_mean_excludes_prefix_tokens():

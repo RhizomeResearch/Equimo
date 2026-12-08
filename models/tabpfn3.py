@@ -15,11 +15,11 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import equimo.tabular.models as tm
-from equimo.conversion.utils import stringify_name
-from equimo.serialization import save_model
+import meristax.tabular.models as tm
+from meristax.conversion.utils import stringify_name
+from meristax.serialization import save_model
 
-TABPFN_MODULE = importlib.import_module("equimo.tabular.models.tabpfn")
+TABPFN_MODULE = importlib.import_module("meristax.tabular.models.tabpfn")
 CHECKPOINT_DIR = Path(__file__).resolve().parent / "tabpfn3"
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "tests" / "data"
 
@@ -213,7 +213,7 @@ def _array_name_for_path(name: str, *, task_type: str, readout_index: int) -> st
     return name
 
 
-def convert_torch_to_equimo(model, torch_model, *, task_type: str):
+def convert_torch_to_meristax(model, torch_model, *, task_type: str):
     state = torch_model.state_dict()
     dynamic, static = eqx.partition(model, eqx.is_array)
     flat, treedef = jax.tree_util.tree_flatten_with_path(dynamic)
@@ -313,7 +313,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--save-dir",
         type=Path,
-        default=Path("~/.cache/equimo/tabpfn").expanduser(),
+        default=Path("~/.cache/meristax/tabpfn").expanduser(),
     )
     checkpoints = parser.add_mutually_exclusive_group()
     checkpoints.add_argument("--checkpoint-root", type=Path)
@@ -408,7 +408,7 @@ def main(argv=None):
 
         print(f"Converting {identifier}...")
         model = info["factory"]()
-        model = convert_torch_to_equimo(
+        model = convert_torch_to_meristax(
             model,
             torch_model,
             task_type=info["task_type"],

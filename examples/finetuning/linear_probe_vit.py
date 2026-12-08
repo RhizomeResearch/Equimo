@@ -4,7 +4,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 class TinyBackbone(eqx.Module):

@@ -8,7 +8,7 @@ import jax.random as jr
 import jax.tree_util as jtu
 import pytest
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 from fixtures import assert_tree_allclose, flat_graph_tagger
 

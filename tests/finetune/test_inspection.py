@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
-from equimo.finetune.peft.base import iter_wrappers
-from equimo.finetune.peft.merge import _MERGEABLE, _UNMERGEABLE
-from equimo.vision.models import VisionTransformer
+from meristax.finetune.peft.base import iter_wrappers
+from meristax.finetune.peft.merge import _MERGEABLE, _UNMERGEABLE
+from meristax.vision.models import VisionTransformer
 
 
 def test_report_counts(tiny_vision_transformer):

@@ -11,9 +11,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import equimo.vision.models as em
-from equimo.conversion.utils import convert_torch_to_equinox
-from equimo.serialization import save_model
+import meristax.vision.models as em
+from meristax.conversion.utils import convert_torch_to_equinox
+from meristax.serialization import save_model
 
 CHECKPOINT_FILENAMES = {
     "tips_vits14_hr": "tips_oss_s14_highres_distilled_vision.npz",
@@ -85,7 +85,7 @@ configs = {
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Convert TIPS vision checkpoints to Equimo."
+        description="Convert TIPS vision checkpoints to Meristax."
     )
     parser.add_argument("variants", nargs="*", choices=sorted(configs))
     parser.add_argument(
@@ -108,7 +108,7 @@ def parse_args():
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("~/.cache/equimo/tips").expanduser(),
+        default=Path("~/.cache/meristax/tips").expanduser(),
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(

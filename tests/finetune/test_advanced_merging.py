@@ -8,8 +8,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 
-import equimo.finetune as eqft
-from equimo.finetune.merging import _solve_regmean_system
+import meristax.finetune as eqft
+from meristax.finetune.merging import _solve_regmean_system
 
 
 @pytest.mark.parametrize("ridge", (0.01, 1.0))

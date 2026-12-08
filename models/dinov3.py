@@ -18,13 +18,13 @@ import numpy as np
 from einops import rearrange
 from jax.tree_util import GetAttrKey, SequenceKey
 
-import equimo.vision.models as em
-from equimo.conversion.utils import (
+import meristax.vision.models as em
+from meristax.conversion.utils import (
     convert_torch_to_equinox,
     expand_torch_tensor,
     torch_parameter_name,
 )
-from equimo.serialization import load_weights, save_model
+from meristax.serialization import load_weights, save_model
 
 DINOV3_LOCAL_ROPE_CFG = {
     "strategy": "period",
@@ -475,13 +475,13 @@ def _convert_convnext_variant(
     key: jax.Array,
     torch,
 ) -> None:
-    from equimo.vision.models.convnext import _CONVNEXT_REGISTRY
+    from meristax.vision.models.convnext import _CONVNEXT_REGISTRY
 
     spec = CONVNEXT_VARIANTS[name]
     save_path = args.output_dir / name
     archive_path = save_path.with_name(f"{save_path.name}.tar.lz4")
-    if os.environ.get("EQUIMO_DINOV3_RESUME") == "1" and archive_path.exists():
-        print(f"{name}: archive exists, skipping because EQUIMO_DINOV3_RESUME=1")
+    if os.environ.get("MERISTAX_DINOV3_RESUME") == "1" and archive_path.exists():
+        print(f"{name}: archive exists, skipping because MERISTAX_DINOV3_RESUME=1")
         return
 
     print(f"Converting {name}...")
@@ -682,7 +682,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("~/.cache/equimo/dinov3").expanduser(),
+        default=Path("~/.cache/meristax/dinov3").expanduser(),
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -788,7 +788,7 @@ def main(argv=None):
     }
     rng = np.random.default_rng(args.seed)
 
-    resume = os.environ.get("EQUIMO_DINOV3_RESUME") == "1"
+    resume = os.environ.get("MERISTAX_DINOV3_RESUME") == "1"
 
     for name in args.variants:
         if name in CONVNEXT_VARIANTS:
@@ -802,7 +802,7 @@ def main(argv=None):
         save_path = args.output_dir / name
         archive_path = save_path.with_name(f"{save_path.name}.tar.lz4")
         if resume and archive_path.exists():
-            print(f"{name}: archive exists, skipping because EQUIMO_DINOV3_RESUME=1")
+            print(f"{name}: archive exists, skipping because MERISTAX_DINOV3_RESUME=1")
             continue
 
         torch_name = "_".join(name.split("_")[:-2])

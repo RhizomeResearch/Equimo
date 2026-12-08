@@ -2,15 +2,16 @@
 license: other
 ---
 
-# Equimo pretrained models
+# Meristax pretrained models
 
-This repository hosts pretrained artifacts converted for use with [Equimo](https://github.com/clementpoiret/equimo). The
-artifacts do not share a single license: each model family remains subject to its upstream terms. The Equimo source-code
-license does not replace or override those model licenses.
+This repository hosts pretrained artifacts converted for use with
+[Meristax](https://github.com/RhizomeResearch/meristax). The artifacts do not share a single license: each model family
+remains subject to its upstream terms. The Meristax source-code license does not replace or override those model
+licenses.
 
 > **Check before use.** Upstream licenses can evolve, so the bundled copies may be outdated. Before using a pretrained
 > model, follow its **Current license** link and check the latest version. If you find an outdated license here, please
-> open an [issue or pull request](https://github.com/clementpoiret/equimo/issues).
+> open an [issue or pull request](https://github.com/RhizomeResearch/meristax/issues).
 
 The checked date for each family is listed below. See the repository [NOTICE](NOTICE) for attribution and conversion
 notices.
@@ -34,8 +35,8 @@ notices.
 
 <!-- pretrained-license-table:end -->
 
-The family prefixes and counts cover the 136 pretrained identifiers currently registered by Equimo. Existing checkpoint
-paths remain under `models/default/<family>/`.
+The family prefixes and counts cover the 136 pretrained identifiers currently registered by Meristax. Existing
+checkpoint paths remain under `models/default/<family>/`.
 
 ## LingBot-Vision
 
@@ -45,7 +46,7 @@ The upstream [Small](https://huggingface.co/robbyant/lingbot-vision-vit-small),
 [Giant](https://huggingface.co/robbyant/lingbot-vision-vit-giant) checkpoint cards declare Apache 2.0. The
 [bundled license snapshot](LICENSES/pretrained/lingbot-vision-Apache-2.0.txt) comes from the upstream
 [LingBot-Vision source](https://github.com/robbyant/lingbot-vision/blob/151e46321bae4399f8568829f190c7bdec216b49/LICENSE).
-Equimo converts the checkpoint parameters to its JAX/Equinox layout and archive format; the converted archives retain
+Meristax converts the checkpoint parameters to its JAX/Equinox layout and archive format; the converted archives retain
 the upstream terms. The [current upstream license](https://github.com/robbyant/lingbot-vision/blob/main/LICENSE) and
 model cards were checked on 2026-09-23.
 
@@ -55,9 +56,9 @@ The `sam31_multiplex` and `sam31_text` archives are converted from `facebook/sam
 `0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6`). They remain SAM Materials under the
 [SAM License](LICENSES/pretrained/sam-License.md), a copy of which sits next to them at
 `models/default/sam31/sam-License.md`. The license requires anyone who distributes the materials to pass on a copy of
-it, requires publications using them to acknowledge SAM Materials, and restricts uses subject to trade controls. Equimo
-converts the parameters to its JAX/Equinox layout and archive format; its code is under its own license and is not
-covered by the SAM License.
+it, requires publications using them to acknowledge SAM Materials, and restricts uses subject to trade controls.
+Meristax converts the parameters to its JAX/Equinox layout and archive format; its code is under its own license and is
+not covered by the SAM License.
 
 ## ConvNeXt conversion validation
 

@@ -7,8 +7,8 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-import equimo.finetune as eqft
-from equimo.finetune.peft.lora import lora_config_to_dict
+import meristax.finetune as eqft
+from meristax.finetune.peft.lora import lora_config_to_dict
 
 
 class TinyExternalLinear(eqx.Module):

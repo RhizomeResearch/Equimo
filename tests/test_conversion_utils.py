@@ -9,7 +9,7 @@ import jax.random as jr
 import pytest
 from jax.tree_util import DictKey, GetAttrKey, SequenceKey
 
-from equimo.conversion.utils import (
+from meristax.conversion.utils import (
     convert_torch_to_equinox,
     stringify_name,
     torch_parameter_name,

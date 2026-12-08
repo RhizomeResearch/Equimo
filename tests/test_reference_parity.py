@@ -19,12 +19,12 @@ PROVENANCE = json.loads(
 
 def _require_checkpoint(identifier):
     archive = Path(
-        f"~/.cache/equimo/{identifier.split('_')[0]}/{identifier}.tar.lz4"
+        f"~/.cache/meristax/{identifier.split('_')[0]}/{identifier}.tar.lz4"
     ).expanduser()
     if archive.is_file():
         return
     message = f"Converted checkpoint {identifier!r} is not cached locally."
-    if os.environ.get("EQUIMO_REQUIRE_REFERENCE_CACHE") == "1":
+    if os.environ.get("MERISTAX_REQUIRE_REFERENCE_CACHE") == "1":
         pytest.fail(message)
     pytest.skip(message)
 

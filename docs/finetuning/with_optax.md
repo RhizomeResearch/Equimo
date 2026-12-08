@@ -16,4 +16,4 @@ def make_optax_tx_from_plan(plan, base_schedule, weight_decay=0.05):
     return optax.partition(transforms, lambda _: plan.labels)
 ```
 
-This code belongs in user code or integration examples, not Equimo core.
+This code belongs in user code or integration examples, not Meristax core.

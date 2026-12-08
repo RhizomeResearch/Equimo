@@ -1,17 +1,18 @@
-# Equimo: Modern Multimodal Models in JAX/Equinox
+# Meristax: Modern Multimodal Models in JAX/Equinox
 
 **WARNING**: This is a research library implementing recent model architectures. The implementations are based on paper
 descriptions and may not be exact replicas of the original implementations. Use with caution in production environments.
 
-Equimo provides JAX/Equinox implementations of recent architectures across modalities. Vision is the most complete
-modality today; language has first-class text encoders/tokenizers, audio includes AST spectrogram models, tabular
-includes TabPFN-3 core models, and the experimental time-series namespace includes the raw T0 backbone.
+Meristax (formerly Equimo; named after *meristem*—a plant's reservoir of undifferentiated stem cells) provides
+JAX/Equinox implementations of recent architectures across modalities. Vision is the most complete modality today;
+language has first-class text encoders/tokenizers, audio includes AST spectrogram models, tabular includes TabPFN-3 core
+models, and the experimental time-series namespace includes the raw T0 backbone.
 
 ![SAM 3.1 tracking the concept "person" through a film scene](https://rhizome-labs.com/equimo/sam31-video-tracking.gif)
 
 *SAM 3.1 video tracking from the text prompt `"person"`, with
 [the code in the guide](docs/sam3.md#tracking-a-film-clip). Excerpt from* Pulp Fiction *(1994, Miramax), which belongs
-to its rights holders and is not covered by Equimo's licenses.*
+to its rights holders and is not covered by Meristax's licenses.*
 
 ## Features
 
@@ -23,24 +24,24 @@ to its rights holders and is not covered by Equimo's licenses.*
 - String-based layer resolution everywhere — pass `"layernorm"` instead of `eqx.nn.LayerNorm`
 - Modular design for easy experimentation
 - Extensive documentation and type hints
-- Modality-specific namespaces: `equimo.vision`, `equimo.language`, `equimo.audio`, `equimo.tabular`,
-  `equimo.timeseries`
-- Generic serialization utilities in `equimo.serialization`
-- Equinox-native fine-tuning utilities in `equimo.finetune`
+- Modality-specific namespaces: `meristax.vision`, `meristax.language`, `meristax.audio`, `meristax.tabular`,
+  `meristax.timeseries`
+- Generic serialization utilities in `meristax.serialization`
+- Equinox-native fine-tuning utilities in `meristax.finetune`
 
 ## Installation
 
 ### From PyPI
 
 ```bash
-pip install equimo
+pip install meristax
 ```
 
 ### From Source
 
 ```bash
-git clone https://github.com/clementpoiret/equimo.git
-cd equimo
+git clone https://github.com/RhizomeResearch/meristax.git
+cd meristax
 pip install -e .
 ```
 
@@ -58,39 +59,44 @@ and scheduled upstream parity.
 
 ## Package Layout
 
-Equimo is organized by modality, with reusable building blocks separated from modality-specific code:
+Meristax is organized by modality, with reusable building blocks separated from modality-specific code:
 
-| Namespace              | Purpose                                                                                 |
-| ---------------------- | --------------------------------------------------------------------------------------- |
-| `equimo.core`          | Shared layers, scan ops, implicit/DEQ utilities, EMA helpers, parameter tags and masks  |
-| `equimo.vision`        | Vision models, vision layers, and image IO                                              |
-| `equimo.language`      | Text encoders and tokenizers                                                            |
-| `equimo.audio`         | Audio models, layers, and checkpoint-linked AST waveform preprocessing                  |
-| `equimo.tabular`       | Tabular models and tabular layers                                                       |
-| `equimo.timeseries`    | Experimental time-series models and layers, currently the raw T0 backbone               |
-| `equimo.finetune`      | Trainability plans, heads, PEFT modules, deltas, model merging, and fine-tuning recipes |
-| `equimo.serialization` | Checkpoint save/load, weight loading, archive download/decompression                    |
-| `equimo.registry`      | Modality-aware model registry                                                           |
+| Namespace                | Purpose                                                                                 |
+| ------------------------ | --------------------------------------------------------------------------------------- |
+| `meristax.core`          | Shared layers, scan ops, implicit/DEQ utilities, EMA helpers, parameter tags and masks  |
+| `meristax.vision`        | Vision models, vision layers, and image IO                                              |
+| `meristax.language`      | Text encoders and tokenizers                                                            |
+| `meristax.audio`         | Audio models, layers, and checkpoint-linked AST waveform preprocessing                  |
+| `meristax.tabular`       | Tabular models and tabular layers                                                       |
+| `meristax.timeseries`    | Experimental time-series models and layers, currently the raw T0 backbone               |
+| `meristax.finetune`      | Trainability plans, heads, PEFT modules, deltas, model merging, and fine-tuning recipes |
+| `meristax.serialization` | Checkpoint save/load, weight loading, archive download/decompression                    |
+| `meristax.registry`      | Modality-aware model registry                                                           |
 
-This is a breaking layout change. The old top-level `equimo.models`, `equimo.layers`, `equimo.io`, `equimo.implicit`,
-and `equimo.experimental` entrypoints are intentionally removed.
+Meristax 3.0 renames the package from `equimo` to `meristax` while preserving the modality layout introduced in v2 (the
+legacy Equimo v1 top-level `models`, `layers`, `io`, `implicit`, and `experimental` entrypoints remain removed).
 
-For the complete upgrade checklist and compatibility boundary, see the [v2 migration guide](docs/migration-v2.md) and
+For the complete upgrade checklists and compatibility boundary, see the [v3 migration guide](docs/migration-v3.md)
+(Equimo 2.x → Meristax 3.0), the historical [v2 migration guide](docs/migration-v2.md), and the
 [stability policy](docs/stability.md).
 
 ### Migration Cheat Sheet
 
-| Old import                                       | New import                                                                                                          |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `import equimo.models as em`                     | `import equimo.vision.models as em`                                                                                 |
-| `from equimo.layers import ...`                  | `from equimo.vision.layers import ...` for vision layers, or `from equimo.core.layers import ...` for shared layers |
-| `from equimo.io import save_model, load_weights` | `from equimo.serialization import save_model, load_weights`                                                         |
-| `from equimo.io import load_image`               | `from equimo.vision.io import load_image`                                                                           |
-| `from equimo.experimental.text import Tokenizer` | `from equimo.language import SentencePieceTokenizer`                                                                |
+| Equimo import                                     | Meristax 3.0 import                                                                                              |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `import equimo.vision.models as vm`               | `import meristax.vision.models as vm`                                                                            |
+| `from equimo.core.layers import ...`              | `from meristax.core.layers import ...`                                                                           |
+| `from equimo.serialization import ...`            | `from meristax.serialization import ...`                                                                         |
+| `from equimo.finetune import ...`                 | `from meristax.finetune import ...`                                                                              |
+| `from equimo.models import ...` *(v1)*            | `from meristax.vision.models import ...`                                                                         |
+| `from equimo.layers import ...` *(v1)*            | `from meristax.vision.layers import ...` for vision layers, or `from meristax.core.layers import ...` for shared |
+| `from equimo.io import save_model` *(v1)*         | `from meristax.serialization import save_model`                                                                  |
+| `from equimo.io import load_image` *(v1)*         | `from meristax.vision.io import load_image`                                                                      |
+| `from equimo.experimental.text import ...` *(v1)* | `from meristax.language import SentencePieceTokenizer`                                                           |
 
 ## Implemented Vision Models
 
-Beyond a standard ViT (e.g., DINOv2 or SigLIP), Equimo provides other SotA architectures:
+Beyond a standard ViT (e.g., DINOv2 or SigLIP), Meristax provides other SotA architectures:
 
 | Model          | Paper                                                                                                                                                           | Year | Status    |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | --------- |
@@ -116,7 +122,7 @@ an additional `__call__` kwarg to control the `sparse_reg` bool.
 `ConvNeXt` configurations (Tiny, Small, Base, and Large). Pretrained weights are available — see
 [pretrained models](#list-of-pretrained-models).
 
-‡: FreeNet building blocks (`FreeNetBlock`, `S2Mixer`, `ShiftNeck`) are implemented in `equimo.vision.layers` and
+‡: FreeNet building blocks (`FreeNetBlock`, `S2Mixer`, `ShiftNeck`) are implemented in `meristax.vision.layers` and
 registered in the convolution registry. There is no standalone `FreeNet` model class; use `BlockChunk` to compose a full
 network from these blocks.
 
@@ -139,12 +145,12 @@ Giant backbones are available — see [pretrained models](#list-of-pretrained-mo
 | -------- | -------------------------------------------------------------- | ---- | ------ |
 | TabPFN-3 | [TabPFN-3: Technical Report](https://arxiv.org/abs/2605.13986) | 2026 | ✅     |
 
-Equimo implements the core TabPFN-3 classifier and regressor architecture in JAX/Equinox, with Equimo-native converted
-weights. TabPFN-3 is a transformer foundation model from Prior Labs that uses in-context learning to solve tabular
-prediction tasks in a single forward pass. The upstream model card describes it as intended for structured
+Meristax implements the core TabPFN-3 classifier and regressor architecture in JAX/Equinox, with Meristax-native
+converted weights. TabPFN-3 is a transformer foundation model from Prior Labs that uses in-context learning to solve
+tabular prediction tasks in a single forward pass. The upstream model card describes it as intended for structured
 classification and regression tasks up to 1M samples and 2000 features, trained purely on synthetic tabular tasks.
 
-Equimo exposes the model core directly: `x` and `y` are unbatched arrays, while `n_train` is a Python integer that
+Meristax exposes the model core directly: `x` and `y` are unbatched arrays, while `n_train` is a Python integer that
 determines the context/test slice boundary. When JIT-compiling a call, `n_train` must be static. This is not the
 upstream `TabPFNClassifier`/`TabPFNRegressor` sklearn-style preprocessing and ensembling API. Classification variants
 return test-row log probabilities over the class vocabulary; regression variants return raw 5000-bucket logits.
@@ -167,7 +173,7 @@ released under `tabpfn-3-license-v1.0`; review the
 | -------- | -------------------------------------------------------------------------------- | --------------- |
 | T0-alpha | [The Forecasting Company](https://huggingface.co/theforecastingcompany/t0-alpha) | ✅ Experimental |
 
-`equimo.timeseries` exposes T0's raw patch-transformer forward pass, converted T0-alpha weights, and a JAX-native
+`meristax.timeseries` exposes T0's raw patch-transformer forward pass, converted T0-alpha weights, and a JAX-native
 `predict()` adapter with upstream scaling, quantile interpolation, forecast selection, and long-horizon rollout. See the
 [time-series guide](docs/timeseries.md) for the complete contract.
 
@@ -175,7 +181,7 @@ released under `tabpfn-3-license-v1.0`; review the
 
 ```python
 import jax
-import equimo.vision.models as em
+import meristax.vision.models as em
 
 key = jax.random.PRNGKey(0)
 model = em.VisionTransformer(
@@ -213,11 +219,11 @@ Runnable examples live under [`examples/`](./examples):
 
 ## Fine-Tuning
 
-`equimo.finetune` provides Equinox-native model-side fine-tuning primitives: trainability masks, parameter labels, LLRD
-metadata, head replacement, feature pooling, LoRA, adapters, prompts, scale/shift, IA3, DoRA, model deltas, and
+`meristax.finetune` provides Equinox-native model-side fine-tuning primitives: trainability masks, parameter labels,
+LLRD metadata, head replacement, feature pooling, LoRA, adapters, prompts, scale/shift, IA3, DoRA, model deltas, and
 model-merging utilities.
 
-Equimo intentionally does not provide optimizers, schedules, dataloaders, or training loops. The core abstraction is a
+Meristax intentionally does not provide optimizers, schedules, dataloaders, or training loops. The core abstraction is a
 `FineTunePlan`, which partitions a model into trainable and frozen PyTrees and provides labels/group metadata for
 external optimizers such as Optax or Rollfast.
 
@@ -225,9 +231,9 @@ Minimal example:
 
 ```python
 import jax
-import equimo.finetune as eqft
-import equimo.vision.models as em
-from equimo.core.ops import softmax_cross_entropy_with_integer_labels
+import meristax.finetune as eqft
+import meristax.vision.models as em
+from meristax.core.ops import softmax_cross_entropy_with_integer_labels
 
 key = jax.random.PRNGKey(0)
 model = em.vit_tiny_patch16_224(num_classes=10, key=key)
@@ -274,18 +280,18 @@ opt_state = optim.init(plan.trainable)
 For Rollfast Schedule-Free optimizers, combine `optim.eval_params(trainable, opt_state)` with `plan.frozen` for
 validation or checkpointing. For EMA/SWA, request named views such as `view="ema"` or `view="swa"` from the same method.
 For optimizer-state memory savings, `rfft.adamw8_from_plan` can quantize large, eligible AdamW moment groups while
-Equimo still emits the same plan metadata. For sharpness-aware updates, `rfft.make_sam_step`, `rfft.SAMConfig`, and
+Meristax still emits the same plan metadata. For sharpness-aware updates, `rfft.make_sam_step`, `rfft.SAMConfig`, and
 `rfft.ASAMConfig` wrap a Rollfast base optimizer with an explicit two-pass SAM/ASAM step. For AdaLoRA-style runs,
-`rfft.make_adalora_controller` emits fixed-shape rank support masks for Equimo AdaLoRA adapters; use
+`rfft.make_adalora_controller` emits fixed-shape rank support masks for Meristax AdaLoRA adapters; use
 `eqft.lora_rank_groups` to build controller groups and `eqft.apply_lora_rank_pattern` to apply emitted masks. For LP-FT
-or gradual unfreezing, `rfft.reconfigure_optimizer` can migrate compatible optimizer state between two Equimo plans and
-report what changed. After optimizer initialization, `rfft.optimizer_state_memory_summary` reports measured state bytes,
-including 8-bit state and Kron preconditioner factors. Before initialization, `rfft.estimate_optimizer_state_memory` can
-estimate optimizer-family moment state and Kron preconditioner factors from the Equimo plan without materializing
-optimizer state. Structured Rollfast optimizers use the same plan: `rfft.hybrid_aurora_adam_from_plan`,
-`rfft.hybrid_prism_adam_from_plan`, and `rfft.hybrid_kron_adam_from_plan` compile Aurora/PRISM/Kron groups without
-adding a Rollfast dependency to Equimo core. Use `rfft.make_state_checkpoint(...)` for Rollfast optimizer state; Equimo
-model and delta serialization remain separate.
+or gradual unfreezing, `rfft.reconfigure_optimizer` can migrate compatible optimizer state between two Meristax plans
+and report what changed. After optimizer initialization, `rfft.optimizer_state_memory_summary` reports measured state
+bytes, including 8-bit state and Kron preconditioner factors. Before initialization,
+`rfft.estimate_optimizer_state_memory` can estimate optimizer-family moment state and Kron preconditioner factors from
+the Meristax plan without materializing optimizer state. Structured Rollfast optimizers use the same plan:
+`rfft.hybrid_aurora_adam_from_plan`, `rfft.hybrid_prism_adam_from_plan`, and `rfft.hybrid_kron_adam_from_plan` compile
+Aurora/PRISM/Kron groups without adding a Rollfast dependency to Meristax core. Use `rfft.make_state_checkpoint(...)`
+for Rollfast optimizer state; Meristax model and delta serialization remain separate.
 
 PEFT example:
 
@@ -315,7 +321,7 @@ at call time via `**kwargs`.
 
 ```python
 import jax
-import equimo.vision.models as em
+import meristax.vision.models as em
 
 key = jax.random.PRNGKey(0)
 
@@ -345,7 +351,7 @@ model = em.dinov2_vitb14(pretrained=True)
 | `T0`                          | `t0`, `t0_alpha`                                                                                                                                                                         |
 
 The LingBot-Vision `lingbot_vit{s,b,l,g}16` constructors accept `pretrained=True` to load the corresponding checkpoint
-from Equimo's Hugging Face repository. The source checkpoints and converted weights are subject to the
+from Meristax's Hugging Face repository. The source checkpoints and converted weights are subject to the
 [LingBot-Vision license](LICENSES/pretrained/README.md#lingbot-vision).
 
 ### Extending the variant registry
@@ -354,7 +360,7 @@ Each family exposes its internal registry dict and `_build_*` function. You can 
 subclassing:
 
 ```python
-from equimo.vision.models.attnet import (
+from meristax.vision.models.attnet import (
     _ATTNET_REGISTRY,
     _ATTNET_BASE_CFG,
     _build_attnet,
@@ -370,39 +376,39 @@ model = _build_attnet("attnet_custom", key=jax.random.PRNGKey(0))
 
 ## Registry System
 
-Equimo exposes registries for layer families and full model classes. Each layer registry follows the same pattern: a
+Meristax exposes registries for layer families and full model classes. Each layer registry follows the same pattern: a
 `register_*` decorator and a `get_*` resolver. All model and layer constructors accept string names wherever a class
 would normally be passed.
 
 ### Available registries
 
-| Registry function      | Layer family           | Exported from                                |
-| ---------------------- | ---------------------- | -------------------------------------------- |
-| `register_attn`        | Attention modules      | `equimo.core.layers`, `equimo.vision.layers` |
-| `register_attn_block`  | Transformer blocks     | `equimo.core.layers`, `equimo.vision.layers` |
-| `register_ffn`         | Feed-forward networks  | `equimo.core.layers`                         |
-| `register_norm`        | Normalisation layers   | `equimo.core.layers`                         |
-| `register_act`         | Activation functions   | `equimo.core.layers`                         |
-| `register_conv`        | Convolution blocks     | `equimo.vision.layers.convolution`           |
-| `register_patch`       | Patch embedding layers | `equimo.vision.layers`                       |
-| `register_posemb`      | Positional embeddings  | `equimo.vision.layers`                       |
-| `register_downsampler` | Downsampling layers    | `equimo.vision.layers`                       |
-| `register_dropout`     | Dropout variants       | `equimo.core.layers`                         |
-| `register_mixer`       | SSM / mixer blocks     | `equimo.core.layers`                         |
-| `register_se`          | Squeeze-and-excitation | `equimo.vision.layers`                       |
-| `register_wavelet`     | Wavelet transforms     | `equimo.vision.layers`                       |
-| `register_model`       | Full model classes     | `equimo.registry` or modality model packages |
+| Registry function      | Layer family           | Exported from                                    |
+| ---------------------- | ---------------------- | ------------------------------------------------ |
+| `register_attn`        | Attention modules      | `meristax.core.layers`, `meristax.vision.layers` |
+| `register_attn_block`  | Transformer blocks     | `meristax.core.layers`, `meristax.vision.layers` |
+| `register_ffn`         | Feed-forward networks  | `meristax.core.layers`                           |
+| `register_norm`        | Normalisation layers   | `meristax.core.layers`                           |
+| `register_act`         | Activation functions   | `meristax.core.layers`                           |
+| `register_conv`        | Convolution blocks     | `meristax.vision.layers.convolution`             |
+| `register_patch`       | Patch embedding layers | `meristax.vision.layers`                         |
+| `register_posemb`      | Positional embeddings  | `meristax.vision.layers`                         |
+| `register_downsampler` | Downsampling layers    | `meristax.vision.layers`                         |
+| `register_dropout`     | Dropout variants       | `meristax.core.layers`                           |
+| `register_mixer`       | SSM / mixer blocks     | `meristax.core.layers`                           |
+| `register_se`          | Squeeze-and-excitation | `meristax.vision.layers`                         |
+| `register_wavelet`     | Wavelet transforms     | `meristax.vision.layers`                         |
+| `register_model`       | Full model classes     | `meristax.registry` or modality model packages   |
 
-Layer resolution is scoped by modality. `equimo.core.layers.get_layer` searches only core registries.
-`equimo.vision.layers.get_layer` composes vision registries with the shared core FFN, normalization, dropout, and mixer
-families; when a name such as `"attention"` exists in both scopes, the vision resolver deliberately returns the vision
-class. Choose the resolver for the intended modality, or use a family resolver such as `get_attn` to avoid cross-family
-ambiguity.
+Layer resolution is scoped by modality. `meristax.core.layers.get_layer` searches only core registries.
+`meristax.vision.layers.get_layer` composes vision registries with the shared core FFN, normalization, dropout, and
+mixer families; when a name such as `"attention"` exists in both scopes, the vision resolver deliberately returns the
+vision class. Choose the resolver for the intended modality, or use a family resolver such as `get_attn` to avoid
+cross-family ambiguity.
 
 Model registration is modality-aware:
 
 ```python
-from equimo.registry import get_model_cls, register_model
+from meristax.registry import get_model_cls, register_model
 
 
 @register_model("mynet", modality="vision")
@@ -423,8 +429,8 @@ import jax.random as jr
 import equinox as eqx
 from jaxtyping import Array, Float, PRNGKeyArray
 
-import equimo.vision.models as em
-from equimo.vision.layers import register_attn, register_attn_block
+import meristax.vision.models as em
+from meristax.vision.layers import register_attn, register_attn_block
 
 # ── 1. Define and register the attention module ───────────────────────────────
 
@@ -534,14 +540,14 @@ class MyImprovedAttention(eqx.Module): ...
 
 ## BlockChunk
 
-`BlockChunk` (from `equimo.vision.layers` or `equimo.core.layers`) is the canonical building block for multi-stage
+`BlockChunk` (from `meristax.vision.layers` or `meristax.core.layers`) is the canonical building block for multi-stage
 vision architectures. It groups a sequence of identical blocks with optional positional embedding and downsampling, and
 handles stochastic depth scheduling automatically.
 
 ```python
-from equimo.vision.layers import BlockChunk, get_layer
-from equimo.vision.layers.attention import AttentionBlock
-from equimo.vision.layers.downsample import ConvNormDownsampler
+from meristax.vision.layers import BlockChunk, get_layer
+from meristax.vision.layers.attention import AttentionBlock
+from meristax.vision.layers.downsample import ConvNormDownsampler
 import jax.random as jr
 
 key = jr.PRNGKey(0)
@@ -566,11 +572,11 @@ whose length equals `depth` is also spread across blocks (e.g. per-block attenti
 
 ## Language Usage
 
-`equimo.language` provides text encoders and tokenizers. Text tokenization relies on `tensorflow_text`; install Equimo
-with the `language` extra:
+`meristax.language` provides text encoders and tokenizers. Text tokenization relies on `tensorflow_text`; install
+Meristax with the `language` extra:
 
 ```bash
-pip install "equimo[language,extras]"
+pip install "meristax[language,extras]"
 ```
 
 Zero-shot classification example using TIPS:
@@ -579,11 +585,11 @@ Zero-shot classification example using TIPS:
 import jax
 from einops import rearrange
 
-from equimo.language import SentencePieceTokenizer, TextTransformerEncoder
-from equimo.serialization import load_weights
-from equimo.vision.io import load_image
-from equimo.vision.models import tips_vits14_hr
-from equimo.utils import PCAVisualizer, normalize, plot_image_and_feature_map
+from meristax.language import SentencePieceTokenizer, TextTransformerEncoder
+from meristax.serialization import load_weights
+from meristax.vision.io import load_image
+from meristax.vision.models import tips_vits14_hr
+from meristax.utils import PCAVisualizer, normalize, plot_image_and_feature_map
 
 key = jax.random.PRNGKey(42)
 image = load_image("./demo.jpg", size=448)
@@ -645,7 +651,7 @@ Resulting in such a wonderful result:
 
 ## Saving and Loading Models
 
-Equimo provides utilities for saving models locally and loading pre-trained models from the
+Meristax provides utilities for saving models locally and loading pre-trained models from the
 [official repository](https://huggingface.co/poiretclement/equimo).
 
 ### Saving Models Locally
@@ -654,7 +660,7 @@ Equimo provides utilities for saving models locally and loading pre-trained mode
 import hashlib
 from pathlib import Path
 
-from equimo.serialization import inspect_checkpoint, save_model
+from meristax.serialization import inspect_checkpoint, save_model
 
 # Save model with compression (creates .tar.lz4 file)
 checkpoint_path = save_model(
@@ -684,7 +690,7 @@ archive_sha256 = hashlib.sha256(checkpoint_path.read_bytes()).hexdigest()
 ```
 
 `save_model` returns the exact path written, including an automatically appended `.tar.lz4` suffix. Given the same
-model, metadata, and Equimo/JAX/Equinox versions, compressed saves are byte-identical. The archive uses canonical
+model, metadata, and Meristax/JAX/Equinox versions, compressed saves are byte-identical. The archive uses canonical
 metadata JSON, fixed PAX member metadata, and fixed streaming LZ4 frame options; the Equinox-owned parameter stream and
 its dtype are unchanged.
 
@@ -693,8 +699,8 @@ its dtype are unchanged.
 ```python
 from pathlib import Path
 
-from equimo.serialization import load_weights
-from equimo.vision.models import dinov2_vits14_reg, siglip2_vitb16_256
+from meristax.serialization import load_weights
+from meristax.vision.models import dinov2_vits14_reg, siglip2_vitb16_256
 
 # Load a pre-trained vision model from the official repository.
 model = dinov2_vits14_reg(pretrained=True, dynamic_img_size=True)
@@ -709,7 +715,7 @@ model = load_weights(model, path=Path("path/to/model/"))
 ```
 
 New v2 archives validate their version, model structure, and SHA-256 digest before deserialization. Existing archives
-uploaded during the v2 alpha series remain loadable without being regenerated. Equimo v1 archives and the removed
+uploaded during the v2 alpha series remain loadable without being regenerated. Meristax v1 archives and the removed
 metadata-driven `load_model` API are not part of the v2 compatibility contract. Built-in downloads are also checked
 against the SHA-256 digest recorded at the pinned Hugging Face repository revision.
 
@@ -743,7 +749,7 @@ model = load_weights(model, path=Path("mynet.tar.lz4"))
 
 ## List of Pretrained Models
 
-The following models have pretrained weights available in Equimo:
+The following models have pretrained weights available in Meristax:
 
 - [ConvNeXt](https://arxiv.org/abs/2201.03545) and [ConvNeXt V2](https://arxiv.org/abs/2301.00808) (66 timm checkpoints)
 - [DINOv2](https://arxiv.org/abs/2304.07193)
@@ -762,13 +768,13 @@ links the current upstream terms and records when each bundled license snapshot 
 change, so the copies in this repository may be outdated; always check the latest upstream version. Reports of stale
 terms are welcome as issues or pull requests.
 
-Model identifiers map to filenames in Equimo's
+Model identifiers map to filenames in Meristax's
 [Hugging Face repository](https://huggingface.co/poiretclement/equimo/tree/8add307d131813078a1707eaa0923b32eac7ba27/models/default).
 
 Published ConvNeXt size factories load the default classifier with `pretrained=True`:
 
 ```python
-from equimo.vision.models import convnext_atto, convnextv2_atto_fcmae
+from meristax.vision.models import convnext_atto, convnextv2_atto_fcmae
 
 classifier = convnext_atto(pretrained=True)
 
@@ -785,7 +791,7 @@ The experimental catalog currently covers one representative model per modality.
 `<modality>/<variant>` namespace:
 
 ```python
-from equimo.catalog import create_model, list_models, model_info
+from meristax.catalog import create_model, list_models, model_info
 
 vision_models = list_models(modality="vision", pretrained=True)
 info = model_info("vision/dinov2_vits14_reg")
@@ -839,18 +845,18 @@ The remaining advertised identifiers are legacy entries not yet covered by the c
 
 ## Audio
 
-`equimo.audio` provides AST spectrogram models and reusable audio layers. AST inputs are single log-mel spectrograms
+`meristax.audio` provides AST spectrogram models and reusable audio layers. AST inputs are single log-mel spectrograms
 shaped `(time, frequency)`, and batch inference can be done with `jax.vmap`.
 
-For the two pretrained variants below, install the checkpoint-faithful waveform path with `pip install "equimo[audio]"`.
-It accepts normalized float32 mono or channel-first waveform arrays, resamples them to 16 kHz, and returns the exact
-`(time, frequency)` input expected by the checkpoint:
+For the two pretrained variants below, install the checkpoint-faithful waveform path with
+`pip install "meristax[audio]"`. It accepts normalized float32 mono or channel-first waveform arrays, resamples them to
+16 kHz, and returns the exact `(time, frequency)` input expected by the checkpoint:
 
 ```python
 import jax
 import numpy as np
-import equimo.audio.models as am
-from equimo.audio import get_ast_preprocessing_spec, preprocess_ast_waveform
+import meristax.audio.models as am
+from meristax.audio import get_ast_preprocessing_spec, preprocess_ast_waveform
 
 variant = "ast_base_patch16_audioset_10_10_0_4593"
 spec = get_ast_preprocessing_spec(variant)
@@ -868,7 +874,7 @@ inference remains JAX-native. Precomputed log-mel inputs remain fully supported 
 ```python
 import jax
 import jax.numpy as jnp
-import equimo.audio.models as am
+import meristax.audio.models as am
 
 key = jax.random.PRNGKey(0)
 model = am.ast_base_patch16_audioset_10_10_0_4593(pretrained=True)
@@ -889,12 +895,12 @@ helper until independently pinned.
 
 ## Tabular
 
-`equimo.tabular` provides TabPFN-3 models and reusable tabular layers.
+`meristax.tabular` provides TabPFN-3 models and reusable tabular layers.
 
 ```python
 import jax
 import jax.numpy as jnp
-import equimo.tabular.models as tm
+import meristax.tabular.models as tm
 
 key = jax.random.PRNGKey(42)
 model = tm.tabpfn_v3_classifier_default(pretrained=True)
@@ -917,7 +923,7 @@ regression decoding strategy.
 
 ## Time Series
 
-`equimo.timeseries` is experimental and exposes the raw T0 patch-transformer backbone plus `model.predict()` for
+`meristax.timeseries` is experimental and exposes the raw T0 patch-transformer backbone plus `model.predict()` for
 upstream-style forecasting. Direct calls accept four arrays shaped `(variates, time)` and return native quantiles shaped
 `(variates, ceil(time / patch_size), patch_size, quantiles)`.
 
@@ -925,7 +931,7 @@ upstream-style forecasting. Direct calls accept four arrays shaped `(variates, t
 import jax.numpy as jnp
 import jax.random as jr
 
-import equimo.timeseries.models as tm
+import meristax.timeseries.models as tm
 
 key = jr.PRNGKey(0)
 model = tm.t0_alpha(pretrained=True, key=key)
@@ -951,7 +957,7 @@ defines the input and output contracts.
 
 ## Mixed Precision
 
-Equimo follows a strict WYSIWYG policy — modules never silently cast inputs or weights. Cast your model before running
+Meristax follows a strict WYSIWYG policy — modules never silently cast inputs or weights. Cast your model before running
 inference:
 
 ```python
@@ -974,7 +980,7 @@ For training, keep float32 parameters and cast inside the loss. Gradients then r
 updates float32 values; bfloat16 parameters drop updates smaller than about 0.4% of their magnitude.
 
 ```python
-from equimo.core.ops import softmax_cross_entropy_with_integer_labels
+from meristax.core.ops import softmax_cross_entropy_with_integer_labels
 
 
 @eqx.filter_value_and_grad
@@ -985,14 +991,14 @@ def loss_and_grads(model_fp32, images, labels, key):
     return softmax_cross_entropy_with_integer_labels(logits, labels).mean()
 ```
 
-Give the optimizer only the trainable leaves and Equimo's weight-decay mask. `trainable_mask` leaves out buffers, such
+Give the optimizer only the trainable leaves and Meristax's weight-decay mask. `trainable_mask` leaves out buffers, such
 as frozen PEFT bases, which weight decay would otherwise change; `weight_decay_mask` leaves biases, norms, layer scales,
 state-space dynamics, every other array with at most one axis, position embeddings, and learned class, register,
 distillation, and mask tokens undecayed:
 
 ```python
 import optax
-from equimo.core.parameters import trainable_mask, weight_decay_mask
+from meristax.core.parameters import trainable_mask, weight_decay_mask
 
 params, static = eqx.partition(model_fp32, trainable_mask(model_fp32))
 optimizer = optax.adamw(3e-4, weight_decay=0.05, mask=weight_decay_mask)
@@ -1005,8 +1011,8 @@ the same policy.
 Numerically sensitive operations cast locally to float32 and return the model dtype: normalization statistics, rotary
 factors, and every softmax. Attention between tokens applies `jax.nn.softmax` to float32 logits. Other softmaxes
 (attention pooling, attention-pooling heads, adapter fusion, the tabular decoder, and the `"softmax"` activation) use
-`equimo.core.ops.softmax`, whose derivative also stays accurate for highly confident distributions. For the same reason,
-use the [`equimo.core.ops` classification losses](docs/finetuning/classification_losses.md). The
+`meristax.core.ops.softmax`, whose derivative also stays accurate for highly confident distributions. For the same
+reason, use the [`meristax.core.ops` classification losses](docs/finetuning/classification_losses.md). The
 [performance notes](docs/performance.md#softmax-precision) give the measurements behind these choices.
 
 On NVIDIA GPUs with TF32 tensor cores (Ampere and newer), JAX's default precision may run float32 matrix multiplications
@@ -1016,7 +1022,7 @@ On CUDA GPUs, bfloat16 and float16 models can run attention through cuDNN's fuse
 long sequences. This is experimental, requires inactive attention dropout, and cannot be exported with jax2onnx:
 
 ```python
-from equimo.core.layers import with_attention_implementation
+from meristax.core.layers import with_attention_implementation
 
 model = with_attention_implementation(model_bf16, "cudnn")  # "xla" switches back
 ```
@@ -1030,7 +1036,7 @@ contributor conventions. For major changes, please open an issue first to discus
 
 ## License
 
-Equimo source and pretrained weights have separate terms. Equimo's original code is licensed under the
+Meristax source and pretrained weights have separate terms. Meristax's original code is licensed under the
 [MIT License](LICENSE.md). Some utilities and the T0-derived modules incorporate Apache-2.0-licensed upstream work; see
 [NOTICE](NOTICE), the [Apache-2.0 license](LICENSES/Apache-2.0.txt), the
 [T0 Apache-2.0 license](LICENSES/tfc-t0-APACHE-2.0.txt), and the
@@ -1043,19 +1049,19 @@ outdated; check the latest upstream license before using pretrained weights.
 
 ## Citation
 
-If you use Equimo in your research, please cite:
+If you use Meristax in your research, please cite:
 
 ```bibtex
-@software{equimo2024,
+@software{meristax2026,
   author = {Clément POIRET},
-  title = {Equimo: Modern Multimodal Models in JAX/Equinox},
-  year = {2024},
+  title = {Meristax: Modern Multimodal Models in JAX/Equinox},
+  year = {2026},
   publisher = {GitHub},
-  url = {https://github.com/clementpoiret/equimo}
+  url = {https://github.com/RhizomeResearch/meristax}
 }
 ```
 
-If you use TabPFN models through Equimo, please also cite the relevant TabPFN work:
+If you use TabPFN models through Meristax, please also cite the relevant TabPFN work:
 
 ```bibtex
 @misc{grinsztajn2026tabpfn3technicalreport,

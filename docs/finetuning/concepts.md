@@ -1,6 +1,6 @@
 # Concepts
 
-Equimo fine-tuning is model surgery plus PyTree planning.
+Meristax fine-tuning is model surgery plus PyTree planning.
 
 Equinox does not use PyTorch-style `requires_grad`. A leaf is trainable when it is present in the optimizer parameter
 PyTree:

@@ -10,11 +10,11 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.audio.models import AudioSpectrogramTransformer
-from equimo.language.models import TextTransformerEncoder
-from equimo.tabular.models import TabPFN
-from equimo.vision.models import VisionTransformer, dinov2_vits14_reg
+import meristax.finetune as eqft
+from meristax.audio.models import AudioSpectrogramTransformer
+from meristax.language.models import TextTransformerEncoder
+from meristax.tabular.models import TabPFN
+from meristax.vision.models import VisionTransformer, dinov2_vits14_reg
 
 
 class EchoFeatures(eqx.Module):

@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 def test_pool_cls_shape():

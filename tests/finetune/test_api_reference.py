@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-import equimo.finetune as ft
+import meristax.finetune as ft
 
 
 ROOT = Path(__file__).parents[2]
 REFERENCE_DIR = ROOT / "docs" / "finetuning" / "api"
 GENERATOR = ROOT / "docs" / "finetuning" / "generate_api_reference.py"
-PUBLIC_MARKER = re.compile(r"<!-- equimo\.finetune:([A-Za-z_][A-Za-z0-9_]*) -->")
+PUBLIC_MARKER = re.compile(r"<!-- meristax\.finetune:([A-Za-z_][A-Za-z0-9_]*) -->")
 
 
 def _reference_text() -> str:
@@ -26,9 +26,9 @@ def _reference_text() -> str:
 
 
 def _symbol_section(name: str) -> str:
-    marker = f"<!-- equimo.finetune:{name} -->"
+    marker = f"<!-- meristax.finetune:{name} -->"
     section = _reference_text().split(marker, maxsplit=1)[1]
-    return section.split("<!-- equimo.finetune:", maxsplit=1)[0]
+    return section.split("<!-- meristax.finetune:", maxsplit=1)[0]
 
 
 def test_reference_inventory_matches_public_exports_exactly_once():
@@ -41,11 +41,11 @@ def test_reference_inventory_matches_public_exports_exactly_once():
 def test_reference_renders_representative_live_declarations():
     text = _reference_text()
 
-    assert "class equimo.finetune.TrainableSpec(mode:" in text
-    assert "class equimo.finetune.LinearHead(in_features:" in text
-    assert "equimo.finetune.prepare_finetune(model:" in text
-    assert "type equimo.finetune.LeafPredicate = Callable[" in text
-    assert "equimo.finetune.CANONICAL_TAGS = (" in text
+    assert "class meristax.finetune.TrainableSpec(mode:" in text
+    assert "class meristax.finetune.LinearHead(in_features:" in text
+    assert "meristax.finetune.prepare_finetune(model:" in text
+    assert "type meristax.finetune.LeafPredicate = Callable[" in text
+    assert "meristax.finetune.CANONICAL_TAGS = (" in text
     assert not re.search(r" at 0x[0-9a-fA-F]+", text)
 
 

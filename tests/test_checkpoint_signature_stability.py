@@ -20,23 +20,23 @@ from pathlib import Path
 import jax.random as jr
 import pytest
 
-import equimo.audio.models as am
-import equimo.vision.models as em
-from equimo.language.models import CausalTextTransformer
-from equimo.serialization import (
+import meristax.audio.models as am
+import meristax.vision.models as em
+from meristax.language.models import CausalTextTransformer
+from meristax.serialization import (
     _layout_for_signature,
     _model_class,
     _model_signature,
 )
-from equimo.tabular.models.tabpfn import TabPFN
-from equimo.timeseries.models.t0 import T0
-from equimo.vision.layers.attention import HATBlock
-from equimo.vision.layers.convolution import GenericGhostModule, GhostBottleneck
-from equimo.vision.models.fastervit import FasterViT
-from equimo.vision.models.mlla import Mlla
-from equimo.vision.models.partialformer import PartialFormer
-from equimo.vision.models.shvit import SHViT
-from equimo.vision.models.vssd import Vssd
+from meristax.tabular.models.tabpfn import TabPFN
+from meristax.timeseries.models.t0 import T0
+from meristax.vision.layers.attention import HATBlock
+from meristax.vision.layers.convolution import GenericGhostModule, GhostBottleneck
+from meristax.vision.models.fastervit import FasterViT
+from meristax.vision.models.mlla import Mlla
+from meristax.vision.models.partialformer import PartialFormer
+from meristax.vision.models.shvit import SHViT
+from meristax.vision.models.vssd import Vssd
 
 GOLDEN_PATH = Path(__file__).parent / "data" / "model_structure_signatures.json"
 
@@ -262,7 +262,7 @@ def test_structure_signature_is_stable(name):
 
 # Checkpoints written before Equimo 2.8 also stored values these models now
 # compute, such as RoPE frequencies; ``load_weights`` reads them through
-# ``equimo._legacy_layouts``.
+# ``meristax._legacy_layouts``.
 PRE_2_8_SIGNATURES = {
     "hat_block": (
         "sha256:46c8b66cf51e699439b3de91048aff5007efe93ba291a9744a4870ccf92f6a00"

@@ -1,6 +1,6 @@
-"""Convert the SAM 3.1 multiplex checkpoint to Equimo archives.
+"""Convert the SAM 3.1 multiplex checkpoint to Meristax archives.
 
-Every key either converts to named Equimo parameters, is computed by Equimo and
+Every key either converts to named Meristax parameters, is computed by Meristax and
 dropped, or is unused and dropped. A key outside those lists is an error. The
 original PyTorch format is read only by this maintainer script, which runs in
 the ``reference`` dependency group. The tests apply the same rules to the
@@ -572,7 +572,7 @@ CONVERTERS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
 def convert_state(
     state: Mapping[str, np.ndarray], archive: str
 ) -> dict[str, np.ndarray]:
-    """Return each Equimo parameter of ``archive`` from a checkpoint's arrays."""
+    """Return each Meristax parameter of ``archive`` from a checkpoint's arrays."""
     converted: dict[str, np.ndarray] = {}
     stacked: dict[str, list[tuple[int, np.ndarray]]] = {}
     classification = classify_keys(state)
@@ -608,7 +608,7 @@ def apply_state(model: Any, state: Mapping[str, np.ndarray], archive: str) -> An
     import jax
     import jax.numpy as jnp
 
-    from equimo.conversion.utils import stringify_name
+    from meristax.conversion.utils import stringify_name
 
     converted = convert_state(state, archive)
 
@@ -687,13 +687,13 @@ def load_source(path: Path) -> dict[str, Any]:
 
 
 def template_shapes(variant: str) -> dict[str, Shape]:
-    """Return the parameter shapes of one Equimo model without allocating it."""
+    """Return the parameter shapes of one Meristax model without allocating it."""
     import equinox as eqx
     import jax
 
-    from equimo.conversion.utils import stringify_name
-    from equimo.language import sam31_text
-    from equimo.vision.models.sam3 import sam31_multiplex
+    from meristax.conversion.utils import stringify_name
+    from meristax.language import sam31_text
+    from meristax.vision.models.sam3 import sam31_multiplex
 
     factory = {"multiplex": sam31_multiplex, "text": sam31_text}[variant]
     leaves = jax.tree_util.tree_flatten_with_path(eqx.filter_eval_shape(factory))[0]
@@ -706,7 +706,7 @@ def template_shapes(variant: str) -> dict[str, Shape]:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Convert the SAM 3.1 checkpoint to an Equimo archive."
+        description="Convert the SAM 3.1 checkpoint to an Meristax archive."
     )
     parser.add_argument("variant", choices=sorted(ARCHIVES))
     source = parser.add_mutually_exclusive_group(required=True)
@@ -719,7 +719,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("~/.cache/equimo/sam31").expanduser(),
+        default=Path("~/.cache/meristax/sam31").expanduser(),
     )
     parser.add_argument(
         "--dry-run",
@@ -738,11 +738,11 @@ def parse_args() -> argparse.Namespace:
 
 
 def _variant_model_and_config(variant: str) -> tuple[Any, dict[str, Any]]:
-    """Build the Equimo model of ``variant`` and return it with its configuration."""
-    from equimo.language import sam31_text
-    from equimo.language.models import _CAUSAL_TEXT_REGISTRY
-    from equimo.vision.models.sam3 import sam31_multiplex
-    from equimo.vision.models.sam3.model import _SAM3_REGISTRY
+    """Build the Meristax model of ``variant`` and return it with its configuration."""
+    from meristax.language import sam31_text
+    from meristax.language.models import _CAUSAL_TEXT_REGISTRY
+    from meristax.vision.models.sam3 import sam31_multiplex
+    from meristax.vision.models.sam3.model import _SAM3_REGISTRY
 
     factory, registry = {
         "multiplex": (sam31_multiplex, _SAM3_REGISTRY),
@@ -763,7 +763,7 @@ def write_archive(
     import jax
     import jax.numpy as jnp
 
-    from equimo.serialization import load_weights, save_model
+    from meristax.serialization import load_weights, save_model
 
     model, config = _variant_model_and_config(variant)
     model = apply_state(

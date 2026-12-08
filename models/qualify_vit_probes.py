@@ -26,9 +26,9 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 
-import equimo.finetune as eqft
-from equimo.serialization import CheckpointLimits, load_weights
-from equimo.vision.models import dinov3_vits16_pretrain_lvd1689m
+import meristax.finetune as eqft
+from meristax.serialization import CheckpointLimits, load_weights
+from meristax.vision.models import dinov3_vits16_pretrain_lvd1689m
 
 
 DEFAULT_CASES = ("noise-256", "coordinates-thin-512x512", "coordinates-thin-320x512")
@@ -272,12 +272,12 @@ def main() -> int:
     root = Path(__file__).resolve().parents[1]
     source_paths = {
         "runner": Path(__file__),
-        "serialization": root / "src/equimo/serialization.py",
-        "checkpoint_limits": root / "src/equimo/_checkpoint_limits.py",
-        "vision_transformer": root / "src/equimo/vision/models/vit.py",
-        "feature_extraction": root / "src/equimo/finetune/feature_extraction.py",
-        "dense_probe": root / "src/equimo/finetune/vision/dense.py",
-        "heads": root / "src/equimo/finetune/heads.py",
+        "serialization": root / "src/meristax/serialization.py",
+        "checkpoint_limits": root / "src/meristax/_checkpoint_limits.py",
+        "vision_transformer": root / "src/meristax/vision/models/vit.py",
+        "feature_extraction": root / "src/meristax/finetune/feature_extraction.py",
+        "dense_probe": root / "src/meristax/finetune/vision/dense.py",
+        "heads": root / "src/meristax/finetune/heads.py",
     }
     result = {
         "status": "running",
@@ -289,7 +289,7 @@ def main() -> int:
         "environment": {
             package: importlib.metadata.version(package)
             for package in (
-                "equimo",
+                "meristax",
                 "jax",
                 "jaxlib",
                 "equinox",

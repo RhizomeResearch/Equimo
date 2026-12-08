@@ -1,7 +1,7 @@
-"""Convert pinned LingBot-Vision checkpoints to local Equimo archives.
+"""Convert pinned LingBot-Vision checkpoints to local Meristax archives.
 
 The original PyTorch format is read only by this maintainer script. Native
-inference uses the resulting Equimo archive and does not import PyTorch.
+inference uses the resulting Meristax archive and does not import PyTorch.
 """
 
 from __future__ import annotations
@@ -22,10 +22,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from equimo._io import atomic_file
-from equimo.serialization import save_model
-from equimo.vision.models.vit import _VIT_REGISTRY
-import equimo.vision.models as vision_models
+from meristax._io import atomic_file
+from meristax.serialization import save_model
+from meristax.vision.models.vit import _VIT_REGISTRY
+import meristax.vision.models as vision_models
 
 
 SOURCE_REVISION = "151e46321bae4399f8568829f190c7bdec216b49"
@@ -63,7 +63,7 @@ def sha256_file(path: Path) -> str:
 
 
 def source_name(destination: str) -> str:
-    """Map one Equimo array path to its author checkpoint tensor."""
+    """Map one Meristax array path to its author checkpoint tensor."""
     name = destination.lstrip(".")
     if name == "reg_tokens":
         return "storage_tokens"
@@ -152,7 +152,7 @@ def convert(variant: str, source: Path, output_dir: Path) -> tuple[Path, Path]:
     model = getattr(vision_models, identifier)(pretrained=False)
     mapping: dict[str, str] = {}
 
-    # Equimo computes the RoPE periods from the configuration; they must
+    # Meristax computes the RoPE periods from the configuration; they must
     # reproduce the author's buffer exactly.
     if "rope_embed.periods" not in state:
         raise ValueError("Missing source tensor 'rope_embed.periods'.")
@@ -252,7 +252,9 @@ def main() -> None:
     group.add_argument("--all", action="store_true")
     parser.add_argument("--checkpoint-dir", type=Path)
     parser.add_argument(
-        "--output-dir", type=Path, default=Path("~/.cache/equimo/lingbot").expanduser()
+        "--output-dir",
+        type=Path,
+        default=Path("~/.cache/meristax/lingbot").expanduser(),
     )
     args = parser.parse_args()
     variants = tuple(VARIANTS) if args.all else (args.variant,)

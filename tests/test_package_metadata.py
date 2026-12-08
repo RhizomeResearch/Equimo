@@ -21,7 +21,7 @@ def test_python_support_metadata_matches_project_configuration():
     pyproject = tomllib.loads(
         (Path(__file__).parents[1] / "pyproject.toml").read_text()
     )["project"]
-    package_metadata = importlib.metadata.metadata("equimo")
+    package_metadata = importlib.metadata.metadata("meristax")
 
     assert pyproject["requires-python"] == ">=3.12,<3.15"
     assert SpecifierSet(package_metadata["Requires-Python"]) == SpecifierSet(
@@ -37,10 +37,10 @@ def test_python_support_metadata_matches_project_configuration():
 def test_stable_release_metadata_and_documents_are_present():
     root = Path(__file__).parents[1]
     pyproject = tomllib.loads((root / "pyproject.toml").read_text())["project"]
-    package_metadata = importlib.metadata.metadata("equimo")
+    package_metadata = importlib.metadata.metadata("meristax")
 
-    assert pyproject["version"] == "2.8.1"
-    assert package_metadata["Version"] == "2.8.1"
+    assert pyproject["version"] == "3.0.0"
+    assert package_metadata["Version"] == "3.0.0"
     assert package_metadata["License-Expression"] == "MIT AND Apache-2.0"
     assert "Development Status :: 5 - Production/Stable" in pyproject["classifiers"]
     assert "Development Status :: 5 - Production/Stable" in package_metadata.get_all(
@@ -51,6 +51,7 @@ def test_stable_release_metadata_and_documents_are_present():
         "docs/licensing/sam3-provenance.md",
         "docs/licensing/t0-source-provenance.md",
         "docs/migration-v2.md",
+        "docs/migration-v3.md",
         "docs/stability.md",
         "docs/timeseries.md",
         "LICENSE.md",
@@ -73,6 +74,7 @@ def test_stable_release_metadata_and_documents_are_present():
         assert (root / relative_path).is_file()
 
     readme = (root / "README.md").read_text()
+    assert "[v3 migration guide](docs/migration-v3.md)" in readme
     assert "[v2 migration guide](docs/migration-v2.md)" in readme
     assert "[stability policy](docs/stability.md)" in readme
     assert "[time-series guide](docs/timeseries.md)" in readme

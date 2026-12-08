@@ -1,0 +1,472 @@
+__all__ = [
+    "AudioSpectrogramTransformer",
+    "ast_tiny_patch16_224",
+    "ast_small_patch16_224",
+    "ast_base_patch16_224",
+    "ast_base_patch16_384",
+    "ast_base_patch16_audioset_10_10_0_4593",
+    "ast_base_patch16_speechcommands_v2_10_10_0_9812",
+]
+
+from typing import Callable, Literal, Optional, Sequence, Tuple
+
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+import jax.random as jr
+from jaxtyping import Array, Float, PRNGKeyArray
+
+from meristax.core.layers._apply import _apply_linear
+from meristax.core._prng import split_for_mode
+from meristax.audio.layers.patch import SpectrogramPatchEmbedding
+from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers.activation import get_act
+from meristax.core.layers.attention import get_attn, get_attn_block
+from meristax.core.layers.ffn import get_ffn
+from meristax.core.layers.generic import (
+    BlockChunk,
+    count_chunk_blocks,
+    make_transformer_block_chunk,
+)
+from meristax.core.layers.norm import get_norm
+from meristax.registry import register_model
+from meristax.utils import make_drop_path_schedule, pool_sd, to_list
+from meristax.core.factory import build_model_variant
+
+
+@register_model("ast", modality="audio")
+class AudioSpectrogramTransformer(eqx.Module):
+    """Audio Spectrogram Transformer (AST).
+
+    Native Equinox implementation of the AST architecture for single
+    spectrograms shaped ``(time, frequency)``. Batch inputs can be handled with
+    ``jax.vmap``.
+    """
+
+    patch_embed: SpectrogramPatchEmbedding
+    pos_embed: jax.Array
+    cls_token: jax.Array
+    dist_token: jax.Array
+    blocks: Tuple[BlockChunk, ...]
+    pos_drop: eqx.nn.Dropout
+    norm: eqx.Module
+    head_norm: eqx.Module
+    head: eqx.Module
+
+    dim: int = eqx.field(static=True)
+    input_fdim: int = eqx.field(static=True)
+    input_tdim: int = eqx.field(static=True)
+    patch_size: Tuple[int, int] = eqx.field(static=True)
+    fstride: int = eqx.field(static=True)
+    tstride: int = eqx.field(static=True)
+    grid_size: Tuple[int, int] = eqx.field(static=True)
+    num_patches: int = eqx.field(static=True)
+    num_prefix_tokens: int = eqx.field(static=True)
+    global_pool: str = eqx.field(static=True)
+
+    def __init__(
+        self,
+        input_fdim: int,
+        input_tdim: int,
+        dim: int,
+        patch_size: int | Tuple[int, int],
+        fstride: int,
+        tstride: int,
+        num_heads: int | list[int],
+        depths: list[int],
+        *,
+        key: PRNGKeyArray,
+        pos_drop_rate: float = 0.0,
+        drop_path_rate: float = 0.0,
+        drop_path_uniform: bool = False,
+        block: str | type[eqx.Module] = "attentionblock",
+        mlp_ratio: float = 4.0,
+        qkv_bias: bool = True,
+        proj_bias: bool = True,
+        qk_norm: bool = False,
+        attn_drop: float = 0.0,
+        proj_drop: float = 0.0,
+        act_layer: str | Callable = "gelu",
+        attn_layer: str | type[eqx.Module] = "attention",
+        ffn_layer: str | type[eqx.Module] = "mlp",
+        ffn_bias: bool = True,
+        ffn_kwargs: dict = {},
+        norm_layer: str | type[eqx.Module] = "layernorm",
+        head_norm_layer: str | type[eqx.Module] | None = None,
+        init_values: float | None = None,
+        global_pool: Literal[
+            "token", "cls_patch_mean", "avg", "avgmax", "max"
+        ] = "token",
+        num_classes: int | None = 527,
+        eps: float = 1e-5,
+        **kwargs,
+    ):
+        depth = sum(depths)
+        key_patch, key_pos, key_cls, key_dist, key_head, *block_subkeys = jr.split(
+            key, 5 + len(depths)
+        )
+
+        self.dim = dim
+        self.input_fdim = input_fdim
+        self.input_tdim = input_tdim
+        self.fstride = fstride
+        self.tstride = tstride
+        self.num_prefix_tokens = 2
+        self.global_pool = global_pool
+
+        block = get_attn_block(block)
+        attn_layer = get_attn(attn_layer)
+        ffn_layer = get_ffn(ffn_layer)
+        norm_layer = get_norm(norm_layer)
+        act_layer = get_act(act_layer)
+
+        self.patch_embed = SpectrogramPatchEmbedding(
+            embed_dim=dim,
+            patch_size=patch_size,
+            input_fdim=input_fdim,
+            input_tdim=input_tdim,
+            fstride=fstride,
+            tstride=tstride,
+            key=key_patch,
+        )
+        self.patch_size = self.patch_embed.patch_size
+        self.grid_size = self.patch_embed.grid_size
+        self.num_patches = self.patch_embed.num_patches
+
+        self.cls_token = jr.normal(key_cls, (1, dim))
+        self.dist_token = jr.normal(key_dist, (1, dim))
+        self.pos_embed = jr.normal(key_pos, (self.num_patches + 2, dim))
+        self.pos_drop = eqx.nn.Dropout(pos_drop_rate)
+
+        dpr = make_drop_path_schedule(
+            drop_path_rate, [depth], uniform=drop_path_uniform
+        )
+
+        n_chunks = len(depths)
+        num_heads = to_list(num_heads, n_chunks)
+        attn_layer = to_list(attn_layer, n_chunks)
+        self.blocks = tuple(
+            chunk
+            for i in range(n_chunks)
+            if (
+                chunk := make_transformer_block_chunk(
+                    depth=depths[i],
+                    dim=dim,
+                    num_heads=num_heads[i],
+                    block=block,
+                    attn_layer=attn_layer[i],
+                    ffn_layer=ffn_layer,
+                    mlp_ratio=mlp_ratio,
+                    qkv_bias=qkv_bias,
+                    proj_bias=proj_bias,
+                    qk_norm=qk_norm,
+                    attn_drop=attn_drop,
+                    proj_drop=proj_drop,
+                    act_layer=act_layer,
+                    ffn_bias=ffn_bias,
+                    ffn_kwargs=ffn_kwargs,
+                    norm_layer=norm_layer,
+                    eps=eps,
+                    drop_path=dpr[sum(depths[:i]) : sum(depths[: i + 1])],
+                    init_values=init_values,
+                    key=block_subkeys[i],
+                )
+            )
+            is not None
+        )
+
+        self.norm = norm_layer(dim, eps=eps)
+        head_in_features = 2 * dim if global_pool == "cls_patch_mean" else dim
+        self.head_norm = (
+            get_norm(head_norm_layer)(head_in_features, eps=eps)
+            if head_norm_layer is not None
+            else eqx.nn.Identity()
+        )
+        self.head = (
+            eqx.nn.Linear(head_in_features, num_classes, key=key_head)
+            if num_classes is not None and num_classes > 0
+            else eqx.nn.Identity()
+        )
+
+    def features(
+        self,
+        x: Float[Array, "time frequency"],
+        key: PRNGKeyArray | None = None,
+        inference: Optional[bool] = None,
+        **kwargs,
+    ) -> Float[Array, "seqlen dim"]:
+        key_pos, *block_subkeys = split_for_mode(
+            key, len(self.blocks) + 1, inference=inference
+        )
+        x = self._prepare_tokens(x, key=key_pos, inference=inference)
+
+        for blk, key_block in zip(self.blocks, block_subkeys):
+            x = blk(x, inference=inference, key=key_block, **kwargs)
+
+        return x
+
+    def intermediate_features(
+        self,
+        x: Float[Array, "time frequency"],
+        key: PRNGKeyArray | None = None,
+        inference: Optional[bool] = None,
+        indices: Sequence[int] | None = None,
+        n_last_blocks: int | None = None,
+        **kwargs,
+    ) -> tuple[Float[Array, "seqlen dim"], ...]:
+        """Return selected native token outputs after transformer blocks."""
+
+        total = count_chunk_blocks(self.blocks)
+        wanted = intermediate_indices(
+            total, indices=indices, n_last_blocks=n_last_blocks
+        )
+        key_pos, *block_subkeys = split_for_mode(
+            key, len(self.blocks) + 1, inference=inference
+        )
+        x = self._prepare_tokens(x, key=key_pos, inference=inference)
+
+        outputs = []
+        offset = 0
+        for blk, key_block in zip(self.blocks, block_subkeys):
+            blocks = blk.blocks
+            n_blocks = 0 if blocks is None else len(blocks)
+            local_indices = tuple(
+                i - offset for i in sorted(wanted) if offset <= i < offset + n_blocks
+            )
+            if local_indices:
+                x, chunk_outputs = blk.intermediate_features(
+                    x,
+                    inference=inference,
+                    key=key_block,
+                    indices=local_indices,
+                    **kwargs,
+                )
+                outputs.extend(chunk_outputs)
+            else:
+                x = blk(x, inference=inference, key=key_block, **kwargs)
+            offset += n_blocks
+
+        return tuple(outputs)
+
+    def _prepare_tokens(
+        self,
+        x: Float[Array, "time frequency"],
+        *,
+        key: PRNGKeyArray | None,
+        inference: Optional[bool],
+    ) -> Float[Array, "seqlen dim"]:
+        x = self.patch_embed(x)
+        prefix = [
+            self.cls_token.astype(x.dtype),
+            self.dist_token.astype(x.dtype),
+        ]
+        x = jnp.concatenate(prefix + [x], axis=0)
+        x = x + self.pos_embed.astype(x.dtype)
+        return self.pos_drop(x, inference=inference, key=key)
+
+    def forward_features(
+        self,
+        x: Float[Array, "time frequency"],
+        key: PRNGKeyArray | None = None,
+        inference: Optional[bool] = None,
+        **kwargs,
+    ) -> dict:
+        x = self.features(x, inference=inference, key=key, **kwargs)
+        x_norm = jax.vmap(self.norm)(x)
+
+        return {
+            "x_norm_cls_token": x_norm[0],
+            "x_norm_dist_token": x_norm[1],
+            "x_norm_patchtokens": x_norm[self.num_prefix_tokens :],
+            "x_prenorm": x,
+        }
+
+    def __call__(
+        self,
+        x: Float[Array, "time frequency"],
+        key: PRNGKeyArray | None = None,
+        inference: Optional[bool] = None,
+        **kwargs,
+    ) -> Float[Array, "num_classes"]:  # noqa: F821
+        x = self.features(x, inference=inference, key=key, **kwargs)
+        x = jax.vmap(self.norm)(x)
+
+        if self.global_pool == "token":
+            x = 0.5 * (x[0] + x[1])
+        else:
+            x = pool_sd(
+                x,
+                num_prefix_tokens=self.num_prefix_tokens,
+                pool_type=self.global_pool,
+                reduce_include_prefix=False,
+            )
+
+        x = self.head_norm(x)
+        return _apply_linear(self.head, x, key=key, inference=inference)
+
+
+_AST_BASE_CFG: dict = {
+    "input_fdim": 128,
+    "input_tdim": 1024,
+    "patch_size": 16,
+    "fstride": 10,
+    "tstride": 10,
+    "num_classes": 527,
+    "act_layer": "gelu",
+}
+
+_AST_REGISTRY: dict[str, tuple[dict, dict]] = {
+    "ast_tiny_patch16_224": (
+        _AST_BASE_CFG,
+        {"dim": 192, "num_heads": [3], "depths": [12]},
+    ),
+    "ast_small_patch16_224": (
+        _AST_BASE_CFG,
+        {"dim": 384, "num_heads": [6], "depths": [12]},
+    ),
+    "ast_base_patch16_224": (
+        _AST_BASE_CFG,
+        {"dim": 768, "num_heads": [12], "depths": [12]},
+    ),
+    "ast_base_patch16_384": (
+        _AST_BASE_CFG,
+        {"dim": 768, "num_heads": [12], "depths": [12]},
+    ),
+    "ast_base_patch16_audioset_10_10_0_4593": (
+        _AST_BASE_CFG,
+        {
+            "dim": 768,
+            "num_heads": [12],
+            "depths": [12],
+            "act_layer": "exactgelu",
+            "head_norm_layer": "layernorm",
+            "eps": 1e-12,
+        },
+    ),
+    "ast_base_patch16_speechcommands_v2_10_10_0_9812": (
+        _AST_BASE_CFG,
+        {
+            "input_tdim": 128,
+            "dim": 768,
+            "num_heads": [12],
+            "depths": [12],
+            "num_classes": 35,
+            "act_layer": "exactgelu",
+            "head_norm_layer": "layernorm",
+            "eps": 1e-12,
+        },
+    ),
+}
+
+_AST_PRETRAINED_VARIANTS = {
+    "ast_base_patch16_audioset_10_10_0_4593",
+    "ast_base_patch16_speechcommands_v2_10_10_0_9812",
+}
+
+
+def _catalog_model_variants():
+    """Derive the representative catalog entry from the AST authority."""
+    from meristax.catalog import (
+        ModelInput,
+        ModelProvenance,
+        ModelVariant,
+        PretrainedWeights,
+    )
+
+    variant = "ast_base_patch16_audioset_10_10_0_4593"
+    base_cfg, variant_cfg = _AST_REGISTRY[variant]
+    cfg = base_cfg | variant_cfg
+    return (
+        ModelVariant(
+            key=f"audio/{variant}",
+            modality="audio",
+            family="ast",
+            variant=variant,
+            model_registry_key="ast",
+            constructor=f"{__name__}.{variant}",
+            inputs=(
+                ModelInput(
+                    name="x",
+                    shape=(cfg["input_tdim"], cfg["input_fdim"]),
+                    axes=("time", "frequency"),
+                    dtype="float32",
+                    description=(
+                        "One log-mel spectrogram, precomputed by the caller or "
+                        "by meristax.audio.preprocess_ast_waveform."
+                    ),
+                ),
+            ),
+            pretrained=PretrainedWeights(
+                available=variant in _AST_PRETRAINED_VARIANTS,
+                identifier=variant if variant in _AST_PRETRAINED_VARIANTS else None,
+            ),
+            provenance=ModelProvenance(
+                conversion="models/ast.py",
+                reference=(
+                    "tests/data/reference_provenance.json#"
+                    "ast_base_patch16_audioset_10_10_0_4593_reference.npz"
+                ),
+            ),
+            notes=("The model consumes spectrograms; waveform IO is a CPU adapter.",),
+            field_status=(
+                ("inputs", "complete"),
+                ("pretrained", "complete"),
+                ("provenance", "complete"),
+                ("notes", "complete"),
+            ),
+        ),
+    )
+
+
+def _build_ast(
+    variant: str,
+    pretrained: bool = False,
+    inference_mode: bool = True,
+    key: PRNGKeyArray | None = None,
+    **overrides,
+) -> AudioSpectrogramTransformer:
+    return build_model_variant(
+        AudioSpectrogramTransformer,
+        _AST_REGISTRY,
+        variant,
+        pretrained=pretrained,
+        inference_mode=inference_mode,
+        key=key,
+        pretrained_variants=frozenset(_AST_PRETRAINED_VARIANTS),
+        pretrained_label="AST",
+        **overrides,
+    )
+
+
+def ast_tiny_patch16_224(**kwargs) -> AudioSpectrogramTransformer:
+    """AST-Ti/16 - 192-dim, 3 heads, 12 blocks, patch 16."""
+    return _build_ast("ast_tiny_patch16_224", **kwargs)
+
+
+def ast_small_patch16_224(**kwargs) -> AudioSpectrogramTransformer:
+    """AST-S/16 - 384-dim, 6 heads, 12 blocks, patch 16."""
+    return _build_ast("ast_small_patch16_224", **kwargs)
+
+
+def ast_base_patch16_224(**kwargs) -> AudioSpectrogramTransformer:
+    """AST-B/16 - 768-dim, 12 heads, 12 blocks, patch 16."""
+    return _build_ast("ast_base_patch16_224", **kwargs)
+
+
+def ast_base_patch16_384(**kwargs) -> AudioSpectrogramTransformer:
+    """AST-B/16 - base architecture matching the reference ``base384`` size."""
+    return _build_ast("ast_base_patch16_384", **kwargs)
+
+
+def ast_base_patch16_audioset_10_10_0_4593(
+    **kwargs,
+) -> AudioSpectrogramTransformer:
+    """AST-B/16 fine-tuned on AudioSet with 10x10 strides (0.4593 mAP)."""
+    return _build_ast("ast_base_patch16_audioset_10_10_0_4593", **kwargs)
+
+
+def ast_base_patch16_speechcommands_v2_10_10_0_9812(
+    **kwargs,
+) -> AudioSpectrogramTransformer:
+    """AST-B/16 fine-tuned on SpeechCommands V2 with 10x10 strides (98.12%)."""
+    return _build_ast("ast_base_patch16_speechcommands_v2_10_10_0_9812", **kwargs)

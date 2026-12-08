@@ -24,7 +24,7 @@ DEFAULT_UPSTREAM_REVISION = "7319b8be9be7f38e6c8dff822695cd62f8e4cada"
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Convert an EUPE checkpoint to Equimo."
+        description="Convert an EUPE checkpoint to Meristax."
     )
     parser.add_argument("variant", choices=sorted(VARIANTS))
     parser.add_argument(
@@ -37,7 +37,7 @@ def parse_args():
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("~/.cache/equimo/eupe").expanduser(),
+        default=Path("~/.cache/meristax/eupe").expanduser(),
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -259,9 +259,9 @@ def convert(args):
     except ImportError as exc:
         raise ImportError("`torch`, Equinox, JAX, and NumPy are required") from exc
 
-    import equimo.vision.models as em
-    from equimo.conversion.utils import convert_torch_to_equinox
-    from equimo.serialization import save_model
+    import meristax.vision.models as em
+    from meristax.conversion.utils import convert_torch_to_equinox
+    from meristax.serialization import save_model
 
     info = VARIANTS[args.variant]
     key = jax.random.PRNGKey(args.seed)

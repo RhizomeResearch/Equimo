@@ -11,16 +11,16 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-import equimo.vision.models as em
-from equimo.serialization import load_weights
-from equimo.timeseries.models import t0_alpha
-from equimo.core.layers.rotary import apply_rotary
-from equimo.vision.models.mlla import Mlla
-from equimo.vision.models.partialformer import PartialFormer
-from equimo.vision.models.shvit import BasicBlock as SHViTBlock
-from equimo.vision.layers.posemb import VisionRoPE
-from equimo.vision.models.vit import dinov3_vits16_pretrain_lvd1689m
-from equimo.utils import make_drop_path_schedule
+import meristax.vision.models as em
+from meristax.serialization import load_weights
+from meristax.timeseries.models import t0_alpha
+from meristax.core.layers.rotary import apply_rotary
+from meristax.vision.models.mlla import Mlla
+from meristax.vision.models.partialformer import PartialFormer
+from meristax.vision.models.shvit import BasicBlock as SHViTBlock
+from meristax.vision.layers.posemb import VisionRoPE
+from meristax.vision.models.vit import dinov3_vits16_pretrain_lvd1689m
+from meristax.utils import make_drop_path_schedule
 
 # Helpers
 
@@ -570,7 +570,7 @@ import jax.numpy as jnp
 import jax.random as jr
 from jax.sharding import Mesh, NamedSharding, PartitionSpec as P
 import numpy as np
-import equimo.vision.models as em
+import meristax.vision.models as em
 
 devices = jax.devices()
 assert len(devices) == 4
@@ -745,7 +745,7 @@ def test_lingbot_vits16_rectangular_features():
 @pytest.mark.live_reference_parity
 def test_lingbot_vits16_matches_pinned_reference():
     directory = Path(
-        os.environ.get("EQUIMO_LINGBOT_ARCHIVE_DIR", "~/.cache/equimo/lingbot")
+        os.environ.get("MERISTAX_LINGBOT_ARCHIVE_DIR", "~/.cache/meristax/lingbot")
     ).expanduser()
     archive = directory / "lingbot_vits16.tar.lz4"
     if not archive.is_file():
@@ -814,7 +814,7 @@ def test_predict_matches_tfc_t0_alpha():
     snapshot = checkpoint_path if checkpoint_path.is_dir() else checkpoint_path.parent
     if not (snapshot / "model.safetensors").is_file():
         pytest.skip(f"upstream T0 checkpoint is missing from {snapshot}")
-    if not Path("~/.cache/equimo/t0/t0_alpha.tar.lz4").expanduser().is_file():
+    if not Path("~/.cache/meristax/t0/t0_alpha.tar.lz4").expanduser().is_file():
         pytest.skip("converted T0-alpha weights are not cached locally")
 
     torch = pytest.importorskip("torch")
@@ -1076,7 +1076,7 @@ def test_deq_jit_compatible(deq_model):
 
 def test_deq_get_fpi_cells(deq_model):
     """get_fpi_cells() must return a tuple of DEQCell instances."""
-    from equimo.core.implicit import DEQCell
+    from meristax.core.implicit import DEQCell
 
     cells = deq_model.get_fpi_cells()
 

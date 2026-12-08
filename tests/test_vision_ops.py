@@ -7,7 +7,7 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-from equimo.vision.ops import grid_sample, resize_bilinear, roi_align
+from meristax.vision.ops import grid_sample, resize_bilinear, roi_align
 
 
 KEY = jr.PRNGKey(0)

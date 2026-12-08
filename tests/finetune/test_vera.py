@@ -6,7 +6,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 def test_vera_reproducible_frozen_random_bases(tiny_vision_transformer):

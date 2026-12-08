@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import jax.random as jr
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 def test_rslora_scaling(tiny_vision_transformer):

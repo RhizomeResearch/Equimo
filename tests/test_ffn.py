@@ -1,4 +1,4 @@
-"""Tests for equimo.core.layers.ffn."""
+"""Tests for meristax.core.layers.ffn."""
 
 import inspect
 
@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.core.layers.ffn import (
+from meristax.core.layers.ffn import (
     DINOHead,
     LinearStack,
     Mlp,

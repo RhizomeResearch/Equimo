@@ -9,8 +9,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import jax.tree_util as jtu
 
-import equimo.finetune as eqft
-from equimo.vision.models import VisionTransformer
+import meristax.finetune as eqft
+from meristax.vision.models import VisionTransformer
 
 from fixtures import TinyVisionTransformer
 

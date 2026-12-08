@@ -4,9 +4,9 @@ The `.npz` files in this directory are checked-in outputs from pinned upstream m
 revisions, input seeds and shapes, locked library versions, expected schemas, comparison tolerances, and fixture hashes
 are recorded in `reference_provenance.json`.
 
-`model_output_references.json` is a separate, small Equimo-only regression baseline for the tiny production model-family
-matrix. It detects unintended local numerical changes; it is not evidence of PyTorch/upstream parity and is therefore
-never listed in `reference_provenance.json`.
+`model_output_references.json` is a separate, small Meristax-only regression baseline for the tiny production
+model-family matrix. It detects unintended local numerical changes; it is not evidence of PyTorch/upstream parity and is
+therefore never listed in `reference_provenance.json`.
 
 The EUPE fixture retains the original generator's deterministic RNG offset: a 256×256 image was sampled before its
 224×224 input. The manifest records this as `rng_discard_shape`, and `models/torch_models.py` reproduces that sequence.
@@ -28,7 +28,7 @@ into the provenance file.
 ## Generate and review
 
 Never generate directly into `tests/data`. Use the exact command recorded for the fixture, replacing documented
-`/path/to/...` placeholders, and target a temporary directory such as `/tmp/equimo-references`.
+`/path/to/...` placeholders, and target a temporary directory such as `/tmp/meristax-references`.
 
 First validate the committed set and its provenance:
 
@@ -40,7 +40,7 @@ Then compare a complete candidate set:
 
 ```bash
 uv run python models/validate_references.py \
-  --candidate-dir /tmp/equimo-references
+  --candidate-dir /tmp/meristax-references
 ```
 
 The comparison checks fixture coverage, SHA-256, keys, shapes, dtypes, maximum absolute delta, and mean absolute delta.
@@ -85,8 +85,8 @@ The image is `skimage/data/coins.png` (Greek coins from Pompeii, Brooklyn Museum
 restrictions), and the fixture stores it resized to 1008 x 1008. The checks run on CPU in the scheduled job. To run them
 on a GPU, set `JAX_DEFAULT_MATMUL_PRECISION=highest`; the default XLA GPU matmul precision alone exceeds the 5e-4 mean
 absolute error. The checks read the hosted archives through `pretrained=True`, from the cache filled by
-`models/prefetch_reference_checkpoints.py`, and skip without them unless `EQUIMO_REQUIRE_REFERENCE_CACHE=1`, which makes
-a missing archive fail.
+`models/prefetch_reference_checkpoints.py`, and skip without them unless `MERISTAX_REQUIRE_REFERENCE_CACHE=1`, which
+makes a missing archive fail.
 
 The tiny clip's decision trace is in `sam3_tiny_reference.json`. Its detection and track masks are a fixed script,
 because random weights produce nothing the association policy would act on; the real detector and tracker still run and

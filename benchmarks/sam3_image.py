@@ -21,11 +21,11 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 
-import equimo.finetune as eqft
-from equimo.core.layers.attention import with_attention_implementation
-from equimo.language import sam31_text
-from equimo.serialization import load_weights
-from equimo.vision.models.sam3 import ConceptPrompt, Sam3, sam31_multiplex
+import meristax.finetune as eqft
+from meristax.core.layers.attention import with_attention_implementation
+from meristax.language import sam31_text
+from meristax.serialization import load_weights
+from meristax.vision.models.sam3 import ConceptPrompt, Sam3, sam31_multiplex
 
 FIXTURE = Path(__file__).parents[1] / "tests" / "data" / "sam31_image_reference.npz"
 TRAINING_STEPS = 50

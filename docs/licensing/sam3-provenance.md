@@ -1,7 +1,7 @@
 # SAM 3.1 behavior provenance
 
-Equimo's SAM 3.1 port was first drafted from `docs/designs/01-sam3.md`, Equimo, the SAM 3 paper and the SAM 3.1 release
-post, without reading the reference source. The tiny component tests then compare it against the reference at
+Meristax's SAM 3.1 port was first drafted from `docs/designs/01-sam3.md`, Meristax, the SAM 3 paper and the SAM 3.1
+release post, without reading the reference source. The tiny component tests then compare it against the reference at
 `f1647e8d0c1d280991f4d1b7d974c2704537fe66`. Each row records a behavior that differed, the test that caught it, and the
 revision that fixed it. The code stays under `MIT AND Apache-2.0`; this note is the record of what changed after reading
 the reference, and it is not legal advice.
@@ -13,7 +13,7 @@ the reference, and it is not legal advice.
 | The box relative-position bias uses signed log-scaled offsets to both box edges, with one network per axis.                                                                                                                                              | `tests/test_sam3.py::test_decoder_matches_the_reference`                                                                                                                                             | `tksqkunw` |
 | The decoder's text cross-attention takes box positions; box positions are sine-encoded in y, x, width, height order; the queries and the presence token have their own output norms.                                                                     | `tests/test_sam3.py::test_decoder_matches_the_reference`                                                                                                                                             | `tksqkunw` |
 | Scoring refines the prompt with a residual network and norm, then scales the dot product by `1 / sqrt(dim)`.                                                                                                                                             | `tests/test_sam3.py::test_scoring_matches_the_reference`                                                                                                                                             | `tksqkunw` |
-| The segmentation head runs 2 pixel-decoder stages and has separate instance and semantic projections, and Equimo drops the unused semantic one.                                                                                                          | `tests/test_sam3.py::test_segmentation_matches_the_reference`                                                                                                                                        | `tksqkunw` |
+| The segmentation head runs 2 pixel-decoder stages and has separate instance and semantic projections, and Meristax drops the unused semantic one.                                                                                                        | `tests/test_sam3.py::test_segmentation_matches_the_reference`                                                                                                                                        | `tksqkunw` |
 | The two-way transformer adds position encodings per attention, its first block adds no self-attention residual, and it ends with a final cross-attention.                                                                                                | `tests/test_sam3.py::test_interactive_decoder_matches_the_reference`                                                                                                                                 | `tksqkunw` |
 | Each mask token has its own mask-embedding network, and the upsampler has a single norm.                                                                                                                                                                 | `tests/test_sam3.py::test_interactive_decoder_matches_the_reference`                                                                                                                                 | `tksqkunw` |
 | The prompt encoder always appends a padding point, and an empty prompt also encodes one padding point in the first slot.                                                                                                                                 | `tests/test_sam3.py::test_prompt_encoder_matches_the_reference_for_masks_and_boxes`                                                                                                                  | `tksqkunw` |
@@ -49,7 +49,7 @@ the reference, and it is not legal advice.
 
 ## Sources
 
-The first draft was written, without reading the reference, from `docs/designs/01-sam3.md`, Equimo, the SAM 3 paper
+The first draft was written, without reading the reference, from `docs/designs/01-sam3.md`, Meristax, the SAM 3 paper
 (arXiv 2511.16719) and the SAM 3.1 release post. The reference was read only after it, at
 `f1647e8d0c1d280991f4d1b7d974c2704537fe66`, to find the differences logged above and to write the fixture harness, which
 generates fixtures through it. The tokenizer and its vocabulary come from OpenAI's MIT-licensed CLIP release; the

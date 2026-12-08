@@ -7,9 +7,9 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.core._prng import fold_in_for_mode, site_key, split_for_mode
-from equimo.vision.models import (
+import meristax.finetune as eqft
+from meristax.core._prng import fold_in_for_mode, site_key, split_for_mode
+from meristax.vision.models import (
     dinov3_convnext_tiny_pretrain_lvd1689m,
     dinov3_vits16_pretrain_lvd1689m,
     mobilenetv3_small,

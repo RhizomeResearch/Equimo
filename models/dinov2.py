@@ -11,9 +11,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import equimo.vision.models as em
-from equimo.conversion.utils import convert_torch_to_equinox
-from equimo.serialization import save_model
+import meristax.vision.models as em
+from meristax.conversion.utils import convert_torch_to_equinox
+from meristax.serialization import save_model
 
 
 def compare(j, t) -> float:
@@ -82,7 +82,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("~/.cache/equimo/dinov2").expanduser(),
+        default=Path("~/.cache/meristax/dinov2").expanduser(),
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(

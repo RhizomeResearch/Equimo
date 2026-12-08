@@ -1,4 +1,4 @@
-"""Tests for equimo.vision.layers.attention."""
+"""Tests for meristax.vision.layers.attention."""
 
 import sys
 
@@ -9,15 +9,15 @@ import jax.random as jr
 import pytest
 import equinox as eqx
 
-from equimo.core.layers import Attention as CoreAttention
-from equimo.core.layers import AttentionBlock as CoreAttentionBlock
-from equimo.core.layers import DropPath, Mamba2Mixer, Mlp, RotaryFactors
-from equimo.core.layers import get_layer as get_core_layer
-from equimo.core.layers.norm import LayerScale
-from equimo.vision.layers import get_layer as get_vision_layer
-from equimo.vision.models.partialformer import BlockChunk as PartialFormerChunk
-from equimo.vision.models.reduceformer import ReduceFormer
-from equimo.vision.layers.attention import (
+from meristax.core.layers import Attention as CoreAttention
+from meristax.core.layers import AttentionBlock as CoreAttentionBlock
+from meristax.core.layers import DropPath, Mamba2Mixer, Mlp, RotaryFactors
+from meristax.core.layers import get_layer as get_core_layer
+from meristax.core.layers.norm import LayerScale
+from meristax.vision.layers import get_layer as get_vision_layer
+from meristax.vision.models.partialformer import BlockChunk as PartialFormerChunk
+from meristax.vision.models.reduceformer import ReduceFormer
+from meristax.vision.layers.attention import (
     Attention,
     WindowedAttention,
     AttentionBlock,
@@ -531,7 +531,7 @@ class TestAttentionLayers:
         assert "convnextblock" in str(vision_error.value)
 
     def test_vision_registry_import_failure_is_surfaced(self, monkeypatch):
-        monkeypatch.setitem(sys.modules, "equimo.vision.layers.convolution", None)
+        monkeypatch.setitem(sys.modules, "meristax.vision.layers.convolution", None)
 
         with pytest.raises(ModuleNotFoundError, match="convolution"):
             get_vision_layer("attention")

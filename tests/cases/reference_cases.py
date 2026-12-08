@@ -9,19 +9,19 @@ import jax.random as jr
 import numpy as np
 from einops import rearrange
 
-import equimo.audio.models as audio_models
-import equimo.tabular.models as tabular_models
-import equimo.vision.models as vision_models
-import equimo.finetune as eqft
-from equimo.language import sam31_text
-from equimo.timeseries.models import t0_alpha
-from equimo.vision.models.sam3 import (
+import meristax.audio.models as audio_models
+import meristax.tabular.models as tabular_models
+import meristax.vision.models as vision_models
+import meristax.finetune as eqft
+from meristax.language import sam31_text
+from meristax.timeseries.models import t0_alpha
+from meristax.vision.models.sam3 import (
     ConceptPrompt,
     InteractivePrompt,
     sam31_multiplex,
 )
-from equimo.vision.layers.posemb import sine_position_encoding
-from equimo.vision.models.sam3.detector import joint_logit
+from meristax.vision.layers.posemb import sine_position_encoding
+from meristax.vision.models.sam3.detector import joint_logit
 
 
 @dataclass(frozen=True)

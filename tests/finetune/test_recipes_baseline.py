@@ -7,8 +7,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.core.layers.dropout import DropPathAdd
+import meristax.finetune as eqft
+from meristax.core.layers.dropout import DropPathAdd
 
 from fixtures import FLAT_GRAPH_BUFFERS, assert_tree_allclose, flat_graph_tagger
 

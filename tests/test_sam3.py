@@ -13,10 +13,10 @@ import numpy as np
 import pytest
 from einops import rearrange
 
-from equimo.core.layers.attention import with_attention_implementation
-from equimo.conversion.utils import stringify_name
-from equimo.core.parameters import trainable_mask
-from equimo.finetune import (
+from meristax.core.layers.attention import with_attention_implementation
+from meristax.conversion.utils import stringify_name
+from meristax.core.parameters import trainable_mask
+from meristax.finetune import (
     AdapterConfig,
     LoRAConfig,
     LoRALinear,
@@ -26,8 +26,8 @@ from equimo.finetune import (
     apply_lora,
     is_linear,
 )
-from equimo.vision.layers.posemb import VisionRoPE, sine_position_encoding
-from equimo.vision.models.sam3 import (
+from meristax.vision.layers.posemb import VisionRoPE, sine_position_encoding
+from meristax.vision.models.sam3 import (
     CommitPlan,
     ConceptPrompt,
     DetectorOutput,
@@ -40,14 +40,14 @@ from equimo.vision.models.sam3 import (
     encode_concept,
     pad_tracker_buckets,
 )
-from equimo.vision.models.sam3 import tracker as tracker_module
-from equimo.vision.models.sam3.detector import joint_logit
-from equimo.vision.models.sam3.encoder import ViTDetBlock
-from equimo.vision.models.sam3.interactive import _select_mask
-from equimo.vision.ops import resize_bilinear_antialias
-from equimo.vision.segmentation import greedy_iom_nms, non_greedy_iom_nms
-from equimo.vision.models.sam3.video import Sam3VideoTracker
-from equimo.vision.models.sam3.tracker import (
+from meristax.vision.models.sam3 import tracker as tracker_module
+from meristax.vision.models.sam3.detector import joint_logit
+from meristax.vision.models.sam3.encoder import ViTDetBlock
+from meristax.vision.models.sam3.interactive import _select_mask
+from meristax.vision.ops import resize_bilinear_antialias
+from meristax.vision.segmentation import greedy_iom_nms, non_greedy_iom_nms
+from meristax.vision.models.sam3.video import Sam3VideoTracker
+from meristax.vision.models.sam3.tracker import (
     SLOT_ACTIVE,
     SLOT_EMPTY,
     SLOT_REMOVED,
@@ -1951,7 +1951,7 @@ def test_geometry_encoder_matches_the_reference_with_exemplars(
         prompt,
     )
 
-    # The reference packs the tokens in use first; Equimo keeps padded slots.
+    # The reference packs the tokens in use first; Meristax keeps padded slots.
     reference_tokens = tiny_reference[f"outputs.detector.geometry_prompt.{case}.0"][
         :, 0
     ]

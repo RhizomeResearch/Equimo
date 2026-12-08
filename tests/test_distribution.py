@@ -81,7 +81,7 @@ def test_built_distributions_contain_all_package_modules(built_distributions):
     project, wheel, sdist = built_distributions
     source_modules = {
         path.relative_to(ROOT / "src").as_posix()
-        for path in (ROOT / "src" / "equimo").rglob("*.py")
+        for path in (ROOT / "src" / "meristax").rglob("*.py")
     }
 
     with zipfile.ZipFile(wheel) as archive:
@@ -99,11 +99,11 @@ def test_built_distributions_contain_all_package_modules(built_distributions):
         sdist_modules = {
             path.removeprefix(f"{sdist_root}/src/")
             for path in sdist_contents
-            if path.startswith(f"{sdist_root}/src/equimo/") and path.endswith(".py")
+            if path.startswith(f"{sdist_root}/src/meristax/") and path.endswith(".py")
         }
 
     assert wheel_modules == source_modules
-    assert "equimo/language/data/bpe_simple_vocab_16e6.txt.gz" in wheel_contents
+    assert "meristax/language/data/bpe_simple_vocab_16e6.txt.gz" in wheel_contents
     assert {path.split(".dist-info/licenses/", 1)[1] for path in wheel_licenses} == set(
         EXPECTED_LICENSE_FILES
     )
@@ -120,10 +120,11 @@ def test_built_distributions_contain_all_package_modules(built_distributions):
         f"{sdist_root}/models/huggingface/convnext-conversion.json",
         f"{sdist_root}/README.md",
         f"{sdist_root}/docs/migration-v2.md",
+        f"{sdist_root}/docs/migration-v3.md",
         f"{sdist_root}/docs/stability.md",
         f"{sdist_root}/docs/timeseries.md",
         f"{sdist_root}/pyproject.toml",
-        f"{sdist_root}/src/equimo/language/data/bpe_simple_vocab_16e6.txt.gz",
+        f"{sdist_root}/src/meristax/language/data/bpe_simple_vocab_16e6.txt.gz",
     } <= sdist_contents
 
 
@@ -149,19 +150,19 @@ import importlib.metadata
 from pathlib import Path
 import sys
 
-import equimo
+import meristax
 
 expected_version = sys.argv[1]
-assert equimo.__version__ == importlib.metadata.version("Equimo") == expected_version
+assert meristax.__version__ == importlib.metadata.version("meristax") == expected_version
 
 environment = Path(sys.prefix).resolve()
 for name in (
-    "equimo",
-    "equimo.vision",
-    "equimo.language",
-    "equimo.audio",
-    "equimo.tabular",
-    "equimo.timeseries",
+    "meristax",
+    "meristax.vision",
+    "meristax.language",
+    "meristax.audio",
+    "meristax.tabular",
+    "meristax.timeseries",
 ):
     module = importlib.import_module(name)
     assert Path(module.__file__).resolve().is_relative_to(environment)

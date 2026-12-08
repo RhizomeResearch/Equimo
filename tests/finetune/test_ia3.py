@@ -6,7 +6,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import pytest
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 def test_ia3_identity(tiny_vision_transformer):

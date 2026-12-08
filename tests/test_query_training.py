@@ -13,8 +13,8 @@ import pytest
 from jax.experimental import checkify
 from scipy.optimize import linear_sum_assignment
 
-from equimo.vision.models.eomt import EoMTOutput, MaskPrediction
-from equimo.vision.query_training import (
+from meristax.vision.models.eomt import EoMTOutput, MaskPrediction
+from meristax.vision.query_training import (
     PointSamples,
     PredictionLossContext,
     QueryLossConfig,

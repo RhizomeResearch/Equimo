@@ -7,7 +7,7 @@ from pathlib import Path
 import equinox as eqx
 import jax.numpy as jnp
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 from fixtures import (
     EXPECTED_PARAM_COUNTS,
@@ -21,7 +21,7 @@ from fixtures import (
 )
 
 
-def test_import_equimo_finetune():
+def test_import_meristax_finetune():
     assert eqft.TargetSpec(tags_any=("attention.qkv",)).tags_any == ("attention.qkv",)
     assert eqft.TrainableSpec(mode="head").mode == "head"
     assert eqft.LLRDConfig().decay == 0.75

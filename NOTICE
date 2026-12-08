@@ -1,8 +1,8 @@
-Equimo
-Copyright 2024-2026 Clément Poiret and Equimo contributors
+Meristax (formerly Equimo)
+Copyright 2024-2026 Clément Poiret and Meristax (formerly Equimo) contributors
 
 This distribution includes modified Apache-2.0-licensed utility code in
-src/equimo/utils.py. The applicable license is provided at
+src/meristax/utils.py. The applicable license is provided at
 LICENSES/Apache-2.0.txt.
 
 The normalize and PCAVisualizer utilities are derived from TIPS visualization
@@ -11,7 +11,7 @@ helpers:
 Copyright 2025 Google LLC
 Source: https://github.com/google-deepmind/tips/blob/72820c1841f973c9543d9c95c5ff2262ec621955/scenic/utils/feature_viz.py
 
-Equimo contributors modified the upstream code by adding documentation, type
+Meristax contributors modified the upstream code by adding documentation, type
 annotations and formatting, and by making the scikit-learn import optional with
 an actionable error message.
 
@@ -20,18 +20,18 @@ The make_divisible utility is derived from TensorFlow Models:
 Copyright 2025 The TensorFlow Authors. All Rights Reserved.
 Source: https://github.com/tensorflow/models/blob/b41a080d61cd4298fea9894804e9657777e2a451/official/vision/modeling/layers/nn_layers.py
 
-Equimo contributors modified the upstream code's formatting and type
+Meristax contributors modified the upstream code's formatting and type
 annotations.
 
 Query assignment
 ----------------
 
-src/equimo/vision/query_training/_assignment.py adapts the Hungarian algorithm
+src/meristax/vision/query_training/_assignment.py adapts the Hungarian algorithm
 from Optax, licensed under Apache-2.0 (LICENSES/Apache-2.0.txt).
 Copyright 2024 DeepMind Technologies Limited. All Rights Reserved.
 Source: https://github.com/google-deepmind/optax/blob/225a7079f4630bf75bee94ec78de9aa69c60fab3/optax/assignment/_hungarian_algorithm.py
 
-Equimo contributors added target-slot validity, bounded loops, numerical-failure reporting,
+Meristax contributors added target-slot validity, bounded loops, numerical-failure reporting,
 fixed-capacity target-ordered outputs, explicit float32 arithmetic and stopped
 gradients, and documented deterministic tie handling.
 
@@ -39,19 +39,19 @@ LingBot-Vision
 -------------
 
 The LingBot-Vision model configurations and checkpoint converter in
-src/equimo/vision/models/vit.py and models/lingbot.py implement the upstream
+src/meristax/vision/models/vit.py and models/lingbot.py implement the upstream
 architecture and checkpoint mapping in JAX/Equinox.
 
 Copyright 2026 LingBot-Vision Contributors
 Source: https://github.com/robbyant/lingbot-vision
 License: Apache-2.0; see LICENSES/pretrained/lingbot-vision-Apache-2.0.txt.
 
-Equimo's converted archives retain the upstream checkpoint license; see
+Meristax's converted archives retain the upstream checkpoint license; see
 LICENSES/pretrained/README.md for the model cards and modification notice.
 
 This distribution includes a JAX/Equinox adaptation of portions of T0
-(tfc-t0), modified by Equimo contributors. The affected implementation is
-under src/equimo/timeseries and models/t0.py.
+(tfc-t0), modified by Meristax contributors. The affected implementation is
+under src/meristax/timeseries and models/t0.py.
 
 The upstream attribution notice follows:
 
@@ -70,9 +70,9 @@ Source: https://github.com/amazon-science/chronos-forecasting
 CLIP tokenizer and vocabulary
 -----------------------------
 
-ClipBpeTokenizer in src/equimo/language/tokenizers.py is adapted from
+ClipBpeTokenizer in src/meristax/language/tokenizers.py is adapted from
 clip/simple_tokenizer.py in OpenAI's CLIP release, and
-src/equimo/language/data/bpe_simple_vocab_16e6.txt.gz is the vocabulary from
+src/meristax/language/data/bpe_simple_vocab_16e6.txt.gz is the vocabulary from
 that release.
 
 Source: https://github.com/openai/CLIP
@@ -102,9 +102,9 @@ SOFTWARE.
 SAM 3.1 weights
 ---------------
 
-Equimo's sam31_multiplex and sam31_text archives are converted from Meta's
+Meristax's sam31_multiplex and sam31_text archives are converted from Meta's
 SAM 3.1 checkpoint and remain under the SAM License; see
 LICENSES/pretrained/sam-License.md. No SAM Materials are included in this
-distribution: the archives are downloaded separately. Equimo's SAM 3.1 code is
-under Equimo's license; docs/licensing/sam3-provenance.md records how it was
+distribution: the archives are downloaded separately. Meristax's SAM 3.1 code is
+under Meristax's license; docs/licensing/sam3-provenance.md records how it was
 written.

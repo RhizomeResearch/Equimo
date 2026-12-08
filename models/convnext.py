@@ -12,9 +12,9 @@ if __name__ == "__main__":
         sys.path.pop(0)
 
 
-# Equimo pretrained identifier -> conversion spec.
+# Meristax pretrained identifier -> conversion spec.
 #
-#   base_variant: the Equimo factory function name (in equimo.vision.models)
+#   base_variant: the Meristax factory function name (in meristax.vision.models)
 #     for this architecture *size*, independent of `identifier`'s tag suffix
 #     (e.g. "convnext_tiny_fb_in22k"'s base_variant is "convnext_tiny")
 #   timm_tag: the upstream timm pretrained tag to convert from.
@@ -498,7 +498,7 @@ _RELATIVE_TOLERANCE = 1e-4
 
 # The one `_ols` variant whose stem has an activation
 # between the two convolutions (`stem_kwargs={"act_layer": "gelu"}` in
-# equimo.vision.models.convnext's `_CONVNEXT_OLS_REGISTRY`).
+# meristax.vision.models.convnext's `_CONVNEXT_OLS_REGISTRY`).
 # timm builds every overlap stem as
 # `nn.Sequential(*filter(None, [conv1, act_or_None, conv2, norm]))`:
 # when there is no activation,
@@ -512,19 +512,19 @@ _OLS_STEM_HAS_ACT = "convnext_zepto_rms_ols"
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Convert timm ConvNeXt/ConvNeXt V2 checkpoints to Equimo."
+        description="Convert timm ConvNeXt/ConvNeXt V2 checkpoints to Meristax."
     )
     parser.add_argument(
         "targets",
         nargs="+",
         choices=sorted(VARIANTS) + ["all"],
         metavar="{variant|all}",
-        help="One or more Equimo identifiers to convert, or 'all' for the full inventory.",
+        help="One or more Meristax identifiers to convert, or 'all' for the full inventory.",
     )
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("~/.cache/equimo/convnext").expanduser(),
+        default=Path("~/.cache/meristax/convnext").expanduser(),
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -557,7 +557,7 @@ def parse_args():
 
 
 def conversion_config(entry: dict, depths: list[int], conv_mlp: bool):
-    """Map Equimo ConvNeXt parameter paths onto timm's ConvNeXt naming.
+    """Map Meristax ConvNeXt parameter paths onto timm's ConvNeXt naming.
 
     timm's own module layout (stem.{...}, stages.{i}.blocks.{j}.{conv_dw,
     norm,mlp.fc1,mlp.grn,mlp.fc2}) differs from the original reference
@@ -584,7 +584,7 @@ def conversion_config(entry: dict, depths: list[int], conv_mlp: bool):
         stem_conv_bias_paths = ["stem.0.bias", "stem.1.bias"]
     else:
         # Stage-0 stem:
-        # Equimo nests it under blocks[0].downsample (conv, norm);
+        # Meristax nests it under blocks[0].downsample (conv, norm);
         # timm keeps it as a top-level stem.0 (conv) / stem.1 (norm).
         replace_cfg["blocks.0.downsample.conv"] = "stem.0"
         replace_cfg["blocks.0.downsample.norm"] = "stem.1"
@@ -593,13 +593,13 @@ def conversion_config(entry: dict, depths: list[int], conv_mlp: bool):
     replace_cfg.update(
         {
             # Stages 1-3 downsampler:
-            # Equimo's norm-then-conv attribute names
+            # Meristax's norm-then-conv attribute names
             # -> timm's Sequential(norm, conv) indices.
             "downsample.norm": "downsample.0",
             "downsample.conv": "downsample.1",
             # Protect the inner per-block "blocks" index
             # from the outer-field rename below
-            # (Equimo's blocks[i].blocks[j] vs timm's stages.{i}.blocks.{j}
+            # (Meristax's blocks[i].blocks[j] vs timm's stages.{i}.blocks.{j}
             # keep the inner "blocks" token as-is).
             ".blocks.": ".BLOCKS_INNER.",
             "blocks.": "stages.",
@@ -610,7 +610,7 @@ def conversion_config(entry: dict, depths: list[int], conv_mlp: bool):
             "pwconv2": "mlp.fc2",
             # Protect per-block norm
             # from the top-level pooled-feature norm rename below
-            # (both are literally named "norm" in Equimo).
+            # (both are literally named "norm" in Meristax).
             "head.": "head.fc.",
             ".norm.": ".NORM_INNER.",
             "norm.": "head.norm.",
@@ -624,7 +624,7 @@ def conversion_config(entry: dict, depths: list[int], conv_mlp: bool):
         # V1 blocks: LayerScale, absent (Identity, no params) in V2.
         replace_cfg["ls.gamma"] = "gamma"
 
-    # Equimo implements the stem/downsampler/pointwise convs
+    # Meristax implements the stem/downsampler/pointwise convs
     # as 1x1 Conv2d (bias shape (C,1,1));
     # timm's `conv_mlp=False` sizes (tiny and up)
     # implement the pointwise convs as Linear (weight (out,in), bias (out,))
@@ -735,12 +735,12 @@ def convert_one(identifier: str, entry: dict, output_dir: Path, seed: int) -> fl
             "`torch`, `timm`, Equinox, JAX, and NumPy are required"
         ) from exc
 
-    import equimo.vision.models as em
-    from equimo.conversion.utils import convert_torch_to_equinox
+    import meristax.vision.models as em
+    from meristax.conversion.utils import convert_torch_to_equinox
     from huggingface_hub import HfApi
 
-    from equimo.serialization import load_weights, save_model
-    from equimo.vision.models.convnext import _CONVNEXT_REGISTRY
+    from meristax.serialization import load_weights, save_model
+    from meristax.vision.models.convnext import _CONVNEXT_REGISTRY
 
     base_variant = entry["base_variant"]
     timm_tag = entry["timm_tag"]
@@ -753,7 +753,7 @@ def convert_one(identifier: str, entry: dict, output_dir: Path, seed: int) -> fl
     )
 
     # timm's published weights expect exact (erf-based) GELU;
-    # Equimo's default "gelu" is JAX's tanh approximation.
+    # Meristax's default "gelu" is JAX's tanh approximation.
     # Using the wrong one still runs,
     # but silently degrades accuracy
     # (verified: ~2000x higher error on convnext_tiny).
@@ -777,7 +777,7 @@ def convert_one(identifier: str, entry: dict, output_dir: Path, seed: int) -> fl
     # (atto..zepto_rms and their _ols variants, both v1 and v2)
     # implement the block MLP as 1x1 Conv2d (weight already (out,in,1,1)),
     # while `conv_mlp=False` sizes (tiny and up) implement it as Linear
-    # (weight (out,in), needing Equimo's "after,2" expansion).
+    # (weight (out,in), needing Meristax's "after,2" expansion).
     # Detected from the real checkpoint,
     # so it can't silently go stale if timm's per-size defaults change.
     upstream_repo = f"timm/{timm_tag}"

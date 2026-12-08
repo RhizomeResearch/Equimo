@@ -7,10 +7,10 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.core.layers import Attention, RotaryFactors
-from equimo.vision.layers.attention import MaskedKeyAttention
-from equimo.vision.models.pmd import PMDAttention
+import meristax.finetune as eqft
+from meristax.core.layers import Attention, RotaryFactors
+from meristax.vision.layers.attention import MaskedKeyAttention
+from meristax.vision.models.pmd import PMDAttention
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 

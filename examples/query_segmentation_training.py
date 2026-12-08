@@ -8,9 +8,9 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-from equimo.finetune.vision import eomt_full_finetune
-from equimo.vision.models import EoMT, VisionTransformer
-from equimo.vision.query_training import (
+from meristax.finetune.vision import eomt_full_finetune
+from meristax.vision.models import EoMT, VisionTransformer
+from meristax.vision.query_training import (
     QueryLossConfig,
     QueryTargets,
     prepare_query_loss,

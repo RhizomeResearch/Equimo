@@ -8,90 +8,90 @@ Utilities for locating, describing, labeling, and filtering PyTree leaves.
 
 ## Symbols
 
-- [`CANONICAL_TAGS`](#equimo-finetune-canonical-tags)
-- [`canonical_tags_for_path`](#equimo-finetune-canonical-tags-for-path)
-- [`extract_param_paths`](#equimo-finetune-extract-param-paths)
-- [`infer_depth`](#equimo-finetune-infer-depth)
-- [`infer_depth_from_tags`](#equimo-finetune-infer-depth-from-tags)
-- [`is_linear`](#equimo-finetune-is-linear)
-- [`iter_param_infos`](#equimo-finetune-iter-param-infos)
-- [`iter_param_leaves`](#equimo-finetune-iter-param-leaves)
-- [`iter_param_paths`](#equimo-finetune-iter-param-paths)
-- [`make_param_info_tree`](#equimo-finetune-make-param-info-tree)
-- [`make_param_labels`](#equimo-finetune-make-param-labels)
-- [`make_path_tree`](#equimo-finetune-make-path-tree)
-- [`make_tag_tree`](#equimo-finetune-make-tag-tree)
-- [`make_trainable_filter`](#equimo-finetune-make-trainable-filter)
-- [`path_to_str`](#equimo-finetune-path-to-str)
-- [`resolve_target`](#equimo-finetune-resolve-target)
-- [`resolve_target_paths`](#equimo-finetune-resolve-target-paths)
-- [`str_to_path`](#equimo-finetune-str-to-path)
+- [`CANONICAL_TAGS`](#meristax-finetune-canonical-tags)
+- [`canonical_tags_for_path`](#meristax-finetune-canonical-tags-for-path)
+- [`extract_param_paths`](#meristax-finetune-extract-param-paths)
+- [`infer_depth`](#meristax-finetune-infer-depth)
+- [`infer_depth_from_tags`](#meristax-finetune-infer-depth-from-tags)
+- [`is_linear`](#meristax-finetune-is-linear)
+- [`iter_param_infos`](#meristax-finetune-iter-param-infos)
+- [`iter_param_leaves`](#meristax-finetune-iter-param-leaves)
+- [`iter_param_paths`](#meristax-finetune-iter-param-paths)
+- [`make_param_info_tree`](#meristax-finetune-make-param-info-tree)
+- [`make_param_labels`](#meristax-finetune-make-param-labels)
+- [`make_path_tree`](#meristax-finetune-make-path-tree)
+- [`make_tag_tree`](#meristax-finetune-make-tag-tree)
+- [`make_trainable_filter`](#meristax-finetune-make-trainable-filter)
+- [`path_to_str`](#meristax-finetune-path-to-str)
+- [`resolve_target`](#meristax-finetune-resolve-target)
+- [`resolve_target_paths`](#meristax-finetune-resolve-target-paths)
+- [`str_to_path`](#meristax-finetune-str-to-path)
 
-<!-- equimo.finetune:CANONICAL_TAGS -->
+<!-- meristax.finetune:CANONICAL_TAGS -->
 
-<a id="equimo-finetune-canonical-tags"></a>
+<a id="meristax-finetune-canonical-tags"></a>
 
 ## `CANONICAL_TAGS`
 
 ```python
-equimo.finetune.CANONICAL_TAGS = ('embedding', 'embedding.patch', 'embedding.position', 'embedding.class_token', 'embedding.register_token', 'embedding.distillation_token', 'embedding.mask_token', 'embedding.token', 'block', 'block.attention', 'block.attention.qkv', 'block.attention.q', 'block.attention.k', 'block.attention.v', 'block.attention.proj', 'attention', 'attention.qkv', 'attention.q', 'attention.k', 'attention.v', 'attention.proj', 'block.mlp', 'block.mlp.hidden', 'block.mlp.fc1', 'block.mlp.fc2', 'block.norm.pre', 'block.norm.post', 'block.drop_path', 'block.layer_scale', 'mlp', 'mlp.hidden', 'mlp.fc1', 'mlp.fc2', 'stem', 'stage', 'stage.block', 'stage.downsample', 'conv', 'conv.depthwise', 'conv.pointwise', 'norm', 'pool', 'head', 'head.classifier', 'head.projection', 'audio.frontend', 'audio.spectrogram', 'audio.patch_embed', 'audio.frame_encoder', 'audio.transformer.block', 'audio.pooling', 'audio.ctc_head', 'audio.tagging_head', 'text.embedding', 'text.position', 'text.token_type', 'text.block', 'text.attention.qkv', 'text.attention.q', 'text.attention.k', 'text.attention.v', 'text.attention.proj', 'text.mlp.fc1', 'text.mlp.fc2', 'text.pooler', 'text.projection_head', 'tabular.encoder', 'tabular.tokenizer', 'tabular.block', 'tabular.head', 'ssm', 'buffer', 'vector')
+meristax.finetune.CANONICAL_TAGS = ('embedding', 'embedding.patch', 'embedding.position', 'embedding.class_token', 'embedding.register_token', 'embedding.distillation_token', 'embedding.mask_token', 'embedding.token', 'block', 'block.attention', 'block.attention.qkv', 'block.attention.q', 'block.attention.k', 'block.attention.v', 'block.attention.proj', 'attention', 'attention.qkv', 'attention.q', 'attention.k', 'attention.v', 'attention.proj', 'block.mlp', 'block.mlp.hidden', 'block.mlp.fc1', 'block.mlp.fc2', 'block.norm.pre', 'block.norm.post', 'block.drop_path', 'block.layer_scale', 'mlp', 'mlp.hidden', 'mlp.fc1', 'mlp.fc2', 'stem', 'stage', 'stage.block', 'stage.downsample', 'conv', 'conv.depthwise', 'conv.pointwise', 'norm', 'pool', 'head', 'head.classifier', 'head.projection', 'audio.frontend', 'audio.spectrogram', 'audio.patch_embed', 'audio.frame_encoder', 'audio.transformer.block', 'audio.pooling', 'audio.ctc_head', 'audio.tagging_head', 'text.embedding', 'text.position', 'text.token_type', 'text.block', 'text.attention.qkv', 'text.attention.q', 'text.attention.k', 'text.attention.v', 'text.attention.proj', 'text.mlp.fc1', 'text.mlp.fc2', 'text.pooler', 'text.projection_head', 'tabular.encoder', 'tabular.tokenizer', 'tabular.block', 'tabular.head', 'ssm', 'buffer', 'vector')
 ```
 
-<!-- equimo.finetune:canonical_tags_for_path -->
+<!-- meristax.finetune:canonical_tags_for_path -->
 
-<a id="equimo-finetune-canonical-tags-for-path"></a>
+<a id="meristax-finetune-canonical-tags-for-path"></a>
 
 ## `canonical_tags_for_path`
 
 ```python
-equimo.finetune.canonical_tags_for_path(path: 'Path', leaf: 'Any | None' = None) -> 'frozenset[str]'
+meristax.finetune.canonical_tags_for_path(path: 'Path', leaf: 'Any | None' = None) -> 'frozenset[str]'
 ```
 
-Defined in `equimo.core.tags`.
+Defined in `meristax.core.tags`.
 
-> Infer canonical semantic tags from an Equimo-style parameter path.
+> Infer canonical semantic tags from an Meristax-style parameter path.
 >
 > When *leaf* is an array with at most one axis, it also gets `vector`.
 
-<!-- equimo.finetune:extract_param_paths -->
+<!-- meristax.finetune:extract_param_paths -->
 
-<a id="equimo-finetune-extract-param-paths"></a>
+<a id="meristax-finetune-extract-param-paths"></a>
 
 ## `extract_param_paths`
 
 ```python
-equimo.finetune.extract_param_paths(tree: 'PyTree', *, predicate: 'LeafFilter' = <function is_inexact_array>) -> 'tuple[str, ...]'
+meristax.finetune.extract_param_paths(tree: 'PyTree', *, predicate: 'LeafFilter' = <function is_inexact_array>) -> 'tuple[str, ...]'
 ```
 
-Defined in `equimo.finetune.paths`.
+Defined in `meristax.finetune.paths`.
 
 > Return dot-formatted paths for parameter-like leaves.
 
-<!-- equimo.finetune:infer_depth -->
+<!-- meristax.finetune:infer_depth -->
 
-<a id="equimo-finetune-infer-depth"></a>
+<a id="meristax-finetune-infer-depth"></a>
 
 ## `infer_depth`
 
 ```python
-equimo.finetune.infer_depth(path: 'Path') -> 'int | None'
+meristax.finetune.infer_depth(path: 'Path') -> 'int | None'
 ```
 
-Defined in `equimo.core.tags`.
+Defined in `meristax.core.tags`.
 
-> Infer semantic block depth from common Equimo path shapes.
+> Infer semantic block depth from common Meristax path shapes.
 
-<!-- equimo.finetune:infer_depth_from_tags -->
+<!-- meristax.finetune:infer_depth_from_tags -->
 
-<a id="equimo-finetune-infer-depth-from-tags"></a>
+<a id="meristax-finetune-infer-depth-from-tags"></a>
 
 ## `infer_depth_from_tags`
 
 ```python
-equimo.finetune.infer_depth_from_tags(tags: 'Iterable[str]', *, axis: "Literal['block', 'stage']" = 'block') -> 'int | None'
+meristax.finetune.infer_depth_from_tags(tags: 'Iterable[str]', *, axis: "Literal['block', 'stage']" = 'block') -> 'int | None'
 ```
 
-Defined in `equimo.core.tags`.
+Defined in `meristax.core.tags`.
 
 > Return the index that `<axis>.<N>` tags, such as `block.3`, give.
 >
@@ -100,190 +100,190 @@ Defined in `equimo.core.tags`.
 >
 > Raises: ValueError: If *axis* is unknown or the tags name several indices.
 
-<!-- equimo.finetune:is_linear -->
+<!-- meristax.finetune:is_linear -->
 
-<a id="equimo-finetune-is-linear"></a>
+<a id="meristax-finetune-is-linear"></a>
 
 ## `is_linear`
 
 ```python
-equimo.finetune.is_linear(path: 'Path', node: 'Any') -> 'bool'
+meristax.finetune.is_linear(path: 'Path', node: 'Any') -> 'bool'
 ```
 
-Defined in `equimo.finetune.selectors`.
+Defined in `meristax.finetune.selectors`.
 
 > Return whether `node` is an Equinox linear module.
 
-<!-- equimo.finetune:iter_param_infos -->
+<!-- meristax.finetune:iter_param_infos -->
 
-<a id="equimo-finetune-iter-param-infos"></a>
+<a id="meristax-finetune-iter-param-infos"></a>
 
 ## `iter_param_infos`
 
 ```python
-equimo.finetune.iter_param_infos(tree: 'PyTree', *, tagger: 'Tagger | None' = None) -> 'tuple[ParamInfo, ...]'
+meristax.finetune.iter_param_infos(tree: 'PyTree', *, tagger: 'Tagger | None' = None) -> 'tuple[ParamInfo, ...]'
 ```
 
-Defined in `equimo.finetune.tags`.
+Defined in `meristax.finetune.tags`.
 
 > Return tagged `ParamInfo` records for inexact array leaves.
 
-<!-- equimo.finetune:iter_param_leaves -->
+<!-- meristax.finetune:iter_param_leaves -->
 
-<a id="equimo-finetune-iter-param-leaves"></a>
+<a id="meristax-finetune-iter-param-leaves"></a>
 
 ## `iter_param_leaves`
 
 ```python
-equimo.finetune.iter_param_leaves(tree: 'PyTree', *, predicate: 'LeafFilter' = <function is_inexact_array>) -> 'tuple[tuple[Path, Any], ...]'
+meristax.finetune.iter_param_leaves(tree: 'PyTree', *, predicate: 'LeafFilter' = <function is_inexact_array>) -> 'tuple[tuple[Path, Any], ...]'
 ```
 
-Defined in `equimo.finetune.paths`.
+Defined in `meristax.finetune.paths`.
 
 > Return stable paths and values for parameter-like leaves.
 
-<!-- equimo.finetune:iter_param_paths -->
+<!-- meristax.finetune:iter_param_paths -->
 
-<a id="equimo-finetune-iter-param-paths"></a>
+<a id="meristax-finetune-iter-param-paths"></a>
 
 ## `iter_param_paths`
 
 ```python
-equimo.finetune.iter_param_paths(tree: 'PyTree', *, predicate: 'LeafFilter' = <function is_inexact_array>) -> 'tuple[Path, ...]'
+meristax.finetune.iter_param_paths(tree: 'PyTree', *, predicate: 'LeafFilter' = <function is_inexact_array>) -> 'tuple[Path, ...]'
 ```
 
-Defined in `equimo.finetune.paths`.
+Defined in `meristax.finetune.paths`.
 
 > Return stable paths for parameter-like leaves.
 
-<!-- equimo.finetune:make_param_info_tree -->
+<!-- meristax.finetune:make_param_info_tree -->
 
-<a id="equimo-finetune-make-param-info-tree"></a>
+<a id="meristax-finetune-make-param-info-tree"></a>
 
 ## `make_param_info_tree`
 
 ```python
-equimo.finetune.make_param_info_tree(tree: 'PyTree', *, predicate: 'LeafFilter' = <function is_inexact_array>) -> 'PyTree'
+meristax.finetune.make_param_info_tree(tree: 'PyTree', *, predicate: 'LeafFilter' = <function is_inexact_array>) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.paths`.
+Defined in `meristax.finetune.paths`.
 
 > Replace parameter-like leaves with base `ParamInfo` records.
 
-<!-- equimo.finetune:make_param_labels -->
+<!-- meristax.finetune:make_param_labels -->
 
-<a id="equimo-finetune-make-param-labels"></a>
+<a id="meristax-finetune-make-param-labels"></a>
 
 ## `make_param_labels`
 
 ```python
-equimo.finetune.make_param_labels(model: 'PyTree', llrd_config: 'LLRDConfig | None' = None, *, trainable_paths: 'frozenset[Path] | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.make_param_labels(model: 'PyTree', llrd_config: 'LLRDConfig | None' = None, *, trainable_paths: 'frozenset[Path] | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.labels`.
+Defined in `meristax.finetune.labels`.
 
 > Return a PyTree of optimizer-group labels for parameter leaves.
 >
 > Without `trainable_paths`, every floating leaf except buffers is labeled; other leaves get `None`.
 
-<!-- equimo.finetune:make_path_tree -->
+<!-- meristax.finetune:make_path_tree -->
 
-<a id="equimo-finetune-make-path-tree"></a>
+<a id="meristax-finetune-make-path-tree"></a>
 
 ## `make_path_tree`
 
 ```python
-equimo.finetune.make_path_tree(tree: 'PyTree', *, predicate: 'LeafFilter' = <function is_inexact_array>) -> 'PyTree'
+meristax.finetune.make_path_tree(tree: 'PyTree', *, predicate: 'LeafFilter' = <function is_inexact_array>) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.paths`.
+Defined in `meristax.finetune.paths`.
 
 > Replace parameter-like leaves with their stable paths.
 
-<!-- equimo.finetune:make_tag_tree -->
+<!-- meristax.finetune:make_tag_tree -->
 
-<a id="equimo-finetune-make-tag-tree"></a>
+<a id="meristax-finetune-make-tag-tree"></a>
 
 ## `make_tag_tree`
 
 ```python
-equimo.finetune.make_tag_tree(tree: 'PyTree', *, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.make_tag_tree(tree: 'PyTree', *, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.tags`.
+Defined in `meristax.finetune.tags`.
 
 > Replace parameter-like leaves with tagged `ParamInfo` records.
 
-<!-- equimo.finetune:make_trainable_filter -->
+<!-- meristax.finetune:make_trainable_filter -->
 
-<a id="equimo-finetune-make-trainable-filter"></a>
+<a id="meristax-finetune-make-trainable-filter"></a>
 
 ## `make_trainable_filter`
 
 ```python
-equimo.finetune.make_trainable_filter(model: 'PyTree', spec: 'TrainableSpec', *, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.make_trainable_filter(model: 'PyTree', spec: 'TrainableSpec', *, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.masks`.
+Defined in `meristax.finetune.masks`.
 
 > Build an Equinox filter PyTree for the requested trainability policy.
 
-<!-- equimo.finetune:path_to_str -->
+<!-- meristax.finetune:path_to_str -->
 
-<a id="equimo-finetune-path-to-str"></a>
+<a id="meristax-finetune-path-to-str"></a>
 
 ## `path_to_str`
 
 ```python
-equimo.finetune.path_to_str(path: 'Path') -> 'str'
+meristax.finetune.path_to_str(path: 'Path') -> 'str'
 ```
 
-Defined in `equimo.finetune.paths`.
+Defined in `meristax.finetune.paths`.
 
 > Format a path as an unambiguous dot-separated string.
 >
 > Ordinary identifier-like paths keep their historical representation. Dots and backslashes inside string components are
 > escaped, while integer-looking string components use a `\s` prefix so they cannot be confused with sequence indices.
 
-<!-- equimo.finetune:resolve_target -->
+<!-- meristax.finetune:resolve_target -->
 
-<a id="equimo-finetune-resolve-target"></a>
+<a id="meristax-finetune-resolve-target"></a>
 
 ## `resolve_target`
 
 ```python
-equimo.finetune.resolve_target(model: 'PyTree', target: 'TargetSpec', *, allow_empty: 'bool' = False, tagger: 'Tagger | None' = None) -> 'tuple[ParamInfo, ...]'
+meristax.finetune.resolve_target(model: 'PyTree', target: 'TargetSpec', *, allow_empty: 'bool' = False, tagger: 'Tagger | None' = None) -> 'tuple[ParamInfo, ...]'
 ```
 
-Defined in `equimo.finetune.selectors`.
+Defined in `meristax.finetune.selectors`.
 
 > Resolve a `TargetSpec` to tagged parameter leaf metadata.
 
-<!-- equimo.finetune:resolve_target_paths -->
+<!-- meristax.finetune:resolve_target_paths -->
 
-<a id="equimo-finetune-resolve-target-paths"></a>
+<a id="meristax-finetune-resolve-target-paths"></a>
 
 ## `resolve_target_paths`
 
 ```python
-equimo.finetune.resolve_target_paths(model: 'PyTree', target: 'TargetSpec', *, allow_empty: 'bool' = False, tagger: 'Tagger | None' = None) -> 'tuple[str, ...]'
+meristax.finetune.resolve_target_paths(model: 'PyTree', target: 'TargetSpec', *, allow_empty: 'bool' = False, tagger: 'Tagger | None' = None) -> 'tuple[str, ...]'
 ```
 
-Defined in `equimo.finetune.selectors`.
+Defined in `meristax.finetune.selectors`.
 
 > Resolve a `TargetSpec` to stable dot-formatted parameter paths.
 
-<!-- equimo.finetune:str_to_path -->
+<!-- meristax.finetune:str_to_path -->
 
-<a id="equimo-finetune-str-to-path"></a>
+<a id="meristax-finetune-str-to-path"></a>
 
 ## `str_to_path`
 
 ```python
-equimo.finetune.str_to_path(path: 'str') -> 'Path'
+meristax.finetune.str_to_path(path: 'str') -> 'Path'
 ```
 
-Defined in `equimo.finetune.paths`.
+Defined in `meristax.finetune.paths`.
 
 > Parse a path produced by :func:`path_to_str`.
 >

@@ -1,11 +1,12 @@
 # Time-Series Models
 
-> **Experimental:** The `equimo.timeseries` namespace and its public exports are not covered by Equimo's v2
+> **Experimental:** The `meristax.timeseries` namespace and its public exports are not covered by Meristax's v2
 > compatibility contract. The raw tensor interface may change in a minor release while a checkpoint-faithful forecasting
 > adapter is developed.
 
-Equimo currently provides the T0 and T0-alpha patch-transformer backbones. The `T0`, `t0()`, and `t0_alpha()` interfaces
-expose the direct raw forward pass; `T0.predict()` additionally provides the upstream-style forecasting adapter.
+Meristax currently provides the T0 and T0-alpha patch-transformer backbones. The `T0`, `t0()`, and `t0_alpha()`
+interfaces expose the direct raw forward pass; `T0.predict()` additionally provides the upstream-style forecasting
+adapter.
 
 ## Raw Input Contract
 
@@ -78,7 +79,7 @@ demonstrates the array layout and output selection, not a complete forecasting p
 import jax.numpy as jnp
 import jax.random as jr
 
-import equimo.timeseries.models as tm
+import meristax.timeseries.models as tm
 
 key = jr.PRNGKey(0)
 model = tm.t0_alpha(pretrained=True, key=key)
@@ -123,7 +124,7 @@ For additional forecasting and preprocessing details, consult the upstream
 
 ## License and Attribution
 
-Equimo's T0 implementation is a modified JAX/Equinox adaptation of Apache-2.0-licensed upstream work. The distributed
+Meristax's T0 implementation is a modified JAX/Equinox adaptation of Apache-2.0-licensed upstream work. The distributed
 [`NOTICE`](../NOTICE) preserves the TFC, Datadog, and Chronos-2 attributions; the corresponding license is distributed
 at [`LICENSES/tfc-t0-APACHE-2.0.txt`](../LICENSES/tfc-t0-APACHE-2.0.txt). The
 [source-provenance audit](./licensing/t0-source-provenance.md) documents why the package retains that source-code

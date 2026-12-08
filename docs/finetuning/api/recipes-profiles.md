@@ -8,395 +8,395 @@ Fine-tuning recipes, staged workflows, and declared fidelity profiles.
 
 ## Symbols
 
-- [`adapter_transformer`](#equimo-finetune-adapter-transformer)
-- [`adaptformer_transformer`](#equimo-finetune-adaptformer-transformer)
-- [`continued_ssl_adaptation`](#equimo-finetune-continued-ssl-adaptation)
-- [`continued_ssl_trainable_spec`](#equimo-finetune-continued-ssl-trainable-spec)
-- [`ContinuedSSLAdaptationConfig`](#equimo-finetune-continuedssladaptationconfig)
-- [`ContinuedSSLPlan`](#equimo-finetune-continuedsslplan)
-- [`FineTuneStage`](#equimo-finetune-finetunestage)
-- [`full_ft_llrd`](#equimo-finetune-full-ft-llrd)
-- [`head_plus_norm`](#equimo-finetune-head-plus-norm)
-- [`HeadPlusNormConfig`](#equimo-finetune-headplusnormconfig)
-- [`lora_transformer`](#equimo-finetune-lora-transformer)
-- [`lora_transformer_all_linear`](#equimo-finetune-lora-transformer-all-linear)
-- [`lpft`](#equimo-finetune-lpft)
-- [`LPFTRecipe`](#equimo-finetune-lpftrecipe)
-- [`partial_ft_last_k_blocks`](#equimo-finetune-partial-ft-last-k-blocks)
-- [`partial_unfreeze`](#equimo-finetune-partial-unfreeze)
-- [`PartialUnfreezeConfig`](#equimo-finetune-partialunfreezeconfig)
-- [`prepare_lpft_stage1_model`](#equimo-finetune-prepare-lpft-stage1-model)
-- [`prepare_lpft_stage2_model`](#equimo-finetune-prepare-lpft-stage2-model)
-- [`recipes`](#equimo-finetune-recipes)
-- [`StagePolicy`](#equimo-finetune-stagepolicy)
-- [`supervised_after_ssl`](#equimo-finetune-supervised-after-ssl)
-- [`supervised_after_ssl_trainable_spec`](#equimo-finetune-supervised-after-ssl-trainable-spec)
-- [`SupervisedAfterSSLConfig`](#equimo-finetune-supervisedaftersslconfig)
-- [`task_adapter_bank`](#equimo-finetune-task-adapter-bank)
-- [`vpt_deep`](#equimo-finetune-vpt-deep)
+- [`adapter_transformer`](#meristax-finetune-adapter-transformer)
+- [`adaptformer_transformer`](#meristax-finetune-adaptformer-transformer)
+- [`continued_ssl_adaptation`](#meristax-finetune-continued-ssl-adaptation)
+- [`continued_ssl_trainable_spec`](#meristax-finetune-continued-ssl-trainable-spec)
+- [`ContinuedSSLAdaptationConfig`](#meristax-finetune-continuedssladaptationconfig)
+- [`ContinuedSSLPlan`](#meristax-finetune-continuedsslplan)
+- [`FineTuneStage`](#meristax-finetune-finetunestage)
+- [`full_ft_llrd`](#meristax-finetune-full-ft-llrd)
+- [`head_plus_norm`](#meristax-finetune-head-plus-norm)
+- [`HeadPlusNormConfig`](#meristax-finetune-headplusnormconfig)
+- [`lora_transformer`](#meristax-finetune-lora-transformer)
+- [`lora_transformer_all_linear`](#meristax-finetune-lora-transformer-all-linear)
+- [`lpft`](#meristax-finetune-lpft)
+- [`LPFTRecipe`](#meristax-finetune-lpftrecipe)
+- [`partial_ft_last_k_blocks`](#meristax-finetune-partial-ft-last-k-blocks)
+- [`partial_unfreeze`](#meristax-finetune-partial-unfreeze)
+- [`PartialUnfreezeConfig`](#meristax-finetune-partialunfreezeconfig)
+- [`prepare_lpft_stage1_model`](#meristax-finetune-prepare-lpft-stage1-model)
+- [`prepare_lpft_stage2_model`](#meristax-finetune-prepare-lpft-stage2-model)
+- [`recipes`](#meristax-finetune-recipes)
+- [`StagePolicy`](#meristax-finetune-stagepolicy)
+- [`supervised_after_ssl`](#meristax-finetune-supervised-after-ssl)
+- [`supervised_after_ssl_trainable_spec`](#meristax-finetune-supervised-after-ssl-trainable-spec)
+- [`SupervisedAfterSSLConfig`](#meristax-finetune-supervisedaftersslconfig)
+- [`task_adapter_bank`](#meristax-finetune-task-adapter-bank)
+- [`vpt_deep`](#meristax-finetune-vpt-deep)
 
-<!-- equimo.finetune:adapter_transformer -->
+<!-- meristax.finetune:adapter_transformer -->
 
-<a id="equimo-finetune-adapter-transformer"></a>
+<a id="meristax-finetune-adapter-transformer"></a>
 
 ## `adapter_transformer`
 
 ```python
-equimo.finetune.adapter_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int | None' = None, placement: 'AdapterPlacement' = 'after_mlp', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.adapter_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int | None' = None, placement: 'AdapterPlacement' = 'after_mlp', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Apply a baseline transformer adapter configuration.
 
-<!-- equimo.finetune:adaptformer_transformer -->
+<!-- meristax.finetune:adaptformer_transformer -->
 
-<a id="equimo-finetune-adaptformer-transformer"></a>
+<a id="meristax-finetune-adaptformer-transformer"></a>
 
 ## `adaptformer_transformer`
 
 ```python
-equimo.finetune.adaptformer_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int' = 64, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.adaptformer_transformer(model: 'PyTree', *, key: 'jax.Array', bottleneck: 'int' = 64, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Apply AdaptFormer-style adapters.
 
-<!-- equimo.finetune:continued_ssl_adaptation -->
+<!-- meristax.finetune:continued_ssl_adaptation -->
 
-<a id="equimo-finetune-continued-ssl-adaptation"></a>
+<a id="meristax-finetune-continued-ssl-adaptation"></a>
 
 ## `continued_ssl_adaptation`
 
 ```python
-equimo.finetune.continued_ssl_adaptation(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'ContinuedSSLPlan'
+meristax.finetune.continued_ssl_adaptation(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'ContinuedSSLPlan'
 ```
 
-Defined in `equimo.finetune.continued_ssl`.
+Defined in `meristax.finetune.continued_ssl`.
 
 > Apply PEFT wrappers and prepare a continued-SSL trainability plan.
 
-<!-- equimo.finetune:continued_ssl_trainable_spec -->
+<!-- meristax.finetune:continued_ssl_trainable_spec -->
 
-<a id="equimo-finetune-continued-ssl-trainable-spec"></a>
+<a id="meristax-finetune-continued-ssl-trainable-spec"></a>
 
 ## `continued_ssl_trainable_spec`
 
 ```python
-equimo.finetune.continued_ssl_trainable_spec(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, tagger: 'Tagger | None' = None) -> 'TrainableSpec'
+meristax.finetune.continued_ssl_trainable_spec(model: 'PyTree', config: 'ContinuedSSLAdaptationConfig | None' = None, *, tagger: 'Tagger | None' = None) -> 'TrainableSpec'
 ```
 
-Defined in `equimo.finetune.continued_ssl`.
+Defined in `meristax.finetune.continued_ssl`.
 
 > Build the trainability mask for continued SSL adaptation.
 >
 > *tagger* gives the block depths of *model*; resolve the returned spec with the same tagger.
 
-<!-- equimo.finetune:ContinuedSSLAdaptationConfig -->
+<!-- meristax.finetune:ContinuedSSLAdaptationConfig -->
 
-<a id="equimo-finetune-continuedssladaptationconfig"></a>
+<a id="meristax-finetune-continuedssladaptationconfig"></a>
 
 ## `ContinuedSSLAdaptationConfig`
 
 ```python
-class equimo.finetune.ContinuedSSLAdaptationConfig(peft: 'LoRAConfig | None' = <factory>, unfreeze_blocks: 'int' = 1, unfreeze_policy: 'UnfreezePolicy' = 'last', train_norm: 'bool' = True, train_head: 'bool' = False, save_stage: 'str' = 'continued_ssl_delta') -> None
+class meristax.finetune.ContinuedSSLAdaptationConfig(peft: 'LoRAConfig | None' = <factory>, unfreeze_blocks: 'int' = 1, unfreeze_policy: 'UnfreezePolicy' = 'last', train_norm: 'bool' = True, train_head: 'bool' = False, save_stage: 'str' = 'continued_ssl_delta') -> None
 ```
 
-Defined in `equimo.finetune.continued_ssl`.
+Defined in `meristax.finetune.continued_ssl`.
 
 > Configuration for target-domain continued SSL adaptation.
 
-<!-- equimo.finetune:ContinuedSSLPlan -->
+<!-- meristax.finetune:ContinuedSSLPlan -->
 
-<a id="equimo-finetune-continuedsslplan"></a>
+<a id="meristax-finetune-continuedsslplan"></a>
 
 ## `ContinuedSSLPlan`
 
 ```python
-class equimo.finetune.ContinuedSSLPlan(plan: 'FineTunePlan', stage: 'str', metadata: 'Mapping[str, Any]' = <factory>) -> None
+class meristax.finetune.ContinuedSSLPlan(plan: 'FineTunePlan', stage: 'str', metadata: 'Mapping[str, Any]' = <factory>) -> None
 ```
 
-Defined in `equimo.finetune.continued_ssl`.
+Defined in `meristax.finetune.continued_ssl`.
 
 > Fine-tuning plan plus continued-SSL serialization metadata.
 
-<!-- equimo.finetune:FineTuneStage -->
+<!-- meristax.finetune:FineTuneStage -->
 
-<a id="equimo-finetune-finetunestage"></a>
+<a id="meristax-finetune-finetunestage"></a>
 
 ## `FineTuneStage`
 
 ```python
-class equimo.finetune.FineTuneStage(name: 'str', model: 'PyTree', plan: 'FineTunePlan') -> None
+class meristax.finetune.FineTuneStage(name: 'str', model: 'PyTree', plan: 'FineTunePlan') -> None
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Prepared model and plan for one external training stage.
 
-<!-- equimo.finetune:full_ft_llrd -->
+<!-- meristax.finetune:full_ft_llrd -->
 
-<a id="equimo-finetune-full-ft-llrd"></a>
+<a id="meristax-finetune-full-ft-llrd"></a>
 
 ## `full_ft_llrd`
 
 ```python
-equimo.finetune.full_ft_llrd(model: 'PyTree', *, decay: 'float' = 0.75, freeze_patch_embed: 'bool' = True, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
+meristax.finetune.full_ft_llrd(model: 'PyTree', *, decay: 'float' = 0.75, freeze_patch_embed: 'bool' = True, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Prepare a full fine-tuning plan with LLRD labels.
 
-<!-- equimo.finetune:head_plus_norm -->
+<!-- meristax.finetune:head_plus_norm -->
 
-<a id="equimo-finetune-head-plus-norm"></a>
+<a id="meristax-finetune-head-plus-norm"></a>
 
 ## `head_plus_norm`
 
 ```python
-equimo.finetune.head_plus_norm(model: 'PyTree', config: 'HeadPlusNormConfig | None' = None, *, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
+meristax.finetune.head_plus_norm(model: 'PyTree', config: 'HeadPlusNormConfig | None' = None, *, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Prepare a head-plus-norm fine-tuning plan.
 
-<!-- equimo.finetune:HeadPlusNormConfig -->
+<!-- meristax.finetune:HeadPlusNormConfig -->
 
-<a id="equimo-finetune-headplusnormconfig"></a>
+<a id="meristax-finetune-headplusnormconfig"></a>
 
 ## `HeadPlusNormConfig`
 
 ```python
-class equimo.finetune.HeadPlusNormConfig(train_head: 'bool' = True, train_norm: 'bool' = True, norm_types: 'tuple[str, ...]' = ('LayerNorm', 'RMSNorm', 'BatchNorm', 'GroupNorm'), train_norm_scale: 'bool' = True, train_norm_bias: 'bool' = True, train_bias: 'bool' = False, bn_stats_policy: 'str' = 'frozen', include_embeddings: 'bool' = False, include_positional_parameters: 'bool' = False) -> None
+class meristax.finetune.HeadPlusNormConfig(train_head: 'bool' = True, train_norm: 'bool' = True, norm_types: 'tuple[str, ...]' = ('LayerNorm', 'RMSNorm', 'BatchNorm', 'GroupNorm'), train_norm_scale: 'bool' = True, train_norm_bias: 'bool' = True, train_bias: 'bool' = False, bn_stats_policy: 'str' = 'frozen', include_embeddings: 'bool' = False, include_positional_parameters: 'bool' = False) -> None
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Configuration metadata for head-plus-norm tuning.
 
-<!-- equimo.finetune:lora_transformer -->
+<!-- meristax.finetune:lora_transformer -->
 
-<a id="equimo-finetune-lora-transformer"></a>
+<a id="meristax-finetune-lora-transformer"></a>
 
 ## `lora_transformer`
 
 ```python
-equimo.finetune.lora_transformer(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, target: 'tuple[str, ...]' = ('attention.qkv', 'attention.proj'), tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.lora_transformer(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, target: 'tuple[str, ...]' = ('attention.qkv', 'attention.proj'), tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Apply the default transformer LoRA recipe.
 
-<!-- equimo.finetune:lora_transformer_all_linear -->
+<!-- meristax.finetune:lora_transformer_all_linear -->
 
-<a id="equimo-finetune-lora-transformer-all-linear"></a>
+<a id="meristax-finetune-lora-transformer-all-linear"></a>
 
 ## `lora_transformer_all_linear`
 
 ```python
-equimo.finetune.lora_transformer_all_linear(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.lora_transformer_all_linear(model: 'PyTree', *, key: 'jax.Array', rank: 'int' = 8, alpha: 'float' = 16.0, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Apply LoRA to every linear module selected by the generic predicate.
 
-<!-- equimo.finetune:lpft -->
+<!-- meristax.finetune:lpft -->
 
-<a id="equimo-finetune-lpft"></a>
+<a id="meristax-finetune-lpft"></a>
 
 ## `lpft`
 
 ```python
-equimo.finetune.lpft(*, stage1: 'TrainableSpec | None' = None, stage2: 'TrainableSpec | None' = None, stage2_labels: 'LLRDConfig | None' = None, preserve_trained_head: 'bool' = True, stage1_policy: 'StagePolicy | None' = None, head_selector: 'str | TargetSpec' = 'head') -> 'LPFTRecipe'
+meristax.finetune.lpft(*, stage1: 'TrainableSpec | None' = None, stage2: 'TrainableSpec | None' = None, stage2_labels: 'LLRDConfig | None' = None, preserve_trained_head: 'bool' = True, stage1_policy: 'StagePolicy | None' = None, head_selector: 'str | TargetSpec' = 'head') -> 'LPFTRecipe'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Return LP-FT stage metadata.
 
-<!-- equimo.finetune:LPFTRecipe -->
+<!-- meristax.finetune:LPFTRecipe -->
 
-<a id="equimo-finetune-lpftrecipe"></a>
+<a id="meristax-finetune-lpftrecipe"></a>
 
 ## `LPFTRecipe`
 
 ```python
-class equimo.finetune.LPFTRecipe(stage1: 'TrainableSpec' = <factory>, stage2: 'TrainableSpec' = <factory>, preserve_trained_head: 'bool' = True, stage2_labels: 'LLRDConfig' = <factory>, stage1_policy: 'StagePolicy' = <factory>, head_selector: 'str | TargetSpec' = 'head', external_ft_lr_scale_hint: 'tuple[float, float]' = (0.2, 0.5)) -> None
+class meristax.finetune.LPFTRecipe(stage1: 'TrainableSpec' = <factory>, stage2: 'TrainableSpec' = <factory>, preserve_trained_head: 'bool' = True, stage2_labels: 'LLRDConfig' = <factory>, stage1_policy: 'StagePolicy' = <factory>, head_selector: 'str | TargetSpec' = 'head', external_ft_lr_scale_hint: 'tuple[float, float]' = (0.2, 0.5)) -> None
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Linear-probe then fine-tune recipe metadata.
 
-<!-- equimo.finetune:partial_ft_last_k_blocks -->
+<!-- meristax.finetune:partial_ft_last_k_blocks -->
 
-<a id="equimo-finetune-partial-ft-last-k-blocks"></a>
+<a id="meristax-finetune-partial-ft-last-k-blocks"></a>
 
 ## `partial_ft_last_k_blocks`
 
 ```python
-equimo.finetune.partial_ft_last_k_blocks(model: 'PyTree', *, k: 'int | str' = 'one_third', decay: 'float' = 0.75, train_head: 'bool' = True, train_norm: 'bool' = True, freeze_patch_embed: 'bool' = True, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
+meristax.finetune.partial_ft_last_k_blocks(model: 'PyTree', *, k: 'int | str' = 'one_third', decay: 'float' = 0.75, train_head: 'bool' = True, train_norm: 'bool' = True, freeze_patch_embed: 'bool' = True, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Prepare a partial fine-tuning plan over the last `k` blocks.
 
-<!-- equimo.finetune:partial_unfreeze -->
+<!-- meristax.finetune:partial_unfreeze -->
 
-<a id="equimo-finetune-partial-unfreeze"></a>
+<a id="meristax-finetune-partial-unfreeze"></a>
 
 ## `partial_unfreeze`
 
 ```python
-equimo.finetune.partial_unfreeze(model: 'PyTree', config: 'PartialUnfreezeConfig | None' = None, *, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
+meristax.finetune.partial_unfreeze(model: 'PyTree', config: 'PartialUnfreezeConfig | None' = None, *, labels: 'LLRDConfig | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Prepare a partial-unfreeze plan from `PartialUnfreezeConfig`.
 
-<!-- equimo.finetune:PartialUnfreezeConfig -->
+<!-- meristax.finetune:PartialUnfreezeConfig -->
 
-<a id="equimo-finetune-partialunfreezeconfig"></a>
+<a id="meristax-finetune-partialunfreezeconfig"></a>
 
 ## `PartialUnfreezeConfig`
 
 ```python
-class equimo.finetune.PartialUnfreezeConfig(span: "Literal['last']" = 'last', fraction: 'float' = 0.3333333333333333, min_blocks: 'int' = 1, train_head: 'bool' = True, train_norm: 'bool' = True, train_embeddings: 'bool' = False, train_positional_parameters: 'bool' = False) -> None
+class meristax.finetune.PartialUnfreezeConfig(span: "Literal['last']" = 'last', fraction: 'float' = 0.3333333333333333, min_blocks: 'int' = 1, train_head: 'bool' = True, train_norm: 'bool' = True, train_embeddings: 'bool' = False, train_positional_parameters: 'bool' = False) -> None
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Configuration metadata for partial unfreezing.
 
-<!-- equimo.finetune:prepare_lpft_stage1_model -->
+<!-- meristax.finetune:prepare_lpft_stage1_model -->
 
-<a id="equimo-finetune-prepare-lpft-stage1-model"></a>
+<a id="meristax-finetune-prepare-lpft-stage1-model"></a>
 
 ## `prepare_lpft_stage1_model`
 
 ```python
-equimo.finetune.prepare_lpft_stage1_model(model: 'PyTree', *, policy: 'StagePolicy | None' = None, head_selector: 'str | TargetSpec' = 'head', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.prepare_lpft_stage1_model(model: 'PyTree', *, policy: 'StagePolicy | None' = None, head_selector: 'str | TargetSpec' = 'head', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Return the model used for LP-FT stage 1.
 
-<!-- equimo.finetune:prepare_lpft_stage2_model -->
+<!-- meristax.finetune:prepare_lpft_stage2_model -->
 
-<a id="equimo-finetune-prepare-lpft-stage2-model"></a>
+<a id="meristax-finetune-prepare-lpft-stage2-model"></a>
 
 ## `prepare_lpft_stage2_model`
 
 ```python
-equimo.finetune.prepare_lpft_stage2_model(base_model: 'PyTree', trained_stage1_model: 'PyTree', *, head_selector: 'str | TargetSpec' = 'head', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.prepare_lpft_stage2_model(base_model: 'PyTree', trained_stage1_model: 'PyTree', *, head_selector: 'str | TargetSpec' = 'head', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Return the LP-FT stage-2 model with the trained stage-1 head transferred.
 
-<!-- equimo.finetune:recipes -->
+<!-- meristax.finetune:recipes -->
 
-<a id="equimo-finetune-recipes"></a>
+<a id="meristax-finetune-recipes"></a>
 
 ## `recipes`
 
 ```python
-module equimo.finetune.recipes
+module meristax.finetune.recipes
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Baseline fine-tuning recipes.
 
-<!-- equimo.finetune:StagePolicy -->
+<!-- meristax.finetune:StagePolicy -->
 
-<a id="equimo-finetune-stagepolicy"></a>
+<a id="meristax-finetune-stagepolicy"></a>
 
 ## `StagePolicy`
 
 ```python
-class equimo.finetune.StagePolicy(deterministic_frozen_backbone: 'bool' = True, disable_stochastic_depth: 'bool' = True, disable_dropout: 'bool' = True) -> None
+class meristax.finetune.StagePolicy(deterministic_frozen_backbone: 'bool' = True, disable_stochastic_depth: 'bool' = True, disable_dropout: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Model policy applied before building a fine-tuning stage plan.
 
-<!-- equimo.finetune:supervised_after_ssl -->
+<!-- meristax.finetune:supervised_after_ssl -->
 
-<a id="equimo-finetune-supervised-after-ssl"></a>
+<a id="meristax-finetune-supervised-after-ssl"></a>
 
 ## `supervised_after_ssl`
 
 ```python
-equimo.finetune.supervised_after_ssl(model: 'PyTree', config: 'SupervisedAfterSSLConfig | None' = None, *, key: 'jax.Array | None' = None, tagger: 'Tagger | None' = None) -> 'ContinuedSSLPlan'
+meristax.finetune.supervised_after_ssl(model: 'PyTree', config: 'SupervisedAfterSSLConfig | None' = None, *, key: 'jax.Array | None' = None, tagger: 'Tagger | None' = None) -> 'ContinuedSSLPlan'
 ```
 
-Defined in `equimo.finetune.continued_ssl`.
+Defined in `meristax.finetune.continued_ssl`.
 
 > Prepare the supervised stage after a continued-SSL delta.
 
-<!-- equimo.finetune:supervised_after_ssl_trainable_spec -->
+<!-- meristax.finetune:supervised_after_ssl_trainable_spec -->
 
-<a id="equimo-finetune-supervised-after-ssl-trainable-spec"></a>
+<a id="meristax-finetune-supervised-after-ssl-trainable-spec"></a>
 
 ## `supervised_after_ssl_trainable_spec`
 
 ```python
-equimo.finetune.supervised_after_ssl_trainable_spec(config: 'SupervisedAfterSSLConfig | None' = None) -> 'TrainableSpec'
+meristax.finetune.supervised_after_ssl_trainable_spec(config: 'SupervisedAfterSSLConfig | None' = None) -> 'TrainableSpec'
 ```
 
-Defined in `equimo.finetune.continued_ssl`.
+Defined in `meristax.finetune.continued_ssl`.
 
 > Build the supervised follow-up trainability mask.
 
-<!-- equimo.finetune:SupervisedAfterSSLConfig -->
+<!-- meristax.finetune:SupervisedAfterSSLConfig -->
 
-<a id="equimo-finetune-supervisedaftersslconfig"></a>
+<a id="meristax-finetune-supervisedaftersslconfig"></a>
 
 ## `SupervisedAfterSSLConfig`
 
 ```python
-class equimo.finetune.SupervisedAfterSSLConfig(peft: 'LoRAConfig | None' = <factory>, train_head: 'bool' = True, reuse_ssl_delta: 'bool' = True) -> None
+class meristax.finetune.SupervisedAfterSSLConfig(peft: 'LoRAConfig | None' = <factory>, train_head: 'bool' = True, reuse_ssl_delta: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.continued_ssl`.
+Defined in `meristax.finetune.continued_ssl`.
 
 > Configuration for supervised fine-tuning after continued SSL.
 
-<!-- equimo.finetune:task_adapter_bank -->
+<!-- meristax.finetune:task_adapter_bank -->
 
-<a id="equimo-finetune-task-adapter-bank"></a>
+<a id="meristax-finetune-task-adapter-bank"></a>
 
 ## `task_adapter_bank`
 
 ```python
-equimo.finetune.task_adapter_bank(model: 'PyTree', *, key: 'jax.Array', names: 'tuple[str, ...]' = ('default',), bottleneck: 'int' = 64, placement: 'AdapterPlacement' = 'after_mlp', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.task_adapter_bank(model: 'PyTree', *, key: 'jax.Array', names: 'tuple[str, ...]' = ('default',), bottleneck: 'int' = 64, placement: 'AdapterPlacement' = 'after_mlp', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Add a named adapter bank for one or more tasks.
 
-<!-- equimo.finetune:vpt_deep -->
+<!-- meristax.finetune:vpt_deep -->
 
-<a id="equimo-finetune-vpt-deep"></a>
+<a id="meristax-finetune-vpt-deep"></a>
 
 ## `vpt_deep`
 
 ```python
-equimo.finetune.vpt_deep(model: 'PyTree', *, key: 'jax.Array', num_tokens: 'int' = 10) -> 'PromptedModel'
+meristax.finetune.vpt_deep(model: 'PyTree', *, key: 'jax.Array', num_tokens: 'int' = 10) -> 'PromptedModel'
 ```
 
-Defined in `equimo.finetune.recipes`.
+Defined in `meristax.finetune.recipes`.
 
 > Apply the default deep visual prompt-tuning recipe.

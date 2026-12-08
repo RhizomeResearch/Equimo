@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Repository-specific reference for `Equimo` (Python 3.12–3.14 multimodal models in JAX and Equinox).
+Repository-specific reference for `Meristax` (`meristax`, Python 3.12–3.14 multimodal models in JAX and Equinox).
 
 ## Blueprints, Specs, And Docs
 
-- **Codebase map & invariants:** Read [src/equimo/EGM.md](src/equimo/EGM.md) for package topology (`core`, `vision`,
+- **Codebase map & invariants:** Read [src/meristax/EGM.md](src/meristax/EGM.md) for package topology (`core`, `vision`,
   `language`, `audio`, `tabular`, `timeseries`, `finetune`, `conversion`), global invariants, and links to all 26
   per-directory `EGM.md` contracts. Read the target directory's `EGM.md` (including its `## Verification` command)
   before modifying code in it. Note that `models/` holds maintainer conversion and reference-generation scripts, not the
@@ -15,7 +15,7 @@ Repository-specific reference for `Equimo` (Python 3.12–3.14 multimodal models
   upstream parity fixtures, and [docs/performance.md](docs/performance.md) for softmax and cuDNN attention design.
 - **Post-change sync:** After checks pass, update every affected per-directory `EGM.md` in its existing style (no prior
   approval needed), and update `README.md` / `docs/` (including `docs/finetuning/generate_api_reference.py` when
-  `equimo.finetune` public APIs change).
+  `meristax.finetune` public APIs change).
 - **Scratch & intake:** Write ephemeral EGM scratch (briefs, plans, checklists, reports) to git-ignored `tmp/egm/`. Raw
   team intake lives in git-ignored `tmp/intake/`; extract durable constraints into `docs/designs/` only when asked, and
   never link `tmp/intake/` from tracked files.
@@ -23,24 +23,25 @@ Repository-specific reference for `Equimo` (Python 3.12–3.14 multimodal models
 ## Cross-Cutting Code Conventions
 
 - **API & checkpoint stability:** Numerical values, shapes, dtypes, Equinox PyTree leaf structure, public import paths,
-  and checkpoint signatures (`equimo.serialization.load_weights`) are public API. Keep optional extras lazy with an
+  and checkpoint signatures (`meristax.serialization.load_weights`) are public API. Keep optional extras lazy with an
   actionable `ImportError` naming the extra, and do not add compatibility aliases for renamed parameters unless asked.
 - **Unbatched modules & PRNG-free inference:** Models and layers process one unbatched example (`jax.vmap` batches; see
-  [src/equimo/EGM.md](src/equimo/EGM.md) for `T0` and modality exceptions). Forward and feature endpoints take
+  [src/meristax/EGM.md](src/meristax/EGM.md) for `T0` and modality exceptions). Forward and feature endpoints take
   `key: PRNGKeyArray | None = None` (fine-tuning wrappers pass `key=None` explicitly, overriding non-`None` defaults)
-  and split keys with `equimo.core._prng.split_for_mode` so `key=None` works under static `inference=True`
-  ([src/equimo/core/EGM.md](src/equimo/core/EGM.md)).
+  and split keys with `meristax.core._prng.split_for_mode` so `key=None` works under static `inference=True`
+  ([src/meristax/core/EGM.md](src/meristax/core/EGM.md)).
 - **Parameters, buffers, and static tables:** Optimizers update every trainable array leaf (weight decay moves leaves
   even through `stop_gradient`). Compute static-config tables (RoPE frequencies, coordinate grids) via properties
-  instead of storing them; declare non-trained stored arrays with `equimo.core.parameters.buffer()` and read them
+  instead of storing them; declare non-trained stored arrays with `meristax.core.parameters.buffer()` and read them
   through `jax.lax.stop_gradient`. Removing a previously stored trailing leaf requires listing it in
-  `_legacy_stored_leaves` ([src/equimo/EGM.md](src/equimo/EGM.md)).
+  `_legacy_stored_leaves` ([src/meristax/EGM.md](src/meristax/EGM.md)).
 - **Low-precision (`bfloat16`) numerics:** Compute numerically sensitive ops (attention logits, softmax, norms, scan
   exponents, pooling accumulators) in at least `float32` and cast back to the input dtype. Pass masks to softmax via
   `where` (not `-inf` fills) so fully masked rows return zeros; token attention uses `jax.nn.softmax`, while other
-  softmaxes and classification losses use `equimo.core.ops` ([src/equimo/core/ops/EGM.md](src/equimo/core/ops/EGM.md)).
-  Switch opt-in cuDNN attention via `equimo.core.layers.with_attention_implementation`
-  ([src/equimo/core/layers/EGM.md](src/equimo/core/layers/EGM.md)).
+  softmaxes and classification losses use `meristax.core.ops`
+  ([src/meristax/core/ops/EGM.md](src/meristax/core/ops/EGM.md)). Switch opt-in cuDNN attention via
+  `meristax.core.layers.with_attention_implementation`
+  ([src/meristax/core/layers/EGM.md](src/meristax/core/layers/EGM.md)).
 
 ### Dimension Naming
 
@@ -72,7 +73,7 @@ devenv shell -- uv run pytest -q                                                
   `.devenv/state/venv/bin/python` with `LD_LIBRARY_PATH` from `.devenv/shell-env.sh` (`.venv` is not the devenv
   environment). After editing `pyproject.toml`, relock with `.devenv/profile/bin/uv lock` so lockfile revision and
   platform markers match CI (`.gitlab-ci.yml`).
-- **`jax` and `jax2onnx` coupling:** Do not work around `jax2onnx` bugs in Equimo; fix them upstream. Upgrade `jax` in
+- **`jax` and `jax2onnx` coupling:** Do not work around `jax2onnx` bugs in Meristax; fix them upstream. Upgrade `jax` in
   `uv.lock` only alongside a compatible `jax2onnx` release and verify `tests/test_onnx_export.py`.
 - **GPU runs & numerical tolerances:** `uv.lock` installs CPU `jaxlib`; overlay CUDA wheels without mutating the lock
   via

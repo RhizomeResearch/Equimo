@@ -5,8 +5,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.core.layers.dropout import DropPath, DropPathAdd
+import meristax.finetune as eqft
+from meristax.core.layers.dropout import DropPath, DropPathAdd
 
 
 @pytest.mark.parametrize(

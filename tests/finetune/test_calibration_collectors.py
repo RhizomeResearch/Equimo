@@ -9,7 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 def _initialize(kind="activation_covariance", **overrides):

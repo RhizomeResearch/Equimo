@@ -1,6 +1,6 @@
 # Rollfast Integration
 
-Rollfast remains external. Use Equimo plans as structural metadata and compile the optimizer in Rollfast:
+Rollfast remains external. Use Meristax plans as structural metadata and compile the optimizer in Rollfast:
 
 ```python
 import jax.numpy as jnp
@@ -21,14 +21,14 @@ opt_state = optim.init(plan.trainable)
 ```
 
 Rollfast validates that `plan.trainable` and `plan.labels` have matching PyTree structure, applies `plan.group_specs`
-learning-rate multipliers exactly once, and keeps frozen leaves absent from optimizer state. Equimo core does not import
-Rollfast.
+learning-rate multipliers exactly once, and keeps frozen leaves absent from optimizer state. Meristax core does not
+import Rollfast.
 
 Rollfast tag rules match `group.tags`, the tags shared by every leaf assigned to that optimizer label; `group.tags_all`
 lists the tags of any of its leaves. For role-aware policies, prefer `group.roles` and `group.mixed_roles`: `group.role`
 is representative metadata from the first leaf assigned to that label.
 
-For memory-sensitive runs, Rollfast can use blockwise 8-bit AdamW state for eligible optimizer moments. Equimo still
+For memory-sensitive runs, Rollfast can use blockwise 8-bit AdamW state for eligible optimizer moments. Meristax still
 emits the same plan; Rollfast decides which groups are large and safe enough to quantize:
 
 ```python
@@ -56,7 +56,7 @@ optim = rfft.hybrid_aurora_adam_from_plan(
 ```
 
 Use `hybrid_prism_adam_from_plan` for PRISM/Adam or `hybrid_kron_adam_from_plan` for PSGD/Kron. Rollfast keeps the
-optimizer partitioning and state; Equimo still owns the model-side plan and merge step.
+optimizer partitioning and state; Meristax still owns the model-side plan and merge step.
 
 SAM and ASAM also stay optimizer-side. Rollfast wraps a base optimizer with a dedicated two-pass step and calls
 `plan.combine(...)` before each loss evaluation:
@@ -93,7 +93,7 @@ optim = rfft.adamw_from_plan(
 )
 ```
 
-AdaLoRA follows the same boundary. Equimo creates SVD-triplet AdaLoRA modules and applies fixed-shape rank support
+AdaLoRA follows the same boundary. Meristax creates SVD-triplet AdaLoRA modules and applies fixed-shape rank support
 masks; Rollfast owns the dynamic rank-budget controller:
 
 ```python
@@ -108,9 +108,9 @@ rank_pattern = controller.rank_pattern(state)
 lora_model = eqft.apply_lora_rank_pattern(lora_model, rank_pattern)
 ```
 
-`rank_pattern` keys use Equimo's canonical dot-separated LoRA module paths.
+`rank_pattern` keys use Meristax's canonical dot-separated LoRA module paths.
 
-For staged workflows such as LP-FT, build a new Equimo plan and ask Rollfast to migrate compatible optimizer state:
+For staged workflows such as LP-FT, build a new Meristax plan and ask Rollfast to migrate compatible optimizer state:
 
 ```python
 stage2_bundle, stage2_state, migration = rfft.reconfigure_optimizer(
@@ -126,10 +126,10 @@ stage2_bundle, stage2_state, migration = rfft.reconfigure_optimizer(
 
 The migration report accounts for preserved, initialized, dropped, incompatible, and group-changed leaves. With
 `state_policy="preserve_by_path_and_shape"`, Rollfast can also preserve compatible Kron/PSGD preconditioner and
-Lipschitz leaves by parameter path and factor shape. Equimo model parameters and deltas remain separate.
+Lipschitz leaves by parameter path and factor shape. Meristax model parameters and deltas remain separate.
 
 Before initializing a Rollfast optimizer, estimate optimizer-family moment state and Kron/PSGD preconditioner factors
-from the Equimo plan:
+from the Meristax plan:
 
 ```python
 estimate = rfft.estimate_optimizer_state_memory(
@@ -153,7 +153,7 @@ This is useful for Kron/PSGD and 8-bit AdamW, where actual state storage can dif
 estimate.
 
 Schedule-Free Adam is also plan-aware. For validation and checkpointing, ask Rollfast for the averaged evaluation
-parameters and combine them with the frozen Equimo tree:
+parameters and combine them with the frozen Meristax tree:
 
 ```python
 optim = rfft.schedule_free_adam_from_plan(
@@ -182,7 +182,7 @@ eval_ema_model = plan.combine(optim.eval_params(trainable, opt_state, view="ema"
 eval_swa_model = plan.combine(optim.eval_params(trainable, opt_state, view="swa"))
 ```
 
-Optimizer state is serialized by Rollfast, separately from Equimo model deltas:
+Optimizer state is serialized by Rollfast, separately from Meristax model deltas:
 
 ```python
 checkpoint = rfft.make_state_checkpoint(

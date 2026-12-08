@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import equinox as eqx
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
-from equimo.finetune.audio import selectors as audio_selectors
-from equimo.finetune.language import selectors as language_selectors
-from equimo.vision.models.vit import dinov2_vits14, dinov2_vits14_reg
+from meristax.finetune.audio import selectors as audio_selectors
+from meristax.finetune.language import selectors as language_selectors
+from meristax.vision.models.vit import dinov2_vits14, dinov2_vits14_reg
 
 from fixtures import TinyVisionTransformer, flat_graph_tagger
 

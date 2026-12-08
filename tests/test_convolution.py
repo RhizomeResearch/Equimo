@@ -1,4 +1,4 @@
-"""Tests for equimo.vision.layers.convolution."""
+"""Tests for meristax.vision.layers.convolution."""
 
 import jax
 import jax.numpy as jnp
@@ -6,7 +6,7 @@ import jax.random as jr
 import pytest
 import equinox as eqx
 
-from equimo.vision.layers.convolution import (
+from meristax.vision.layers.convolution import (
     SingleConvBlock,
     DoubleConvBlock,
     Stem,
@@ -187,7 +187,10 @@ class TestConvolutionLayers:
         assert jnp.all(jnp.isfinite(out))
 
     def test_ghostnet_fusion(self):
-        from equimo.vision.layers.convolution import update_ghostnet, finalize_ghostnet
+        from meristax.vision.layers.convolution import (
+            update_ghostnet,
+            finalize_ghostnet,
+        )
 
         model = GhostBottleneck(IN_CHANNELS, IN_CHANNELS * 2, OUT_CHANNELS, key=KEY)
 

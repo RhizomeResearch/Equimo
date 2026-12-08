@@ -19,11 +19,11 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-from equimo.finetune import LoRALinear, TargetSpec, is_linear, resolve_target
-from equimo.finetune.merging import _solve_regmean_system
-from equimo.finetune.peft.base import map_wrappers
-from equimo.tabular.layers.attention import InContextAttention, SoftmaxScaling
-from equimo.vision.layers.attention import PartialFormerBlock
+from meristax.finetune import LoRALinear, TargetSpec, is_linear, resolve_target
+from meristax.finetune.merging import _solve_regmean_system
+from meristax.finetune.peft.base import map_wrappers
+from meristax.tabular.layers.attention import InContextAttention, SoftmaxScaling
+from meristax.vision.layers.attention import PartialFormerBlock
 
 
 def _cast(model, dtype):
@@ -143,24 +143,24 @@ def baseline_functions(source_root):
     specs = (
         (
             "attention",
-            "equimo.tabular.layers.attention",
+            "meristax.tabular.layers.attention",
             "InContextAttention",
             ("__call__",),
         ),
         (
             "partialformer",
-            "equimo.vision.layers.attention",
+            "meristax.vision.layers.attention",
             "PartialFormerBlock",
             ("__call__",),
         ),
-        ("regmean", "equimo.finetune.merging", None, ("_solve_regmean_system",)),
+        ("regmean", "meristax.finetune.merging", None, ("_solve_regmean_system",)),
         (
             "selectors",
-            "equimo.finetune.selectors",
+            "meristax.finetune.selectors",
             None,
             ("_resolve_predicate_paths", "resolve_target"),
         ),
-        ("wrappers", "equimo.finetune.peft.base", None, ("map_wrappers",)),
+        ("wrappers", "meristax.finetune.peft.base", None, ("map_wrappers",)),
     )
     functions = {}
     for label, module_name, class_name, names in specs:
@@ -276,7 +276,7 @@ def main():
     parser.add_argument(
         "--baseline-source",
         type=Path,
-        help="Trusted baseline source directory containing equimo/",
+        help="Trusted baseline source directory containing meristax/",
     )
     parser.add_argument(
         "--only",

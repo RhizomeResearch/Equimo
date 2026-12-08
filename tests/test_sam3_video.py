@@ -10,18 +10,18 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-from equimo.vision.models.sam3 import (
+from meristax.vision.models.sam3 import (
     ConceptPrompt,
     DetectorOutput,
     Sam3,
 )
-from equimo.vision.models.sam3.tracker import (
+from meristax.vision.models.sam3.tracker import (
     SLOT_ACTIVE,
     SLOT_EMPTY,
     SLOT_REMOVED,
     Association,
 )
-from equimo.vision.models.sam3.video import (
+from meristax.vision.models.sam3.video import (
     AssociationPolicy,
     FrameObservation,
     FramePrediction,
@@ -29,8 +29,8 @@ from equimo.vision.models.sam3.video import (
     Sam3VideoTracker,
     _render_prediction,
 )
-from equimo.vision.models.sam3.video import _commit as video_commit
-from equimo.vision.models.sam3.video import _propagate as video_propagate
+from meristax.vision.models.sam3.video import _commit as video_commit
+from meristax.vision.models.sam3.video import _propagate as video_propagate
 
 NUM_SLOTS = 2
 NUM_QUERIES = 4
@@ -550,10 +550,10 @@ def test_rendering_keeps_an_object_that_lost_all_its_pixels():
     assert prediction.boxes[1].tolist() == prediction.boxes[0].tolist()
 
 
-def test_importing_equimo_does_not_import_the_video_module():
+def test_importing_meristax_does_not_import_the_video_module():
     code = (
-        "import sys, equimo, equimo.vision.models.sam3;"
-        "assert 'equimo.vision.models.sam3.video' not in sys.modules"
+        "import sys, meristax, meristax.vision.models.sam3;"
+        "assert 'meristax.vision.models.sam3.video' not in sys.modules"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
 
@@ -658,7 +658,7 @@ def _capture_shown_objects(monkeypatch) -> list[tuple[int, list[int]]]:
             frame_index, object_ids, mask_logits, np.zeros(0), scores
         )
 
-    monkeypatch.setattr("equimo.vision.models.sam3.video._render_prediction", capture)
+    monkeypatch.setattr("meristax.vision.models.sam3.video._render_prediction", capture)
     return shown
 
 
@@ -669,7 +669,7 @@ def test_driver_runs_a_clip_with_bucket_growth_and_release(model, monkeypatch):
         traced_buckets.append(args[1].slot_status.shape[0])
         return video_commit(*args)
 
-    monkeypatch.setattr("equimo.vision.models.sam3.video._commit", counted_commit)
+    monkeypatch.setattr("meristax.vision.models.sam3.video._commit", counted_commit)
     num_frames = 12
     driver = Sam3VideoTracker(
         model, num_frames=num_frames, source_size=SOURCE_SIZE, max_objects=3
@@ -815,7 +815,9 @@ def test_clips_of_at_least_sixteen_frames_share_one_propagate_compilation(
         traced.append(args[4])
         return video_propagate(*args)
 
-    monkeypatch.setattr("equimo.vision.models.sam3.video._propagate", counted_propagate)
+    monkeypatch.setattr(
+        "meristax.vision.models.sam3.video._propagate", counted_propagate
+    )
     for num_frames in (16, 40, None):
         driver = Sam3VideoTracker(model, num_frames=num_frames, source_size=SOURCE_SIZE)
         driver.set_prompt(PROMPT)
@@ -893,7 +895,7 @@ def test_removed_object_leaves_the_pending_frames_and_its_bucket(model, monkeypa
         traced_buckets.append(args[1].slot_status.shape[0])
         return video_commit(*args)
 
-    monkeypatch.setattr("equimo.vision.models.sam3.video._commit", counted_commit)
+    monkeypatch.setattr("meristax.vision.models.sam3.video._commit", counted_commit)
     shown = _capture_shown_objects(monkeypatch)
     driver = _driver_with_three_objects(model)
     assert driver.push_frame(FRAME) == []
@@ -960,7 +962,7 @@ def test_compiles_once_per_bucket_count_while_objects_change(model, monkeypatch)
         traced_buckets.append(args[1].slot_status.shape[0])
         return video_commit(*args)
 
-    monkeypatch.setattr("equimo.vision.models.sam3.video._commit", counted_commit)
+    monkeypatch.setattr("meristax.vision.models.sam3.video._commit", counted_commit)
     driver = Sam3VideoTracker(
         model, num_frames=6, source_size=SOURCE_SIZE, max_objects=4
     )

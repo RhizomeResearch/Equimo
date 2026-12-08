@@ -15,17 +15,17 @@ import jax.tree_util as jtu
 import numpy as np
 import pytest
 
-from equimo.finetune.vision import eomt_full_finetune
-from equimo.serialization import load_weights, save_model
-from equimo.vision import segmentation
-from equimo.vision.models import EoMT, VisionTransformer
-from equimo.vision.models.eomt import (
+from meristax.finetune.vision import eomt_full_finetune
+from meristax.serialization import load_weights, save_model
+from meristax.vision import segmentation
+from meristax.vision.models import EoMT, VisionTransformer
+from meristax.vision.models.eomt import (
     EoMTMaskState,
     ScaleBlock,
     anneal_mask_state,
     mask_free_eomt,
 )
-from equimo.vision.segmentation import (
+from meristax.vision.segmentation import (
     merge_semantic_crops,
     panoptic_predictions,
     resize_mask_logits,

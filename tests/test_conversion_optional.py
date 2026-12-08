@@ -10,7 +10,7 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-from equimo.conversion.utils import convert_params_from_torch
+from meristax.conversion.utils import convert_params_from_torch
 from _optional import require_extra
 
 
@@ -93,7 +93,7 @@ def test_convert_preserves_bfloat16_destination_dtype():
 def test_convnext_zepto_overlap_conversion_matches_timm(tmp_path, monkeypatch):
     torch, timm = _require_torch_extra()
     from huggingface_hub import HfApi
-    import equimo.vision.models as em
+    import meristax.vision.models as em
 
     script = Path(__file__).parents[1] / "models" / "convnext.py"
     spec = importlib.util.spec_from_file_location("convnext_conversion", script)
@@ -136,8 +136,8 @@ def test_convnext_zepto_overlap_conversion_matches_timm(tmp_path, monkeypatch):
 @pytest.mark.parametrize("conv_mlp", [False, True], ids=["linear-mlp", "conv-mlp"])
 def test_convnext_v2_overlap_conversion_matches_timm(conv_mlp):
     torch, timm = _require_torch_extra()
-    from equimo.conversion.utils import convert_torch_to_equinox
-    from equimo.vision.models import ConvNeXt
+    from meristax.conversion.utils import convert_torch_to_equinox
+    from meristax.vision.models import ConvNeXt
 
     script = Path(__file__).parents[1] / "models" / "convnext.py"
     spec = importlib.util.spec_from_file_location("convnext_conversion", script)
@@ -213,8 +213,8 @@ def test_dinov3_convnext_huggingface_conversion_matches_transformers():
     torch, _ = _require_torch_extra()
     transformers = pytest.importorskip("transformers")
     from einops import rearrange
-    from equimo.conversion.utils import convert_torch_to_equinox
-    from equimo.vision.models import dinov3_convnext_tiny_pretrain_lvd1689m
+    from meristax.conversion.utils import convert_torch_to_equinox
+    from meristax.vision.models import dinov3_convnext_tiny_pretrain_lvd1689m
 
     script = Path(__file__).parents[1] / "models" / "dinov3.py"
     spec = importlib.util.spec_from_file_location("dinov3_conversion", script)

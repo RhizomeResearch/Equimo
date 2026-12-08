@@ -15,19 +15,19 @@ import jax.tree_util as jtu
 import numpy as np
 import pytest
 
-from equimo.finetune.vision import pmt_head_finetune
-from equimo.utils import nearest_power_of_2_divisor
-from equimo.vision.models import PMT, PMTConfig, PlainMaskDecoder, VisionTransformer
-from equimo.vision.models.eomt import anneal_mask_state
-from equimo.vision.models.pmd import (
+from meristax.finetune.vision import pmt_head_finetune
+from meristax.utils import nearest_power_of_2_divisor
+from meristax.vision.models import PMT, PMTConfig, PlainMaskDecoder, VisionTransformer
+from meristax.vision.models.eomt import anneal_mask_state
+from meristax.vision.models.pmd import (
     PMTMaskState,
     ReferenceBatchNorm,
     anneal_pmt_mask_state,
 )
-from equimo.vision import pmt_checkpoint
-from equimo.vision._encoder_identity import encoder_array_digest
-from equimo.vision.models.pmt import mask_free_pmt
-from equimo.vision.pmt_checkpoint import (
+from meristax.vision import pmt_checkpoint
+from meristax.vision._encoder_identity import encoder_array_digest
+from meristax.vision.models.pmt import mask_free_pmt
+from meristax.vision.pmt_checkpoint import (
     load_pmt_checkpoint,
     load_pmt_decoder,
     save_pmt_checkpoint,

@@ -4,8 +4,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.core.layers.norm import LayerScale
-from equimo.core.parameters import (
+from meristax.core.layers.norm import LayerScale
+from meristax.core.parameters import (
     buffer,
     buffer_mask,
     tagged,

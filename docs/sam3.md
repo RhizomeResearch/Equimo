@@ -1,6 +1,6 @@
 # SAM 3.1
 
-Equimo implements SAM 3.1 in JAX and Equinox: open-vocabulary segmentation from a text prompt or box exemplars,
+Meristax implements SAM 3.1 in JAX and Equinox: open-vocabulary segmentation from a text prompt or box exemplars,
 interactive segmentation from points, boxes or masks, and forward-only video tracking. Every model endpoint is unbatched
 and takes the usual `key=None, inference=True`; batch images with `jax.vmap`.
 
@@ -10,18 +10,18 @@ The image endpoints, the text model and the tokenizer are stable. The video path
 ![SAM 3.1 tracking the concept "person" through a film scene](https://rhizome-labs.com/equimo/sam31-video-tracking.gif)
 
 *SAM 3.1 weights tracking the text prompt `"person"`, with [this code](#tracking-a-film-clip). Excerpt from* Pulp
-Fiction *(1994, Miramax), which belongs to its rights holders and is not covered by Equimo's licenses.*
+Fiction *(1994, Miramax), which belongs to its rights holders and is not covered by Meristax's licenses.*
 
 ## Weights and license
 
 ```bash
-pip install "equimo[clip]"  # the tokenizer needs ftfy and regex
+pip install "meristax[clip]"  # the tokenizer needs ftfy and regex
 ```
 
 `sam31_multiplex(pretrained=True)` downloads the vision model (2.1 GB) and `sam31_text(pretrained=True)` the text model
 (1.4 GB). Both are float32; cast them to bfloat16 after loading, as shown below.
 
-Equimo's code is under `MIT AND Apache-2.0`. The weights are SAM Materials under the
+Meristax's code is under `MIT AND Apache-2.0`. The weights are SAM Materials under the
 [SAM License](../LICENSES/pretrained/sam-License.md), which applies to anyone who uses them. Among other terms, it
 requires a copy of the license with any redistribution (section 1.b.i), an acknowledgement of the use of SAM Materials
 in any publication of results (section 1.b.ii), and compliance with trade controls, including the exclusion of uses
@@ -31,7 +31,7 @@ subject to the International Traffic in Arms Regulations and of the prohibited e
 ## Preparing an image
 
 The model takes `[3, 1008, 1008]`, resized without keeping the aspect ratio and normalized with mean and standard
-deviation 0.5. Equimo does not preprocess images; use your data pipeline. The output below is produced at the original
+deviation 0.5. Meristax does not preprocess images; use your data pipeline. The output below is produced at the original
 image size, so results map back to the source pixels even though the aspect ratio changed.
 
 ```python
@@ -51,8 +51,8 @@ output_size = (source.height, source.width)
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-from equimo.language import ClipBpeTokenizer, sam31_text
-from equimo.vision.models.sam3 import decode_concepts, encode_concept, sam31_multiplex
+from meristax.language import ClipBpeTokenizer, sam31_text
+from meristax.vision.models.sam3 import decode_concepts, encode_concept, sam31_multiplex
 
 def to_bfloat16(tree):
     return jax.tree.map(
@@ -113,8 +113,8 @@ the 1008 x 1008 image, or in original pixels with `source_size`. Point labels ar
 for padding, default to positive, and any other value raises.
 
 ```python
-from equimo.vision.models.sam3 import InteractivePrompt
-from equimo.vision.ops import resize_bilinear
+from meristax.vision.models.sam3 import InteractivePrompt
+from meristax.vision.ops import resize_bilinear
 
 features = eqx.filter_jit(vision.encode_image)(image)
 prompt = InteractivePrompt.create(
@@ -158,8 +158,8 @@ On a GPU, use cuDNN attention: it runs a frame about 2.5 times faster than XLA a
 a 16 GB GPU at four buckets in bfloat16 (see [the performance notes](performance.md)).
 
 ```python
-from equimo.core.layers.attention import with_attention_implementation
-from equimo.vision.models.sam3.video import Sam3VideoTracker
+from meristax.core.layers.attention import with_attention_implementation
+from meristax.vision.models.sam3.video import Sam3VideoTracker
 
 vision = with_attention_implementation(vision, "cudnn")
 
@@ -220,7 +220,7 @@ first frame are not supported.
 
 ### Tracking a film clip
 
-This is the code behind the animation at the top of this page, from a video file to a GIF, on a GPU. Equimo does not
+This is the code behind the animation at the top of this page, from a video file to a GIF, on a GPU. Meristax does not
 decode video, so `ffmpeg` splits five seconds of `clip.mp4` into frames and assembles the result. The Python part also
 needs Pillow and a CUDA build of JAX:
 
@@ -236,10 +236,10 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from equimo.core.layers.attention import with_attention_implementation
-from equimo.language import ClipBpeTokenizer, sam31_text
-from equimo.vision.models.sam3 import encode_concept, sam31_multiplex
-from equimo.vision.models.sam3.video import Sam3VideoTracker
+from meristax.core.layers.attention import with_attention_implementation
+from meristax.language import ClipBpeTokenizer, sam31_text
+from meristax.vision.models.sam3 import encode_concept, sam31_multiplex
+from meristax.vision.models.sam3.video import Sam3VideoTracker
 from PIL import Image
 
 

@@ -11,7 +11,7 @@ if __name__ == "__main__":
 
 import numpy as np
 
-from equimo.audio import get_ast_preprocessing_spec
+from meristax.audio import get_ast_preprocessing_spec
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "tests" / "data"
 VARIANTS = (

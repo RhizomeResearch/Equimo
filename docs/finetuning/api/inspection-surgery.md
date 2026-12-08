@@ -8,130 +8,130 @@ Plan inspection and general model-surgery utilities.
 
 ## Symbols
 
-- [`disable_dropout`](#equimo-finetune-disable-dropout)
-- [`disable_stochastic_depth`](#equimo-finetune-disable-stochastic-depth)
-- [`extract_subtree`](#equimo-finetune-extract-subtree)
-- [`inspect_plan`](#equimo-finetune-inspect-plan)
-- [`inspect_trainables`](#equimo-finetune-inspect-trainables)
-- [`prepare_finetune`](#equimo-finetune-prepare-finetune)
-- [`replace_head`](#equimo-finetune-replace-head)
-- [`set_dropout_rate`](#equimo-finetune-set-dropout-rate)
-- [`set_stochastic_depth_rate`](#equimo-finetune-set-stochastic-depth-rate)
-- [`transfer_head`](#equimo-finetune-transfer-head)
-- [`validate_plan`](#equimo-finetune-validate-plan)
+- [`disable_dropout`](#meristax-finetune-disable-dropout)
+- [`disable_stochastic_depth`](#meristax-finetune-disable-stochastic-depth)
+- [`extract_subtree`](#meristax-finetune-extract-subtree)
+- [`inspect_plan`](#meristax-finetune-inspect-plan)
+- [`inspect_trainables`](#meristax-finetune-inspect-trainables)
+- [`prepare_finetune`](#meristax-finetune-prepare-finetune)
+- [`replace_head`](#meristax-finetune-replace-head)
+- [`set_dropout_rate`](#meristax-finetune-set-dropout-rate)
+- [`set_stochastic_depth_rate`](#meristax-finetune-set-stochastic-depth-rate)
+- [`transfer_head`](#meristax-finetune-transfer-head)
+- [`validate_plan`](#meristax-finetune-validate-plan)
 
-<!-- equimo.finetune:disable_dropout -->
+<!-- meristax.finetune:disable_dropout -->
 
-<a id="equimo-finetune-disable-dropout"></a>
+<a id="meristax-finetune-disable-dropout"></a>
 
 ## `disable_dropout`
 
 ```python
-equimo.finetune.disable_dropout(model: 'PyTree', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.disable_dropout(model: 'PyTree', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.surgery`.
+Defined in `meristax.finetune.surgery`.
 
 > Return `model` with the dropout :func:`set_dropout_rate` sets disabled.
 >
 > A model whose PEFT wrappers keep no dropout then evaluates without a key even where its layers do not pass
 > `inference=True` on to them.
 
-<!-- equimo.finetune:disable_stochastic_depth -->
+<!-- meristax.finetune:disable_stochastic_depth -->
 
-<a id="equimo-finetune-disable-stochastic-depth"></a>
+<a id="meristax-finetune-disable-stochastic-depth"></a>
 
 ## `disable_stochastic_depth`
 
 ```python
-equimo.finetune.disable_stochastic_depth(model: 'PyTree', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.disable_stochastic_depth(model: 'PyTree', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.surgery`.
+Defined in `meristax.finetune.surgery`.
 
-> Return `model` with Equimo stochastic depth disabled.
+> Return `model` with Meristax stochastic depth disabled.
 
-<!-- equimo.finetune:extract_subtree -->
+<!-- meristax.finetune:extract_subtree -->
 
-<a id="equimo-finetune-extract-subtree"></a>
+<a id="meristax-finetune-extract-subtree"></a>
 
 ## `extract_subtree`
 
 ```python
-equimo.finetune.extract_subtree(model: 'PyTree', target: 'TargetSpec', *, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.extract_subtree(model: 'PyTree', target: 'TargetSpec', *, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.surgery`.
+Defined in `meristax.finetune.surgery`.
 
 > Return a tree containing only leaves selected by `target`.
 
-<!-- equimo.finetune:inspect_plan -->
+<!-- meristax.finetune:inspect_plan -->
 
-<a id="equimo-finetune-inspect-plan"></a>
+<a id="meristax-finetune-inspect-plan"></a>
 
 ## `inspect_plan`
 
 ```python
-equimo.finetune.inspect_plan(plan: 'FineTunePlan') -> 'TrainableReport'
+meristax.finetune.inspect_plan(plan: 'FineTunePlan') -> 'TrainableReport'
 ```
 
-Defined in `equimo.finetune.inspection`.
+Defined in `meristax.finetune.inspection`.
 
 > Return the report stored on a prepared fine-tuning plan.
 
-<!-- equimo.finetune:inspect_trainables -->
+<!-- meristax.finetune:inspect_trainables -->
 
-<a id="equimo-finetune-inspect-trainables"></a>
+<a id="meristax-finetune-inspect-trainables"></a>
 
 ## `inspect_trainables`
 
 ```python
-equimo.finetune.inspect_trainables(model: 'PyTree | FineTunePlan', trainable: 'TrainableSpec | None' = None, *, tagger: 'Tagger | None' = None) -> 'TrainableReport'
+meristax.finetune.inspect_trainables(model: 'PyTree | FineTunePlan', trainable: 'TrainableSpec | None' = None, *, tagger: 'Tagger | None' = None) -> 'TrainableReport'
 ```
 
-Defined in `equimo.finetune.inspection`.
+Defined in `meristax.finetune.inspection`.
 
 > Return a trainability report for a model or existing plan.
 
-<!-- equimo.finetune:prepare_finetune -->
+<!-- meristax.finetune:prepare_finetune -->
 
-<a id="equimo-finetune-prepare-finetune"></a>
+<a id="meristax-finetune-prepare-finetune"></a>
 
 ## `prepare_finetune`
 
 ```python
-equimo.finetune.prepare_finetune(model: 'PyTree', *, trainable: 'TrainableSpec', labels: 'LLRDConfig | None' = None, model_state: 'eqx.nn.State | None' = None, state_policy: 'StatePolicy | None' = None, feature_spec: 'FeatureSpec | None' = None, aux_losses: 'tuple[AuxLossSpec, ...]' = (), lineage: 'ModelLineage | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
+meristax.finetune.prepare_finetune(model: 'PyTree', *, trainable: 'TrainableSpec', labels: 'LLRDConfig | None' = None, model_state: 'eqx.nn.State | None' = None, state_policy: 'StatePolicy | None' = None, feature_spec: 'FeatureSpec | None' = None, aux_losses: 'tuple[AuxLossSpec, ...]' = (), lineage: 'ModelLineage | None' = None, tagger: 'Tagger | None' = None) -> 'FineTunePlan'
 ```
 
-Defined in `equimo.finetune.surgery`.
+Defined in `meristax.finetune.surgery`.
 
 > Partition a model and attach labels/reports for external optimizers.
 
-<!-- equimo.finetune:replace_head -->
+<!-- meristax.finetune:replace_head -->
 
-<a id="equimo-finetune-replace-head"></a>
+<a id="meristax-finetune-replace-head"></a>
 
 ## `replace_head`
 
 ```python
-equimo.finetune.replace_head(model: 'PyTree', head: 'eqx.Module', *, selector: 'str | TargetSpec' = 'head', sample_features: 'jax.Array | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.replace_head(model: 'PyTree', head: 'eqx.Module', *, selector: 'str | TargetSpec' = 'head', sample_features: 'jax.Array | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.surgery`.
+Defined in `meristax.finetune.surgery`.
 
 > Return `model` with one selected head module replaced.
 
-<!-- equimo.finetune:set_dropout_rate -->
+<!-- meristax.finetune:set_dropout_rate -->
 
-<a id="equimo-finetune-set-dropout-rate"></a>
+<a id="meristax-finetune-set-dropout-rate"></a>
 
 ## `set_dropout_rate`
 
 ```python
-equimo.finetune.set_dropout_rate(model: 'PyTree', rate: 'float', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.set_dropout_rate(model: 'PyTree', rate: 'float', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.surgery`.
+Defined in `meristax.finetune.surgery`.
 
 > Return `model` with its dropout rates set to `rate`.
 >
@@ -139,44 +139,44 @@ Defined in `equimo.finetune.surgery`.
 > *exclude*: LoRA and DoRA wrappers, bottleneck adapters, adapter fusion, prefix and prompt tuning, and the `MLPHead`,
 > `AttentionPoolingClassifierHead` and `DenseFeatureAdapter` heads.
 
-<!-- equimo.finetune:set_stochastic_depth_rate -->
+<!-- meristax.finetune:set_stochastic_depth_rate -->
 
-<a id="equimo-finetune-set-stochastic-depth-rate"></a>
+<a id="meristax-finetune-set-stochastic-depth-rate"></a>
 
 ## `set_stochastic_depth_rate`
 
 ```python
-equimo.finetune.set_stochastic_depth_rate(model: 'PyTree', rate: 'float', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.set_stochastic_depth_rate(model: 'PyTree', rate: 'float', *, exclude: 'str | TargetSpec | Path | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.surgery`.
+Defined in `meristax.finetune.surgery`.
 
-> Return `model` with Equimo stochastic-depth module rates set to `rate`.
+> Return `model` with Meristax stochastic-depth module rates set to `rate`.
 
-<!-- equimo.finetune:transfer_head -->
+<!-- meristax.finetune:transfer_head -->
 
-<a id="equimo-finetune-transfer-head"></a>
+<a id="meristax-finetune-transfer-head"></a>
 
 ## `transfer_head`
 
 ```python
-equimo.finetune.transfer_head(target_model: 'PyTree', source_model: 'PyTree', *, selector: 'str | TargetSpec' = 'head', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.transfer_head(target_model: 'PyTree', source_model: 'PyTree', *, selector: 'str | TargetSpec' = 'head', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.surgery`.
+Defined in `meristax.finetune.surgery`.
 
 > Return `target_model` with the selected head copied from `source_model`.
 
-<!-- equimo.finetune:validate_plan -->
+<!-- meristax.finetune:validate_plan -->
 
-<a id="equimo-finetune-validate-plan"></a>
+<a id="meristax-finetune-validate-plan"></a>
 
 ## `validate_plan`
 
 ```python
-equimo.finetune.validate_plan(plan: 'FineTunePlan', *, expected_fingerprint: 'str | None' = None) -> 'None'
+meristax.finetune.validate_plan(plan: 'FineTunePlan', *, expected_fingerprint: 'str | None' = None) -> 'None'
 ```
 
-Defined in `equimo.finetune.inspection`.
+Defined in `meristax.finetune.inspection`.
 
 > Check a prepared partition and an optional saved plan fingerprint.

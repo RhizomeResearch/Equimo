@@ -1,12 +1,12 @@
-"""Tests for equimo.core.layers.activation."""
+"""Tests for meristax.core.layers.activation."""
 
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.core.layers.activation import _ACT_REGISTRY, get_act, register_act
-from equimo.core.ops import softmax
+from meristax.core.layers.activation import _ACT_REGISTRY, get_act, register_act
+from meristax.core.ops import softmax
 
 KEY = jr.PRNGKey(0)
 X = jnp.ones((4, 8), dtype=jnp.float32)

@@ -1,11 +1,11 @@
-"""Tests for equimo.core.layers.dropout."""
+"""Tests for meristax.core.layers.dropout."""
 
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.core.layers.dropout import (
+from meristax.core.layers.dropout import (
     DropPath,
     DropPathAdd,
     get_dropout,

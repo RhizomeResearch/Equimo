@@ -4,8 +4,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.audio.layers import SpectrogramPatchEmbedding
-from equimo.audio.layers.patch import (
+from meristax.audio.layers import SpectrogramPatchEmbedding
+from meristax.audio.layers.patch import (
     get_patch,
     register_patch,
 )

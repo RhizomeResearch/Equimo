@@ -14,12 +14,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-import equimo.audio.models as am
-from equimo.conversion.utils import stringify_name
-from equimo.serialization import save_model
+import meristax.audio.models as am
+from meristax.conversion.utils import stringify_name
+from meristax.serialization import save_model
 
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "tests" / "data"
-AST_MODULE = importlib.import_module("equimo.audio.models.ast")
+AST_MODULE = importlib.import_module("meristax.audio.models.ast")
 
 CHECKPOINTS = {
     "ast_base_patch16_audioset_10_10_0_4593": {
@@ -118,10 +118,10 @@ def _array_for_path(state, path: str):
     if match is not None:
         return _block_array(state, match.group(1), match.group(2))
 
-    raise KeyError(f"No AST conversion rule for Equimo parameter {path!r}.")
+    raise KeyError(f"No AST conversion rule for Meristax parameter {path!r}.")
 
 
-def convert_hf_to_equimo(model, hf_model):
+def convert_hf_to_meristax(model, hf_model):
     state = hf_model.state_dict()
     dynamic, static = eqx.partition(model, eqx.is_array)
     flat, treedef = jax.tree_util.tree_flatten_with_path(dynamic)
@@ -174,7 +174,7 @@ def parse_args(argv=None):
     parser.add_argument(
         "--save-dir",
         type=Path,
-        default=Path("~/.cache/equimo/ast").expanduser(),
+        default=Path("~/.cache/meristax/ast").expanduser(),
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -231,7 +231,7 @@ def main(argv=None):
 
         print(f"Converting {identifier}...")
         model = info["factory"]()
-        model = convert_hf_to_equimo(model, hf_model)
+        model = convert_hf_to_meristax(model, hf_model)
 
         jax_x = jnp.asarray(input_values)
         torch_x = torch.from_numpy(input_values).unsqueeze(0)

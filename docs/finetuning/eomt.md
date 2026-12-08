@@ -1,6 +1,6 @@
 # EoMT segmentation
 
-`equimo.vision.models.EoMT` adds learned mask queries to the final blocks of a dynamic-size `VisionTransformer`. The
+`meristax.vision.models.EoMT` adds learned mask queries to the final blocks of a dynamic-size `VisionTransformer`. The
 model returns class logits, mask logits, and auxiliary predictions in encoder execution order. The last prediction is
 `output.final`; each auxiliary prediction is made immediately before a selected query-processing block. Inputs are
 unbatched, channel-first images already normalised for the chosen backbone. Use `jax.vmap` for batches.
@@ -8,8 +8,8 @@ unbatched, channel-first images already normalised for the chosen backbone. Use 
 ```python
 import jax.random as jr
 
-from equimo.vision.models import EoMT, dinov3_vits16_pretrain_lvd1689m
-from equimo.vision.segmentation import semantic_scores, panoptic_predictions
+from meristax.vision.models import EoMT, dinov3_vits16_pretrain_lvd1689m
+from meristax.vision.segmentation import semantic_scores, panoptic_predictions
 
 backbone = dinov3_vits16_pretrain_lvd1689m(key=jr.PRNGKey(0))
 model = EoMT(
@@ -40,7 +40,7 @@ predictions. `num_classes` excludes the additional no-object class in the query 
 `joint_features(image, key=..., inference=..., mask_state=...)` returns final normalized tokens in query/prefix/patch
 order. `token_trace(...)` returns the joint tokens at every prediction point. The existing `features(...)` method
 returns the same final joint tokens. For code that accepts either EoMT or PMT predictions, annotate the result with
-`equimo.vision.segmentation.QuerySegmentationOutput`.
+`meristax.vision.segmentation.QuerySegmentationOutput`.
 
 `semantic_scores` softmaxes query class logits, excludes the no-object class, sigmoids each mask, and sums their
 products. Resize mask **logits** before calling it when output geometry differs. `semantic_class_map` returns the
@@ -58,8 +58,8 @@ default to `0.8`.
 
 ## Training and inference state
 
-Use `eomt_full_finetune(model)` from `equimo.finetune.vision` to prepare the full-encoder plan. This includes the query
-embeddings, encoder, class and mask heads, and upscaler. Use the optional
+Use `eomt_full_finetune(model)` from `meristax.finetune.vision` to prepare the full-encoder plan. This includes the
+query embeddings, encoder, class and mask heads, and upscaler. Use the optional
 [query-segmentation training utilities](query_training.md) for matching, validity-aware point sampling, and class/mask
 losses. The caller owns targets, optimization, and the training loop.
 
@@ -69,7 +69,7 @@ training. Store the step, per-block probabilities, and schedule boundaries with 
 same mask policy.
 
 ```python
-from equimo.vision.models.eomt import anneal_mask_state, mask_free_eomt
+from meristax.vision.models.eomt import anneal_mask_state, mask_free_eomt
 
 state = anneal_mask_state(step, start_steps, end_steps)
 output = model(normalised_image, key=step_key, inference=False, mask_state=state)
@@ -81,8 +81,8 @@ prediction = inference_model(normalised_image).final
 ```
 
 The mask-free model emits only the final prediction. Disabling masks on an intermediate checkpoint changes its
-evaluation behavior and requires separate validation. Save full EoMT weights with `equimo.serialization.save_model` and
-restore into the same architecture with `load_weights`.
+evaluation behavior and requires separate validation. Save full EoMT weights with `meristax.serialization.save_model`
+and restore into the same architecture with `load_weights`.
 
 The numerical reference in `tests/data/eomt_tiny_reference.npz` was generated from the
 [EoMT authors' implementation](https://github.com/tue-mps/eomt) at revision `7bd19ddd621c5c6adedcd260458a34783cd4a45f`.

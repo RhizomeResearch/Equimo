@@ -1,24 +1,24 @@
-# Equimo Usage Guide
+# Meristax Usage Guide
 
-This guide covers the non-fine-tuning surface of Equimo: building models, running inference, extracting features, using
-modality namespaces, and saving or loading weights. Fine-tuning APIs are documented separately in
+This guide covers the non-fine-tuning surface of Meristax: building models, running inference, extracting features,
+using modality namespaces, and saving or loading weights. Fine-tuning APIs are documented separately in
 [`docs/finetuning`](./finetuning/index.md).
 
 ## Import Layout
 
-Equimo is organized by modality:
+Meristax is organized by modality:
 
 ```python
-import equimo.vision.models as vision_models
-from equimo.language import TextTransformerEncoder
-from equimo.audio.models import AudioSpectrogramTransformer
-import equimo.tabular.models as tabular_models
-import equimo.timeseries.models as timeseries_models
+import meristax.vision.models as vision_models
+from meristax.language import TextTransformerEncoder
+from meristax.audio.models import AudioSpectrogramTransformer
+import meristax.tabular.models as tabular_models
+import meristax.timeseries.models as timeseries_models
 ```
 
-Shared layers live under `equimo.core.layers`; vision-specific layers live under `equimo.vision.layers`; other
+Shared layers live under `meristax.core.layers`; vision-specific layers live under `meristax.vision.layers`; other
 modality-specific layers live under their respective namespaces. Generic checkpoint helpers are exported from
-`equimo.serialization`. The entire `equimo.timeseries` namespace is experimental.
+`meristax.serialization`. The entire `meristax.timeseries` namespace is experimental.
 
 Pretrained weights have family-specific upstream terms. Before downloading or using them, review the
 [pretrained-model license index](../LICENSES/pretrained/README.md), then check the latest upstream license linked there.
@@ -31,7 +31,7 @@ local configurations:
 
 ```python
 import jax.random as jr
-import equimo.vision.models as em
+import meristax.vision.models as em
 
 key = jr.PRNGKey(0)
 model = em.VisionTransformer(
@@ -57,11 +57,11 @@ SAM 3.1 has its own guide for concept and interactive segmentation and video tra
 
 ## Deterministic Inference and PRNG Keys
 
-Pass the Python value `inference=True` to make deterministic built-in model and layer paths PRNG-free. Equimo continues
-to accept a key for API consistency, but reuses it instead of staging `jax.random.split`, `jax.random.fold_in`, or a
-fallback key when every stochastic operation on that path is disabled. This is useful for ahead-of-time export systems
-such as ONNX converters that do not lower JAX randomness primitives. Training and non-static inference values (`False`
-or `None`) retain their existing key schedules exactly.
+Pass the Python value `inference=True` to make deterministic built-in model and layer paths PRNG-free. Meristax
+continues to accept a key for API consistency, but reuses it instead of staging `jax.random.split`,
+`jax.random.fold_in`, or a fallback key when every stochastic operation on that path is disabled. This is useful for
+ahead-of-time export systems such as ONNX converters that do not lower JAX randomness primitives. Training and
+non-static inference values (`False` or `None`) retain their existing key schedules exactly.
 
 The branch is intentionally Python-static: passing a traced boolean does not provide this export guarantee. Custom
 registered layers remain responsible for their own inference semantics.
@@ -74,7 +74,7 @@ extra when using `SentencePieceTokenizer`.
 ```python
 import jax.numpy as jnp
 import jax.random as jr
-from equimo.language import TextTransformerEncoder
+from meristax.language import TextTransformerEncoder
 
 key = jr.PRNGKey(0)
 model = TextTransformerEncoder(
@@ -100,7 +100,7 @@ arrays. Classifier variants return log probabilities for test rows; regressor va
 ```python
 import jax
 import jax.numpy as jnp
-import equimo.tabular.models as tm
+import meristax.tabular.models as tm
 
 key = jax.random.PRNGKey(42)
 model = tm.tabpfn_v3_classifier_default(pretrained=False)
@@ -133,7 +133,7 @@ For direct backbone calls, inputs are unbatched arrays shaped `(variates, time)`
 ```python
 import jax.numpy as jnp
 import jax.random as jr
-import equimo.timeseries.models as tm
+import meristax.timeseries.models as tm
 
 key = jr.PRNGKey(0)
 model = tm.t0_alpha(pretrained=True, key=key)
@@ -160,11 +160,11 @@ grouping rules, padding alignment, feature shape, and full experimental compatib
 
 ## Serialization
 
-Use `equimo.serialization` for model archives and pretrained weight loading:
+Use `meristax.serialization` for model archives and pretrained weight loading:
 
 ```python
 from pathlib import Path
-from equimo.serialization import inspect_checkpoint, load_weights, save_model
+from meristax.serialization import inspect_checkpoint, load_weights, save_model
 
 model = load_weights(model, identifier="dinov2_vits14_reg")
 checkpoint_path = save_model(
@@ -178,9 +178,9 @@ assert checkpoint.verified and not checkpoint.legacy
 print(checkpoint.weights_sha256)
 ```
 
-`load_weights` resolves Equimo-hosted identifiers, while `save_model` writes a local archive or directory depending on
+`load_weights` resolves Meristax-hosted identifiers, while `save_model` writes a local archive or directory depending on
 the compression option and returns the exact path written. Repeated compressed saves of the same model and metadata with
-the same Equimo/JAX/Equinox versions are byte-identical.
+the same Meristax/JAX/Equinox versions are byte-identical.
 
 `inspect_checkpoint` only accepts local paths and does not deserialize weights. For modern checkpoints, `verified=True`
 means the metadata schema and embedded parameter-stream digest were validated; supplying `model=` additionally checks
@@ -191,16 +191,16 @@ loading compatibility and emits a warning.
 
 ## Registries
 
-Equimo registries let model constructors accept string names for layers and blocks. Layer lookup is scoped by modality:
-the core resolver sees only shared core layers, while the vision resolver also sees vision layers and prefers the vision
-class when a name exists in both scopes.
+Meristax registries let model constructors accept string names for layers and blocks. Layer lookup is scoped by
+modality: the core resolver sees only shared core layers, while the vision resolver also sees vision layers and prefers
+the vision class when a name exists in both scopes.
 
 ```python
-from equimo.core.layers import Attention as CoreAttention
-from equimo.core.layers import get_layer as get_core_layer
-from equimo.registry import get_model_cls
-from equimo.vision.layers import Attention as VisionAttention
-from equimo.vision.layers import get_layer as get_vision_layer
+from meristax.core.layers import Attention as CoreAttention
+from meristax.core.layers import get_layer as get_core_layer
+from meristax.registry import get_model_cls
+from meristax.vision.layers import Attention as VisionAttention
+from meristax.vision.layers import get_layer as get_vision_layer
 
 vit_cls = get_model_cls("vit", modality="vision")
 assert get_core_layer("attention") is CoreAttention

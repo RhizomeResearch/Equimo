@@ -1,7 +1,7 @@
 """Generate a compact PMD parity fixture from the pinned author implementation.
 
 Requires an explicit local checkout of the author repository and the optional
-PyTorch/Transformers reference environment. Native Equimo tests read the
+PyTorch/Transformers reference environment. Native Meristax tests read the
 generated NumPy archive without importing either framework.
 """
 

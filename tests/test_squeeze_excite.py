@@ -1,4 +1,4 @@
-"""Tests for equimo.vision.layers.squeeze_excite."""
+"""Tests for meristax.vision.layers.squeeze_excite."""
 
 import equinox as eqx
 import jax
@@ -6,7 +6,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.vision.layers.squeeze_excite import (
+from meristax.vision.layers.squeeze_excite import (
     EffectiveSEModule,
     SEModule,
     get_se,

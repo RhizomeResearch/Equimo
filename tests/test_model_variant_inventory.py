@@ -1,7 +1,7 @@
 """Integrity checks for every named model registry without large construction."""
 
 from cases.model_variant_cases import MODEL_VARIANT_REGISTRIES
-from equimo._pretrained import PRETRAINED_ARCHIVE_SHA256
+from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
 
 
 def test_every_named_variant_has_a_factory_and_two_part_configuration():

@@ -1,6 +1,6 @@
 """Generate compact predictions from a pinned EoMT author checkout.
 
-This optional maintainer tool needs PyTorch and timm. Native Equimo inference
+This optional maintainer tool needs PyTorch and timm. Native Meristax inference
 and the offline regression tests do not import either package.
 """
 

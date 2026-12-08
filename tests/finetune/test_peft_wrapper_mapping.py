@@ -6,7 +6,7 @@ import equinox as eqx
 import jax.numpy as jnp
 import pytest
 
-from equimo.finetune.peft.base import map_wrappers
+from meristax.finetune.peft.base import map_wrappers
 
 
 class Wrapper(eqx.Module):

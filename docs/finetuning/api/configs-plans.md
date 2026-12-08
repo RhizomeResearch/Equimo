@@ -8,376 +8,376 @@ Configuration records, plan metadata, and the core public typing aliases.
 
 ## Symbols
 
-- [`AuxLossSpec`](#equimo-finetune-auxlossspec)
-- [`CalibrationArtifact`](#equimo-finetune-calibrationartifact)
-- [`CalibrationCollectorState`](#equimo-finetune-calibrationcollectorstate)
-- [`combine_calibration_collectors`](#equimo-finetune-combine-calibration-collectors)
-- [`FeatureSpec`](#equimo-finetune-featurespec)
-- [`FilterSpec`](#equimo-finetune-filterspec)
-- [`finalize_calibration_collector`](#equimo-finetune-finalize-calibration-collector)
-- [`FineTuneBundle`](#equimo-finetune-finetunebundle)
-- [`FineTuneBundleError`](#equimo-finetune-finetunebundleerror)
-- [`FineTunePlan`](#equimo-finetune-finetuneplan)
-- [`GroupSpec`](#equimo-finetune-groupspec)
-- [`initialize_calibration_collector`](#equimo-finetune-initialize-calibration-collector)
-- [`input_covariance_from_artifact`](#equimo-finetune-input-covariance-from-artifact)
-- [`LeafPredicate`](#equimo-finetune-leafpredicate)
-- [`LLRDConfig`](#equimo-finetune-llrdconfig)
-- [`ModelLineage`](#equimo-finetune-modellineage)
-- [`ParameterReport`](#equimo-finetune-parameterreport)
-- [`ParamIdentity`](#equimo-finetune-paramidentity)
-- [`ParamInfo`](#equimo-finetune-paraminfo)
-- [`Path`](#equimo-finetune-path)
-- [`ProjectionSegment`](#equimo-finetune-projectionsegment)
-- [`PyTree`](#equimo-finetune-pytree)
-- [`StatePolicy`](#equimo-finetune-statepolicy)
-- [`TargetSpec`](#equimo-finetune-targetspec)
-- [`TrainableReport`](#equimo-finetune-trainablereport)
-- [`TrainableSpec`](#equimo-finetune-trainablespec)
-- [`update_calibration_collector`](#equimo-finetune-update-calibration-collector)
-- [`validate_calibration_artifacts`](#equimo-finetune-validate-calibration-artifacts)
-- [`WeightLayout`](#equimo-finetune-weightlayout)
+- [`AuxLossSpec`](#meristax-finetune-auxlossspec)
+- [`CalibrationArtifact`](#meristax-finetune-calibrationartifact)
+- [`CalibrationCollectorState`](#meristax-finetune-calibrationcollectorstate)
+- [`combine_calibration_collectors`](#meristax-finetune-combine-calibration-collectors)
+- [`FeatureSpec`](#meristax-finetune-featurespec)
+- [`FilterSpec`](#meristax-finetune-filterspec)
+- [`finalize_calibration_collector`](#meristax-finetune-finalize-calibration-collector)
+- [`FineTuneBundle`](#meristax-finetune-finetunebundle)
+- [`FineTuneBundleError`](#meristax-finetune-finetunebundleerror)
+- [`FineTunePlan`](#meristax-finetune-finetuneplan)
+- [`GroupSpec`](#meristax-finetune-groupspec)
+- [`initialize_calibration_collector`](#meristax-finetune-initialize-calibration-collector)
+- [`input_covariance_from_artifact`](#meristax-finetune-input-covariance-from-artifact)
+- [`LeafPredicate`](#meristax-finetune-leafpredicate)
+- [`LLRDConfig`](#meristax-finetune-llrdconfig)
+- [`ModelLineage`](#meristax-finetune-modellineage)
+- [`ParameterReport`](#meristax-finetune-parameterreport)
+- [`ParamIdentity`](#meristax-finetune-paramidentity)
+- [`ParamInfo`](#meristax-finetune-paraminfo)
+- [`Path`](#meristax-finetune-path)
+- [`ProjectionSegment`](#meristax-finetune-projectionsegment)
+- [`PyTree`](#meristax-finetune-pytree)
+- [`StatePolicy`](#meristax-finetune-statepolicy)
+- [`TargetSpec`](#meristax-finetune-targetspec)
+- [`TrainableReport`](#meristax-finetune-trainablereport)
+- [`TrainableSpec`](#meristax-finetune-trainablespec)
+- [`update_calibration_collector`](#meristax-finetune-update-calibration-collector)
+- [`validate_calibration_artifacts`](#meristax-finetune-validate-calibration-artifacts)
+- [`WeightLayout`](#meristax-finetune-weightlayout)
 
-<!-- equimo.finetune:AuxLossSpec -->
+<!-- meristax.finetune:AuxLossSpec -->
 
-<a id="equimo-finetune-auxlossspec"></a>
+<a id="meristax-finetune-auxlossspec"></a>
 
 ## `AuxLossSpec`
 
 ```python
-class equimo.finetune.AuxLossSpec(name: 'str', registry_key: 'str', coefficient_hint: 'float | None', reduction: "Literal['sum', 'mean', 'none']", normalizer: "Literal['none', 'parameters', 'examples', 'tokens']", required_artifacts: 'tuple[str, ...]' = ()) -> None
+class meristax.finetune.AuxLossSpec(name: 'str', registry_key: 'str', coefficient_hint: 'float | None', reduction: "Literal['sum', 'mean', 'none']", normalizer: "Literal['none', 'parameters', 'examples', 'tokens']", required_artifacts: 'tuple[str, ...]' = ()) -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Optimizer-neutral auxiliary-loss declaration.
 
-<!-- equimo.finetune:CalibrationArtifact -->
+<!-- meristax.finetune:CalibrationArtifact -->
 
-<a id="equimo-finetune-calibrationartifact"></a>
+<a id="meristax-finetune-calibrationartifact"></a>
 
 ## `CalibrationArtifact`
 
 ```python
-class equimo.finetune.CalibrationArtifact(kind: "Literal['activation_covariance', 'activation_svd', 'input_covariance', 'quantization_residual', 'fisher_diagonal']", base_checkpoint_hash: 'str', logical_parameter_ids: 'tuple[str, ...]', statistics: 'PyTree', sample_count: 'int', data_fingerprint: 'str', accumulation_dtype: 'str', distributed_reduction: 'str') -> None
+class meristax.finetune.CalibrationArtifact(kind: "Literal['activation_covariance', 'activation_svd', 'input_covariance', 'quantization_residual', 'fisher_diagonal']", base_checkpoint_hash: 'str', logical_parameter_ids: 'tuple[str, ...]', statistics: 'PyTree', sample_count: 'int', data_fingerprint: 'str', accumulation_dtype: 'str', distributed_reduction: 'str') -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Immutable statistics consumed by data-aware fine-tuning methods.
 
-<!-- equimo.finetune:CalibrationCollectorState -->
+<!-- meristax.finetune:CalibrationCollectorState -->
 
-<a id="equimo-finetune-calibrationcollectorstate"></a>
+<a id="meristax-finetune-calibrationcollectorstate"></a>
 
 ## `CalibrationCollectorState`
 
 ```python
-class equimo.finetune.CalibrationCollectorState(counts: 'tuple[jax.Array, ...]', means: 'tuple[jax.Array, ...]', centered_sums: 'tuple[jax.Array, ...]', kind: 'CalibrationCollectorKind', logical_parameter_ids: 'tuple[str, ...]', feature_dims: 'tuple[int, ...]', base_checkpoint_hash: 'str', data_fingerprint: 'str', centered: 'bool', normalization: 'CovarianceNormalization', accumulation_dtype: 'str', rank: 'int | None', distributed_reduction: 'str') -> None
+class meristax.finetune.CalibrationCollectorState(counts: 'tuple[jax.Array, ...]', means: 'tuple[jax.Array, ...]', centered_sums: 'tuple[jax.Array, ...]', kind: 'CalibrationCollectorKind', logical_parameter_ids: 'tuple[str, ...]', feature_dims: 'tuple[int, ...]', base_checkpoint_hash: 'str', data_fingerprint: 'str', centered: 'bool', normalization: 'CovarianceNormalization', accumulation_dtype: 'str', rank: 'int | None', distributed_reduction: 'str') -> None
 ```
 
-Defined in `equimo.finetune.calibration`.
+Defined in `meristax.finetune.calibration`.
 
 > Bounded-memory, PyTree-compatible state for named covariance streams.
 
-<!-- equimo.finetune:combine_calibration_collectors -->
+<!-- meristax.finetune:combine_calibration_collectors -->
 
-<a id="equimo-finetune-combine-calibration-collectors"></a>
+<a id="meristax-finetune-combine-calibration-collectors"></a>
 
 ## `combine_calibration_collectors`
 
 ```python
-equimo.finetune.combine_calibration_collectors(left: 'CalibrationCollectorState', right: 'CalibrationCollectorState') -> 'CalibrationCollectorState'
+meristax.finetune.combine_calibration_collectors(left: 'CalibrationCollectorState', right: 'CalibrationCollectorState') -> 'CalibrationCollectorState'
 ```
 
-Defined in `equimo.finetune.calibration`.
+Defined in `meristax.finetune.calibration`.
 
 > Associatively combine compatible streaming states using Chan's update.
 
-<!-- equimo.finetune:FeatureSpec -->
+<!-- meristax.finetune:FeatureSpec -->
 
-<a id="equimo-finetune-featurespec"></a>
+<a id="meristax-finetune-featurespec"></a>
 
 ## `FeatureSpec`
 
 ```python
-class equimo.finetune.FeatureSpec(endpoint: 'str', output_layout: "Literal['BNC', 'BCHW', 'BTC', 'BCT', 'BC']", token_selection: "Literal['all', 'cls', 'patches', 'frames', 'last_valid', 'custom']", pooling: 'str | None', mask_field: 'str | None' = None, exclude_prompt_tokens: 'bool' = True, normalize: "Literal['none', 'l2', 'standardize']" = 'none', layer_aggregation: 'Mapping[str, Any] | None' = None, preprocessing_fingerprint: 'str | None' = None, endpoint_options: 'Mapping[str, Any] | None' = None, return_metadata: 'bool' = False) -> None
+class meristax.finetune.FeatureSpec(endpoint: 'str', output_layout: "Literal['BNC', 'BCHW', 'BTC', 'BCT', 'BC']", token_selection: "Literal['all', 'cls', 'patches', 'frames', 'last_valid', 'custom']", pooling: 'str | None', mask_field: 'str | None' = None, exclude_prompt_tokens: 'bool' = True, normalize: "Literal['none', 'l2', 'standardize']" = 'none', layer_aggregation: 'Mapping[str, Any] | None' = None, preprocessing_fingerprint: 'str | None' = None, endpoint_options: 'Mapping[str, Any] | None' = None, return_metadata: 'bool' = False) -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Executable feature endpoint, layout, readout, and preprocessing contract.
 
-<!-- equimo.finetune:FilterSpec -->
+<!-- meristax.finetune:FilterSpec -->
 
-<a id="equimo-finetune-filterspec"></a>
+<a id="meristax-finetune-filterspec"></a>
 
 ## `FilterSpec`
 
 ```python
-type equimo.finetune.FilterSpec = Any
+type meristax.finetune.FilterSpec = Any
 ```
 
-<!-- equimo.finetune:finalize_calibration_collector -->
+<!-- meristax.finetune:finalize_calibration_collector -->
 
-<a id="equimo-finetune-finalize-calibration-collector"></a>
+<a id="meristax-finetune-finalize-calibration-collector"></a>
 
 ## `finalize_calibration_collector`
 
 ```python
-equimo.finetune.finalize_calibration_collector(state: 'CalibrationCollectorState') -> 'dict[str, CalibrationArtifact]'
+meristax.finetune.finalize_calibration_collector(state: 'CalibrationCollectorState') -> 'dict[str, CalibrationArtifact]'
 ```
 
-Defined in `equimo.finetune.calibration`.
+Defined in `meristax.finetune.calibration`.
 
 > Finalize each logical ID into a validated immutable artifact.
 
-<!-- equimo.finetune:FineTuneBundle -->
+<!-- meristax.finetune:FineTuneBundle -->
 
-<a id="equimo-finetune-finetunebundle"></a>
+<a id="meristax-finetune-finetunebundle"></a>
 
 ## `FineTuneBundle`
 
 ```python
-class equimo.finetune.FineTuneBundle(method: 'str' = '', schema_version: 'int' = 1, base_model_name: 'str | None' = None, base_model_config: 'Mapping[str, Any]' = <factory>, base_checkpoint_id: 'str | None' = None, equimo_version: 'str' = '', architecture_hash: 'str' = '', adapter_config: 'Mapping[str, Any]' = <factory>, selector_spec: 'Mapping[str, Any]' = <factory>, feature_spec: 'FeatureSpec | None' = None, trainable_labels: 'Any' = None, delta_tree: 'Any' = None, model_state: 'Any' = None, lineage: 'ModelLineage' = <factory>, metadata: 'Mapping[str, Any]' = <factory>) -> None
+class meristax.finetune.FineTuneBundle(method: 'str' = '', schema_version: 'int' = 1, base_model_name: 'str | None' = None, base_model_config: 'Mapping[str, Any]' = <factory>, base_checkpoint_id: 'str | None' = None, meristax_version: 'str' = '', architecture_hash: 'str' = '', adapter_config: 'Mapping[str, Any]' = <factory>, selector_spec: 'Mapping[str, Any]' = <factory>, feature_spec: 'FeatureSpec | None' = None, trainable_labels: 'Any' = None, delta_tree: 'Any' = None, model_state: 'Any' = None, lineage: 'ModelLineage' = <factory>, metadata: 'Mapping[str, Any]' = <factory>) -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Portable fine-tuning delta bundle schema shell.
 
-<!-- equimo.finetune:FineTuneBundleError -->
+<!-- meristax.finetune:FineTuneBundleError -->
 
-<a id="equimo-finetune-finetunebundleerror"></a>
+<a id="meristax-finetune-finetunebundleerror"></a>
 
 ## `FineTuneBundleError`
 
 ```python
-class equimo.finetune.FineTuneBundleError(ValueError)
+class meristax.finetune.FineTuneBundleError(ValueError)
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Raised when a fine-tuning bundle is malformed or incompatible.
 
-<!-- equimo.finetune:FineTunePlan -->
+<!-- meristax.finetune:FineTunePlan -->
 
-<a id="equimo-finetune-finetuneplan"></a>
+<a id="meristax-finetune-finetuneplan"></a>
 
 ## `FineTunePlan`
 
 ```python
-class equimo.finetune.FineTunePlan(trainable: 'PyTree', frozen: 'PyTree', labels: 'PyTree', group_specs: 'Mapping[str, GroupSpec]', trainable_mask: 'PyTree', param_info: 'PyTree', identities: 'PyTree', model_state: 'eqx.nn.State | None', state_policy: 'StatePolicy', feature_spec: 'FeatureSpec | None', aux_losses: 'tuple[AuxLossSpec, ...]', lineage: 'ModelLineage', report: 'TrainableReport') -> None
+class meristax.finetune.FineTunePlan(trainable: 'PyTree', frozen: 'PyTree', labels: 'PyTree', group_specs: 'Mapping[str, GroupSpec]', trainable_mask: 'PyTree', param_info: 'PyTree', identities: 'PyTree', model_state: 'eqx.nn.State | None', state_policy: 'StatePolicy', feature_spec: 'FeatureSpec | None', aux_losses: 'tuple[AuxLossSpec, ...]', lineage: 'ModelLineage', report: 'TrainableReport') -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Partitioned model state and metadata prepared for external optimizers.
 
-<!-- equimo.finetune:GroupSpec -->
+<!-- meristax.finetune:GroupSpec -->
 
-<a id="equimo-finetune-groupspec"></a>
+<a id="meristax-finetune-groupspec"></a>
 
 ## `GroupSpec`
 
 ```python
-class equimo.finetune.GroupSpec(label: 'str', role: 'str', depth: 'int | None', lr_multiplier: 'float', weight_decay: 'bool', tags: 'tuple[str, ...]' = (), tags_all: 'tuple[str, ...]' = (), roles: 'tuple[str, ...]' = (), mixed_roles: 'bool' = False) -> None
+class meristax.finetune.GroupSpec(label: 'str', role: 'str', depth: 'int | None', lr_multiplier: 'float', weight_decay: 'bool', tags: 'tuple[str, ...]' = (), tags_all: 'tuple[str, ...]' = (), roles: 'tuple[str, ...]' = (), mixed_roles: 'bool' = False) -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Metadata for one optimizer group label.
 >
 > `tags` holds the tags shared by every leaf of the group and `tags_all` the tags of any of its leaves; `role` is the
 > first leaf's role and `roles` lists every leaf's role.
 
-<!-- equimo.finetune:initialize_calibration_collector -->
+<!-- meristax.finetune:initialize_calibration_collector -->
 
-<a id="equimo-finetune-initialize-calibration-collector"></a>
+<a id="meristax-finetune-initialize-calibration-collector"></a>
 
 ## `initialize_calibration_collector`
 
 ```python
-equimo.finetune.initialize_calibration_collector(*, kind: 'CalibrationCollectorKind', logical_parameter_dims: 'Mapping[str, int] | Iterable[tuple[str, int]]', base_checkpoint_hash: 'str', data_fingerprint: 'str', centered: 'bool' = False, normalization: 'CovarianceNormalization | None' = None, accumulation_dtype: 'str | jnp.dtype' = <class 'jax.numpy.float32'>, rank: 'int | None' = None, distributed_reduction: 'str' = 'none') -> 'CalibrationCollectorState'
+meristax.finetune.initialize_calibration_collector(*, kind: 'CalibrationCollectorKind', logical_parameter_dims: 'Mapping[str, int] | Iterable[tuple[str, int]]', base_checkpoint_hash: 'str', data_fingerprint: 'str', centered: 'bool' = False, normalization: 'CovarianceNormalization | None' = None, accumulation_dtype: 'str | jnp.dtype' = <class 'jax.numpy.float32'>, rank: 'int | None' = None, distributed_reduction: 'str' = 'none') -> 'CalibrationCollectorState'
 ```
 
-Defined in `equimo.finetune.calibration`.
+Defined in `meristax.finetune.calibration`.
 
 > Initialize named streaming statistics without retaining samples.
 >
 > Logical IDs are EVA module paths for activation statistics and matrix-weight logical IDs for RegMean input statistics.
 > Each observation is one row after flattening all leading dimensions of an update value.
 
-<!-- equimo.finetune:input_covariance_from_artifact -->
+<!-- meristax.finetune:input_covariance_from_artifact -->
 
-<a id="equimo-finetune-input-covariance-from-artifact"></a>
+<a id="meristax-finetune-input-covariance-from-artifact"></a>
 
 ## `input_covariance_from_artifact`
 
 ```python
-equimo.finetune.input_covariance_from_artifact(artifact: 'CalibrationArtifact') -> 'jax.Array'
+meristax.finetune.input_covariance_from_artifact(artifact: 'CalibrationArtifact') -> 'jax.Array'
 ```
 
-Defined in `equimo.finetune.calibration`.
+Defined in `meristax.finetune.calibration`.
 
 > Return a RegMean-compatible `(input_dim, input_dim)` Gram matrix.
 
-<!-- equimo.finetune:LeafPredicate -->
+<!-- meristax.finetune:LeafPredicate -->
 
-<a id="equimo-finetune-leafpredicate"></a>
+<a id="meristax-finetune-leafpredicate"></a>
 
 ## `LeafPredicate`
 
 ```python
-type equimo.finetune.LeafPredicate = Callable[[tuple[str | int, ...], Any], bool]
+type meristax.finetune.LeafPredicate = Callable[[tuple[str | int, ...], Any], bool]
 ```
 
-<!-- equimo.finetune:LLRDConfig -->
+<!-- meristax.finetune:LLRDConfig -->
 
-<a id="equimo-finetune-llrdconfig"></a>
+<a id="meristax-finetune-llrdconfig"></a>
 
 ## `LLRDConfig`
 
 ```python
-class equimo.finetune.LLRDConfig(decay: 'float' = 0.75, depth_axis: 'DepthAxis' = 'block', top_block_lr_multiplier: 'float' = 1.0, head_lr_multiplier: 'float' = 1.0, embedding_lr_multiplier: 'float | None' = None, rebase_selected_depth: 'bool' = False, no_weight_decay_tags: 'tuple[str, ...]' = ('bias', 'norm', 'block.layer_scale', 'ssm', 'vector', 'embedding.position', 'embedding.class_token', 'embedding.register_token', 'embedding.distillation_token', 'embedding.mask_token'), block_label_format: 'str' = 'block_{depth:02d}', head_label: 'str' = 'head', embedding_label: 'str' = 'embed') -> None
+class meristax.finetune.LLRDConfig(decay: 'float' = 0.75, depth_axis: 'DepthAxis' = 'block', top_block_lr_multiplier: 'float' = 1.0, head_lr_multiplier: 'float' = 1.0, embedding_lr_multiplier: 'float | None' = None, rebase_selected_depth: 'bool' = False, no_weight_decay_tags: 'tuple[str, ...]' = ('bias', 'norm', 'block.layer_scale', 'ssm', 'vector', 'embedding.position', 'embedding.class_token', 'embedding.register_token', 'embedding.distillation_token', 'embedding.mask_token'), block_label_format: 'str' = 'block_{depth:02d}', head_label: 'str' = 'head', embedding_label: 'str' = 'embed') -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Layer-wise learning-rate decay metadata.
 
-<!-- equimo.finetune:ModelLineage -->
+<!-- meristax.finetune:ModelLineage -->
 
-<a id="equimo-finetune-modellineage"></a>
+<a id="meristax-finetune-modellineage"></a>
 
 ## `ModelLineage`
 
 ```python
-class equimo.finetune.ModelLineage(base_model_name: 'str | None' = None, architecture_hash: 'str | None' = None, base_checkpoint_id: 'str | None' = None, base_checkpoint_hash: 'str | None' = None, base_value_hash: 'str | None' = None, preprocessing_fingerprint: 'str | None' = None, model_state_hash: 'str | None' = None, logical_id_table_hash: 'str | None' = None, quantization_fingerprint: 'str | None' = None, sharding_fingerprint: 'str | None' = None, model_revision: 'str | None' = None, parent_bundle_ids: 'tuple[str, ...]' = (), identity_stability: 'IdentityStability' = 'path_derived', parent_lineages: "tuple['ModelLineage', ...]" = (), notes: 'Mapping[str, Any]' = <factory>) -> None
+class meristax.finetune.ModelLineage(base_model_name: 'str | None' = None, architecture_hash: 'str | None' = None, base_checkpoint_id: 'str | None' = None, base_checkpoint_hash: 'str | None' = None, base_value_hash: 'str | None' = None, preprocessing_fingerprint: 'str | None' = None, model_state_hash: 'str | None' = None, logical_id_table_hash: 'str | None' = None, quantization_fingerprint: 'str | None' = None, sharding_fingerprint: 'str | None' = None, model_revision: 'str | None' = None, parent_bundle_ids: 'tuple[str, ...]' = (), identity_stability: 'IdentityStability' = 'path_derived', parent_lineages: "tuple['ModelLineage', ...]" = (), notes: 'Mapping[str, Any]' = <factory>) -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Lineage binding for plans, deltas, merges, and checkpoints.
 
-<!-- equimo.finetune:ParameterReport -->
+<!-- meristax.finetune:ParameterReport -->
 
-<a id="equimo-finetune-parameterreport"></a>
+<a id="meristax-finetune-parameterreport"></a>
 
 ## `ParameterReport`
 
 ```python
-class equimo.finetune.ParameterReport(logical_id: 'str', physical_path: 'Path', shape: 'tuple[int, ...]', dtype: 'str', role: 'str', tags: 'tuple[str, ...]', depth: 'int | None', trainable: 'bool', label: 'str | None', lr_multiplier: 'float | None', weight_decay: 'bool') -> None
+class meristax.finetune.ParameterReport(logical_id: 'str', physical_path: 'Path', shape: 'tuple[int, ...]', dtype: 'str', role: 'str', tags: 'tuple[str, ...]', depth: 'int | None', trainable: 'bool', label: 'str | None', lr_multiplier: 'float | None', weight_decay: 'bool') -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Serializable metadata for one floating parameter leaf.
 
-<!-- equimo.finetune:ParamIdentity -->
+<!-- meristax.finetune:ParamIdentity -->
 
-<a id="equimo-finetune-paramidentity"></a>
+<a id="meristax-finetune-paramidentity"></a>
 
 ## `ParamIdentity`
 
 ```python
-class equimo.finetune.ParamIdentity(logical_id: 'str', module_id: 'str', leaf_role: 'str', physical_path: 'Path', tags: 'frozenset[str]', depth: 'int | None', alias_group: 'str | None', layout: 'WeightLayout | None', segment: 'ProjectionSegment | None') -> None
+class meristax.finetune.ParamIdentity(logical_id: 'str', module_id: 'str', leaf_role: 'str', physical_path: 'Path', tags: 'frozenset[str]', depth: 'int | None', alias_group: 'str | None', layout: 'WeightLayout | None', segment: 'ProjectionSegment | None') -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Stable logical identity for an optimizable or mergeable parameter.
 
-<!-- equimo.finetune:ParamInfo -->
+<!-- meristax.finetune:ParamInfo -->
 
-<a id="equimo-finetune-paraminfo"></a>
+<a id="meristax-finetune-paraminfo"></a>
 
 ## `ParamInfo`
 
 ```python
-class equimo.finetune.ParamInfo(path: 'Path' = (), logical_id: 'str' = '', tags: 'frozenset[str]' = frozenset(), role: 'str' = '', depth: 'int | None' = None, is_array: 'bool' = False, is_inexact_array: 'bool' = False, trainable: 'bool' = False, weight_decay: 'bool' = False, lr_multiplier: 'float | None' = None, label: 'str | None' = None, layout: 'WeightLayout | None' = None, segment: 'ProjectionSegment | None' = None) -> None
+class meristax.finetune.ParamInfo(path: 'Path' = (), logical_id: 'str' = '', tags: 'frozenset[str]' = frozenset(), role: 'str' = '', depth: 'int | None' = None, is_array: 'bool' = False, is_inexact_array: 'bool' = False, trainable: 'bool' = False, weight_decay: 'bool' = False, lr_multiplier: 'float | None' = None, label: 'str | None' = None, layout: 'WeightLayout | None' = None, segment: 'ProjectionSegment | None' = None) -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Per-leaf metadata produced by later planning phases.
 
-<!-- equimo.finetune:Path -->
+<!-- meristax.finetune:Path -->
 
-<a id="equimo-finetune-path"></a>
+<a id="meristax-finetune-path"></a>
 
 ## `Path`
 
 ```python
-type equimo.finetune.Path = tuple[str | int, ...]
+type meristax.finetune.Path = tuple[str | int, ...]
 ```
 
-<!-- equimo.finetune:ProjectionSegment -->
+<!-- meristax.finetune:ProjectionSegment -->
 
-<a id="equimo-finetune-projectionsegment"></a>
+<a id="meristax-finetune-projectionsegment"></a>
 
 ## `ProjectionSegment`
 
 ```python
-class equimo.finetune.ProjectionSegment(name: "Literal['q', 'k', 'v', 'o', 'gate', 'up', 'down', 'custom']", axis: 'int', start: 'int', stop: 'int') -> None
+class meristax.finetune.ProjectionSegment(name: "Literal['q', 'k', 'v', 'o', 'gate', 'up', 'down', 'custom']", axis: 'int', start: 'int', stop: 'int') -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Logical segment inside a fused projection weight.
 
-<!-- equimo.finetune:PyTree -->
+<!-- meristax.finetune:PyTree -->
 
-<a id="equimo-finetune-pytree"></a>
+<a id="meristax-finetune-pytree"></a>
 
 ## `PyTree`
 
 ```python
-type equimo.finetune.PyTree = Any
+type meristax.finetune.PyTree = Any
 ```
 
-<!-- equimo.finetune:StatePolicy -->
+<!-- meristax.finetune:StatePolicy -->
 
-<a id="equimo-finetune-statepolicy"></a>
+<a id="meristax-finetune-statepolicy"></a>
 
 ## `StatePolicy`
 
 ```python
-class equimo.finetune.StatePolicy(training: "Literal['frozen', 'microbatch_sequential', 'optimizer_step_aggregate', 'external']" = 'frozen', sam_second_pass: "Literal['discard', 'reuse_first_pass', 'update']" = 'discard', averaging: "Literal['do_not_average', 'average_arrays', 'recalibrate']" = 'recalibrate') -> None
+class meristax.finetune.StatePolicy(training: "Literal['frozen', 'microbatch_sequential', 'optimizer_step_aggregate', 'external']" = 'frozen', sam_second_pass: "Literal['discard', 'reuse_first_pass', 'update']" = 'discard', averaging: "Literal['do_not_average', 'average_arrays', 'recalibrate']" = 'recalibrate') -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Training-state semantics for stateful Equinox models.
 
-<!-- equimo.finetune:TargetSpec -->
+<!-- meristax.finetune:TargetSpec -->
 
-<a id="equimo-finetune-targetspec"></a>
+<a id="meristax-finetune-targetspec"></a>
 
 ## `TargetSpec`
 
 ```python
-class equimo.finetune.TargetSpec(tags_all: 'tuple[str, ...]' = (), tags_any: 'tuple[str, ...]' = (), include: 'tuple[str, ...]' = (), exclude: 'tuple[str, ...]' = (), predicate: 'LeafPredicate | None' = None, min_depth: 'int | None' = None, max_depth: 'int | None' = None, target_kind: 'TargetKind' = 'leaf', allow_empty: 'bool' = False, expected_logical_ids: 'tuple[str, ...] | None' = None, info_predicate: 'Callable[[ParamInfo], bool] | None' = None) -> None
+class meristax.finetune.TargetSpec(tags_all: 'tuple[str, ...]' = (), tags_any: 'tuple[str, ...]' = (), include: 'tuple[str, ...]' = (), exclude: 'tuple[str, ...]' = (), predicate: 'LeafPredicate | None' = None, min_depth: 'int | None' = None, max_depth: 'int | None' = None, target_kind: 'TargetKind' = 'leaf', allow_empty: 'bool' = False, expected_logical_ids: 'tuple[str, ...] | None' = None, info_predicate: 'Callable[[ParamInfo], bool] | None' = None) -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Describe model leaves selected by paths, semantic tags, or predicates.
 >
 > `predicate` sees each leaf's path and value (and whole Equinox layers); `info_predicate` sees each leaf's resolved
 > `ParamInfo`: the tagger's tags, the tags its modules declare, and its depth.
 
-<!-- equimo.finetune:TrainableReport -->
+<!-- meristax.finetune:TrainableReport -->
 
-<a id="equimo-finetune-trainablereport"></a>
+<a id="meristax-finetune-trainablereport"></a>
 
 ## `TrainableReport`
 
 ```python
-class equimo.finetune.TrainableReport(total_params: 'int' = 0, trainable_params: 'int' = 0, trainable_fraction: 'float' = 0.0, trainable_by_label: 'Mapping[str, int]' = <factory>, frozen_by_label: 'Mapping[str, int]' = <factory>, adapter_params: 'int' = 0, head_params: 'int' = 0, mergeable: 'bool' = False, estimated_delta_size_bytes: 'int' = 0, target_paths: 'tuple[str, ...]' = (), parameters: 'tuple[ParameterReport, ...]' = (), model_signature: 'str' = '', plan_fingerprint: 'str' = '', schema_version: 'int' = 1) -> None
+class meristax.finetune.TrainableReport(total_params: 'int' = 0, trainable_params: 'int' = 0, trainable_fraction: 'float' = 0.0, trainable_by_label: 'Mapping[str, int]' = <factory>, frozen_by_label: 'Mapping[str, int]' = <factory>, adapter_params: 'int' = 0, head_params: 'int' = 0, mergeable: 'bool' = False, estimated_delta_size_bytes: 'int' = 0, target_paths: 'tuple[str, ...]' = (), parameters: 'tuple[ParameterReport, ...]' = (), model_signature: 'str' = '', plan_fingerprint: 'str' = '', schema_version: 'int' = 1) -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Summary of trainable and frozen parameter leaves.
 >
@@ -385,58 +385,58 @@ Defined in `equimo.finetune.config`.
 > whose computation does not, and `merge_peft` accepts the model's wrappers, flags, and bases whatever their values. A
 > scale/shift on a bias-free layer is therefore not mergeable: it folds only while its shift stays zero.
 
-<!-- equimo.finetune:TrainableSpec -->
+<!-- meristax.finetune:TrainableSpec -->
 
-<a id="equimo-finetune-trainablespec"></a>
+<a id="meristax-finetune-trainablespec"></a>
 
 ## `TrainableSpec`
 
 ```python
-class equimo.finetune.TrainableSpec(mode: 'TrainableMode', target: 'TargetSpec | None' = None, freeze: 'TargetSpec | None' = None, train_head: 'bool' = True, train_norm: 'bool' = False, train_bias: 'bool' = False, depth_range: 'tuple[int, int] | None' = None, method_name: 'str | None' = None, expected_logical_ids: 'tuple[str, ...] | None' = None) -> None
+class meristax.finetune.TrainableSpec(mode: 'TrainableMode', target: 'TargetSpec | None' = None, freeze: 'TargetSpec | None' = None, train_head: 'bool' = True, train_norm: 'bool' = False, train_bias: 'bool' = False, depth_range: 'tuple[int, int] | None' = None, method_name: 'str | None' = None, expected_logical_ids: 'tuple[str, ...] | None' = None) -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Describe the intended trainability policy for a model.
 
-<!-- equimo.finetune:update_calibration_collector -->
+<!-- meristax.finetune:update_calibration_collector -->
 
-<a id="equimo-finetune-update-calibration-collector"></a>
+<a id="meristax-finetune-update-calibration-collector"></a>
 
 ## `update_calibration_collector`
 
 ```python
-equimo.finetune.update_calibration_collector(state: 'CalibrationCollectorState', values: 'Mapping[str, jax.Array]', *, sample_mask: 'jax.Array | Mapping[str, jax.Array] | None' = None, sample_count: 'int | Mapping[str, int] | None' = None) -> 'CalibrationCollectorState'
+meristax.finetune.update_calibration_collector(state: 'CalibrationCollectorState', values: 'Mapping[str, jax.Array]', *, sample_mask: 'jax.Array | Mapping[str, jax.Array] | None' = None, sample_count: 'int | Mapping[str, int] | None' = None) -> 'CalibrationCollectorState'
 ```
 
-Defined in `equimo.finetune.calibration`.
+Defined in `meristax.finetune.calibration`.
 
 > Update a state from caller-supplied rows and an explicit mask or count.
 
-<!-- equimo.finetune:validate_calibration_artifacts -->
+<!-- meristax.finetune:validate_calibration_artifacts -->
 
-<a id="equimo-finetune-validate-calibration-artifacts"></a>
+<a id="meristax-finetune-validate-calibration-artifacts"></a>
 
 ## `validate_calibration_artifacts`
 
 ```python
-equimo.finetune.validate_calibration_artifacts(artifacts: 'Mapping[str, CalibrationArtifact]') -> 'None'
+meristax.finetune.validate_calibration_artifacts(artifacts: 'Mapping[str, CalibrationArtifact]') -> 'None'
 ```
 
-Defined in `equimo.finetune.calibration`.
+Defined in `meristax.finetune.calibration`.
 
 > Validate the identity, provenance, and statistic schema of an artifact set.
 
-<!-- equimo.finetune:WeightLayout -->
+<!-- meristax.finetune:WeightLayout -->
 
-<a id="equimo-finetune-weightlayout"></a>
+<a id="meristax-finetune-weightlayout"></a>
 
 ## `WeightLayout`
 
 ```python
-class equimo.finetune.WeightLayout(physical: "Literal['out_in', 'in_out', 'conv_oihw', 'conv_hwio']" = 'out_in', input_axis: 'int' = 1, output_axis: 'int' = 0, groups: 'int' = 1) -> None
+class meristax.finetune.WeightLayout(physical: "Literal['out_in', 'in_out', 'conv_oihw', 'conv_hwio']" = 'out_in', input_axis: 'int' = 1, output_axis: 'int' = 0, groups: 'int' = 1) -> None
 ```
 
-Defined in `equimo.finetune.config`.
+Defined in `meristax.finetune.config`.
 
 > Logical layout metadata for matrix or convolution weights.

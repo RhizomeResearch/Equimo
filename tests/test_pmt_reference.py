@@ -15,8 +15,8 @@ import jax.tree_util as jtu
 import numpy as np
 import pytest
 
-from equimo.core.layers.rotary import RotaryFactors
-from equimo.vision.models.pmd import (
+from meristax.core.layers.rotary import RotaryFactors
+from meristax.vision.models.pmd import (
     PMTConfig,
     PMTFeatures,
     PlainMaskDecoder,

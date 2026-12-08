@@ -16,7 +16,7 @@ bundle = eqft.save_delta(model, "delta.eqft", base_model=base_model, spec=spec)
 ```
 
 Loading checks architecture hashes and target shapes. Incompatible bases raise a method-specific error. Bundles saved
-before Equimo 2.8, whose architecture and base-checkpoint hashes also covered values Equimo now computes (RoPE
+before Equimo 2.8, whose architecture and base-checkpoint hashes also covered values Meristax now computes (RoPE
 frequencies, coordinate tables), still load, unless their trained delta changed one of those values (for example through
 weight decay in a full fine-tune): that raises `FineTuneBundleError`, and such bundles need `equimo<2.8`.
 
@@ -50,19 +50,19 @@ and reduction metadata. See [Calibration collectors](calibration_collectors.md) 
 Supported delta methods: `lora`, `dora`, `adapter`, `prompt`, `prefix`, `scale_shift`, `ia3`, and `vera`.
 
 Ordinary linear probes, spatial probes, and partially tuned backbones should be stored as full models with
-`equimo.serialization.save_model`. Reconstruct the same wrapper before `load_weights` and pass an
+`meristax.serialization.save_model`. Reconstruct the same wrapper before `load_weights` and pass an
 `expected_model_config` that records the backbone constructor, executable feature specification, head dimensions and
 initialization, output layout, base checkpoint digest, trainability report, and evaluated parameter view. The
 [spatial linear probe guide](dense_probe.md) contains a complete configuration example.
 
-All model, delta, and calibration readers accept `limits=` with an `equimo.serialization.CheckpointLimits` value. A
+All model, delta, and calibration readers accept `limits=` with an `meristax.serialization.CheckpointLimits` value. A
 caller can set lower ceilings for archive bytes, metadata, members, tensor count and shape, and total array allocation.
 Limits are checked before arrays are deserialized and also apply to cached archives. Defaults retain the existing
 large-checkpoint byte ceilings. For example:
 
 ```python
 from dataclasses import replace
-from equimo.serialization import CheckpointLimits, load_weights
+from meristax.serialization import CheckpointLimits, load_weights
 
 limits = replace(
     CheckpointLimits(),

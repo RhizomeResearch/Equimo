@@ -1,8 +1,8 @@
-Equimo pretrained materials
-Copyright 2024-2026 Clément Poiret and Equimo contributors
+Meristax pretrained materials
+Copyright 2024-2026 Clément Poiret and Meristax contributors
 
 This repository contains pretrained model and tokenizer artifacts converted or
-republished for use with Equimo. Each family remains subject to the applicable
+republished for use with Meristax. Each family remains subject to the applicable
 license in LICENSES/pretrained/. Each snapshot has a checked date in README.md
 and may become outdated; users must check the current upstream terms
 before use.
@@ -19,8 +19,8 @@ THE SERVICES ARE PROVIDED FREE OF CHARGE: COMPANY SHALL NOT BE LIABLE FOR
 DAMAGES RESULTING FROM SLIGHT NEGLIGENCE. LIABILITY FOR GROSS NEGLIGENCE AND
 INTENTIONAL MISCONDUCT REMAINS UNAFFECTED.
 
-Equimo's TabPFN-3 archives are derivatives: upstream checkpoint parameters were
-converted to Equimo's JAX/Equinox parameter layout and archive format. They are
+Meristax's TabPFN-3 archives are derivatives: upstream checkpoint parameters were
+converted to Meristax's JAX/Equinox parameter layout and archive format. They are
 not an official Prior Labs product and are not represented as endorsed,
 approved, or validated by Prior Labs.
 
@@ -32,7 +32,7 @@ Copyright 2025 DeepMind Technologies Limited and are made available under the Cr
 Attribution 4.0 International License. This includes the converted `tips_`
 checkpoint archives and `models/tokenizers/sentencepiece_tips.model`.
 
-Equimo converted the upstream checkpoint parameters to its JAX/Equinox
+Meristax converted the upstream checkpoint parameters to its JAX/Equinox
 parameter layout and archive format. The upstream source is
 https://github.com/google-deepmind/tips and states that it is not an official
 Google product. No endorsement by the upstream authors is implied.
@@ -41,7 +41,7 @@ T0-alpha
 --------
 
 The T0-alpha checkpoint is Copyright 2026 The Forecasting Company and is
-provided under the Apache License 2.0. Equimo converted its parameters to the
+provided under the Apache License 2.0. Meristax converted its parameters to the
 JAX/Equinox layout and archive format.
 
 LingBot-Vision
@@ -51,7 +51,7 @@ Copyright 2026 LingBot-Vision Contributors
 Source: https://github.com/robbyant/lingbot-vision
 License: Apache-2.0; see LICENSES/pretrained/lingbot-vision-Apache-2.0.txt.
 
-Equimo converts the upstream Small, Base, Large, and Giant checkpoint
+Meristax converts the upstream Small, Base, Large, and Giant checkpoint
 parameters to its JAX/Equinox layout and archive format. The converted archives
 retain the upstream checkpoint license. No endorsement by the upstream authors
 is implied.
@@ -73,7 +73,7 @@ Copyright (c) Meta Platforms, Inc. and affiliates and retain the Creative
 Commons Attribution-NonCommercial 4.0 International terms for model weights.
 The V2 repository's MIT software license does not apply to its model weights.
 
-Equimo converted the parameters to its JAX/Equinox layout and archive format.
+Meristax converted the parameters to its JAX/Equinox layout and archive format.
 Each archive records its timm tag, upstream Hugging Face commit, preprocessing
 configuration, and numerical conversion checks. Sources and bundled licenses
 are linked in README.md. No endorsement by the upstream authors is implied.
@@ -87,7 +87,7 @@ Checkpoint: facebook/sam3.1, sam3.1_multiplex.pt
 License: SAM License; see LICENSES/pretrained/sam-License.md and
 models/default/sam31/sam-License.md.
 
-Equimo converted the checkpoint's vision and text parameters to its
+Meristax converted the checkpoint's vision and text parameters to its
 JAX/Equinox layout and archive format, as sam31_multiplex and sam31_text. The
 converted archives remain SAM Materials under the SAM License. They are not an
 official Meta product, and no endorsement by Meta is implied.

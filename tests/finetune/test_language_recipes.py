@@ -6,8 +6,8 @@ import inspect
 
 import jax.random as jr
 
-import equimo.finetune as eqft
-from equimo.finetune.language import recipes
+import meristax.finetune as eqft
+from meristax.finetune.language import recipes
 
 
 def test_projection_head_recipe_uses_feature_vocabulary():

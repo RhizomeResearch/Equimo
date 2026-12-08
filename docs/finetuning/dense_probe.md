@@ -1,6 +1,6 @@
 # Spatial Linear Probe
 
-`equimo.finetune.vision.make_dense_probe` composes an explicit spatial feature contract with a pointwise `LinearHead`.
+`meristax.finetune.vision.make_dense_probe` composes an explicit spatial feature contract with a pointwise `LinearHead`.
 One call consumes one image and returns raw class-first logits shaped `(classes, grid_h, grid_w)`. Map the probe with
 `jax.vmap` to obtain `(batch, classes, grid_h, grid_w)`.
 
@@ -8,7 +8,7 @@ One call consumes one image and returns raw class-first logits shaped `(classes,
 import jax
 import jax.random as jr
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 spatial_features = eqft.FeatureSpec(
@@ -78,7 +78,7 @@ backbone constructor configuration, feature specification, head dimensions and i
 ```python
 from dataclasses import asdict
 
-from equimo.serialization import load_weights, save_model
+from meristax.serialization import load_weights, save_model
 
 
 model_config = {

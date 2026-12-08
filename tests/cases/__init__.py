@@ -1,1 +1,1 @@
-"""Shared test-case inventories for cross-cutting Equimo contracts."""
+"""Shared test-case inventories for cross-cutting Meristax contracts."""

@@ -1,6 +1,6 @@
 # Calibration Collectors
 
-Equimo provides prototype, optimizer-neutral collectors for the statistics used by EVA and RegMean. The functions are
+Meristax provides prototype, optimizer-neutral collectors for the statistics used by EVA and RegMean. The functions are
 pure state transitions: the caller owns the model calls, activation extraction, batches, iteration, JIT boundary,
 devices, and any distributed orchestration.
 
@@ -30,7 +30,7 @@ requested rank larger than the number of effective samples, where centering cons
 ## Caller-owned collection
 
 ```python
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 state = eqft.initialize_calibration_collector(
     kind="activation_svd",
@@ -56,7 +56,7 @@ artifacts = eqft.finalize_calibration_collector(state)
 eqft.save_calibration_artifacts("eva-calibration.eqft", artifacts)
 ```
 
-The extraction function in this example is intentionally application-owned; Equimo does not install hooks or call the
+The extraction function in this example is intentionally application-owned; Meristax does not install hooks or call the
 model. A caller may JIT `update` and may combine compatible partial states with `combine_calibration_collectors`.
 Combining rejects different logical schemas, checkpoint hashes, preprocessing/data fingerprints, statistic kinds,
 centering, dtypes, ranks, normalizations, or reduction metadata.
@@ -79,7 +79,7 @@ account for this cost before collecting wide layers.
 
 Deterministic float32 tests at widths 2–4 compare streaming, chunked, combined, masked, eager, and JIT updates to direct
 calculations at `1e-6` absolute tolerance. The protocol is a **go for extension as a prototype**: two covariance-based
-consumers share the state transition without giving Equimo a training loop. The public shapes and numerical conventions
-are explicit, but future Fisher, quantization-residual, low-rank/sketched, sharded, or distributed collectors must
-remain separate until their mathematics and reduction semantics are tested. `distributed_reduction` is caller-declared
-provenance; the collector does not perform a collective operation.
+consumers share the state transition without giving Meristax a training loop. The public shapes and numerical
+conventions are explicit, but future Fisher, quantization-residual, low-rank/sketched, sharded, or distributed
+collectors must remain separate until their mathematics and reduction semantics are tested. `distributed_reduction` is
+caller-declared provenance; the collector does not perform a collective operation.

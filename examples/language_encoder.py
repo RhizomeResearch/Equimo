@@ -3,7 +3,7 @@
 import jax.numpy as jnp
 import jax.random as jr
 
-from equimo.language import TextTransformerEncoder
+from meristax.language import TextTransformerEncoder
 
 
 def main() -> None:

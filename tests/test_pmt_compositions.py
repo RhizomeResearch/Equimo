@@ -12,9 +12,9 @@ import jax.tree_util as jtu
 import numpy as np
 import pytest
 
-from equimo.finetune.vision import pmt_head_finetune
-from equimo.serialization import load_weights
-from equimo.vision.models import (
+from meristax.finetune.vision import pmt_head_finetune
+from meristax.serialization import load_weights
+from meristax.vision.models import (
     PMT,
     dinov3_vits16_pretrain_lvd1689m,
     lingbot_vits16,
@@ -29,14 +29,15 @@ DATA = Path(__file__).parent / "data"
 def test_pretrained_small_composition_reference_and_decoder_fit(provider: str):
     if provider == "dinov3":
         archive = (
-            Path.home() / ".cache/equimo/dinov3/dinov3_vits16_pretrain_lvd1689m.tar.lz4"
+            Path.home()
+            / ".cache/meristax/dinov3/dinov3_vits16_pretrain_lvd1689m.tar.lz4"
         )
         if not archive.is_file():
             pytest.skip("DINOv3 Small native checkpoint is not cached locally")
         backbone = dinov3_vits16_pretrain_lvd1689m(pretrained=True)
         fixture_path = DATA / "pmt_dinov3_taps_reference.npz"
     else:
-        archive = Path.home() / ".cache/equimo/lingbot/lingbot_vits16.tar.lz4"
+        archive = Path.home() / ".cache/meristax/lingbot/lingbot_vits16.tar.lz4"
         record_path = archive.with_suffix("").with_suffix(".conversion.json")
         if not archive.is_file() or not record_path.is_file():
             pytest.skip("LingBot-Vision Small native checkpoint is not cached locally")

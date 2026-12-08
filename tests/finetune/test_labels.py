@@ -5,7 +5,7 @@ from __future__ import annotations
 import jax.random as jr
 import jax.tree_util as jtu
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 from fixtures import TinyVisionTransformer
 

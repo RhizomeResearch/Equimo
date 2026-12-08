@@ -1,4 +1,4 @@
-"""Tests for equimo.vision.layers.posemb."""
+"""Tests for meristax.vision.layers.posemb."""
 
 import equinox as eqx
 import jax
@@ -6,7 +6,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.vision.layers.posemb import (
+from meristax.vision.layers.posemb import (
     CompositeVisionRoPE,
     DinoRoPE,
     LearnedPosEmbed,

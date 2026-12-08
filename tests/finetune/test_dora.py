@@ -8,7 +8,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 def test_dora_zero_update_preserves_base_outputs(tiny_vision_transformer):

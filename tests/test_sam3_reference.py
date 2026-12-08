@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 
 from cases import sam31_video_fixture as video_fixture
-from equimo.language import ClipBpeTokenizer, sam31_text
-from equimo.vision.models.sam3 import ConceptPrompt, decode_concepts, sam31_multiplex
-from equimo.vision.models.sam3.video import Sam3VideoTracker
+from meristax.language import ClipBpeTokenizer, sam31_text
+from meristax.vision.models.sam3 import ConceptPrompt, decode_concepts, sam31_multiplex
+from meristax.vision.models.sam3.video import Sam3VideoTracker
 
 DATA_DIR = Path(__file__).parent / "data"
 FIXTURE = DATA_DIR / "sam31_image_reference.npz"
@@ -37,11 +37,11 @@ def reference():
 
 
 def _require_archive(identifier: str) -> None:
-    archive = Path(f"~/.cache/equimo/sam31/{identifier}.tar.lz4").expanduser()
+    archive = Path(f"~/.cache/meristax/sam31/{identifier}.tar.lz4").expanduser()
     if archive.is_file():
         return
     message = f"Converted archive {archive} is not cached locally."
-    if os.environ.get("EQUIMO_REQUIRE_REFERENCE_CACHE") == "1":
+    if os.environ.get("MERISTAX_REQUIRE_REFERENCE_CACHE") == "1":
         pytest.fail(message)
     pytest.skip(message)
 
@@ -204,7 +204,7 @@ def video_reference():
     archive = video_fixture.fixture_path()
     if not archive.is_file():
         message = f"Hosted video fixture {archive} is not cached locally."
-        if os.environ.get("EQUIMO_REQUIRE_REFERENCE_CACHE") == "1":
+        if os.environ.get("MERISTAX_REQUIRE_REFERENCE_CACHE") == "1":
             pytest.fail(message)
         pytest.skip(message)
     return video_fixture.load_fixture(video_fixture.download_fixture())

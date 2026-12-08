@@ -8,8 +8,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.core.layers.norm import (
+import meristax.finetune as eqft
+from meristax.core.layers.norm import (
     GRN,
     DyT,
     LayerNorm2d,

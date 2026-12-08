@@ -2,13 +2,13 @@
 
 This maintainer tool runs on a CUDA GPU in the environment described by
 ``models/sam31_reference_requirements.txt``, because the reference hard-codes
-CUDA in several constructors and forward passes. Native Equimo code and the
+CUDA in several constructors and forward passes. Native Meristax code and the
 offline tests only read its outputs. ``TINY_CONFIG`` is importable without torch
-so that the tests build the matching Equimo model.
+so that the tests build the matching Meristax model.
 
 Every fixture holds ``state.<torch key>`` with the reference's parameters,
 ``inputs.<component>.<argument>`` and ``outputs.<component>.<part>`` with what
-each module received and returned, named after the Equimo modules. The float32
+each module received and returned, named after the Meristax modules. The float32
 reference has autocast and TF32 off, FlashAttention off, the math attention
 kernel in memory attention, the ViT MLP as plain fc1, exact GELU and fc2, and
 memory stored in float32. The bfloat16 reference is the shipped pipeline with
@@ -51,7 +51,7 @@ CHECKPOINT_SHA256 = "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b35
 FULL_MULTIPLEX_COUNT = 16
 FULL_MAX_OBJECTS = 16
 
-# The tests build the matching Equimo model from this table.
+# The tests build the matching Meristax model from this table.
 TINY_CONFIG: dict[str, Any] = {
     "img_size": 56,
     "pretrain_img_size": 28,
@@ -217,7 +217,7 @@ class Recorder:
 
 
 def component_modules(model: Any) -> dict[str, Any]:
-    """Map Equimo component names to the reference modules that implement them."""
+    """Map Meristax component names to the reference modules that implement them."""
     tracker = model.tracker.model
     vision = model.detector.backbone.vision_backbone
     transformer = model.detector.transformer
@@ -1612,7 +1612,7 @@ def operator_cases() -> dict[str, np.ndarray]:
 
 
 def generate_operators(output_dir: Path, device: str) -> dict:
-    """Run torch and torchvision on the operators Equimo reimplements."""
+    """Run torch and torchvision on the operators Meristax reimplements."""
     import torch
     import torch.nn.functional as F
     from torchvision.ops import roi_align

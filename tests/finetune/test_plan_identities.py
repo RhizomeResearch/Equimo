@@ -11,9 +11,9 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.finetune.inspection import make_trainable_report
-from equimo.vision.models.vit import VisionTransformer
+import meristax.finetune as eqft
+from meristax.finetune.inspection import make_trainable_report
+from meristax.vision.models.vit import VisionTransformer
 
 
 def _probe(kind: str, *, depths=(2, 2, 1)):

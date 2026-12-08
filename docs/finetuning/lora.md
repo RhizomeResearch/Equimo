@@ -48,13 +48,13 @@ logits = model(image, key=step_key, inference=False)  # dropout active
 logits = model(image, inference=True)  # no key needed
 ```
 
-A wrapper with active dropout raises `ValueError` when it is called outside `inference=True` without a key; up to Equimo
-2.8.1 it defaulted to `inference=True` and silently skipped its dropout. A wrapper whose caller does not forward `key`
-and `inference` gets neither, so it raises on every call, even when the model itself is evaluated with `inference=True`.
-Such callers are a custom model calling the layer as `layer(x)`, `eqx.nn.Sequential`, and `eqx.nn.MLP`;
-`eqx.nn.inference_mode` does not reach the wrappers either. Pass `inference=True` or forward the key and mode in the
-host (see `equimo.core.layers._apply`). Where neither is possible, for example for a model rebuilt from a saved delta,
-which keeps its dropout rate, remove the dropout or fold the wrappers before evaluating:
+A wrapper with active dropout raises `ValueError` when it is called outside `inference=True` without a key; up to
+Meristax 2.8.1 it defaulted to `inference=True` and silently skipped its dropout. A wrapper whose caller does not
+forward `key` and `inference` gets neither, so it raises on every call, even when the model itself is evaluated with
+`inference=True`. Such callers are a custom model calling the layer as `layer(x)`, `eqx.nn.Sequential`, and
+`eqx.nn.MLP`; `eqx.nn.inference_mode` does not reach the wrappers either. Pass `inference=True` or forward the key and
+mode in the host (see `meristax.core.layers._apply`). Where neither is possible, for example for a model rebuilt from a
+saved delta, which keeps its dropout rate, remove the dropout or fold the wrappers before evaluating:
 
 ```python
 eval_model = eqft.disable_dropout(model)  # sets every fine-tuning dropout to 0

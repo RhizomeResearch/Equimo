@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 def test_lora_fa_identity_and_trainable_B_only(tiny_vision_transformer):
@@ -60,7 +60,7 @@ def test_adalora_orthogonality_aux_loss_spec_is_explicit(tiny_vision_transformer
         module_loss * 0.25,
     )
     assert plan.aux_losses == (spec,)
-    assert spec.registry_key == "equimo.adalora_orthogonality_loss"
+    assert spec.registry_key == "meristax.adalora_orthogonality_loss"
     assert spec.reduction == "sum"
 
 

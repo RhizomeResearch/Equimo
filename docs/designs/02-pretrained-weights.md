@@ -9,15 +9,15 @@ ______________________________________________________________________
 ## Overview
 
 This design defines the checkpoint format, Hugging Face Hub organization, download and loading runtime, and one-time
-migration from `poiretclement/equimo` for `meristax` (assuming the package rename from `equimo` to `meristax` is already
-complete). It covers four connected surfaces:
+migration from `poiretclement/equimo` for `meristax`. It covers four connected surfaces:
 
 - **Checkpoint format:** An uncompressed directory layout (`config.json` plus named `model.safetensors`, sharded past 4
   GiB) used uniformly across pretrained Hub repositories, local `save_model` checkpoints, stateful Equinox models
   (`eqx.nn.State`), PMT checkpoints, and `meristax.finetune` delta and calibration artifacts.
-- **Hugging Face Hub organization:** A dedicated `meristax` organization hosting ungated per-variant repositories (with
-  component subfolders for multi-component systems such as SAM 3.1 and TIPS), curated through pinned Hub Collections,
-  linked to upstream repositories with `base_model`, and registered under `library_name: meristax`.
+- **Hugging Face Hub organization:** The `RhizomeResearch` organization (`https://huggingface.co/RhizomeResearch`)
+  hosting ungated per-variant repositories (with component subfolders for multi-component systems such as SAM 3.1 and
+  TIPS), curated through pinned Hub Collections, linked to upstream repositories with `base_model`, and registered under
+  `library_name: meristax`.
 - **Loading and verification runtime:** Zero-allocation template tracing (`eqx.filter_eval_shape`), streamed `mmap`
   loading straight to caller-selected `dtype` and `device`/`sharding`, lazy-imported `huggingface_hub` (`hf-xet`)
   transport, per-repository commit and SHA-256 manifest pinning, and configurable warm-cache verification.
@@ -74,12 +74,13 @@ format create operational, legal, performance, and developer-experience failures
     size.
   - `import meristax` pays zero `huggingface_hub` import latency (lazy import on Hub operations only).
 - **Symmetric, forgiving developer API:** Support both factory-first (`dinov2_vits14_reg(pretrained=True)`) and
-  Hub-first (`from_pretrained(...)`) loading across short variant IDs, `meristax/<slug>` repos, third-party repos,
-  `subfolder=` multi-component repos, and local paths; support controlled partial loading (head mismatch /
+  Hub-first (`from_pretrained(...)`) loading across short variant IDs, `RhizomeResearch/<slug>` repos, third-party
+  repos, `subfolder=` multi-component repos, and local paths; support controlled partial loading (head mismatch /
   `strict=False`) and `push_to_hub(...)`.
-- **Dedicated `meristax` HF Organization with accurate metadata:** Host all 136 pretrained models under `meristax/*`
-  (ungated, with per-repo `LICENSE`, `NOTICE`, `base_model`, `library_name: meristax`, and pinned HF Collections),
-  keeping `poiretclement/equimo` frozen for existing `equimo==2.x` users.
+- **`RhizomeResearch` HF Organization with accurate metadata:** Host all 136 pretrained models under `RhizomeResearch/*`
+  (`https://huggingface.co/RhizomeResearch`, ungated, with per-repo `LICENSE`, `NOTICE`, `base_model`,
+  `library_name: meristax`, and pinned HF Collections), keeping `poiretclement/equimo` frozen for existing `equimo==2.x`
+  users.
 - **Supply-chain integrity with configurable warm checks:** Pin every built-in model in
   `src/meristax/_hub_manifest.json` by `repo_id`, optional `subfolder`, 40-character immutable commit SHA, and per-file
   SHA-256. Verify SHA-256 on every download, enforce `CheckpointLimits` on `safetensors` headers before array
@@ -91,8 +92,6 @@ format create operational, legal, performance, and developer-experience failures
 
 ## Non-Goals
 
-- **Renaming `equimo` to `meristax`:** Considered already completed prior to implementing this design. All target paths
-  and identifiers in this document use `meristax`.
 - **Backward compatibility with `equimo` `.tar.lz4` / v2-alpha / pre-2.8 checkpoints at runtime:** `meristax` starts
   without `_legacy_layouts.py` or `.tar.lz4` archive readers. Legacy `equimo` checkpoints are read only during the
   one-time migration.
@@ -128,16 +127,16 @@ format create operational, legal, performance, and developer-experience failures
   single 16 GB GPU.
 - **When:** The user calls `dinov3_vit7b16_pretrain_lvd1689m(pretrained=True, dtype=jnp.bfloat16, device=gpu0)`.
 - **Then:** `meristax` lazily imports `huggingface_hub`, downloads the sharded `safetensors` files at the pinned
-  40-character commit SHA from `meristax/dinov3-vit7b16-pretrain-lvd1689m`, verifies every shard's SHA-256 against
-  `_hub_manifest.json`, traces the model with `eqx.filter_eval_shape`, streams each tensor via `mmap` directly to
-  `bfloat16` on `gpu0` without allocating a random fp32 copy or writing to `/tmp`, and returns an inference-mode model
-  using ~14 GB VRAM. Subsequent warm runs load directly from the Hugging Face cache without archive extraction.
+  40-character commit SHA from `RhizomeResearch/dinov3-vit7b16-pretrain-lvd1689m`, verifies every shard's SHA-256
+  against `_hub_manifest.json`, traces the model with `eqx.filter_eval_shape`, streams each tensor via `mmap` directly
+  to `bfloat16` on `gpu0` without allocating a random fp32 copy or writing to `/tmp`, and returns an inference-mode
+  model using ~14 GB VRAM. Subsequent warm runs load directly from the Hugging Face cache without archive extraction.
 
 ### CUJ 2: Hub-First Loading of Official Multi-Component and Third-Party Repositories
 
-- **Given:** `meristax/sam3.1` hosts `multiplex/` and `text/` subfolders, and a community user has pushed a fine-tuned
-  ConvNeXt model to `alice/convnext-tiny-plants` via `push_to_hub`.
-- **When:** A user calls `meristax.from_pretrained("meristax/sam3.1", subfolder="text")` or
+- **Given:** `RhizomeResearch/sam3.1` hosts `multiplex/` and `text/` subfolders, and a community user has pushed a
+  fine-tuned ConvNeXt model to `alice/convnext-tiny-plants` via `push_to_hub`.
+- **When:** A user calls `meristax.from_pretrained("RhizomeResearch/sam3.1", subfolder="text")` or
   `meristax.from_pretrained("alice/convnext-tiny-plants")`, or calls
   `convnext_tiny(pretrained=True, num_classes=10, ignore_mismatched_head=True)`.
 - **Then:** `from_pretrained` reads `config.json`, resolves the registered architecture class, enforces
@@ -167,16 +166,16 @@ format create operational, legal, performance, and developer-experience failures
 ### CUJ 5: Cross-Account Migration and Script Removal
 
 - **Given:** `poiretclement/equimo` is frozen at commit `8add307d131813078a1707eaa0923b32eac7ba27` under one Hugging
-  Face account, and the `meristax` organization is managed by a different Hugging Face account with a fine-grained token
-  in `MERISTAX_PUBLISH_HF_TOKEN`.
+  Face account, and the `RhizomeResearch` organization is managed by a different Hugging Face account with a
+  fine-grained token in `MERISTAX_PUBLISH_HF_TOKEN`.
 - **When:** The maintainer runs the temporary migration script, which downloads the 136 Equimo archives anonymously,
   validates their digests, loads and strips pre-2.8 legacy buffers, re-exports `config.json` (recording source archive
-  SHA-256 and commit) + `model.safetensors`, verifies forward-pass output parity, publishes to `meristax/*` after
+  SHA-256 and commit) + `model.safetensors`, verifies forward-pass output parity, publishes to `RhizomeResearch/*` after
   confirming `HfApi(token=...).whoami()`, updates Collections, and writes `src/meristax/_hub_manifest.json`; and then
   deletes the temporary migration script once the manifest verification test passes.
-- **Then:** All 136 models and the TIPS tokenizer load directly from `meristax/*` with pinned digests,
+- **Then:** All 136 models and the TIPS tokenizer load directly from `RhizomeResearch/*` with pinned digests,
   `poiretclement/equimo` remains untouched for `equimo==2.x` users, no personal `poiretclement` git or HF credentials
-  were used on `meristax/*`, and the temporary migration script is removed from the repository.
+  were used on `RhizomeResearch/*`, and the temporary migration script is removed from the repository.
 
 ## Technical Plan (Architecture)
 
@@ -187,14 +186,14 @@ artifact flows through one `safetensors` + JSON I/O layer under `meristax.serial
 
 ```text
 Caller: dinov3_vit7b16(pretrained=True, dtype=bf16, device=gpu0)
-     or meristax.from_pretrained("meristax/sam3.1", subfolder="text")
+     or meristax.from_pretrained("RhizomeResearch/sam3.1", subfolder="text")
      or meristax.from_pretrained_with_state(local_dir)
                                 │
                                 ▼
              ┌──────────────────────────────────────┐
              │  1. Source & Manifest Resolution     │
              │  - Local Path -> directory           │
-             │  - Built-in ID / meristax slug ->    │
+             │  - Built-in ID / org slug ->         │
              │    _hub_manifest.json (repo, rev,    │
              │    subfolder, file SHA-256s)         │
              │  - Third-party repo -> Hub API       │
@@ -283,7 +282,7 @@ Canonical JSON (`sort_keys=True, separators=(",", ":"), allow_nan=False`), valid
     "equimo_archive_sha256": "...",
     "validation": { "...": "..." }
   },
-  "meristax_version": "1.0.0",
+  "meristax_version": "3.0.0",
   "jax_version": "0.11.2",
   "equinox_version": "0.13.3"
 }
@@ -520,19 +519,20 @@ def push_to_hub(
 
 ### 4. Hugging Face Hub Organization and Manifest (`_hub_manifest.json`)
 
-- **Organization:** `huggingface.co/meristax`
+- **Organization:** `https://huggingface.co/RhizomeResearch`
 - **Repository topology (129 model repositories + 1 dataset repository, all ungated):**
-  - **122 standalone single-model repositories** (`meristax/<kebab-slug>`):
+  - **122 standalone single-model repositories** (`RhizomeResearch/<kebab-slug>`):
     - `ast` (2), `convnext` (40), `convnextv2` (26), `dinov2` (8), `dinov3` (12), `eupe` (6), `lingbot` (4), `siglip2`
       (15), `t0` (1), `tabpfn` (8).
   - **7 multi-component repositories** using `subfolder`:
-    - `meristax/sam3.1` with `multiplex/` (`sam31_multiplex`) and `text/` (`sam31_text`).
-    - 6 TIPS repos (`meristax/tips-{vits14,vitb14,vitl14,vitso400m14,vitg14}-hr`, `meristax/tips-vitg14-lr`), each with
-      `vision/` and `text/` (bundling `sentencepiece.model` inside `text/`).
-  - **1 dataset repository (`meristax/test-fixtures`, `repo_type="dataset"`):** Hosts
+    - `RhizomeResearch/sam3.1` with `multiplex/` (`sam31_multiplex`) and `text/` (`sam31_text`).
+    - 6 TIPS repos (`RhizomeResearch/tips-{vits14,vitb14,vitl14,vitso400m14,vitg14}-hr`,
+      `RhizomeResearch/tips-vitg14-lr`), each with `vision/` and `text/` (bundling `sentencepiece.model` inside
+      `text/`).
+  - **1 dataset repository (`RhizomeResearch/meristax-test-fixtures`, `repo_type="dataset"`):** Hosts
     `sam31/sam31_video_reference.safetensors` (replacing `sam31_video_reference.tar.lz4` on `poiretclement/equimo`),
     keeping test fixtures separate from model repositories and removing `lz4` from test code.
-- **Pinned HF Collections on `meristax` org page:**
+- **Pinned HF Collections on `RhizomeResearch` org page:**
   - *Vision — DINOv2 & DINOv3*, *Vision — SigLIP 2 & TIPS*, *Vision — SAM 3.1*, *Vision — ConvNeXt V1 & V2*, *Vision —
     EUPE & LingBot-Vision*, *Audio (AST)*, *Tabular (TabPFN v3)*, and *Time Series (T0)*.
 - **Model card YAML frontmatter (generated per repo):**
@@ -548,7 +548,7 @@ def push_to_hub(
   "schema_version": 1,
   "models": {
     "sam31_text": {
-      "repo_id": "meristax/sam3.1",
+      "repo_id": "RhizomeResearch/sam3.1",
       "subfolder": "text",
       "revision": "<40-char-commit-sha>",
       "modality": "language",
@@ -563,7 +563,7 @@ def push_to_hub(
   },
   "tokenizers": {
     "sentencepiece_tips": {
-      "repo_id": "meristax/tips-vitb14-hr",
+      "repo_id": "RhizomeResearch/tips-vitb14-hr",
       "subfolder": "text",
       "revision": "<40-char-commit-sha>",
       "files": {
@@ -578,7 +578,7 @@ def push_to_hub(
   1. Existing local path (`Path` or string path on disk).
   1. Exact variant key in `_hub_manifest.json["models"]` (e.g. `"dinov2_vits14_reg"`).
   1. Unique matching `(repo_id, subfolder)` in `_hub_manifest.json["models"]` when `revision is None` (e.g.
-     `"meristax/dinov2-vits14-reg"` uses the pinned commit and SHA-256 automatically).
+     `"RhizomeResearch/dinov2-vits14-reg"` uses the pinned commit and SHA-256 automatically).
   1. Arbitrary Hub `repo_id` (or built-in repo with explicit custom `revision=`), resolved via `hf_hub_download`.
 
 ### 5. Cross-Account Migration and Publishing Pipeline
@@ -588,9 +588,9 @@ Two separate tools keep ongoing publishing cleanly separated from one-time Equim
 1. **Permanent publisher (`models/hub_publish.py`):**
    - Idempotent CLI for ongoing model releases and updates.
    - **Zero ambient credentials:** Never reads `~/.cache/huggingface/token`. Requires `--token-env` (default
-     `MERISTAX_PUBLISH_HF_TOKEN`) and `--expected-user <account>` (or `--org meristax`). Calls
+     `MERISTAX_PUBLISH_HF_TOKEN`) and `--expected-user <account>` (or `--org RhizomeResearch`). Calls
      `HfApi(token=token).whoami()` before any mutation and aborts if the token belongs to the wrong account or lacks
-     write access to `meristax`.
+     write access to `RhizomeResearch`.
    - Generates `README.md` from a template + `LICENSES/pretrained/`, copies `LICENSE` and `NOTICE`, diffs local file
      SHA-256s against `_hub_manifest.json` so unchanged repos are skipped, uploads via `HfApi.upload_folder` /
      `create_commit` (HTTP API only—never local `git push`, preventing local `~/.gitconfig` identity leakage), applies
@@ -609,17 +609,17 @@ Two separate tools keep ongoing publishing cleanly separated from one-time Equim
      forward-pass equality before and after reload.
    - Invokes `models/hub_publish.py` in resumable batches to publish all 129 repos and populate
      `src/meristax/_hub_manifest.json`.
-   - Runs an end-to-end verification pass downloading fresh checkpoints from `meristax/*` into an empty cache and
+   - Runs an end-to-end verification pass downloading fresh checkpoints from `RhizomeResearch/*` into an empty cache and
      checking every manifest entry and representative parity fixture.
    - **Cleanup:** Once the verification pass succeeds and `_hub_manifest.json` is committed,
      `models/migrate_equimo_to_meristax.py` and `artifact-staging/meristax-migration/` are deleted.
 1. **Optional old-account redirect:** Independently, under the `poiretclement` login, add a single README-only commit on
-   `poiretclement/equimo` (`main`) pointing new users to `huggingface.co/meristax`, leaving commit `8add307d...`
-   untouched for existing `equimo==2.x` users.
+   `poiretclement/equimo` (`main`) pointing new users to `https://huggingface.co/RhizomeResearch`, leaving commit
+   `8add307d...` untouched for existing `equimo==2.x` users.
 
 ## Alternatives Considered
 
-### Alternative A: Single Hugging Face Monorepo (`meristax/models`)
+### Alternative A: Single Hugging Face Monorepo (`RhizomeResearch/meristax-models`)
 
 - **Pros:** One repository to manage, a single global revision pin, and no multi-repository publishing script.
 - **Cons:** Forces `license: other` across 12 families with distinct legal terms, prevents Hugging Face Hub model search
@@ -716,9 +716,9 @@ ______________________________________________________________________
   `"strict"` reading and hashing each shard from a single open file descriptor before parsing from memory to prevent
   local TOCTOU.
 - **Cross-account publishing isolation:** `models/hub_publish.py` never consumes ambient `~/.cache/huggingface/token`
-  credentials. It requires an explicit fine-grained token (`MERISTAX_PUBLISH_HF_TOKEN`) scoped to `meristax/*`, checks
-  `HfApi(token=...).whoami()` against `--expected-user` and org write membership before any write, and commits through
-  the Hub HTTP API so local `~/.gitconfig` identity never leaks into Hub commits.
+  credentials. It requires an explicit fine-grained token (`MERISTAX_PUBLISH_HF_TOKEN`) scoped to `RhizomeResearch/*`,
+  checks `HfApi(token=...).whoami()` against `--expected-user` and org write membership before any write, and commits
+  through the Hub HTTP API so local `~/.gitconfig` identity never leaks into Hub commits.
 
 ### Performance and Latency
 
@@ -757,7 +757,7 @@ ______________________________________________________________________
 - **On-the-fly upstream `safetensors` adapter loader:** Add an optional loader for future models published upstream as
   `safetensors` whose license prohibits third-party weight redistribution.
 - **Official Hugging Face Hub library registration:** Submit the `library_name: meristax` metadata entry to
-  `huggingface/huggingface.js` after the first batch of `meristax/*` repositories is public.
+  `huggingface/huggingface.js` after the first batch of `RhizomeResearch/*` repositories is public.
 - **Parallel shard prefetching and multi-device sharding helpers:** Overlap host-to-device transfers across shards and
   provide preset `jax.sharding.NamedSharding` policies for multi-GPU models exceeding single-device memory.
 
@@ -765,8 +765,8 @@ ______________________________________________________________________
 
 ## Detailed Implementation Plan
 
-All paths below assume the `equimo -> meristax` package rename is already complete. Execute the items in order so the
-new runtime and publisher exist before running the one-time migration and deleting the temporary migration script.
+Execute the items in order so the new runtime and publisher exist before running the one-time migration and deleting the
+temporary migration script.
 
 ### Target Files to Create, Modify, or Delete
 
@@ -899,8 +899,8 @@ new runtime and publisher exist before running the one-time migration and deleti
 - **Type / Scope:** SentencePiece tokenizer downloader and model variant catalog.
 - **Proposed Changes:**
   - Update `SentencePieceTokenizer` to resolve `"sentencepiece_tips"` via `meristax._hub.download_single_file` from
-    `_hub_manifest.json` (bundled in `meristax/tips-vitb14-hr` under `text/sentencepiece.model`), replace `requests.get`
-    with lazy `httpx.stream` for explicit `url=` downloads, and remove `DEFAULT_TOKENIZER_REPOSITORY`.
+    `_hub_manifest.json` (bundled in `RhizomeResearch/tips-vitb14-hr` under `text/sentencepiece.model`), replace
+    `requests.get` with lazy `httpx.stream` for explicit `url=` downloads, and remove `DEFAULT_TOKENIZER_REPOSITORY`.
   - Update `src/meristax/catalog.py` to surface Hub `repo_id`, `subfolder`, and `license` metadata from
     `_hub_manifest.json` in `PretrainedWeights`.
 
@@ -920,8 +920,8 @@ new runtime and publisher exist before running the one-time migration and deleti
 
 - **Type / Scope:** Maintainer Hugging Face publishing and collection-sync CLI.
 - **Proposed Changes:** Implement an idempotent publisher that:
-  - requires explicit `--token-env` (default `MERISTAX_PUBLISH_HF_TOKEN`) and `--expected-user` / `--org meristax`,
-    never reading `~/.cache/huggingface/token`;
+  - requires explicit `--token-env` (default `MERISTAX_PUBLISH_HF_TOKEN`) and `--expected-user` /
+    `--org RhizomeResearch`, never reading `~/.cache/huggingface/token`;
   - runs `HfApi(token=token).whoami()` preflight verification before creating repos or committing;
   - renders per-repo `README.md` (with `library_name: meristax`, `base_model`, SPDX or `other` + `license_name` /
     `license_link`, `pipeline_tag`, `tags`, usage snippet, and validation summary) and copies family `LICENSE` and
@@ -929,7 +929,7 @@ new runtime and publisher exist before running the one-time migration and deleti
   - diffs local file SHA-256s against `src/meristax/_hub_manifest.json` to skip unchanged repos;
   - uploads via `HfApi.upload_folder` / `create_commit` (HTTP API only, avoiding `~/.gitconfig` author leakage) with
     exponential backoff on HTTP `429`;
-  - creates/updates pinned HF Collections on the `meristax` org;
+  - creates/updates pinned HF Collections on the `RhizomeResearch` org;
   - writes updated 40-char commit SHAs and file SHA-256s atomically back into `src/meristax/_hub_manifest.json`.
 
 #### 16. `models/migrate_equimo_to_meristax.py` (Create -> Execute -> Delete)
@@ -946,11 +946,11 @@ new runtime and publisher exist before running the one-time migration and deleti
        \+ `model.safetensors` (sharded at 4 GiB) into `artifact-staging/meristax-migration/`, and asserts exact float32
        forward-pass output equality on reload.
     1. Converts `sam31_video_reference.tar.lz4` to `sam31/sam31_video_reference.safetensors` and uploads it to
-       `meristax/test-fixtures` (`repo_type="dataset"`) under `MERISTAX_PUBLISH_HF_TOKEN`.
+       `RhizomeResearch/meristax-test-fixtures` (`repo_type="dataset"`) under `MERISTAX_PUBLISH_HF_TOKEN`.
     1. Invokes `models/hub_publish.py` in resumable batches to publish all 129 model repositories, sync Collections, and
        populate `src/meristax/_hub_manifest.json`.
-    1. Runs a clean-cache end-to-end verification pass fetching from `meristax/*` and validating every manifest entry
-       and reference parity fixture.
+    1. Runs a clean-cache end-to-end verification pass fetching from `RhizomeResearch/*` and validating every manifest
+       entry and reference parity fixture.
   - **Delete (Mandatory Final Migration Step):** Once the end-to-end verification pass succeeds and
     `src/meristax/_hub_manifest.json` + `tests/cases/sam31_video_fixture.py` pins are committed, **delete
     `models/migrate_equimo_to_meristax.py` and `artifact-staging/meristax-migration/`** and verify no temporary
@@ -968,9 +968,9 @@ new runtime and publisher exist before running the one-time migration and deleti
 - **Type / Scope:** Maintainer conversion, prefetch, qualification, and Hub card templates.
 - **Proposed Changes:** Update all converter and qualification scripts to write/read uncompressed `safetensors`
   checkpoint directories with `provenance=` (removing `compression=True` and `.tar.lz4` suffix assumptions). Update
-  `models/prefetch_reference_checkpoints.py` to prefetch via `meristax._hub` and `meristax/test-fixtures`. Convert
-  `models/huggingface/README.md` and `models/huggingface/NOTICE` to organization-level templates/sources consumed by
-  `models/hub_publish.py` and `tests/test_pretrained_licenses.py`.
+  `models/prefetch_reference_checkpoints.py` to prefetch via `meristax._hub` and
+  `RhizomeResearch/meristax-test-fixtures`. Convert `models/huggingface/README.md` and `models/huggingface/NOTICE` to
+  organization-level templates/sources consumed by `models/hub_publish.py` and `tests/test_pretrained_licenses.py`.
 
 #### 18. Tests and CI Shard Registry (Create / Modify)
 
@@ -982,7 +982,8 @@ new runtime and publisher exist before running the one-time migration and deleti
   exact 136-model + 1-tokenizer coverage across 129 repos, and `models/hub_publish.py` `whoami()` preflight rejection +
   dry-run card rendering.
 - **`tests/cases/sam31_video_fixture.py` (Modify):** Load `sam31/sam31_video_reference.safetensors` from
-  `meristax/test-fixtures` (`repo_type="dataset"`) pinned by 40-char commit SHA and SHA-256; remove `lz4`.
+  `RhizomeResearch/meristax-test-fixtures` (`repo_type="dataset"`) pinned by 40-char commit SHA and SHA-256; remove
+  `lz4`.
 - **`tests/test_io.py` (Modify):** Replace `.tar.lz4` / `requests` tests with `safetensors` sharding, `CheckpointLimits`
   header scanning, `from_pretrained` / `push_to_hub` (mocked `hf_hub_download` / `HfApi`), zero-alloc
   `filter_eval_shape` + `dtype`/`device` placement, `ignore_mismatched_head`, `strict=False`, and lazy import assertion
@@ -1033,8 +1034,8 @@ new runtime and publisher exist before running the one-time migration and deleti
   - Measure peak device memory during `dinov3_vit7b16_pretrain_lvd1689m(pretrained=True, dtype=jnp.bfloat16)` to confirm
     ~1× bf16 VRAM (~14 GB) and zero `/tmp` staging writes.
 - **Post-Migration End-to-End Parity & Cleanup Verification:**
-  - Run `models/prefetch_reference_checkpoints.py` against a clean `HF_HOME` pointing at `huggingface.co/meristax`, then
-    run
+  - Run `models/prefetch_reference_checkpoints.py` against a clean `HF_HOME` pointing at
+    `https://huggingface.co/RhizomeResearch`, then run
     `pytest -m reference_parity tests/test_reference_parity.py tests/test_sam3_reference.py tests/audio/test_preprocessing_parity.py`.
   - Confirm `models/migrate_equimo_to_meristax.py` and `artifact-staging/meristax-migration/` are deleted and absent
     from VCS status, and confirm `rg -n "lz4|_legacy_layouts|poiretclement/equimo" src/ tests/` returns zero hits

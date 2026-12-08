@@ -4,59 +4,59 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from equimo.audio.layers.patch import _PATCH_REGISTRY as AUDIO_PATCHES
-from equimo.audio.layers.patch import get_patch as get_audio_patch
-from equimo.core.layers.activation import _ACT_REGISTRY as CORE_ACTIVATIONS
-from equimo.core.layers.activation import get_act
-from equimo.core.layers.attention import (
+from meristax.audio.layers.patch import _PATCH_REGISTRY as AUDIO_PATCHES
+from meristax.audio.layers.patch import get_patch as get_audio_patch
+from meristax.core.layers.activation import _ACT_REGISTRY as CORE_ACTIVATIONS
+from meristax.core.layers.activation import get_act
+from meristax.core.layers.attention import (
     _ATTN_BLOCK_REGISTRY as CORE_ATTENTION_BLOCKS,
 )
-from equimo.core.layers.attention import _ATTN_REGISTRY as CORE_ATTENTION
-from equimo.core.layers.attention import get_attn, get_attn_block
-from equimo.core.layers.dropout import _DROPOUT_REGISTRY as CORE_DROPOUT
-from equimo.core.layers.dropout import get_dropout, register_dropout
-from equimo.core.layers.ffn import _FFN_REGISTRY as CORE_FFN
-from equimo.core.layers.ffn import get_ffn, register_ffn
-from equimo.core.layers.mamba import _MIXER_REGISTRY as CORE_MIXERS
-from equimo.core.layers.mamba import get_mixer, register_mixer
-from equimo.core.layers.norm import _NORM_REGISTRY as CORE_NORMS
-from equimo.core.layers.norm import get_norm, register_norm
-from equimo.tabular.layers.attention import _ATTN_REGISTRY as TABULAR_ATTENTION
-from equimo.tabular.layers.attention import get_attn as get_tabular_attn
-from equimo.tabular.layers.blocks import (
+from meristax.core.layers.attention import _ATTN_REGISTRY as CORE_ATTENTION
+from meristax.core.layers.attention import get_attn, get_attn_block
+from meristax.core.layers.dropout import _DROPOUT_REGISTRY as CORE_DROPOUT
+from meristax.core.layers.dropout import get_dropout, register_dropout
+from meristax.core.layers.ffn import _FFN_REGISTRY as CORE_FFN
+from meristax.core.layers.ffn import get_ffn, register_ffn
+from meristax.core.layers.mamba import _MIXER_REGISTRY as CORE_MIXERS
+from meristax.core.layers.mamba import get_mixer, register_mixer
+from meristax.core.layers.norm import _NORM_REGISTRY as CORE_NORMS
+from meristax.core.layers.norm import get_norm, register_norm
+from meristax.tabular.layers.attention import _ATTN_REGISTRY as TABULAR_ATTENTION
+from meristax.tabular.layers.attention import get_attn as get_tabular_attn
+from meristax.tabular.layers.blocks import (
     _ATTN_BLOCK_REGISTRY as TABULAR_ATTENTION_BLOCKS,
 )
-from equimo.tabular.layers.blocks import get_attn_block as get_tabular_attn_block
-from equimo.tabular.layers.decoder import _DECODER_REGISTRY as TABULAR_DECODERS
-from equimo.tabular.layers.decoder import _EMBEDDING_REGISTRY as TABULAR_EMBEDDINGS
-from equimo.tabular.layers.decoder import get_decoder, get_embedding
-from equimo.tabular.layers.preprocessing import (
+from meristax.tabular.layers.blocks import get_attn_block as get_tabular_attn_block
+from meristax.tabular.layers.decoder import _DECODER_REGISTRY as TABULAR_DECODERS
+from meristax.tabular.layers.decoder import _EMBEDDING_REGISTRY as TABULAR_EMBEDDINGS
+from meristax.tabular.layers.decoder import get_decoder, get_embedding
+from meristax.tabular.layers.preprocessing import (
     _PREPROCESSOR_REGISTRY as TABULAR_PREPROCESSORS,
 )
-from equimo.tabular.layers.preprocessing import get_preprocessor
-from equimo.timeseries.layers.registry import _LAYER_REGISTRY as TIMESERIES_LAYERS
-from equimo.timeseries.layers.registry import get_layer as get_timeseries_layer
-from equimo.vision.layers.attention import (
+from meristax.tabular.layers.preprocessing import get_preprocessor
+from meristax.timeseries.layers.registry import _LAYER_REGISTRY as TIMESERIES_LAYERS
+from meristax.timeseries.layers.registry import get_layer as get_timeseries_layer
+from meristax.vision.layers.attention import (
     _ATTN_BLOCK_REGISTRY as VISION_ATTENTION_BLOCKS,
 )
-from equimo.vision.layers.attention import _ATTN_REGISTRY as VISION_ATTENTION
-from equimo.vision.layers.attention import get_attn as get_vision_attn
-from equimo.vision.layers.attention import get_attn_block as get_vision_attn_block
-from equimo.vision.layers.convolution import _CONV_REGISTRY as VISION_CONVOLUTIONS
-from equimo.vision.layers.convolution import get_conv
-from equimo.vision.layers.downsample import (
+from meristax.vision.layers.attention import _ATTN_REGISTRY as VISION_ATTENTION
+from meristax.vision.layers.attention import get_attn as get_vision_attn
+from meristax.vision.layers.attention import get_attn_block as get_vision_attn_block
+from meristax.vision.layers.convolution import _CONV_REGISTRY as VISION_CONVOLUTIONS
+from meristax.vision.layers.convolution import get_conv
+from meristax.vision.layers.downsample import (
     _DOWNSAMPLER_REGISTRY as VISION_DOWNSAMPLERS,
 )
-from equimo.vision.layers.downsample import get_downsampler, register_downsampler
-from equimo.vision.layers.patch import _PATCH_REGISTRY as VISION_PATCHES
-from equimo.vision.layers.patch import get_patch as get_vision_patch
-from equimo.vision.layers.patch import register_patch as register_vision_patch
-from equimo.vision.layers.posemb import _POSEMB_REGISTRY as VISION_POSITIONAL
-from equimo.vision.layers.posemb import get_posemb, register_posemb
-from equimo.vision.layers.squeeze_excite import _SE_REGISTRY as VISION_SE
-from equimo.vision.layers.squeeze_excite import get_se, register_se
-from equimo.vision.layers.wavelet import _WAVELET_REGISTRY as VISION_WAVELETS
-from equimo.vision.layers.wavelet import get_wavelet, register_wavelet
+from meristax.vision.layers.downsample import get_downsampler, register_downsampler
+from meristax.vision.layers.patch import _PATCH_REGISTRY as VISION_PATCHES
+from meristax.vision.layers.patch import get_patch as get_vision_patch
+from meristax.vision.layers.patch import register_patch as register_vision_patch
+from meristax.vision.layers.posemb import _POSEMB_REGISTRY as VISION_POSITIONAL
+from meristax.vision.layers.posemb import get_posemb, register_posemb
+from meristax.vision.layers.squeeze_excite import _SE_REGISTRY as VISION_SE
+from meristax.vision.layers.squeeze_excite import get_se, register_se
+from meristax.vision.layers.wavelet import _WAVELET_REGISTRY as VISION_WAVELETS
+from meristax.vision.layers.wavelet import get_wavelet, register_wavelet
 
 
 @dataclass(frozen=True)

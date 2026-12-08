@@ -3,10 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from equimo.conversion.utils import convert_params_from_torch
-from equimo.language.tokenizers import _require_clip, _require_tensorflow_text
-from equimo.utils import PCAVisualizer, plot_image_and_feature_map
-from equimo.vision.io import load_image
+from meristax.conversion.utils import convert_params_from_torch
+from meristax.language.tokenizers import _require_clip, _require_tensorflow_text
+from meristax.utils import PCAVisualizer, plot_image_and_feature_map
+from meristax.vision.io import load_image
 
 
 def _make_import_fail(monkeypatch, missing_package, substitutes=None):
@@ -29,7 +29,7 @@ def _assert_recovery_message(exc_info, cause, extra):
     assert exc_info.value.__cause__ is cause
     message = str(exc_info.value)
     assert f"'{extra}' extra" in message
-    assert f'pip install "equimo[{extra}]"' in message
+    assert f'pip install "meristax[{extra}]"' in message
 
 
 def test_pca_visualizer_missing_sklearn_names_extras_extra(monkeypatch):

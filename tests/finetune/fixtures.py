@@ -11,8 +11,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import jax.tree_util as jtu
 
-from equimo.core.parameters import buffer
-from equimo.finetune import ParamInfo, canonical_tags_for_path
+from meristax.core.parameters import buffer
+from meristax.finetune import ParamInfo, canonical_tags_for_path
 
 
 def _key_or_default(key: jax.Array | None) -> jax.Array:

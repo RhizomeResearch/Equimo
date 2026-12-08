@@ -10,7 +10,7 @@ from cases.pretrained_cases import (
     PRETRAINED_FAMILY_PREFIXES,
     PRETRAINED_PATH_CASES,
 )
-from equimo._pretrained import PRETRAINED_ARCHIVE_SHA256
+from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
 
 
 def test_every_convnext_conversion_target_has_a_trusted_archive():

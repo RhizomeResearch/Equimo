@@ -11,8 +11,8 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.serialization import inspect_checkpoint, load_weights, save_model
+import meristax.finetune as eqft
+from meristax.serialization import inspect_checkpoint, load_weights, save_model
 
 from fixtures import TinyVisionTransformer
 

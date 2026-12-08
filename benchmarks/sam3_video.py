@@ -24,15 +24,15 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from equimo.core.layers.attention import with_attention_implementation
-from equimo.language import sam31_text
-from equimo.serialization import load_weights
-from equimo.vision.models.sam3 import (
+from meristax.core.layers.attention import with_attention_implementation
+from meristax.language import sam31_text
+from meristax.serialization import load_weights
+from meristax.vision.models.sam3 import (
     ConceptPrompt,
     pad_tracker_buckets,
     sam31_multiplex,
 )
-from equimo.vision.models.sam3.video import Sam3VideoTracker
+from meristax.vision.models.sam3.video import Sam3VideoTracker
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "tests"))
 

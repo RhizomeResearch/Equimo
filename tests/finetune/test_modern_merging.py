@@ -5,7 +5,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 import pytest
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 def _vector(delta, *, logical_id_table_hash: str = "logical-ids"):

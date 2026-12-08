@@ -8,82 +8,82 @@ Fine-tuning bundle and delta persistence helpers.
 
 ## Symbols
 
-- [`load_calibration_artifacts`](#equimo-finetune-load-calibration-artifacts)
-- [`load_delta`](#equimo-finetune-load-delta)
-- [`load_finetune_bundle`](#equimo-finetune-load-finetune-bundle)
-- [`save_calibration_artifacts`](#equimo-finetune-save-calibration-artifacts)
-- [`save_delta`](#equimo-finetune-save-delta)
-- [`save_finetune_bundle`](#equimo-finetune-save-finetune-bundle)
+- [`load_calibration_artifacts`](#meristax-finetune-load-calibration-artifacts)
+- [`load_delta`](#meristax-finetune-load-delta)
+- [`load_finetune_bundle`](#meristax-finetune-load-finetune-bundle)
+- [`save_calibration_artifacts`](#meristax-finetune-save-calibration-artifacts)
+- [`save_delta`](#meristax-finetune-save-delta)
+- [`save_finetune_bundle`](#meristax-finetune-save-finetune-bundle)
 
-<!-- equimo.finetune:load_calibration_artifacts -->
+<!-- meristax.finetune:load_calibration_artifacts -->
 
-<a id="equimo-finetune-load-calibration-artifacts"></a>
+<a id="meristax-finetune-load-calibration-artifacts"></a>
 
 ## `load_calibration_artifacts`
 
 ```python
-equimo.finetune.load_calibration_artifacts(path: 'str | Path', *, limits: 'CheckpointLimits | None' = None) -> 'dict[str, CalibrationArtifact]'
+meristax.finetune.load_calibration_artifacts(path: 'str | Path', *, limits: 'CheckpointLimits | None' = None) -> 'dict[str, CalibrationArtifact]'
 ```
 
-Defined in `equimo.finetune.serialization`.
+Defined in `meristax.finetune.serialization`.
 
 > Load and validate calibration artifacts with optional reader limits.
 
-<!-- equimo.finetune:load_delta -->
+<!-- meristax.finetune:load_delta -->
 
-<a id="equimo-finetune-load-delta"></a>
+<a id="meristax-finetune-load-delta"></a>
 
 ## `load_delta`
 
 ```python
-equimo.finetune.load_delta(base_model: 'PyTree', path_or_bundle: 'str | Path | FineTuneBundle', *, limits: 'CheckpointLimits | None' = None) -> 'PyTree'
+meristax.finetune.load_delta(base_model: 'PyTree', path_or_bundle: 'str | Path | FineTuneBundle', *, limits: 'CheckpointLimits | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.serialization`.
+Defined in `meristax.finetune.serialization`.
 
 > Load a delta bundle into a compatible base model.
 >
 > `limits` bounds archive members and tensor allocation for file inputs.
 
-<!-- equimo.finetune:load_finetune_bundle -->
+<!-- meristax.finetune:load_finetune_bundle -->
 
-<a id="equimo-finetune-load-finetune-bundle"></a>
+<a id="meristax-finetune-load-finetune-bundle"></a>
 
 ## `load_finetune_bundle`
 
 ```python
-equimo.finetune.load_finetune_bundle(path: 'str | Path', base_model: 'PyTree | None' = None, *, limits: 'CheckpointLimits | None' = None) -> 'FineTuneBundle | PyTree'
+meristax.finetune.load_finetune_bundle(path: 'str | Path', base_model: 'PyTree | None' = None, *, limits: 'CheckpointLimits | None' = None) -> 'FineTuneBundle | PyTree'
 ```
 
-Defined in `equimo.finetune.serialization`.
+Defined in `meristax.finetune.serialization`.
 
 > Load a bounded bundle, or apply it when `base_model` is provided.
 
-<!-- equimo.finetune:save_calibration_artifacts -->
+<!-- meristax.finetune:save_calibration_artifacts -->
 
-<a id="equimo-finetune-save-calibration-artifacts"></a>
+<a id="meristax-finetune-save-calibration-artifacts"></a>
 
 ## `save_calibration_artifacts`
 
 ```python
-equimo.finetune.save_calibration_artifacts(path: 'str | Path', artifacts: 'Mapping[str, CalibrationArtifact]') -> 'dict[str, CalibrationArtifact]'
+meristax.finetune.save_calibration_artifacts(path: 'str | Path', artifacts: 'Mapping[str, CalibrationArtifact]') -> 'dict[str, CalibrationArtifact]'
 ```
 
-Defined in `equimo.finetune.serialization`.
+Defined in `meristax.finetune.serialization`.
 
 > Write a validated set of calibration artifacts using the safe array codec.
 
-<!-- equimo.finetune:save_delta -->
+<!-- meristax.finetune:save_delta -->
 
-<a id="equimo-finetune-save-delta"></a>
+<a id="meristax-finetune-save-delta"></a>
 
 ## `save_delta`
 
 ```python
-equimo.finetune.save_delta(model: 'PyTree', path: 'str | Path', *, base_model: 'PyTree | None' = None, spec: 'Any | None' = None, method: 'str' = 'lora', metadata: 'dict[str, Any] | None' = None, model_state: 'Any | None' = None, recalibration_required: 'bool | None' = None, feature_spec: 'FeatureSpec | None' = None, tagger: 'Tagger | None' = None) -> 'FineTuneBundle'
+meristax.finetune.save_delta(model: 'PyTree', path: 'str | Path', *, base_model: 'PyTree | None' = None, spec: 'Any | None' = None, method: 'str' = 'lora', metadata: 'dict[str, Any] | None' = None, model_state: 'Any | None' = None, recalibration_required: 'bool | None' = None, feature_spec: 'FeatureSpec | None' = None, tagger: 'Tagger | None' = None) -> 'FineTuneBundle'
 ```
 
-Defined in `equimo.finetune.serialization`.
+Defined in `meristax.finetune.serialization`.
 
 > Save a method delta bundle and return the saved bundle.
 >
@@ -91,16 +91,16 @@ Defined in `equimo.finetune.serialization`.
 > snapshot when supplied; otherwise use `recalibration_required=True` for exports whose state must be recalibrated
 > before evaluation. *spec* is resolved with *tagger*; pass the tagger the plan was prepared with.
 
-<!-- equimo.finetune:save_finetune_bundle -->
+<!-- meristax.finetune:save_finetune_bundle -->
 
-<a id="equimo-finetune-save-finetune-bundle"></a>
+<a id="meristax-finetune-save-finetune-bundle"></a>
 
 ## `save_finetune_bundle`
 
 ```python
-equimo.finetune.save_finetune_bundle(path: 'str | Path', bundle: 'FineTuneBundle') -> 'FineTuneBundle'
+meristax.finetune.save_finetune_bundle(path: 'str | Path', bundle: 'FineTuneBundle') -> 'FineTuneBundle'
 ```
 
-Defined in `equimo.finetune.serialization`.
+Defined in `meristax.finetune.serialization`.
 
 > Write a `FineTuneBundle` to disk and return it.

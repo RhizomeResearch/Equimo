@@ -1,12 +1,13 @@
 # Changelog
 
-All notable changes to Equimo are documented here. Equimo follows Semantic Versioning from version 2.0.0 onward.
+All notable changes to Meristax (formerly Equimo) are documented here. The library follows Semantic Versioning from
+version 2.0.0 onward.
 
-## [Unreleased]
+## [3.0.0] - 2026-12-08
 
 ### Added
 
-- `equimo.finetune.merge_peft(model)` folds every mergeable PEFT wrapper (LoRA, LoRA-FA, RandLoRA, FourierFT, AdaLoRA,
+- `meristax.finetune.merge_peft(model)` folds every mergeable PEFT wrapper (LoRA, LoRA-FA, RandLoRA, FourierFT, AdaLoRA,
   OFT/BOFT, DoRA, IA3, VeRA, scale/shift) into its base module, innermost first when wrappers of several methods are
   stacked, and returns the model's pre-PEFT tree structure. `MERGEABLE_PEFT_WRAPPERS` lists those wrapper types.
   `merge_lora`, `merge_lora_fa`, `merge_randlora`, `merge_fourierft`, and `merge_orthogonal_adapters` take `unwrap=True`
@@ -23,8 +24,9 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
   `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`, `lora_transformer_all_linear`,
   `task_adapter_bank`, `inspect_trainables`, `interpolate_models`, `uniform_soup`, `task_vector`, and
   `apply_task_vector`. In the merging functions it decides which leaves are heads (by their `head` tag).
-- A model can declare its tagger with a `parameter_tags(path, leaf)` method, read by `equimo.core.tags.resolve_tagger`.
-  `buffer_mask`, `trainable_mask`, `weight_decay_mask`, and `update_ema_model` use it when no `tagger` is passed.
+- A model can declare its tagger with a `parameter_tags(path, leaf)` method, read by
+  `meristax.core.tags.resolve_tagger`. `buffer_mask`, `trainable_mask`, `weight_decay_mask`, and `update_ema_model` use
+  it when no `tagger` is passed.
 - `LowFormer`, `ReduceFormer`, and `SHViT` take `norm_max_group` (default 32), which caps the group count of every
   GroupNorm they build: stem, stage blocks, and downsamplers.
 - `lowformer_backbone_b15` builds LowFormer-B1.5.
@@ -33,6 +35,14 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
 
 ### Changed
 
+- **Breaking:** Renamed the package and library from `Equimo` (`equimo`) to `meristax` (Meristax, from *meristem*—a
+  plant's reservoir of undifferentiated stem cells). `Equimo 2.8.2` is the final release under the old PyPI package and
+  emits a `FutureWarning` on import. All top-level imports move from `equimo.*` to `meristax.*`, default caches move to
+  `~/.cache/meristax/`, environment variables rename from `EQUIMO_*` to `MERISTAX_*`, checkpoints write
+  `meristax.model.checkpoint` / `meristax_version` (while keeping read-side compatibility for legacy
+  `equimo.model.checkpoint` archives from `poiretclement/equimo`), fine-tuning bundles use `meristax.finetune.bundle` /
+  `FineTuneBundle.meristax_version`, and parameter tag/registry keys use the `meristax.` prefix. See
+  `docs/migration-v3.md`.
 - **Breaking:** A LoRA or DoRA wrapper with active dropout defaults to `inference=None` and raises `ValueError` when it
   is called outside `inference=True` without a key; in 2.8.1 it defaulted to `inference=True` and skipped its dropout.
   Built-in models forward their key and mode, but a wrapper whose caller does not (a custom model calling `layer(x)`,
@@ -126,15 +136,15 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
   got none) and `inference`, so custom ones, passed as classes or registered with `register_embedding` or
   `register_decoder`, must accept both and forward them to any layer that may be replaced. Layers with the 2.8.1
   signatures `(y)` and `(train, test, targets, n_train)` raise `TypeError`.
-- Every `tagger` parameter in `equimo.finetune` defaults to `None`: the tagger the model declares, else
+- Every `tagger` parameter in `meristax.finetune` defaults to `None`: the tagger the model declares, else
   `canonical_tags_for_path` (else the `head`/`classifier` path rule in the merging functions), so a model that declares
   its tagger needs no `tagger=` argument.
 - Model and layer forward passes hand their `key` and `inference` to the linear layers they call, for layers that ask
   for them (such as fine-tuning wrappers with dropout), FasterViT's position-bias MLPs included; models without such
   layers compute the same program as before. These take new keyword-only `key` and `inference` arguments: in
-  `equimo.core`, `LinearStack`; in `equimo.tabular`, `Attention.cross`, `CrossAttention`, `InContextAttention`, and the
-  built-in label embeddings and decoders; in `equimo.vision`, EoMT's `MaskEmbedding`, the PMD laterals, and
-  `PosEmbMLPSwinv1D` and `PosEmbMLPSwinv2D`; in `equimo.finetune`, `LinearHead`, `MultiLabelHead`, `CTCHead`, and
+  `meristax.core`, `LinearStack`; in `meristax.tabular`, `Attention.cross`, `CrossAttention`, `InContextAttention`, and
+  the built-in label embeddings and decoders; in `meristax.vision`, EoMT's `MaskEmbedding`, the PMD laterals, and
+  `PosEmbMLPSwinv1D` and `PosEmbMLPSwinv2D`; in `meristax.finetune`, `LinearHead`, `MultiLabelHead`, `CTCHead`, and
   `AdapterFusion.attention_weights`. The tabular blocks pass them to their attention.
 - Leaves a tagger tags `buffer` are buffers: masks exclude them, `weight_decay_mask` never decays them, and PEFT methods
   do not wrap a layer whose rewritten weight (or bias, for IA3 and scale/shift) is one. A target selecting only such
@@ -155,7 +165,7 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
 
 ### Fixed
 
-- LoRA and DoRA dropout applies in training wherever Equimo calls the wrapped layer with its key and mode: inside
+- LoRA and DoRA dropout applies in training wherever Meristax calls the wrapped layer with its key and mode: inside
   built-in models (PartialFormer's query-attention projection included), the fine-tuning heads, bottleneck adapters,
   AdaptFormer and AdapterFusion, TabPFN, and under another PEFT wrapper on the same layer (IA3, VeRA, scale/shift,
   LoRA-FA, RandLoRA, FourierFT, AdaLoRA, OFT). Before, it was silently skipped.
@@ -222,9 +232,10 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
 
 ### Removed
 
-- **Breaking:** Removed `equimo.vision.models.parcae` (`VisionParcae`, `VisionParcaeDiagonalInjection`,
-  `VisionParcaeDiagonalExactZOHInjection`, `VisionParcaeLinearInjection`, `VisionParcaeAdditiveInjection`, `BInitMode`,
-  `dynamics_from_alpha`, and `vision_parcae_{tiny,small,base}_patch16_224`) and the `"vision_parcae"` registry entry.
+- **Breaking:** Removed `vision.models.parcae` (previously `equimo.vision.models.parcae`: `VisionParcae`,
+  `VisionParcaeDiagonalInjection`, `VisionParcaeDiagonalExactZOHInjection`, `VisionParcaeLinearInjection`,
+  `VisionParcaeAdditiveInjection`, `BInitMode`, `dynamics_from_alpha`, and
+  `vision_parcae_{tiny,small,base}_patch16_224`) and the `"vision_parcae"` registry entry.
 
 ## [2.8.1] - 2026-11-11
 

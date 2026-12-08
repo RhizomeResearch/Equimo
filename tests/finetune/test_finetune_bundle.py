@@ -14,9 +14,9 @@ import jax.numpy as jnp
 import lz4.frame
 import pytest
 
-import equimo.finetune as eqft
-import equimo.finetune.serialization as serialization
-from equimo.serialization import CheckpointLimits
+import meristax.finetune as eqft
+import meristax.finetune.serialization as serialization
+from meristax.serialization import CheckpointLimits
 
 LORA_PROJ = eqft.LoRAConfig(
     rank=2,
@@ -61,8 +61,8 @@ def test_finetune_bundle_has_required_lora_metadata(tmp_path, tiny_vision_transf
     assert bundle.lineage.base_value_hash == bundle.base_checkpoint_id
     assert bundle.lineage.logical_id_table_hash
     assert (
-        bundle.lineage.model_revision == bundle.equimo_version
-        or bundle.equimo_version == ""
+        bundle.lineage.model_revision == bundle.meristax_version
+        or bundle.meristax_version == ""
     )
     assert bundle.architecture_hash
     assert bundle.selector_spec["paths"] == (
@@ -78,7 +78,7 @@ def test_finetune_bundle_has_required_lora_metadata(tmp_path, tiny_vision_transf
     assert bundle.metadata["method_profile_id"] == "lora"
     assert bundle.metadata["calibration_artifact_references"] == ()
     assert bundle.metadata["recalibration_required"] is False
-    assert "equimo_source_revision" in bundle.metadata
+    assert "meristax_source_revision" in bundle.metadata
 
 
 def test_lora_delta_bundle_roundtrip(tmp_path, tiny_vision_transformer):
@@ -188,7 +188,7 @@ def test_delta_file_is_pickle_free_archive(tmp_path, tiny_vision_transformer):
             manifest = json.loads(manifest_file.read().decode())
             arrays = arrays_file.read()
 
-    assert manifest["format"] == "equimo.finetune.bundle"
+    assert manifest["format"] == "meristax.finetune.bundle"
     assert manifest["bundle"]["method"] == "lora"
     assert manifest["arrays_sha256"] == hashlib.sha256(arrays).hexdigest()
     with path.open("rb") as handle:
@@ -259,7 +259,7 @@ def test_bundle_rejects_duplicate_manifest_keys(tmp_path):
     )
     members = _read_archive(path)
     members["manifest.json"] = (
-        b'{"format":"equimo.finetune.bundle","format":"equimo.finetune.bundle"}'
+        b'{"format":"meristax.finetune.bundle","format":"meristax.finetune.bundle"}'
     )
     _write_archive(path, members)
     with pytest.raises(eqft.FineTuneBundleError, match="Duplicate manifest key"):

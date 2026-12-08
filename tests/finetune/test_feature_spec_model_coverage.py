@@ -8,9 +8,9 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-import equimo.finetune as eqft
-from equimo.registry import _MODEL_REGISTRY
-from equimo.vision.models import VisionTransformer
+import meristax.finetune as eqft
+from meristax.registry import _MODEL_REGISTRY
+from meristax.vision.models import VisionTransformer
 from cases.model_cases import (
     MODEL_CASES,
     TRANSFORM_CASES,
@@ -33,7 +33,7 @@ def test_every_builtin_model_family_has_a_conformance_case():
         (modality, name)
         for name, entries in _MODEL_REGISTRY.items()
         for modality, model_cls in entries.items()
-        if model_cls.__module__.startswith("equimo.")
+        if model_cls.__module__.startswith("meristax.")
     }
     covered = {(case.modality, case.registry_name) for case in MODEL_CASES}
 

@@ -1,4 +1,4 @@
-"""Tests for equimo.core.layers.generic: Residual, WindowedSequence, BlockChunk."""
+"""Tests for meristax.core.layers.generic: Residual, WindowedSequence, BlockChunk."""
 
 import equinox as eqx
 import jax
@@ -7,11 +7,11 @@ import jax.random as jr
 import pytest
 from jaxtyping import Array, PRNGKeyArray
 
-from equimo.core.layers._registry import _resolve_from_registries
-from equimo.core.layers.generic import BlockChunk, Residual, WindowedSequence
-from equimo.core.layers.norm import LayerScale
-from equimo.vision.layers import get_layer as get_vision_layer
-from equimo.vision.layers.attention import LowFormerBlock
+from meristax.core.layers._registry import _resolve_from_registries
+from meristax.core.layers.generic import BlockChunk, Residual, WindowedSequence
+from meristax.core.layers.norm import LayerScale
+from meristax.vision.layers import get_layer as get_vision_layer
+from meristax.vision.layers.attention import LowFormerBlock
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 KEY = jr.PRNGKey(0)

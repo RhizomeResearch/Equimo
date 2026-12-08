@@ -5,7 +5,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 import jax.random as jr
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 def test_pissa_initialization_shapes(tiny_vision_transformer):

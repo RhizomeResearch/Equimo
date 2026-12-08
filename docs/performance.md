@@ -1,8 +1,8 @@
 # Performance audit
 
-This audit targets redundant computation and host-side traversal while preserving Equimo's numerical tolerances, shapes,
-dtypes, PRNG behavior, public signatures, PyTree structure, and checkpoint formats. The audit's measurements are CPU
-results, not accelerator performance claims; the softmax and fused-attention sections report GPU measurements.
+This audit targets redundant computation and host-side traversal while preserving Meristax's numerical tolerances,
+shapes, dtypes, PRNG behavior, public signatures, PyTree structure, and checkpoint formats. The audit's measurements are
+CPU results, not accelerator performance claims; the softmax and fused-attention sections report GPU measurements.
 
 ## Changes
 
@@ -62,12 +62,12 @@ claim compilation improvements.
 
 ### Reproduction
 
-Capture a source snapshot before editing; it must contain the `equimo/` package. Use the same dependency environment for
-both implementations. For example:
+Capture a source snapshot before editing; it must contain the `meristax/` package. Use the same dependency environment
+for both implementations. For example:
 
 ```bash
 mkdir -p .cache/performance-baseline
-cp -R src/equimo .cache/performance-baseline/
+cp -R src/meristax .cache/performance-baseline/
 ```
 
 After applying the change, run:
@@ -193,14 +193,14 @@ ms. Rendering on the device can therefore save under 4% of a frame. Encoding and
 
 ## Softmax precision
 
-These GPU measurements choose where Equimo uses the corrected derivative of `equimo.core.ops.softmax`. Environment:
+These GPU measurements choose where Meristax uses the corrected derivative of `meristax.core.ops.softmax`. Environment:
 NVIDIA RTX 4080, JAX 0.9.2 with CUDA 12, Equinox 0.13.6. Errors are relative L2 errors against float64 evaluations of
 the same rounded parameters and inputs. Times are medians of 40 compiled calls after five warm-ups.
 
 | Softmax                                                                                             | Computation                      | Reason                                                                                 |
 | --------------------------------------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------- |
 | Attention between tokens                                                                            | Float32 logits, `jax.nn.softmax` | The corrected derivative added 5-10% to ViT training steps, without a measurable gain. |
-| Attention pooling, attention-pooling heads, adapter fusion, tabular decoder, `"softmax"` activation | Float32, `equimo.core.ops`       | Under 0.5% of a training step; stays accurate when every example is confident (below). |
+| Attention pooling, attention-pooling heads, adapter fusion, tabular decoder, `"softmax"` activation | Float32, `meristax.core.ops`     | Under 0.5% of a training step; stays accurate when every example is confident (below). |
 
 A pooling head has one softmax row per example, so when every row is confident, its whole gradient depends on the
 dominant entry. Attention pooling over 64 bfloat16 examples, each with one planted dominant token, gave these query
@@ -238,7 +238,7 @@ attention-pooling head's float32 gradient error was 0.6-2.5%; under `jax.default
 
 ## Fused attention
 
-`equimo.core.layers.with_attention_implementation(model, "cudnn")` runs core `Attention`, prefix-tuned attention, and
+`meristax.core.layers.with_attention_implementation(model, "cudnn")` runs core `Attention`, prefix-tuned attention, and
 tabular `Attention`, `CrossAttention`, and `InContextAttention` through NVIDIA cuDNN's fused kernel, via
 `jax.nn.dot_product_attention`. The kernel computes float32 logits without storing the attention matrix. It is opt-in
 because it requires a CUDA GPU, bfloat16 or float16 inputs, and inactive attention dropout, because jax2onnx cannot
@@ -260,8 +260,8 @@ Accuracy did not change. Against float64, bfloat16 attention layers of width 384
 without a causal mask, had 0.49-0.66% relative error in outputs and gradients with either implementation, because
 bfloat16 projections dominate. Float32 layers had 0.03-0.06%.
 
-The backward kernel requires sequence lengths divisible by 64, so Equimo pads queries and keys and excludes the padding.
-Masks are expanded to every head, because a broadcast head axis fails under `vmap` (jax-ml/jax#34920), and fully masked
-query rows return zeros, as in the XLA path. SHSA is not covered, because its queries and keys are narrower than its
-values. ConvAttention is not covered either: at the short sequences of 224-pixel LowFormer inputs, the fused kernel
-slowed its training step, for example from 0.20 to 0.37 ms for four heads over 196 tokens at batch 64.
+The backward kernel requires sequence lengths divisible by 64, so Meristax pads queries and keys and excludes the
+padding. Masks are expanded to every head, because a broadcast head axis fails under `vmap` (jax-ml/jax#34920), and
+fully masked query rows return zeros, as in the XLA path. SHSA is not covered, because its queries and keys are narrower
+than its values. ConvAttention is not covered either: at the short sequences of 224-pixel LowFormer inputs, the fused
+kernel slowed its training step, for example from 0.20 to 0.37 ms for four heads over 196 tokens at batch 64.

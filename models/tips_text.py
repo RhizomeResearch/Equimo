@@ -11,9 +11,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from equimo.language.models import TextTransformerEncoder
-from equimo.conversion.utils import convert_torch_to_equinox
-from equimo.serialization import save_model
+from meristax.language.models import TextTransformerEncoder
+from meristax.conversion.utils import convert_torch_to_equinox
+from meristax.serialization import save_model
 
 CHECKPOINT_FILENAMES = {
     "tips_vits14_hr_text": "tips_oss_s14_highres_distilled_text.npz",
@@ -112,7 +112,7 @@ def get_text_config(v):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Convert TIPS text checkpoints to Equimo."
+        description="Convert TIPS text checkpoints to Meristax."
     )
     parser.add_argument("variants", nargs="*", choices=sorted(configs))
     parser.add_argument(
@@ -135,7 +135,7 @@ def parse_args():
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("~/.cache/equimo/tips").expanduser(),
+        default=Path("~/.cache/meristax/tips").expanduser(),
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(

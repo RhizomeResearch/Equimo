@@ -2,7 +2,7 @@
 
 import jax.random as jr
 
-import equimo.vision.models as em
+import meristax.vision.models as em
 
 
 def main() -> None:

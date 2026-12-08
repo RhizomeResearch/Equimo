@@ -8,1116 +8,1116 @@ Public adapters, LoRA-family methods, prompts, prefixes, and related surgery.
 
 ## Symbols
 
-- [`AdaLoRAConfig`](#equimo-finetune-adaloraconfig)
-- [`AdaLoRAMetadata`](#equimo-finetune-adalorametadata)
-- [`AdaLoRAModule`](#equimo-finetune-adaloramodule)
-- [`adapter_fusion_trainable_spec`](#equimo-finetune-adapter-fusion-trainable-spec)
-- [`AdapterBankConfig`](#equimo-finetune-adapterbankconfig)
-- [`AdapterConfig`](#equimo-finetune-adapterconfig)
-- [`AdapterFusion`](#equimo-finetune-adapterfusion)
-- [`AdapterFusionConfig`](#equimo-finetune-adapterfusionconfig)
-- [`AdaptFormerAdapter`](#equimo-finetune-adaptformeradapter)
-- [`AdaptFormerBlock`](#equimo-finetune-adaptformerblock)
-- [`AdaptFormerConfig`](#equimo-finetune-adaptformerconfig)
-- [`add_adapter`](#equimo-finetune-add-adapter)
-- [`apply_adalora`](#equimo-finetune-apply-adalora)
-- [`apply_adapter_fusion`](#equimo-finetune-apply-adapter-fusion)
-- [`apply_adapters`](#equimo-finetune-apply-adapters)
-- [`apply_adaptformer`](#equimo-finetune-apply-adaptformer)
-- [`apply_dora`](#equimo-finetune-apply-dora)
-- [`apply_eva_lora`](#equimo-finetune-apply-eva-lora)
-- [`apply_fourierft`](#equimo-finetune-apply-fourierft)
-- [`apply_ia3`](#equimo-finetune-apply-ia3)
-- [`apply_lora`](#equimo-finetune-apply-lora)
-- [`apply_lora_fa`](#equimo-finetune-apply-lora-fa)
-- [`apply_lora_rank_pattern`](#equimo-finetune-apply-lora-rank-pattern)
-- [`apply_orthogonal_adapters`](#equimo-finetune-apply-orthogonal-adapters)
-- [`apply_prefixes`](#equimo-finetune-apply-prefixes)
-- [`apply_prompts`](#equimo-finetune-apply-prompts)
-- [`apply_randlora`](#equimo-finetune-apply-randlora)
-- [`apply_scale_shift`](#equimo-finetune-apply-scale-shift)
-- [`apply_vera`](#equimo-finetune-apply-vera)
-- [`bitfit_trainable_spec`](#equimo-finetune-bitfit-trainable-spec)
-- [`BitFitConfig`](#equimo-finetune-bitfitconfig)
-- [`BottleneckAdapter`](#equimo-finetune-bottleneckadapter)
-- [`CalibrationSpec`](#equimo-finetune-calibrationspec)
-- [`configure_adapter_bank`](#equimo-finetune-configure-adapter-bank)
-- [`DoRAConfig`](#equimo-finetune-doraconfig)
-- [`DoRALinear`](#equimo-finetune-doralinear)
-- [`DoRAMergedLinear`](#equimo-finetune-doramergedlinear)
-- [`EVAInitializerConfig`](#equimo-finetune-evainitializerconfig)
-- [`extract_adapter_delta`](#equimo-finetune-extract-adapter-delta)
-- [`extract_lora_delta`](#equimo-finetune-extract-lora-delta)
-- [`FourierFTConfig`](#equimo-finetune-fourierftconfig)
-- [`FourierFTLinear`](#equimo-finetune-fourierftlinear)
-- [`IA3Config`](#equimo-finetune-ia3config)
-- [`IA3Linear`](#equimo-finetune-ia3linear)
-- [`iter_adalora_modules`](#equimo-finetune-iter-adalora-modules)
-- [`iter_adapter_wrappers`](#equimo-finetune-iter-adapter-wrappers)
-- [`iter_fourierft_modules`](#equimo-finetune-iter-fourierft-modules)
-- [`iter_ia3_modules`](#equimo-finetune-iter-ia3-modules)
-- [`iter_lora_fa_modules`](#equimo-finetune-iter-lora-fa-modules)
-- [`iter_lora_modules`](#equimo-finetune-iter-lora-modules)
-- [`iter_orthogonal_adapters`](#equimo-finetune-iter-orthogonal-adapters)
-- [`iter_randlora_modules`](#equimo-finetune-iter-randlora-modules)
-- [`iter_scale_shift_wrappers`](#equimo-finetune-iter-scale-shift-wrappers)
-- [`iter_vera_modules`](#equimo-finetune-iter-vera-modules)
-- [`load_adapter_delta`](#equimo-finetune-load-adapter-delta)
-- [`load_lora_delta`](#equimo-finetune-load-lora-delta)
-- [`lora_rank_groups`](#equimo-finetune-lora-rank-groups)
-- [`LoRAConfig`](#equimo-finetune-loraconfig)
-- [`LoRAFAConfig`](#equimo-finetune-lorafaconfig)
-- [`LoRAFALinear`](#equimo-finetune-lorafalinear)
-- [`LoRALinear`](#equimo-finetune-loralinear)
-- [`LoRAMergedLinear`](#equimo-finetune-loramergedlinear)
-- [`LoRAPlusLabelConfig`](#equimo-finetune-lorapluslabelconfig)
-- [`merge_dora`](#equimo-finetune-merge-dora)
-- [`merge_fourierft`](#equimo-finetune-merge-fourierft)
-- [`merge_ia3`](#equimo-finetune-merge-ia3)
-- [`merge_lora`](#equimo-finetune-merge-lora)
-- [`merge_lora_fa`](#equimo-finetune-merge-lora-fa)
-- [`merge_orthogonal_adapters`](#equimo-finetune-merge-orthogonal-adapters)
-- [`merge_peft`](#equimo-finetune-merge-peft)
-- [`merge_randlora`](#equimo-finetune-merge-randlora)
-- [`merge_scale_shift`](#equimo-finetune-merge-scale-shift)
-- [`merge_vera`](#equimo-finetune-merge-vera)
-- [`MERGEABLE_PEFT_WRAPPERS`](#equimo-finetune-mergeable-peft-wrappers)
-- [`OrthogonalAdapterConfig`](#equimo-finetune-orthogonaladapterconfig)
-- [`OrthogonalLinear`](#equimo-finetune-orthogonallinear)
-- [`OutputAdapterModule`](#equimo-finetune-outputadaptermodule)
-- [`ParallelAdapterBlock`](#equimo-finetune-paralleladapterblock)
-- [`ParallelAdapterConfig`](#equimo-finetune-paralleladapterconfig)
-- [`PEFTConfig`](#equimo-finetune-peftconfig)
-- [`PiSSAConfig`](#equimo-finetune-pissaconfig)
-- [`PrefixAttention`](#equimo-finetune-prefixattention)
-- [`PrefixConfig`](#equimo-finetune-prefixconfig)
-- [`PrefixProjection`](#equimo-finetune-prefixprojection)
-- [`PrefixTunedModel`](#equimo-finetune-prefixtunedmodel)
-- [`PromptConfig`](#equimo-finetune-promptconfig)
-- [`PromptedModel`](#equimo-finetune-promptedmodel)
-- [`PTuningV2Config`](#equimo-finetune-ptuningv2config)
-- [`RandLoRAConfig`](#equimo-finetune-randloraconfig)
-- [`RandLoRALinear`](#equimo-finetune-randloralinear)
-- [`register_affine_output`](#equimo-finetune-register-affine-output)
-- [`RsLoRAConfig`](#equimo-finetune-rsloraconfig)
-- [`ScaleShift`](#equimo-finetune-scaleshift)
-- [`ScaleShiftConfig`](#equimo-finetune-scaleshiftconfig)
-- [`ScaleShiftWrapper`](#equimo-finetune-scaleshiftwrapper)
-- [`SerialAdapterBlock`](#equimo-finetune-serialadapterblock)
-- [`set_active_adapter`](#equimo-finetune-set-active-adapter)
-- [`SoftPromptConfig`](#equimo-finetune-softpromptconfig)
-- [`StaticRankMaskedLoRAConfig`](#equimo-finetune-staticrankmaskedloraconfig)
-- [`strip_adapters`](#equimo-finetune-strip-adapters)
-- [`strip_lora`](#equimo-finetune-strip-lora)
-- [`strip_vera`](#equimo-finetune-strip-vera)
-- [`unmerge_fourierft`](#equimo-finetune-unmerge-fourierft)
-- [`unmerge_lora`](#equimo-finetune-unmerge-lora)
-- [`unmerge_lora_fa`](#equimo-finetune-unmerge-lora-fa)
-- [`unmerge_orthogonal_adapters`](#equimo-finetune-unmerge-orthogonal-adapters)
-- [`unmerge_randlora`](#equimo-finetune-unmerge-randlora)
-- [`VeRAConfig`](#equimo-finetune-veraconfig)
-- [`VeRALinear`](#equimo-finetune-veralinear)
-- [`VPTDeepConfig`](#equimo-finetune-vptdeepconfig)
-- [`VPTShallowConfig`](#equimo-finetune-vptshallowconfig)
+- [`AdaLoRAConfig`](#meristax-finetune-adaloraconfig)
+- [`AdaLoRAMetadata`](#meristax-finetune-adalorametadata)
+- [`AdaLoRAModule`](#meristax-finetune-adaloramodule)
+- [`adapter_fusion_trainable_spec`](#meristax-finetune-adapter-fusion-trainable-spec)
+- [`AdapterBankConfig`](#meristax-finetune-adapterbankconfig)
+- [`AdapterConfig`](#meristax-finetune-adapterconfig)
+- [`AdapterFusion`](#meristax-finetune-adapterfusion)
+- [`AdapterFusionConfig`](#meristax-finetune-adapterfusionconfig)
+- [`AdaptFormerAdapter`](#meristax-finetune-adaptformeradapter)
+- [`AdaptFormerBlock`](#meristax-finetune-adaptformerblock)
+- [`AdaptFormerConfig`](#meristax-finetune-adaptformerconfig)
+- [`add_adapter`](#meristax-finetune-add-adapter)
+- [`apply_adalora`](#meristax-finetune-apply-adalora)
+- [`apply_adapter_fusion`](#meristax-finetune-apply-adapter-fusion)
+- [`apply_adapters`](#meristax-finetune-apply-adapters)
+- [`apply_adaptformer`](#meristax-finetune-apply-adaptformer)
+- [`apply_dora`](#meristax-finetune-apply-dora)
+- [`apply_eva_lora`](#meristax-finetune-apply-eva-lora)
+- [`apply_fourierft`](#meristax-finetune-apply-fourierft)
+- [`apply_ia3`](#meristax-finetune-apply-ia3)
+- [`apply_lora`](#meristax-finetune-apply-lora)
+- [`apply_lora_fa`](#meristax-finetune-apply-lora-fa)
+- [`apply_lora_rank_pattern`](#meristax-finetune-apply-lora-rank-pattern)
+- [`apply_orthogonal_adapters`](#meristax-finetune-apply-orthogonal-adapters)
+- [`apply_prefixes`](#meristax-finetune-apply-prefixes)
+- [`apply_prompts`](#meristax-finetune-apply-prompts)
+- [`apply_randlora`](#meristax-finetune-apply-randlora)
+- [`apply_scale_shift`](#meristax-finetune-apply-scale-shift)
+- [`apply_vera`](#meristax-finetune-apply-vera)
+- [`bitfit_trainable_spec`](#meristax-finetune-bitfit-trainable-spec)
+- [`BitFitConfig`](#meristax-finetune-bitfitconfig)
+- [`BottleneckAdapter`](#meristax-finetune-bottleneckadapter)
+- [`CalibrationSpec`](#meristax-finetune-calibrationspec)
+- [`configure_adapter_bank`](#meristax-finetune-configure-adapter-bank)
+- [`DoRAConfig`](#meristax-finetune-doraconfig)
+- [`DoRALinear`](#meristax-finetune-doralinear)
+- [`DoRAMergedLinear`](#meristax-finetune-doramergedlinear)
+- [`EVAInitializerConfig`](#meristax-finetune-evainitializerconfig)
+- [`extract_adapter_delta`](#meristax-finetune-extract-adapter-delta)
+- [`extract_lora_delta`](#meristax-finetune-extract-lora-delta)
+- [`FourierFTConfig`](#meristax-finetune-fourierftconfig)
+- [`FourierFTLinear`](#meristax-finetune-fourierftlinear)
+- [`IA3Config`](#meristax-finetune-ia3config)
+- [`IA3Linear`](#meristax-finetune-ia3linear)
+- [`iter_adalora_modules`](#meristax-finetune-iter-adalora-modules)
+- [`iter_adapter_wrappers`](#meristax-finetune-iter-adapter-wrappers)
+- [`iter_fourierft_modules`](#meristax-finetune-iter-fourierft-modules)
+- [`iter_ia3_modules`](#meristax-finetune-iter-ia3-modules)
+- [`iter_lora_fa_modules`](#meristax-finetune-iter-lora-fa-modules)
+- [`iter_lora_modules`](#meristax-finetune-iter-lora-modules)
+- [`iter_orthogonal_adapters`](#meristax-finetune-iter-orthogonal-adapters)
+- [`iter_randlora_modules`](#meristax-finetune-iter-randlora-modules)
+- [`iter_scale_shift_wrappers`](#meristax-finetune-iter-scale-shift-wrappers)
+- [`iter_vera_modules`](#meristax-finetune-iter-vera-modules)
+- [`load_adapter_delta`](#meristax-finetune-load-adapter-delta)
+- [`load_lora_delta`](#meristax-finetune-load-lora-delta)
+- [`lora_rank_groups`](#meristax-finetune-lora-rank-groups)
+- [`LoRAConfig`](#meristax-finetune-loraconfig)
+- [`LoRAFAConfig`](#meristax-finetune-lorafaconfig)
+- [`LoRAFALinear`](#meristax-finetune-lorafalinear)
+- [`LoRALinear`](#meristax-finetune-loralinear)
+- [`LoRAMergedLinear`](#meristax-finetune-loramergedlinear)
+- [`LoRAPlusLabelConfig`](#meristax-finetune-lorapluslabelconfig)
+- [`merge_dora`](#meristax-finetune-merge-dora)
+- [`merge_fourierft`](#meristax-finetune-merge-fourierft)
+- [`merge_ia3`](#meristax-finetune-merge-ia3)
+- [`merge_lora`](#meristax-finetune-merge-lora)
+- [`merge_lora_fa`](#meristax-finetune-merge-lora-fa)
+- [`merge_orthogonal_adapters`](#meristax-finetune-merge-orthogonal-adapters)
+- [`merge_peft`](#meristax-finetune-merge-peft)
+- [`merge_randlora`](#meristax-finetune-merge-randlora)
+- [`merge_scale_shift`](#meristax-finetune-merge-scale-shift)
+- [`merge_vera`](#meristax-finetune-merge-vera)
+- [`MERGEABLE_PEFT_WRAPPERS`](#meristax-finetune-mergeable-peft-wrappers)
+- [`OrthogonalAdapterConfig`](#meristax-finetune-orthogonaladapterconfig)
+- [`OrthogonalLinear`](#meristax-finetune-orthogonallinear)
+- [`OutputAdapterModule`](#meristax-finetune-outputadaptermodule)
+- [`ParallelAdapterBlock`](#meristax-finetune-paralleladapterblock)
+- [`ParallelAdapterConfig`](#meristax-finetune-paralleladapterconfig)
+- [`PEFTConfig`](#meristax-finetune-peftconfig)
+- [`PiSSAConfig`](#meristax-finetune-pissaconfig)
+- [`PrefixAttention`](#meristax-finetune-prefixattention)
+- [`PrefixConfig`](#meristax-finetune-prefixconfig)
+- [`PrefixProjection`](#meristax-finetune-prefixprojection)
+- [`PrefixTunedModel`](#meristax-finetune-prefixtunedmodel)
+- [`PromptConfig`](#meristax-finetune-promptconfig)
+- [`PromptedModel`](#meristax-finetune-promptedmodel)
+- [`PTuningV2Config`](#meristax-finetune-ptuningv2config)
+- [`RandLoRAConfig`](#meristax-finetune-randloraconfig)
+- [`RandLoRALinear`](#meristax-finetune-randloralinear)
+- [`register_affine_output`](#meristax-finetune-register-affine-output)
+- [`RsLoRAConfig`](#meristax-finetune-rsloraconfig)
+- [`ScaleShift`](#meristax-finetune-scaleshift)
+- [`ScaleShiftConfig`](#meristax-finetune-scaleshiftconfig)
+- [`ScaleShiftWrapper`](#meristax-finetune-scaleshiftwrapper)
+- [`SerialAdapterBlock`](#meristax-finetune-serialadapterblock)
+- [`set_active_adapter`](#meristax-finetune-set-active-adapter)
+- [`SoftPromptConfig`](#meristax-finetune-softpromptconfig)
+- [`StaticRankMaskedLoRAConfig`](#meristax-finetune-staticrankmaskedloraconfig)
+- [`strip_adapters`](#meristax-finetune-strip-adapters)
+- [`strip_lora`](#meristax-finetune-strip-lora)
+- [`strip_vera`](#meristax-finetune-strip-vera)
+- [`unmerge_fourierft`](#meristax-finetune-unmerge-fourierft)
+- [`unmerge_lora`](#meristax-finetune-unmerge-lora)
+- [`unmerge_lora_fa`](#meristax-finetune-unmerge-lora-fa)
+- [`unmerge_orthogonal_adapters`](#meristax-finetune-unmerge-orthogonal-adapters)
+- [`unmerge_randlora`](#meristax-finetune-unmerge-randlora)
+- [`VeRAConfig`](#meristax-finetune-veraconfig)
+- [`VeRALinear`](#meristax-finetune-veralinear)
+- [`VPTDeepConfig`](#meristax-finetune-vptdeepconfig)
+- [`VPTShallowConfig`](#meristax-finetune-vptshallowconfig)
 
-<!-- equimo.finetune:AdaLoRAConfig -->
+<!-- meristax.finetune:AdaLoRAConfig -->
 
-<a id="equimo-finetune-adaloraconfig"></a>
+<a id="meristax-finetune-adaloraconfig"></a>
 
 ## `AdaLoRAConfig`
 
 ```python
-class equimo.finetune.AdaLoRAConfig(rank: 'int' = 12, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'adalora_zero_singular', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None) -> None
+class meristax.finetune.AdaLoRAConfig(rank: 'int' = 12, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'adalora_zero_singular', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None) -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Paper-form AdaLoRA SVD-triplet adapter configuration.
 
-<!-- equimo.finetune:AdaLoRAMetadata -->
+<!-- meristax.finetune:AdaLoRAMetadata -->
 
-<a id="equimo-finetune-adalorametadata"></a>
+<a id="meristax-finetune-adalorametadata"></a>
 
 ## `AdaLoRAMetadata`
 
 ```python
-class equimo.finetune.AdaLoRAMetadata(logical_id: 'str' = '', profile_id: 'str' = 'safe_default') -> None
+class meristax.finetune.AdaLoRAMetadata(logical_id: 'str' = '', profile_id: 'str' = 'safe_default') -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Static metadata for an AdaLoRA SVD-triplet adapter.
 
-<!-- equimo.finetune:AdaLoRAModule -->
+<!-- meristax.finetune:AdaLoRAModule -->
 
-<a id="equimo-finetune-adaloramodule"></a>
+<a id="meristax-finetune-adaloramodule"></a>
 
 ## `AdaLoRAModule`
 
 ```python
-class equimo.finetune.AdaLoRAModule(base: 'eqx.Module', *, rank: 'int', alpha: 'float', key: 'jax.Array', train_base: 'bool' = False, mergeable: 'bool' = True, P: 'jax.Array | None' = None, singular: 'jax.Array | None' = None, Q: 'jax.Array | None' = None, final_mask: 'jax.Array | None' = None, metadata: 'AdaLoRAMetadata | None' = None, merged: 'bool' = False)
+class meristax.finetune.AdaLoRAModule(base: 'eqx.Module', *, rank: 'int', alpha: 'float', key: 'jax.Array', train_base: 'bool' = False, mergeable: 'bool' = True, P: 'jax.Array | None' = None, singular: 'jax.Array | None' = None, Q: 'jax.Array | None' = None, final_mask: 'jax.Array | None' = None, metadata: 'AdaLoRAMetadata | None' = None, merged: 'bool' = False)
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > AdaLoRA SVD-triplet wrapper with JIT-stable maximum rank.
 
-<!-- equimo.finetune:adapter_fusion_trainable_spec -->
+<!-- meristax.finetune:adapter_fusion_trainable_spec -->
 
-<a id="equimo-finetune-adapter-fusion-trainable-spec"></a>
+<a id="meristax-finetune-adapter-fusion-trainable-spec"></a>
 
 ## `adapter_fusion_trainable_spec`
 
 ```python
-equimo.finetune.adapter_fusion_trainable_spec(config: 'AdapterFusionConfig | None' = None, *, train_head: 'bool' = True) -> 'TrainableSpec'
+meristax.finetune.adapter_fusion_trainable_spec(config: 'AdapterFusionConfig | None' = None, *, train_head: 'bool' = True) -> 'TrainableSpec'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Return the trainability mask for AdapterFusion training.
 
-<!-- equimo.finetune:AdapterBankConfig -->
+<!-- meristax.finetune:AdapterBankConfig -->
 
-<a id="equimo-finetune-adapterbankconfig"></a>
+<a id="meristax-finetune-adapterbankconfig"></a>
 
 ## `AdapterBankConfig`
 
 ```python
-class equimo.finetune.AdapterBankConfig(active: 'ActiveAdapter' = 'default', allow_multiple_active: 'bool' = False, missing_adapter_policy: 'AdapterMissingPolicy' = 'error') -> None
+class meristax.finetune.AdapterBankConfig(active: 'ActiveAdapter' = 'default', allow_multiple_active: 'bool' = False, missing_adapter_policy: 'AdapterMissingPolicy' = 'error') -> None
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Configuration for named adapter-bank selection.
 
-<!-- equimo.finetune:AdapterConfig -->
+<!-- meristax.finetune:AdapterConfig -->
 
-<a id="equimo-finetune-adapterconfig"></a>
+<a id="meristax-finetune-adapterconfig"></a>
 
 ## `AdapterConfig`
 
 ```python
-class equimo.finetune.AdapterConfig(bottleneck: 'int | None' = None, reduction_factor: 'int' = 16, bottleneck_min: 'int' = 16, bottleneck_max: 'int' = 64, placement: 'AdapterPlacement' = 'after_mlp', activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, down_init: 'str' = 'kaiming_uniform', up_init: 'str' = 'zeros', residual_scale_init: 'float' = 1.0, pre_norm: 'bool' = False, train_base: 'bool' = False, target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('block',), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None)) -> None
+class meristax.finetune.AdapterConfig(bottleneck: 'int | None' = None, reduction_factor: 'int' = 16, bottleneck_min: 'int' = 16, bottleneck_max: 'int' = 64, placement: 'AdapterPlacement' = 'after_mlp', activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, down_init: 'str' = 'kaiming_uniform', up_init: 'str' = 'zeros', residual_scale_init: 'float' = 1.0, pre_norm: 'bool' = False, train_base: 'bool' = False, target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('block',), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None)) -> None
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Configuration for bottleneck adapters.
 
-<!-- equimo.finetune:AdapterFusion -->
+<!-- meristax.finetune:AdapterFusion -->
 
-<a id="equimo-finetune-adapterfusion"></a>
+<a id="meristax-finetune-adapterfusion"></a>
 
 ## `AdapterFusion`
 
 ```python
-class equimo.finetune.AdapterFusion(dim: 'int', num_adapters: 'int', *, key: 'jax.Array', fusion: "Literal['attention']" = 'attention', dropout: 'float' = 0.0, query: 'eqx.nn.Linear | None' = None, key_proj: 'eqx.nn.Linear | None' = None, value: 'eqx.nn.Linear | None' = None)
+class meristax.finetune.AdapterFusion(dim: 'int', num_adapters: 'int', *, key: 'jax.Array', fusion: "Literal['attention']" = 'attention', dropout: 'float' = 0.0, query: 'eqx.nn.Linear | None' = None, key_proj: 'eqx.nn.Linear | None' = None, value: 'eqx.nn.Linear | None' = None)
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > AdapterFusion-style attention over active adapter outputs.
 
-<!-- equimo.finetune:AdapterFusionConfig -->
+<!-- meristax.finetune:AdapterFusionConfig -->
 
-<a id="equimo-finetune-adapterfusionconfig"></a>
+<a id="meristax-finetune-adapterfusionconfig"></a>
 
 ## `AdapterFusionConfig`
 
 ```python
-class equimo.finetune.AdapterFusionConfig(fusion: "Literal['attention']" = 'attention', freeze_task_adapters: 'bool' = True, fusion_dropout: 'float' = 0.0, placement: 'tuple[str, ...]' = ('after_mlp',)) -> None
+class meristax.finetune.AdapterFusionConfig(fusion: "Literal['attention']" = 'attention', freeze_task_adapters: 'bool' = True, fusion_dropout: 'float' = 0.0, placement: 'tuple[str, ...]' = ('after_mlp',)) -> None
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Metadata for AdapterFusion-style adapter composition.
 
-<!-- equimo.finetune:AdaptFormerAdapter -->
+<!-- meristax.finetune:AdaptFormerAdapter -->
 
-<a id="equimo-finetune-adaptformeradapter"></a>
+<a id="meristax-finetune-adaptformeradapter"></a>
 
 ## `AdaptFormerAdapter`
 
 ```python
-class equimo.finetune.AdaptFormerAdapter(dim: 'int', bottleneck: 'int', *, key: 'jax.Array', activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, up_init: 'str' = 'zeros', scale_init: 'float' = 1.0, scale_trainable: 'bool' = True, adapter: 'BottleneckAdapter | None' = None, scale: 'jax.Array | None' = None)
+class meristax.finetune.AdaptFormerAdapter(dim: 'int', bottleneck: 'int', *, key: 'jax.Array', activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, up_init: 'str' = 'zeros', scale_init: 'float' = 1.0, scale_trainable: 'bool' = True, adapter: 'BottleneckAdapter | None' = None, scale: 'jax.Array | None' = None)
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > AdaptFormer adapter branch.
 
-<!-- equimo.finetune:AdaptFormerBlock -->
+<!-- meristax.finetune:AdaptFormerBlock -->
 
-<a id="equimo-finetune-adaptformerblock"></a>
+<a id="meristax-finetune-adaptformerblock"></a>
 
 ## `AdaptFormerBlock`
 
 ```python
-class equimo.finetune.AdaptFormerBlock(base: 'eqx.Module', adapter: 'AdaptFormerAdapter') -> None
+class meristax.finetune.AdaptFormerBlock(base: 'eqx.Module', adapter: 'AdaptFormerAdapter') -> None
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Wrap a block with an AdaptFormer-style parallel branch.
 
-<!-- equimo.finetune:AdaptFormerConfig -->
+<!-- meristax.finetune:AdaptFormerConfig -->
 
-<a id="equimo-finetune-adaptformerconfig"></a>
+<a id="meristax-finetune-adaptformerconfig"></a>
 
 ## `AdaptFormerConfig`
 
 ```python
-class equimo.finetune.AdaptFormerConfig(bottleneck: 'int' = 64, placement: "Literal['parallel_mlp']" = 'parallel_mlp', activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, up_init: 'str' = 'zeros', scale_init: 'float' = 1.0, scale_trainable: 'bool' = True, train_head: 'bool' = True, target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('block',), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None)) -> None
+class meristax.finetune.AdaptFormerConfig(bottleneck: 'int' = 64, placement: "Literal['parallel_mlp']" = 'parallel_mlp', activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, up_init: 'str' = 'zeros', scale_init: 'float' = 1.0, scale_trainable: 'bool' = True, train_head: 'bool' = True, target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('block',), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None)) -> None
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Configuration for AdaptFormer-style parallel adapters.
 
-<!-- equimo.finetune:add_adapter -->
+<!-- meristax.finetune:add_adapter -->
 
-<a id="equimo-finetune-add-adapter"></a>
+<a id="meristax-finetune-add-adapter"></a>
 
 ## `add_adapter`
 
 ```python
-equimo.finetune.add_adapter(model: 'PyTree', *, name: 'str', config: 'AdapterConfig | None' = None, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.add_adapter(model: 'PyTree', *, name: 'str', config: 'AdapterConfig | None' = None, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Add a named serial adapter bank entry and keep the current active entry.
 
-<!-- equimo.finetune:apply_adalora -->
+<!-- meristax.finetune:apply_adalora -->
 
-<a id="equimo-finetune-apply-adalora"></a>
+<a id="meristax-finetune-apply-adalora"></a>
 
 ## `apply_adalora`
 
 ```python
-equimo.finetune.apply_adalora(model: 'PyTree', config: 'AdaLoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_adalora(model: 'PyTree', config: 'AdaLoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Apply paper-form AdaLoRA SVD-triplet wrappers to selected linears.
 
-<!-- equimo.finetune:apply_adapter_fusion -->
+<!-- meristax.finetune:apply_adapter_fusion -->
 
-<a id="equimo-finetune-apply-adapter-fusion"></a>
+<a id="meristax-finetune-apply-adapter-fusion"></a>
 
 ## `apply_adapter_fusion`
 
 ```python
-equimo.finetune.apply_adapter_fusion(model: 'PyTree', config: 'AdapterFusionConfig | None' = None, *, key: 'jax.Array') -> 'PyTree'
+meristax.finetune.apply_adapter_fusion(model: 'PyTree', config: 'AdapterFusionConfig | None' = None, *, key: 'jax.Array') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Attach attention fusion modules to named serial adapter banks.
 
-<!-- equimo.finetune:apply_adapters -->
+<!-- meristax.finetune:apply_adapters -->
 
-<a id="equimo-finetune-apply-adapters"></a>
+<a id="meristax-finetune-apply-adapters"></a>
 
 ## `apply_adapters`
 
 ```python
-equimo.finetune.apply_adapters(model: 'PyTree', config: 'AdapterConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_adapters(model: 'PyTree', config: 'AdapterConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Insert bottleneck adapters into selected blocks.
 
-<!-- equimo.finetune:apply_adaptformer -->
+<!-- meristax.finetune:apply_adaptformer -->
 
-<a id="equimo-finetune-apply-adaptformer"></a>
+<a id="meristax-finetune-apply-adaptformer"></a>
 
 ## `apply_adaptformer`
 
 ```python
-equimo.finetune.apply_adaptformer(model: 'PyTree', config: 'AdaptFormerConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_adaptformer(model: 'PyTree', config: 'AdaptFormerConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Insert AdaptFormer-style adapters into selected blocks.
 
-<!-- equimo.finetune:apply_dora -->
+<!-- meristax.finetune:apply_dora -->
 
-<a id="equimo-finetune-apply-dora"></a>
+<a id="meristax-finetune-apply-dora"></a>
 
 ## `apply_dora`
 
 ```python
-equimo.finetune.apply_dora(model: 'PyTree', config: 'DoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_dora(model: 'PyTree', config: 'DoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.dora`.
+Defined in `meristax.finetune.peft.dora`.
 
 > Apply DoRA wrappers to selected linears.
 
-<!-- equimo.finetune:apply_eva_lora -->
+<!-- meristax.finetune:apply_eva_lora -->
 
-<a id="equimo-finetune-apply-eva-lora"></a>
+<a id="meristax-finetune-apply-eva-lora"></a>
 
 ## `apply_eva_lora`
 
 ```python
-equimo.finetune.apply_eva_lora(model: 'PyTree', config: 'EVAInitializerConfig', *, activation_artifacts: 'Mapping[str, jax.Array | CalibrationArtifact]', key: 'jax.Array', target: 'TargetSpec | None' = None, lora_alpha: 'float' = 16.0, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_eva_lora(model: 'PyTree', config: 'EVAInitializerConfig', *, activation_artifacts: 'Mapping[str, jax.Array | CalibrationArtifact]', key: 'jax.Array', target: 'TargetSpec | None' = None, lora_alpha: 'float' = 16.0, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Initialize LoRA A factors from EVA activation right-singular directions.
 
-<!-- equimo.finetune:apply_fourierft -->
+<!-- meristax.finetune:apply_fourierft -->
 
-<a id="equimo-finetune-apply-fourierft"></a>
+<a id="meristax-finetune-apply-fourierft"></a>
 
 ## `apply_fourierft`
 
 ```python
-equimo.finetune.apply_fourierft(model: 'PyTree', config: 'FourierFTConfig', *, key: 'jax.Array | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_fourierft(model: 'PyTree', config: 'FourierFTConfig', *, key: 'jax.Array | None' = None, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Apply FourierFT sparse spectral wrappers to selected linears.
 
-<!-- equimo.finetune:apply_ia3 -->
+<!-- meristax.finetune:apply_ia3 -->
 
-<a id="equimo-finetune-apply-ia3"></a>
+<a id="meristax-finetune-apply-ia3"></a>
 
 ## `apply_ia3`
 
 ```python
-equimo.finetune.apply_ia3(model: 'PyTree', config: 'IA3Config | None' = None, *, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_ia3(model: 'PyTree', config: 'IA3Config | None' = None, *, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.ia3`.
+Defined in `meristax.finetune.peft.ia3`.
 
 > Apply IA3 wrappers to selected linear modules.
 
-<!-- equimo.finetune:apply_lora -->
+<!-- meristax.finetune:apply_lora -->
 
-<a id="equimo-finetune-apply-lora"></a>
+<a id="meristax-finetune-apply-lora"></a>
 
 ## `apply_lora`
 
 ```python
-equimo.finetune.apply_lora(model: 'PyTree', config: 'LoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_lora(model: 'PyTree', config: 'LoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Apply LoRA wrappers to selected linear modules.
 
-<!-- equimo.finetune:apply_lora_fa -->
+<!-- meristax.finetune:apply_lora_fa -->
 
-<a id="equimo-finetune-apply-lora-fa"></a>
+<a id="meristax-finetune-apply-lora-fa"></a>
 
 ## `apply_lora_fa`
 
 ```python
-equimo.finetune.apply_lora_fa(model: 'PyTree', config: 'LoRAFAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_lora_fa(model: 'PyTree', config: 'LoRAFAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Apply LoRA-FA wrappers with frozen A and trainable B.
 
-<!-- equimo.finetune:apply_lora_rank_pattern -->
+<!-- meristax.finetune:apply_lora_rank_pattern -->
 
-<a id="equimo-finetune-apply-lora-rank-pattern"></a>
+<a id="meristax-finetune-apply-lora-rank-pattern"></a>
 
 ## `apply_lora_rank_pattern`
 
 ```python
-equimo.finetune.apply_lora_rank_pattern(model: 'PyTree', rank_pattern: 'Mapping[str, Any]', *, strict: 'bool' = True, final: 'bool' = False) -> 'PyTree'
+meristax.finetune.apply_lora_rank_pattern(model: 'PyTree', rank_pattern: 'Mapping[str, Any]', *, strict: 'bool' = True, final: 'bool' = False) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Apply fixed-shape rank masks by canonical path string.
 >
 > Static LoRA wrappers receive a persistent `rank_mask`. AdaLoRA wrappers zero non-selected singular values during
 > allocation while leaving gradients unmasked; pass `final=True` to install the final persistent support mask.
 
-<!-- equimo.finetune:apply_orthogonal_adapters -->
+<!-- meristax.finetune:apply_orthogonal_adapters -->
 
-<a id="equimo-finetune-apply-orthogonal-adapters"></a>
+<a id="meristax-finetune-apply-orthogonal-adapters"></a>
 
 ## `apply_orthogonal_adapters`
 
 ```python
-equimo.finetune.apply_orthogonal_adapters(model: 'PyTree', config: 'OrthogonalAdapterConfig | None' = None, *, tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_orthogonal_adapters(model: 'PyTree', config: 'OrthogonalAdapterConfig | None' = None, *, tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Apply OFT/BOFT-style orthogonal wrappers to selected linears.
 
-<!-- equimo.finetune:apply_prefixes -->
+<!-- meristax.finetune:apply_prefixes -->
 
-<a id="equimo-finetune-apply-prefixes"></a>
+<a id="meristax-finetune-apply-prefixes"></a>
 
 ## `apply_prefixes`
 
 ```python
-equimo.finetune.apply_prefixes(model: 'PyTree', config: 'PrefixConfig | None' = None, *, key: 'jax.Array') -> 'PrefixTunedModel'
+meristax.finetune.apply_prefixes(model: 'PyTree', config: 'PrefixConfig | None' = None, *, key: 'jax.Array') -> 'PrefixTunedModel'
 ```
 
-Defined in `equimo.finetune.peft.prefix`.
+Defined in `meristax.finetune.peft.prefix`.
 
 > Attach trainable prefix tensors to supported attention modules.
 
-<!-- equimo.finetune:apply_prompts -->
+<!-- meristax.finetune:apply_prompts -->
 
-<a id="equimo-finetune-apply-prompts"></a>
+<a id="meristax-finetune-apply-prompts"></a>
 
 ## `apply_prompts`
 
 ```python
-equimo.finetune.apply_prompts(model: 'PyTree', config: 'PromptConfig | None' = None, *, key: 'jax.Array') -> 'PromptedModel'
+meristax.finetune.apply_prompts(model: 'PyTree', config: 'PromptConfig | None' = None, *, key: 'jax.Array') -> 'PromptedModel'
 ```
 
-Defined in `equimo.finetune.peft.prompts`.
+Defined in `meristax.finetune.peft.prompts`.
 
 > Wrap a model with trainable prompt tokens.
 
-<!-- equimo.finetune:apply_randlora -->
+<!-- meristax.finetune:apply_randlora -->
 
-<a id="equimo-finetune-apply-randlora"></a>
+<a id="meristax-finetune-apply-randlora"></a>
 
 ## `apply_randlora`
 
 ```python
-equimo.finetune.apply_randlora(model: 'PyTree', config: 'RandLoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_randlora(model: 'PyTree', config: 'RandLoRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Apply RandLoRA wrappers with frozen random low-rank bases.
 
-<!-- equimo.finetune:apply_scale_shift -->
+<!-- meristax.finetune:apply_scale_shift -->
 
-<a id="equimo-finetune-apply-scale-shift"></a>
+<a id="meristax-finetune-apply-scale-shift"></a>
 
 ## `apply_scale_shift`
 
 ```python
-equimo.finetune.apply_scale_shift(model: 'PyTree', config: 'ScaleShiftConfig | None' = None, *, tagger: 'Tagger | None' = None, key: 'jax.Array | None' = None) -> 'PyTree'
+meristax.finetune.apply_scale_shift(model: 'PyTree', config: 'ScaleShiftConfig | None' = None, *, tagger: 'Tagger | None' = None, key: 'jax.Array | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.scale_shift`.
+Defined in `meristax.finetune.peft.scale_shift`.
 
 > Apply scale/shift wrappers to selected modules.
 
-<!-- equimo.finetune:apply_vera -->
+<!-- meristax.finetune:apply_vera -->
 
-<a id="equimo-finetune-apply-vera"></a>
+<a id="meristax-finetune-apply-vera"></a>
 
 ## `apply_vera`
 
 ```python
-equimo.finetune.apply_vera(model: 'PyTree', config: 'VeRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
+meristax.finetune.apply_vera(model: 'PyTree', config: 'VeRAConfig | None' = None, *, key: 'jax.Array', tagger: 'Tagger | None' = None) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.vera`.
+Defined in `meristax.finetune.peft.vera`.
 
 > Apply VeRA wrappers to selected linear modules.
 
-<!-- equimo.finetune:bitfit_trainable_spec -->
+<!-- meristax.finetune:bitfit_trainable_spec -->
 
-<a id="equimo-finetune-bitfit-trainable-spec"></a>
+<a id="meristax-finetune-bitfit-trainable-spec"></a>
 
 ## `bitfit_trainable_spec`
 
 ```python
-equimo.finetune.bitfit_trainable_spec(config: 'BitFitConfig | None' = None) -> 'TrainableSpec'
+meristax.finetune.bitfit_trainable_spec(config: 'BitFitConfig | None' = None) -> 'TrainableSpec'
 ```
 
-Defined in `equimo.finetune.peft.bitfit`.
+Defined in `meristax.finetune.peft.bitfit`.
 
 > Return a `TrainableSpec` for BitFit-style fine-tuning.
 >
 > The mask reads each leaf's resolved tags (`bias`, `norm`, `conv`), so the tagger given to `prepare_finetune` decides
 > which biases it trains.
 
-<!-- equimo.finetune:BitFitConfig -->
+<!-- meristax.finetune:BitFitConfig -->
 
-<a id="equimo-finetune-bitfitconfig"></a>
+<a id="meristax-finetune-bitfitconfig"></a>
 
 ## `BitFitConfig`
 
 ```python
-class equimo.finetune.BitFitConfig(train_bias: 'bool' = True, train_head: 'bool' = True, include_norm_bias: 'bool' = True, include_linear_bias: 'bool' = True, include_conv_bias: 'bool' = True, include_positional_parameters: 'bool' = False) -> None
+class meristax.finetune.BitFitConfig(train_bias: 'bool' = True, train_head: 'bool' = True, include_norm_bias: 'bool' = True, include_linear_bias: 'bool' = True, include_conv_bias: 'bool' = True, include_positional_parameters: 'bool' = False) -> None
 ```
 
-Defined in `equimo.finetune.peft.bitfit`.
+Defined in `meristax.finetune.peft.bitfit`.
 
 > Configuration for BitFit trainability masks.
 
-<!-- equimo.finetune:BottleneckAdapter -->
+<!-- meristax.finetune:BottleneckAdapter -->
 
-<a id="equimo-finetune-bottleneckadapter"></a>
+<a id="meristax-finetune-bottleneckadapter"></a>
 
 ## `BottleneckAdapter`
 
 ```python
-class equimo.finetune.BottleneckAdapter(dim: 'int', bottleneck: 'int', *, key: 'jax.Array', activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, down_init: 'str' = 'kaiming_uniform', up_init: 'str' = 'zeros', residual_scale_init: 'float' = 1.0, pre_norm: 'bool' = False, norm: 'eqx.nn.LayerNorm | None' = None, down: 'eqx.nn.Linear | None' = None, up: 'eqx.nn.Linear | None' = None, residual_scale: 'jax.Array | None' = None)
+class meristax.finetune.BottleneckAdapter(dim: 'int', bottleneck: 'int', *, key: 'jax.Array', activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, down_init: 'str' = 'kaiming_uniform', up_init: 'str' = 'zeros', residual_scale_init: 'float' = 1.0, pre_norm: 'bool' = False, norm: 'eqx.nn.LayerNorm | None' = None, down: 'eqx.nn.Linear | None' = None, up: 'eqx.nn.Linear | None' = None, residual_scale: 'jax.Array | None' = None)
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Residual bottleneck adapter with identity-preserving zero-up init.
 
-<!-- equimo.finetune:CalibrationSpec -->
+<!-- meristax.finetune:CalibrationSpec -->
 
-<a id="equimo-finetune-calibrationspec"></a>
+<a id="meristax-finetune-calibrationspec"></a>
 
 ## `CalibrationSpec`
 
 ```python
-class equimo.finetune.CalibrationSpec(artifact_kind: 'str', sample_count: 'int | None' = None, data_fingerprint: 'str | None' = None) -> None
+class meristax.finetune.CalibrationSpec(artifact_kind: 'str', sample_count: 'int | None' = None, data_fingerprint: 'str | None' = None) -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Calibration-data request for data-aware initializers.
 
-<!-- equimo.finetune:configure_adapter_bank -->
+<!-- meristax.finetune:configure_adapter_bank -->
 
-<a id="equimo-finetune-configure-adapter-bank"></a>
+<a id="meristax-finetune-configure-adapter-bank"></a>
 
 ## `configure_adapter_bank`
 
 ```python
-equimo.finetune.configure_adapter_bank(model: 'PyTree', config: 'AdapterBankConfig') -> 'PyTree'
+meristax.finetune.configure_adapter_bank(model: 'PyTree', config: 'AdapterBankConfig') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Return `model` with named adapter banks configured per `config`.
 
-<!-- equimo.finetune:DoRAConfig -->
+<!-- meristax.finetune:DoRAConfig -->
 
-<a id="equimo-finetune-doraconfig"></a>
+<a id="meristax-finetune-doraconfig"></a>
 
 ## `DoRAConfig`
 
 ```python
-class equimo.finetune.DoRAConfig(rank: 'int' = 8, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, init: 'str' = 'kaiming_A_zero_B', magnitude_axis: "Literal['logical_output']" = 'logical_output', magnitude_init: "Literal['base_weight_norm']" = 'base_weight_norm', norm_gradient: "Literal['full', 'detached']" = 'full', norm_impl: "Literal['dense', 'factored']" = 'dense', eps: 'float' = 1e-06, train_base: 'bool' = False, mergeable: 'bool' = True, target: 'TargetSpec' = <factory>) -> None
+class meristax.finetune.DoRAConfig(rank: 'int' = 8, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, init: 'str' = 'kaiming_A_zero_B', magnitude_axis: "Literal['logical_output']" = 'logical_output', magnitude_init: "Literal['base_weight_norm']" = 'base_weight_norm', norm_gradient: "Literal['full', 'detached']" = 'full', norm_impl: "Literal['dense', 'factored']" = 'dense', eps: 'float' = 1e-06, train_base: 'bool' = False, mergeable: 'bool' = True, target: 'TargetSpec' = <factory>) -> None
 ```
 
-Defined in `equimo.finetune.peft.dora`.
+Defined in `meristax.finetune.peft.dora`.
 
 > Configuration for DoRA linear wrappers.
 
-<!-- equimo.finetune:DoRALinear -->
+<!-- meristax.finetune:DoRALinear -->
 
-<a id="equimo-finetune-doralinear"></a>
+<a id="meristax-finetune-doralinear"></a>
 
 ## `DoRALinear`
 
 ```python
-class equimo.finetune.DoRALinear(base: 'eqx.nn.Linear', *, rank: 'int', alpha: 'float', scaling: 'ScalingMode', dropout: 'float', eps: 'float', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', magnitude_init: 'str' = 'base_weight_norm', norm_gradient: "Literal['full', 'detached']" = 'full', norm_impl: "Literal['dense', 'factored']" = 'dense', lora_A: 'jax.Array | None' = None, lora_B: 'jax.Array | None' = None, magnitude: 'jax.Array | None' = None)
+class meristax.finetune.DoRALinear(base: 'eqx.nn.Linear', *, rank: 'int', alpha: 'float', scaling: 'ScalingMode', dropout: 'float', eps: 'float', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', magnitude_init: 'str' = 'base_weight_norm', norm_gradient: "Literal['full', 'detached']" = 'full', norm_impl: "Literal['dense', 'factored']" = 'dense', lora_A: 'jax.Array | None' = None, lora_B: 'jax.Array | None' = None, magnitude: 'jax.Array | None' = None)
 ```
 
-Defined in `equimo.finetune.peft.dora`.
+Defined in `meristax.finetune.peft.dora`.
 
 > Weight-decomposed low-rank adaptation for linear modules.
 
-<!-- equimo.finetune:DoRAMergedLinear -->
+<!-- meristax.finetune:DoRAMergedLinear -->
 
-<a id="equimo-finetune-doramergedlinear"></a>
+<a id="meristax-finetune-doramergedlinear"></a>
 
 ## `DoRAMergedLinear`
 
 ```python
-class equimo.finetune.DoRAMergedLinear(base: 'eqx.nn.Linear', *, rank: 'int', alpha: 'float', scaling: 'ScalingMode', dropout: 'float', eps: 'float', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', magnitude_init: 'str' = 'base_weight_norm', norm_gradient: "Literal['full', 'detached']" = 'full', norm_impl: "Literal['dense', 'factored']" = 'dense', lora_A: 'jax.Array | None' = None, lora_B: 'jax.Array | None' = None, magnitude: 'jax.Array | None' = None)
+class meristax.finetune.DoRAMergedLinear(base: 'eqx.nn.Linear', *, rank: 'int', alpha: 'float', scaling: 'ScalingMode', dropout: 'float', eps: 'float', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', magnitude_init: 'str' = 'base_weight_norm', norm_gradient: "Literal['full', 'detached']" = 'full', norm_impl: "Literal['dense', 'factored']" = 'dense', lora_A: 'jax.Array | None' = None, lora_B: 'jax.Array | None' = None, magnitude: 'jax.Array | None' = None)
 ```
 
-Defined in `equimo.finetune.peft.dora`.
+Defined in `meristax.finetune.peft.dora`.
 
 > DoRA wrapper for fused projections such as QKV linears.
 
-<!-- equimo.finetune:EVAInitializerConfig -->
+<!-- meristax.finetune:EVAInitializerConfig -->
 
-<a id="equimo-finetune-evainitializerconfig"></a>
+<a id="meristax-finetune-evainitializerconfig"></a>
 
 ## `EVAInitializerConfig`
 
 ```python
-class equimo.finetune.EVAInitializerConfig(rank_budget: 'int', per_layer_min_rank: 'int' = 0, per_layer_max_rank: 'int | None' = None, allocation: "Literal['explained_variance']" = 'explained_variance', activation_centering: 'bool' = False, svd: "Literal['randomized', 'full']" = 'randomized', calibration: 'CalibrationSpec | None' = None) -> None
+class meristax.finetune.EVAInitializerConfig(rank_budget: 'int', per_layer_min_rank: 'int' = 0, per_layer_max_rank: 'int | None' = None, allocation: "Literal['explained_variance']" = 'explained_variance', activation_centering: 'bool' = False, svd: "Literal['randomized', 'full']" = 'randomized', calibration: 'CalibrationSpec | None' = None) -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Explained Variance Adaptation initializer contract.
 
-<!-- equimo.finetune:extract_adapter_delta -->
+<!-- meristax.finetune:extract_adapter_delta -->
 
-<a id="equimo-finetune-extract-adapter-delta"></a>
+<a id="meristax-finetune-extract-adapter-delta"></a>
 
 ## `extract_adapter_delta`
 
 ```python
-equimo.finetune.extract_adapter_delta(model: 'PyTree') -> 'FineTuneBundle'
+meristax.finetune.extract_adapter_delta(model: 'PyTree') -> 'FineTuneBundle'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Extract adapter wrapper state into a delta bundle.
 
-<!-- equimo.finetune:extract_lora_delta -->
+<!-- meristax.finetune:extract_lora_delta -->
 
-<a id="equimo-finetune-extract-lora-delta"></a>
+<a id="meristax-finetune-extract-lora-delta"></a>
 
 ## `extract_lora_delta`
 
 ```python
-equimo.finetune.extract_lora_delta(model: 'PyTree', *, base_model_name: 'str | None' = None, base_checkpoint_id: 'str | None' = None, user_metadata: 'dict[str, Any] | None' = None) -> 'FineTuneBundle'
+meristax.finetune.extract_lora_delta(model: 'PyTree', *, base_model_name: 'str | None' = None, base_checkpoint_id: 'str | None' = None, user_metadata: 'dict[str, Any] | None' = None) -> 'FineTuneBundle'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Extract a portable LoRA-only delta bundle.
 
-<!-- equimo.finetune:FourierFTConfig -->
+<!-- meristax.finetune:FourierFTConfig -->
 
-<a id="equimo-finetune-fourierftconfig"></a>
+<a id="meristax-finetune-fourierftconfig"></a>
 
 ## `FourierFTConfig`
 
 ```python
-class equimo.finetune.FourierFTConfig(num_coefficients: 'int', frequency_selection: "Literal['random', 'low_frequency', 'explicit']" = 'random', coefficient_dtype: 'str' = 'float32', reconstruction: "Literal['conjugate_symmetric', 'real_projection']" = 'conjugate_symmetric', scale: 'float' = 1.0, seed: 'int | None' = None, frequency_indices: 'tuple[int, ...]' = (), target: 'TargetSpec' = <factory>) -> None
+class meristax.finetune.FourierFTConfig(num_coefficients: 'int', frequency_selection: "Literal['random', 'low_frequency', 'explicit']" = 'random', coefficient_dtype: 'str' = 'float32', reconstruction: "Literal['conjugate_symmetric', 'real_projection']" = 'conjugate_symmetric', scale: 'float' = 1.0, seed: 'int | None' = None, frequency_indices: 'tuple[int, ...]' = (), target: 'TargetSpec' = <factory>) -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > FourierFT sparse spectral delta configuration contract.
 
-<!-- equimo.finetune:FourierFTLinear -->
+<!-- meristax.finetune:FourierFTLinear -->
 
-<a id="equimo-finetune-fourierftlinear"></a>
+<a id="meristax-finetune-fourierftlinear"></a>
 
 ## `FourierFTLinear`
 
 ```python
-class equimo.finetune.FourierFTLinear(base: 'eqx.Module', *, frequency_indices: 'jax.Array', coefficient_dtype: 'str', reconstruction: "Literal['conjugate_symmetric', 'real_projection']", frequency_selection: "Literal['random', 'low_frequency', 'explicit']", seed: 'int | None', scale: 'float', train_base: 'bool', mergeable: 'bool', coefficients_real: 'jax.Array | None' = None, coefficients_imag: 'jax.Array | None' = None, merged: 'bool' = False)
+class meristax.finetune.FourierFTLinear(base: 'eqx.Module', *, frequency_indices: 'jax.Array', coefficient_dtype: 'str', reconstruction: "Literal['conjugate_symmetric', 'real_projection']", frequency_selection: "Literal['random', 'low_frequency', 'explicit']", seed: 'int | None', scale: 'float', train_base: 'bool', mergeable: 'bool', coefficients_real: 'jax.Array | None' = None, coefficients_imag: 'jax.Array | None' = None, merged: 'bool' = False)
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Sparse spectral delta wrapper for linear-like modules.
 
-<!-- equimo.finetune:IA3Config -->
+<!-- meristax.finetune:IA3Config -->
 
-<a id="equimo-finetune-ia3config"></a>
+<a id="meristax-finetune-ia3config"></a>
 
 ## `IA3Config`
 
 ```python
-class equimo.finetune.IA3Config(target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('attention.k', 'attention.v', 'mlp.hidden'), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None), init: 'float' = 1.0, axis: "Literal['feature']" = 'feature', train_head: 'bool' = True, mergeable: 'bool' = True) -> None
+class meristax.finetune.IA3Config(target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('attention.k', 'attention.v', 'mlp.hidden'), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None), init: 'float' = 1.0, axis: "Literal['feature']" = 'feature', train_head: 'bool' = True, mergeable: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.peft.ia3`.
+Defined in `meristax.finetune.peft.ia3`.
 
 > Configuration for IA3 activation scaling.
 
-<!-- equimo.finetune:IA3Linear -->
+<!-- meristax.finetune:IA3Linear -->
 
-<a id="equimo-finetune-ia3linear"></a>
+<a id="meristax-finetune-ia3linear"></a>
 
 ## `IA3Linear`
 
 ```python
-class equimo.finetune.IA3Linear(base: 'eqx.nn.Linear', *, init: 'float' = 1.0, ia3: 'jax.Array | None' = None, projection_segments: 'tuple[ProjectionSegment, ...]' = (), mergeable: 'bool' = True)
+class meristax.finetune.IA3Linear(base: 'eqx.nn.Linear', *, init: 'float' = 1.0, ia3: 'jax.Array | None' = None, projection_segments: 'tuple[ProjectionSegment, ...]' = (), mergeable: 'bool' = True)
 ```
 
-Defined in `equimo.finetune.peft.ia3`.
+Defined in `meristax.finetune.peft.ia3`.
 
 > Wrap a linear module with trainable output-channel IA3 scaling.
 
-<!-- equimo.finetune:iter_adalora_modules -->
+<!-- meristax.finetune:iter_adalora_modules -->
 
-<a id="equimo-finetune-iter-adalora-modules"></a>
+<a id="meristax-finetune-iter-adalora-modules"></a>
 
 ## `iter_adalora_modules`
 
 ```python
-equimo.finetune.iter_adalora_modules(model: 'PyTree') -> 'tuple[tuple[Path, AdaLoRAModule], ...]'
+meristax.finetune.iter_adalora_modules(model: 'PyTree') -> 'tuple[tuple[Path, AdaLoRAModule], ...]'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Return path/module pairs for AdaLoRA wrappers in `model`.
 
-<!-- equimo.finetune:iter_adapter_wrappers -->
+<!-- meristax.finetune:iter_adapter_wrappers -->
 
-<a id="equimo-finetune-iter-adapter-wrappers"></a>
+<a id="meristax-finetune-iter-adapter-wrappers"></a>
 
 ## `iter_adapter_wrappers`
 
 ```python
-equimo.finetune.iter_adapter_wrappers(model: 'PyTree') -> 'tuple[tuple[Path, SerialAdapterBlock | OutputAdapterModule | ParallelAdapterBlock | AdaptFormerBlock], ...]'
+meristax.finetune.iter_adapter_wrappers(model: 'PyTree') -> 'tuple[tuple[Path, SerialAdapterBlock | OutputAdapterModule | ParallelAdapterBlock | AdaptFormerBlock], ...]'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Return path/wrapper pairs for adapter-wrapped blocks.
 
-<!-- equimo.finetune:iter_fourierft_modules -->
+<!-- meristax.finetune:iter_fourierft_modules -->
 
-<a id="equimo-finetune-iter-fourierft-modules"></a>
+<a id="meristax-finetune-iter-fourierft-modules"></a>
 
 ## `iter_fourierft_modules`
 
 ```python
-equimo.finetune.iter_fourierft_modules(model: 'PyTree') -> 'tuple[tuple[Path, FourierFTLinear], ...]'
+meristax.finetune.iter_fourierft_modules(model: 'PyTree') -> 'tuple[tuple[Path, FourierFTLinear], ...]'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Return path/module pairs for FourierFT wrappers in `model`.
 
-<!-- equimo.finetune:iter_ia3_modules -->
+<!-- meristax.finetune:iter_ia3_modules -->
 
-<a id="equimo-finetune-iter-ia3-modules"></a>
+<a id="meristax-finetune-iter-ia3-modules"></a>
 
 ## `iter_ia3_modules`
 
 ```python
-equimo.finetune.iter_ia3_modules(model: 'PyTree') -> 'tuple[tuple[Path, IA3Linear], ...]'
+meristax.finetune.iter_ia3_modules(model: 'PyTree') -> 'tuple[tuple[Path, IA3Linear], ...]'
 ```
 
-Defined in `equimo.finetune.peft.ia3`.
+Defined in `meristax.finetune.peft.ia3`.
 
 > Return path/module pairs for IA3 wrappers in `model`.
 
-<!-- equimo.finetune:iter_lora_fa_modules -->
+<!-- meristax.finetune:iter_lora_fa_modules -->
 
-<a id="equimo-finetune-iter-lora-fa-modules"></a>
+<a id="meristax-finetune-iter-lora-fa-modules"></a>
 
 ## `iter_lora_fa_modules`
 
 ```python
-equimo.finetune.iter_lora_fa_modules(model: 'PyTree') -> 'tuple[tuple[Path, LoRAFALinear], ...]'
+meristax.finetune.iter_lora_fa_modules(model: 'PyTree') -> 'tuple[tuple[Path, LoRAFALinear], ...]'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Return path/module pairs for LoRA-FA wrappers in `model`.
 
-<!-- equimo.finetune:iter_lora_modules -->
+<!-- meristax.finetune:iter_lora_modules -->
 
-<a id="equimo-finetune-iter-lora-modules"></a>
+<a id="meristax-finetune-iter-lora-modules"></a>
 
 ## `iter_lora_modules`
 
 ```python
-equimo.finetune.iter_lora_modules(model: 'PyTree') -> 'tuple[tuple[Path, LoRALinear], ...]'
+meristax.finetune.iter_lora_modules(model: 'PyTree') -> 'tuple[tuple[Path, LoRALinear], ...]'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Return path/module pairs for LoRA wrappers in `model`.
 
-<!-- equimo.finetune:iter_orthogonal_adapters -->
+<!-- meristax.finetune:iter_orthogonal_adapters -->
 
-<a id="equimo-finetune-iter-orthogonal-adapters"></a>
+<a id="meristax-finetune-iter-orthogonal-adapters"></a>
 
 ## `iter_orthogonal_adapters`
 
 ```python
-equimo.finetune.iter_orthogonal_adapters(model: 'PyTree') -> 'tuple[tuple[Path, OrthogonalLinear], ...]'
+meristax.finetune.iter_orthogonal_adapters(model: 'PyTree') -> 'tuple[tuple[Path, OrthogonalLinear], ...]'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Return path/module pairs for orthogonal linear wrappers in `model`.
 
-<!-- equimo.finetune:iter_randlora_modules -->
+<!-- meristax.finetune:iter_randlora_modules -->
 
-<a id="equimo-finetune-iter-randlora-modules"></a>
+<a id="meristax-finetune-iter-randlora-modules"></a>
 
 ## `iter_randlora_modules`
 
 ```python
-equimo.finetune.iter_randlora_modules(model: 'PyTree') -> 'tuple[tuple[Path, RandLoRALinear], ...]'
+meristax.finetune.iter_randlora_modules(model: 'PyTree') -> 'tuple[tuple[Path, RandLoRALinear], ...]'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Return path/module pairs for RandLoRA wrappers in `model`.
 
-<!-- equimo.finetune:iter_scale_shift_wrappers -->
+<!-- meristax.finetune:iter_scale_shift_wrappers -->
 
-<a id="equimo-finetune-iter-scale-shift-wrappers"></a>
+<a id="meristax-finetune-iter-scale-shift-wrappers"></a>
 
 ## `iter_scale_shift_wrappers`
 
 ```python
-equimo.finetune.iter_scale_shift_wrappers(model: 'PyTree') -> 'tuple[tuple[Path, ScaleShiftWrapper], ...]'
+meristax.finetune.iter_scale_shift_wrappers(model: 'PyTree') -> 'tuple[tuple[Path, ScaleShiftWrapper], ...]'
 ```
 
-Defined in `equimo.finetune.peft.scale_shift`.
+Defined in `meristax.finetune.peft.scale_shift`.
 
 > Return path/module pairs for scale/shift wrappers in `model`.
 
-<!-- equimo.finetune:iter_vera_modules -->
+<!-- meristax.finetune:iter_vera_modules -->
 
-<a id="equimo-finetune-iter-vera-modules"></a>
+<a id="meristax-finetune-iter-vera-modules"></a>
 
 ## `iter_vera_modules`
 
 ```python
-equimo.finetune.iter_vera_modules(model: 'PyTree') -> 'tuple[tuple[Path, VeRALinear], ...]'
+meristax.finetune.iter_vera_modules(model: 'PyTree') -> 'tuple[tuple[Path, VeRALinear], ...]'
 ```
 
-Defined in `equimo.finetune.peft.vera`.
+Defined in `meristax.finetune.peft.vera`.
 
 > Return path/module pairs for VeRA wrappers in `model`.
 
-<!-- equimo.finetune:load_adapter_delta -->
+<!-- meristax.finetune:load_adapter_delta -->
 
-<a id="equimo-finetune-load-adapter-delta"></a>
+<a id="meristax-finetune-load-adapter-delta"></a>
 
 ## `load_adapter_delta`
 
 ```python
-equimo.finetune.load_adapter_delta(base_model: 'PyTree', bundle: 'FineTuneBundle') -> 'PyTree'
+meristax.finetune.load_adapter_delta(base_model: 'PyTree', bundle: 'FineTuneBundle') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Load adapter deltas into a compatible base model.
 
-<!-- equimo.finetune:load_lora_delta -->
+<!-- meristax.finetune:load_lora_delta -->
 
-<a id="equimo-finetune-load-lora-delta"></a>
+<a id="meristax-finetune-load-lora-delta"></a>
 
 ## `load_lora_delta`
 
 ```python
-equimo.finetune.load_lora_delta(base_model: 'PyTree', bundle: 'FineTuneBundle') -> 'PyTree'
+meristax.finetune.load_lora_delta(base_model: 'PyTree', bundle: 'FineTuneBundle') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Apply a LoRA bundle to a compatible base model.
 
-<!-- equimo.finetune:lora_rank_groups -->
+<!-- meristax.finetune:lora_rank_groups -->
 
-<a id="equimo-finetune-lora-rank-groups"></a>
+<a id="meristax-finetune-lora-rank-groups"></a>
 
 ## `lora_rank_groups`
 
 ```python
-equimo.finetune.lora_rank_groups(model: 'PyTree') -> 'dict[str, int]'
+meristax.finetune.lora_rank_groups(model: 'PyTree') -> 'dict[str, int]'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Return canonical LoRA/AdaLoRA path strings and static maximum ranks.
 
-<!-- equimo.finetune:LoRAConfig -->
+<!-- meristax.finetune:LoRAConfig -->
 
-<a id="equimo-finetune-loraconfig"></a>
+<a id="meristax-finetune-loraconfig"></a>
 
 ## `LoRAConfig`
 
 ```python
-class equimo.finetune.LoRAConfig(rank: 'int' = 8, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'kaiming_A_zero_B', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None) -> None
+class meristax.finetune.LoRAConfig(rank: 'int' = 8, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'kaiming_A_zero_B', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None) -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Configuration for applying LoRA to linear modules.
 
-<!-- equimo.finetune:LoRAFAConfig -->
+<!-- meristax.finetune:LoRAFAConfig -->
 
-<a id="equimo-finetune-lorafaconfig"></a>
+<a id="meristax-finetune-lorafaconfig"></a>
 
 ## `LoRAFAConfig`
 
 ```python
-class equimo.finetune.LoRAFAConfig(rank: 'int' = 8, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'kaiming_A_zero_B', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None, A_init: "Literal['gaussian', 'orthonormal_rows']" = 'orthonormal_rows', gradient_mode: "Literal['frozen_A', 'corrected_v3']" = 'corrected_v3', gram_ridge: 'float' = 1e-06, custom_vjp: 'bool' = True) -> None
+class meristax.finetune.LoRAFAConfig(rank: 'int' = 8, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'kaiming_A_zero_B', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None, A_init: "Literal['gaussian', 'orthonormal_rows']" = 'orthonormal_rows', gradient_mode: "Literal['frozen_A', 'corrected_v3']" = 'corrected_v3', gram_ridge: 'float' = 1e-06, custom_vjp: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > LoRA-FA configuration contract.
 
-<!-- equimo.finetune:LoRAFALinear -->
+<!-- meristax.finetune:LoRAFALinear -->
 
-<a id="equimo-finetune-lorafalinear"></a>
+<a id="meristax-finetune-lorafalinear"></a>
 
 ## `LoRAFALinear`
 
 ```python
-class equimo.finetune.LoRAFALinear(base: 'eqx.Module', *, rank: 'int', alpha: 'float', scaling: 'ScalingMode', A_init: "Literal['gaussian', 'orthonormal_rows']", gradient_mode: "Literal['frozen_A', 'corrected_v3']", gram_ridge: 'float', custom_vjp: 'bool', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', frozen_A: 'jax.Array | None' = None, lora_fa_B: 'jax.Array | None' = None, correction_matrix: 'jax.Array | None' = None, merged: 'bool' = False)
+class meristax.finetune.LoRAFALinear(base: 'eqx.Module', *, rank: 'int', alpha: 'float', scaling: 'ScalingMode', A_init: "Literal['gaussian', 'orthonormal_rows']", gradient_mode: "Literal['frozen_A', 'corrected_v3']", gram_ridge: 'float', custom_vjp: 'bool', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', frozen_A: 'jax.Array | None' = None, lora_fa_B: 'jax.Array | None' = None, correction_matrix: 'jax.Array | None' = None, merged: 'bool' = False)
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > LoRA-FA wrapper with frozen A and trainable B.
 
-<!-- equimo.finetune:LoRALinear -->
+<!-- meristax.finetune:LoRALinear -->
 
-<a id="equimo-finetune-loralinear"></a>
+<a id="meristax-finetune-loralinear"></a>
 
 ## `LoRALinear`
 
 ```python
-class equimo.finetune.LoRALinear(base: 'eqx.Module', *, rank: 'int', alpha: 'float', scaling: 'ScalingMode', dropout: 'float', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', fan_in_fan_out: 'bool' = False, lora_A: 'jax.Array | None' = None, lora_B: 'jax.Array | None' = None, rank_mask: 'jax.Array | None' = None, base_weight_delta: 'jax.Array | None' = None, merged: 'bool' = False, projection_segments: 'tuple[ProjectionSegment, ...]' = (), metadata: 'tuple[tuple[str, str], ...]' = ())
+class meristax.finetune.LoRALinear(base: 'eqx.Module', *, rank: 'int', alpha: 'float', scaling: 'ScalingMode', dropout: 'float', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', fan_in_fan_out: 'bool' = False, lora_A: 'jax.Array | None' = None, lora_B: 'jax.Array | None' = None, rank_mask: 'jax.Array | None' = None, base_weight_delta: 'jax.Array | None' = None, merged: 'bool' = False, projection_segments: 'tuple[ProjectionSegment, ...]' = (), metadata: 'tuple[tuple[str, str], ...]' = ())
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > LoRA wrapper for linear-like modules.
 
-<!-- equimo.finetune:LoRAMergedLinear -->
+<!-- meristax.finetune:LoRAMergedLinear -->
 
-<a id="equimo-finetune-loramergedlinear"></a>
+<a id="meristax-finetune-loramergedlinear"></a>
 
 ## `LoRAMergedLinear`
 
 ```python
-class equimo.finetune.LoRAMergedLinear(base: 'eqx.Module', *, rank: 'int', alpha: 'float', scaling: 'ScalingMode', dropout: 'float', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', fan_in_fan_out: 'bool' = False, lora_A: 'jax.Array | None' = None, lora_B: 'jax.Array | None' = None, rank_mask: 'jax.Array | None' = None, base_weight_delta: 'jax.Array | None' = None, merged: 'bool' = False, projection_segments: 'tuple[ProjectionSegment, ...]' = (), metadata: 'tuple[tuple[str, str], ...]' = ())
+class meristax.finetune.LoRAMergedLinear(base: 'eqx.Module', *, rank: 'int', alpha: 'float', scaling: 'ScalingMode', dropout: 'float', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', fan_in_fan_out: 'bool' = False, lora_A: 'jax.Array | None' = None, lora_B: 'jax.Array | None' = None, rank_mask: 'jax.Array | None' = None, base_weight_delta: 'jax.Array | None' = None, merged: 'bool' = False, projection_segments: 'tuple[ProjectionSegment, ...]' = (), metadata: 'tuple[tuple[str, str], ...]' = ())
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > LoRA wrapper for fused projections such as QKV linears.
 
-<!-- equimo.finetune:LoRAPlusLabelConfig -->
+<!-- meristax.finetune:LoRAPlusLabelConfig -->
 
-<a id="equimo-finetune-lorapluslabelconfig"></a>
+<a id="meristax-finetune-lorapluslabelconfig"></a>
 
 ## `LoRAPlusLabelConfig`
 
 ```python
-class equimo.finetune.LoRAPlusLabelConfig(label_A: 'str' = 'lora_A', label_B: 'str' = 'lora_B', label_base: 'str' = 'frozen') -> None
+class meristax.finetune.LoRAPlusLabelConfig(label_A: 'str' = 'lora_A', label_B: 'str' = 'lora_B', label_base: 'str' = 'frozen') -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Label metadata for LoRA+ A/B learning-rate groups.
 
-<!-- equimo.finetune:merge_dora -->
+<!-- meristax.finetune:merge_dora -->
 
-<a id="equimo-finetune-merge-dora"></a>
+<a id="meristax-finetune-merge-dora"></a>
 
 ## `merge_dora`
 
 ```python
-equimo.finetune.merge_dora(model: 'PyTree') -> 'PyTree'
+meristax.finetune.merge_dora(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.dora`.
+Defined in `meristax.finetune.peft.dora`.
 
 > Fold every DoRA wrapper into its base `eqx.nn.Linear` module.
 
-<!-- equimo.finetune:merge_fourierft -->
+<!-- meristax.finetune:merge_fourierft -->
 
-<a id="equimo-finetune-merge-fourierft"></a>
+<a id="meristax-finetune-merge-fourierft"></a>
 
 ## `merge_fourierft`
 
 ```python
-equimo.finetune.merge_fourierft(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
+meristax.finetune.merge_fourierft(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Merge every FourierFT module in `model`.
 >
 > With *unwrap*, every wrapper is replaced by its base module carrying the merged weight (already merged wrappers
 > included), so the model holds no PEFT wrapper of these types.
 
-<!-- equimo.finetune:merge_ia3 -->
+<!-- meristax.finetune:merge_ia3 -->
 
-<a id="equimo-finetune-merge-ia3"></a>
+<a id="meristax-finetune-merge-ia3"></a>
 
 ## `merge_ia3`
 
 ```python
-equimo.finetune.merge_ia3(model: 'PyTree') -> 'PyTree'
+meristax.finetune.merge_ia3(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.ia3`.
+Defined in `meristax.finetune.peft.ia3`.
 
 > Fold IA3 output scales into wrapped linear weights and biases.
 
-<!-- equimo.finetune:merge_lora -->
+<!-- meristax.finetune:merge_lora -->
 
-<a id="equimo-finetune-merge-lora"></a>
+<a id="meristax-finetune-merge-lora"></a>
 
 ## `merge_lora`
 
 ```python
-equimo.finetune.merge_lora(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
+meristax.finetune.merge_lora(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Merge every supported LoRA-family module in `model`.
 >
 > With *unwrap*, every wrapper is replaced by its base module carrying the merged weight (already merged wrappers
 > included), so the model holds no PEFT wrapper of these types. Stacked LoRA-family wrappers merge innermost first; a
-> wrapper over another method's wrapper raises `ValueError` (:func:`equimo.finetune.merge_peft` folds such stacks).
+> wrapper over another method's wrapper raises `ValueError` (:func:`meristax.finetune.merge_peft` folds such stacks).
 >
 > PiSSA wrappers unwrap to the residual base plus the trained update.
 
-<!-- equimo.finetune:merge_lora_fa -->
+<!-- meristax.finetune:merge_lora_fa -->
 
-<a id="equimo-finetune-merge-lora-fa"></a>
+<a id="meristax-finetune-merge-lora-fa"></a>
 
 ## `merge_lora_fa`
 
 ```python
-equimo.finetune.merge_lora_fa(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
+meristax.finetune.merge_lora_fa(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Merge every LoRA-FA module in `model`.
 >
 > With *unwrap*, every wrapper is replaced by its base module carrying the merged weight (already merged wrappers
 > included), so the model holds no PEFT wrapper of these types.
 
-<!-- equimo.finetune:merge_orthogonal_adapters -->
+<!-- meristax.finetune:merge_orthogonal_adapters -->
 
-<a id="equimo-finetune-merge-orthogonal-adapters"></a>
+<a id="meristax-finetune-merge-orthogonal-adapters"></a>
 
 ## `merge_orthogonal_adapters`
 
 ```python
-equimo.finetune.merge_orthogonal_adapters(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
+meristax.finetune.merge_orthogonal_adapters(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Merge every orthogonal adapter in `model`.
 >
 > With *unwrap*, every adapter is replaced by its base module carrying the merged weight (already merged adapters
 > included), without the stored unmerged weight.
 
-<!-- equimo.finetune:merge_peft -->
+<!-- meristax.finetune:merge_peft -->
 
-<a id="equimo-finetune-merge-peft"></a>
+<a id="meristax-finetune-merge-peft"></a>
 
 ## `merge_peft`
 
 ```python
-equimo.finetune.merge_peft(model: 'PyTree') -> 'PyTree'
+meristax.finetune.merge_peft(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.merge`.
+Defined in `meristax.finetune.peft.merge`.
 
 > Return *model* with every PEFT wrapper folded into its base module.
 >
@@ -1128,34 +1128,34 @@ Defined in `equimo.finetune.peft.merge`.
 > Raises: ValueError: If the model holds a wrapper whose computation does not fold into weights (adapter blocks,
 > prompts, prefixes), or a wrapper created with `mergeable=False`.
 
-<!-- equimo.finetune:merge_randlora -->
+<!-- meristax.finetune:merge_randlora -->
 
-<a id="equimo-finetune-merge-randlora"></a>
+<a id="meristax-finetune-merge-randlora"></a>
 
 ## `merge_randlora`
 
 ```python
-equimo.finetune.merge_randlora(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
+meristax.finetune.merge_randlora(model: 'PyTree', *, unwrap: 'bool' = False) -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Merge every RandLoRA module in `model`.
 >
 > With *unwrap*, every wrapper is replaced by its base module carrying the merged weight (already merged wrappers
 > included), so the model holds no PEFT wrapper of these types.
 
-<!-- equimo.finetune:merge_scale_shift -->
+<!-- meristax.finetune:merge_scale_shift -->
 
-<a id="equimo-finetune-merge-scale-shift"></a>
+<a id="meristax-finetune-merge-scale-shift"></a>
 
 ## `merge_scale_shift`
 
 ```python
-equimo.finetune.merge_scale_shift(model: 'PyTree') -> 'PyTree'
+meristax.finetune.merge_scale_shift(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.scale_shift`.
+Defined in `meristax.finetune.peft.scale_shift`.
 
 > Fold scale/shift wrappers into their affine-output base modules.
 >
@@ -1163,261 +1163,261 @@ Defined in `equimo.finetune.peft.scale_shift`.
 > base without a bias takes only a shift that is concretely zero, so a nonzero shift, or any shift under tracing
 > (`jax.jit`, `eqx.filter_eval_shape`), raises `ValueError`.
 
-<!-- equimo.finetune:merge_vera -->
+<!-- meristax.finetune:merge_vera -->
 
-<a id="equimo-finetune-merge-vera"></a>
+<a id="meristax-finetune-merge-vera"></a>
 
 ## `merge_vera`
 
 ```python
-equimo.finetune.merge_vera(model: 'PyTree') -> 'PyTree'
+meristax.finetune.merge_vera(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.vera`.
+Defined in `meristax.finetune.peft.vera`.
 
 > Fold every mergeable VeRA wrapper into its base linear module.
 
-<!-- equimo.finetune:MERGEABLE_PEFT_WRAPPERS -->
+<!-- meristax.finetune:MERGEABLE_PEFT_WRAPPERS -->
 
-<a id="equimo-finetune-mergeable-peft-wrappers"></a>
+<a id="meristax-finetune-mergeable-peft-wrappers"></a>
 
 ## `MERGEABLE_PEFT_WRAPPERS`
 
 ```python
-equimo.finetune.MERGEABLE_PEFT_WRAPPERS = (<class 'LoRALinear'>, <class 'LoRAFALinear'>, <class 'RandLoRALinear'>, <class 'FourierFTLinear'>, <class 'AdaLoRAModule'>, <class 'OrthogonalLinear'>, <class 'DoRALinear'>, <class 'IA3Linear'>, <class 'VeRALinear'>, <class 'ScaleShiftWrapper'>)
+meristax.finetune.MERGEABLE_PEFT_WRAPPERS = (<class 'LoRALinear'>, <class 'LoRAFALinear'>, <class 'RandLoRALinear'>, <class 'FourierFTLinear'>, <class 'AdaLoRAModule'>, <class 'OrthogonalLinear'>, <class 'DoRALinear'>, <class 'IA3Linear'>, <class 'VeRALinear'>, <class 'ScaleShiftWrapper'>)
 ```
 
-<!-- equimo.finetune:OrthogonalAdapterConfig -->
+<!-- meristax.finetune:OrthogonalAdapterConfig -->
 
-<a id="equimo-finetune-orthogonaladapterconfig"></a>
+<a id="meristax-finetune-orthogonaladapterconfig"></a>
 
 ## `OrthogonalAdapterConfig`
 
 ```python
-class equimo.finetune.OrthogonalAdapterConfig(side: "Literal['input', 'output']" = 'input', parameterization: "Literal['cayley', 'butterfly_cayley']" = 'cayley', block_size: 'int | None' = None, num_factors: 'int' = 1, eps: 'float' = 1e-06, train_base: 'bool' = False, mergeable: 'bool' = True, target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('attention.qkv', 'attention.proj', 'mlp.fc1', 'mlp.fc2'), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None)) -> None
+class meristax.finetune.OrthogonalAdapterConfig(side: "Literal['input', 'output']" = 'input', parameterization: "Literal['cayley', 'butterfly_cayley']" = 'cayley', block_size: 'int | None' = None, num_factors: 'int' = 1, eps: 'float' = 1e-06, train_base: 'bool' = False, mergeable: 'bool' = True, target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('attention.qkv', 'attention.proj', 'mlp.fc1', 'mlp.fc2'), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None)) -> None
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > OFT/BOFT orthogonal adaptation configuration contract.
 
-<!-- equimo.finetune:OrthogonalLinear -->
+<!-- meristax.finetune:OrthogonalLinear -->
 
-<a id="equimo-finetune-orthogonallinear"></a>
+<a id="meristax-finetune-orthogonallinear"></a>
 
 ## `OrthogonalLinear`
 
 ```python
-class equimo.finetune.OrthogonalLinear(base: 'eqx.Module', *, side: "Literal['input', 'output']", parameterization: "Literal['cayley', 'butterfly_cayley']", block_size: 'int | None', num_factors: 'int', eps: 'float', train_base: 'bool', mergeable: 'bool', skew: 'jax.Array | None' = None, unmerged_weight: 'jax.Array | None' = None, merged: 'bool' = False)
+class meristax.finetune.OrthogonalLinear(base: 'eqx.Module', *, side: "Literal['input', 'output']", parameterization: "Literal['cayley', 'butterfly_cayley']", block_size: 'int | None', num_factors: 'int', eps: 'float', train_base: 'bool', mergeable: 'bool', skew: 'jax.Array | None' = None, unmerged_weight: 'jax.Array | None' = None, merged: 'bool' = False)
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > OFT/BOFT-style orthogonal wrapper for a linear-like module.
 
-<!-- equimo.finetune:OutputAdapterModule -->
+<!-- meristax.finetune:OutputAdapterModule -->
 
-<a id="equimo-finetune-outputadaptermodule"></a>
+<a id="meristax-finetune-outputadaptermodule"></a>
 
 ## `OutputAdapterModule`
 
 ```python
-class equimo.finetune.OutputAdapterModule(base: 'eqx.Module', adapters: 'tuple[BottleneckAdapter, ...]', adapter_names: 'tuple[str, ...]' = (), active_adapter: 'ActiveAdapter | None' = None, adapter_fusion: 'AdapterFusion | None' = None, train_base: 'bool' = False) -> None
+class meristax.finetune.OutputAdapterModule(base: 'eqx.Module', adapters: 'tuple[BottleneckAdapter, ...]', adapter_names: 'tuple[str, ...]' = (), active_adapter: 'ActiveAdapter | None' = None, adapter_fusion: 'AdapterFusion | None' = None, train_base: 'bool' = False) -> None
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Wrap a module and add residual adapters after its output.
 
-<!-- equimo.finetune:ParallelAdapterBlock -->
+<!-- meristax.finetune:ParallelAdapterBlock -->
 
-<a id="equimo-finetune-paralleladapterblock"></a>
+<a id="meristax-finetune-paralleladapterblock"></a>
 
 ## `ParallelAdapterBlock`
 
 ```python
-class equimo.finetune.ParallelAdapterBlock(base: 'eqx.Module', adapter: 'BottleneckAdapter', train_base: 'bool' = False) -> None
+class meristax.finetune.ParallelAdapterBlock(base: 'eqx.Module', adapter: 'BottleneckAdapter', train_base: 'bool' = False) -> None
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Wrap a block and add an adapter branch from the block input.
 
-<!-- equimo.finetune:ParallelAdapterConfig -->
+<!-- meristax.finetune:ParallelAdapterConfig -->
 
-<a id="equimo-finetune-paralleladapterconfig"></a>
+<a id="meristax-finetune-paralleladapterconfig"></a>
 
 ## `ParallelAdapterConfig`
 
 ```python
-class equimo.finetune.ParallelAdapterConfig(bottleneck: 'int | None' = 64, reduction_factor: 'int' = 16, bottleneck_min: 'int' = 16, bottleneck_max: 'int' = 64, placement: "Literal['parallel']" = 'parallel', activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, down_init: 'str' = 'kaiming_uniform', up_init: 'str' = 'zeros', residual_scale_init: 'float' = 1.0, pre_norm: 'bool' = False, train_base: 'bool' = False, target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('block',), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None), branch: 'str' = 'mlp', fusion: "Literal['residual_sum']" = 'residual_sum') -> None
+class meristax.finetune.ParallelAdapterConfig(bottleneck: 'int | None' = 64, reduction_factor: 'int' = 16, bottleneck_min: 'int' = 16, bottleneck_max: 'int' = 64, placement: "Literal['parallel']" = 'parallel', activation: 'ActivationName' = 'gelu', dropout: 'float' = 0.0, down_init: 'str' = 'kaiming_uniform', up_init: 'str' = 'zeros', residual_scale_init: 'float' = 1.0, pre_norm: 'bool' = False, train_base: 'bool' = False, target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('block',), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None), branch: 'str' = 'mlp', fusion: "Literal['residual_sum']" = 'residual_sum') -> None
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Configuration for residual parallel adapters.
 
-<!-- equimo.finetune:PEFTConfig -->
+<!-- meristax.finetune:PEFTConfig -->
 
-<a id="equimo-finetune-peftconfig"></a>
+<a id="meristax-finetune-peftconfig"></a>
 
 ## `PEFTConfig`
 
 ```python
-type equimo.finetune.PEFTConfig = LoRAConfig | DoRAConfig | AdapterConfig | OrthogonalAdapterConfig | FourierFTConfig | PromptConfig | PrefixConfig | ScaleShiftConfig | IA3Config | VeRAConfig
+type meristax.finetune.PEFTConfig = LoRAConfig | DoRAConfig | AdapterConfig | OrthogonalAdapterConfig | FourierFTConfig | PromptConfig | PrefixConfig | ScaleShiftConfig | IA3Config | VeRAConfig
 ```
 
-<!-- equimo.finetune:PiSSAConfig -->
+<!-- meristax.finetune:PiSSAConfig -->
 
-<a id="equimo-finetune-pissaconfig"></a>
+<a id="meristax-finetune-pissaconfig"></a>
 
 ## `PiSSAConfig`
 
 ```python
-class equimo.finetune.PiSSAConfig(rank: 'int' = 16, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'pissa', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None, svd: 'str' = 'truncated', niter: 'int' = 4, residual_handling: 'str' = 'freeze_residual', fallback_init: 'str' = 'kaiming_A_zero_B') -> None
+class meristax.finetune.PiSSAConfig(rank: 'int' = 16, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'pissa', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None, svd: 'str' = 'truncated', niter: 'int' = 4, residual_handling: 'str' = 'freeze_residual', fallback_init: 'str' = 'kaiming_A_zero_B') -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > PiSSA initialization configuration for LoRA factors.
 
-<!-- equimo.finetune:PrefixAttention -->
+<!-- meristax.finetune:PrefixAttention -->
 
-<a id="equimo-finetune-prefixattention"></a>
+<a id="meristax-finetune-prefixattention"></a>
 
 ## `PrefixAttention`
 
 ```python
-class equimo.finetune.PrefixAttention(base: 'eqx.Module', state: 'jax.Array', *, prefix_dropout: 'float' = 0.0)
+class meristax.finetune.PrefixAttention(base: 'eqx.Module', state: 'jax.Array', *, prefix_dropout: 'float' = 0.0)
 ```
 
-Defined in `equimo.finetune.peft.prefix`.
+Defined in `meristax.finetune.peft.prefix`.
 
 > Attention wrapper that prepends trainable K/V prefix states.
 
-<!-- equimo.finetune:PrefixConfig -->
+<!-- meristax.finetune:PrefixConfig -->
 
-<a id="equimo-finetune-prefixconfig"></a>
+<a id="meristax-finetune-prefixconfig"></a>
 
 ## `PrefixConfig`
 
 ```python
-class equimo.finetune.PrefixConfig(num_prefix_tokens: 'int' = 16, depth: 'str' = 'deep', target: 'tuple[str, ...]' = ('attention.k', 'attention.v'), prefix_projection: 'bool' = True, direct_kv: 'bool' = False, projection_hidden_dim: 'int | str' = 'model_dim', init_std: 'float' = 0.02, prefix_dropout: 'float' = 0.0, train_head: 'bool' = True) -> None
+class meristax.finetune.PrefixConfig(num_prefix_tokens: 'int' = 16, depth: 'str' = 'deep', target: 'tuple[str, ...]' = ('attention.k', 'attention.v'), prefix_projection: 'bool' = True, direct_kv: 'bool' = False, projection_hidden_dim: 'int | str' = 'model_dim', init_std: 'float' = 0.02, prefix_dropout: 'float' = 0.0, train_head: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.peft.prefix`.
+Defined in `meristax.finetune.peft.prefix`.
 
 > Configuration for prefix tuning.
 
-<!-- equimo.finetune:PrefixProjection -->
+<!-- meristax.finetune:PrefixProjection -->
 
-<a id="equimo-finetune-prefixprojection"></a>
+<a id="meristax-finetune-prefixprojection"></a>
 
 ## `PrefixProjection`
 
 ```python
-class equimo.finetune.PrefixProjection(dim: 'int', hidden_dim: 'int', num_heads: 'int', head_dim: 'int', *, key: 'jax.Array', init_std: 'float' = 0.02, down: 'eqx.nn.Linear | None' = None, up: 'eqx.nn.Linear | None' = None)
+class meristax.finetune.PrefixProjection(dim: 'int', hidden_dim: 'int', num_heads: 'int', head_dim: 'int', *, key: 'jax.Array', init_std: 'float' = 0.02, down: 'eqx.nn.Linear | None' = None, up: 'eqx.nn.Linear | None' = None)
 ```
 
-Defined in `equimo.finetune.peft.prefix`.
+Defined in `meristax.finetune.peft.prefix`.
 
 > Trainable MLP that projects prefix tokens into K/V prefix states.
 
-<!-- equimo.finetune:PrefixTunedModel -->
+<!-- meristax.finetune:PrefixTunedModel -->
 
-<a id="equimo-finetune-prefixtunedmodel"></a>
+<a id="meristax-finetune-prefixtunedmodel"></a>
 
 ## `PrefixTunedModel`
 
 ```python
-class equimo.finetune.PrefixTunedModel(base: 'PyTree', prefixes: 'tuple[jax.Array, ...]', config: 'PrefixConfig', prefix_projections: 'tuple[PrefixProjection | None, ...] | None' = None)
+class meristax.finetune.PrefixTunedModel(base: 'PyTree', prefixes: 'tuple[jax.Array, ...]', config: 'PrefixConfig', prefix_projections: 'tuple[PrefixProjection | None, ...] | None' = None)
 ```
 
-Defined in `equimo.finetune.peft.prefix`.
+Defined in `meristax.finetune.peft.prefix`.
 
 > Store trainable prefix parameters next to a prefix-wrapped base model.
 
-<!-- equimo.finetune:PromptConfig -->
+<!-- meristax.finetune:PromptConfig -->
 
-<a id="equimo-finetune-promptconfig"></a>
+<a id="meristax-finetune-promptconfig"></a>
 
 ## `PromptConfig`
 
 ```python
-class equimo.finetune.PromptConfig(num_tokens: 'int' = 10, depth: "Literal['shallow', 'deep', 'all']" = 'shallow', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
+class meristax.finetune.PromptConfig(num_tokens: 'int' = 10, depth: "Literal['shallow', 'deep', 'all']" = 'shallow', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.peft.prompts`.
+Defined in `meristax.finetune.peft.prompts`.
 
 > Configuration for visual/soft prompt tuning.
 
-<!-- equimo.finetune:PromptedModel -->
+<!-- meristax.finetune:PromptedModel -->
 
-<a id="equimo-finetune-promptedmodel"></a>
+<a id="meristax-finetune-promptedmodel"></a>
 
 ## `PromptedModel`
 
 ```python
-class equimo.finetune.PromptedModel(base: 'PyTree', prompts: 'tuple[jax.Array, ...]', config: 'PromptConfig') -> None
+class meristax.finetune.PromptedModel(base: 'PyTree', prompts: 'tuple[jax.Array, ...]', config: 'PromptConfig') -> None
 ```
 
-Defined in `equimo.finetune.peft.prompts`.
+Defined in `meristax.finetune.peft.prompts`.
 
 > Model wrapper that inserts trainable prompt tokens into feature sequences.
 
-<!-- equimo.finetune:PTuningV2Config -->
+<!-- meristax.finetune:PTuningV2Config -->
 
-<a id="equimo-finetune-ptuningv2config"></a>
+<a id="meristax-finetune-ptuningv2config"></a>
 
 ## `PTuningV2Config`
 
 ```python
-class equimo.finetune.PTuningV2Config(num_tokens: 'int' = 10, depth: "Literal['shallow', 'deep', 'all']" = 'all', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True, share_across_layers: 'bool' = False, reparameterizer: "Literal['none', 'mlp']" = 'none') -> None
+class meristax.finetune.PTuningV2Config(num_tokens: 'int' = 10, depth: "Literal['shallow', 'deep', 'all']" = 'all', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True, share_across_layers: 'bool' = False, reparameterizer: "Literal['none', 'mlp']" = 'none') -> None
 ```
 
-Defined in `equimo.finetune.peft.prompts`.
+Defined in `meristax.finetune.peft.prompts`.
 
 > P-tuning v2-style deep prompt defaults for language encoders.
 
-<!-- equimo.finetune:RandLoRAConfig -->
+<!-- meristax.finetune:RandLoRAConfig -->
 
-<a id="equimo-finetune-randloraconfig"></a>
+<a id="meristax-finetune-randloraconfig"></a>
 
 ## `RandLoRAConfig`
 
 ```python
-class equimo.finetune.RandLoRAConfig(rank: 'int' = 1, alpha: 'float' = 1.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'kaiming_A_zero_B', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None, basis_count: 'int' = 4, seed: 'int | None' = None, init_scale: 'float' = 1.0) -> None
+class meristax.finetune.RandLoRAConfig(rank: 'int' = 1, alpha: 'float' = 1.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'kaiming_A_zero_B', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None, basis_count: 'int' = 4, seed: 'int | None' = None, init_scale: 'float' = 1.0) -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > RandLoRA frozen-random-basis composition configuration.
 
-<!-- equimo.finetune:RandLoRALinear -->
+<!-- meristax.finetune:RandLoRALinear -->
 
-<a id="equimo-finetune-randloralinear"></a>
+<a id="meristax-finetune-randloralinear"></a>
 
 ## `RandLoRALinear`
 
 ```python
-class equimo.finetune.RandLoRALinear(base: 'eqx.Module', *, rank: 'int', basis_count: 'int', alpha: 'float', scaling: 'ScalingMode', init_scale: 'float', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', seed: 'int | None' = None, random_A: 'jax.Array | None' = None, random_B: 'jax.Array | None' = None, basis_scales: 'jax.Array | None' = None, merged: 'bool' = False, projection_segments: 'tuple[ProjectionSegment, ...]' = (), metadata: 'tuple[tuple[str, str], ...]' = ())
+class meristax.finetune.RandLoRALinear(base: 'eqx.Module', *, rank: 'int', basis_count: 'int', alpha: 'float', scaling: 'ScalingMode', init_scale: 'float', train_base: 'bool', mergeable: 'bool', key: 'jax.Array', seed: 'int | None' = None, random_A: 'jax.Array | None' = None, random_B: 'jax.Array | None' = None, basis_scales: 'jax.Array | None' = None, merged: 'bool' = False, projection_segments: 'tuple[ProjectionSegment, ...]' = (), metadata: 'tuple[tuple[str, str], ...]' = ())
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > RandLoRA wrapper with frozen random bases and trainable composition scales.
 
-<!-- equimo.finetune:register_affine_output -->
+<!-- meristax.finetune:register_affine_output -->
 
-<a id="equimo-finetune-register-affine-output"></a>
+<a id="meristax-finetune-register-affine-output"></a>
 
 ## `register_affine_output`
 
 ```python
-equimo.finetune.register_affine_output(module_type: 'type', *, axis: 'AffineAxis') -> 'type'
+meristax.finetune.register_affine_output(module_type: 'type', *, axis: 'AffineAxis') -> 'type'
 ```
 
-Defined in `equimo.finetune.peft.scale_shift`.
+Defined in `meristax.finetune.peft.scale_shift`.
 
 > Declare that *module_type* ends with `out * weight + bias`.
 >
@@ -1428,282 +1428,282 @@ Defined in `equimo.finetune.peft.scale_shift`.
 >
 > Norms such as `GRN` (which adds its input back) or `LayerScale` (a weight without the layer it scales) do not qualify.
 
-<!-- equimo.finetune:RsLoRAConfig -->
+<!-- meristax.finetune:RsLoRAConfig -->
 
-<a id="equimo-finetune-rsloraconfig"></a>
+<a id="meristax-finetune-rsloraconfig"></a>
 
 ## `RsLoRAConfig`
 
 ```python
-class equimo.finetune.RsLoRAConfig(rank: 'int' = 32, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_sqrt_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'kaiming_A_zero_B', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None) -> None
+class meristax.finetune.RsLoRAConfig(rank: 'int' = 32, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_sqrt_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'kaiming_A_zero_B', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None) -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Rank-stabilized LoRA configuration.
 
-<!-- equimo.finetune:ScaleShift -->
+<!-- meristax.finetune:ScaleShift -->
 
-<a id="equimo-finetune-scaleshift"></a>
+<a id="meristax-finetune-scaleshift"></a>
 
 ## `ScaleShift`
 
 ```python
-class equimo.finetune.ScaleShift(dim: 'int', *, scale_init: 'float' = 1.0, shift_init: 'float' = 0.0, axis: "Literal['feature', 'channel']" = 'feature', init: "Literal['identity', 'normal']" = 'identity', init_std: 'float' = 0.02, key: 'jax.Array | None' = None, scale: 'jax.Array | None' = None, shift: 'jax.Array | None' = None)
+class meristax.finetune.ScaleShift(dim: 'int', *, scale_init: 'float' = 1.0, shift_init: 'float' = 0.0, axis: "Literal['feature', 'channel']" = 'feature', init: "Literal['identity', 'normal']" = 'identity', init_std: 'float' = 0.02, key: 'jax.Array | None' = None, scale: 'jax.Array | None' = None, shift: 'jax.Array | None' = None)
 ```
 
-Defined in `equimo.finetune.peft.scale_shift`.
+Defined in `meristax.finetune.peft.scale_shift`.
 
 > Trainable affine feature transform.
 
-<!-- equimo.finetune:ScaleShiftConfig -->
+<!-- meristax.finetune:ScaleShiftConfig -->
 
-<a id="equimo-finetune-scaleshiftconfig"></a>
+<a id="meristax-finetune-scaleshiftconfig"></a>
 
 ## `ScaleShiftConfig`
 
 ```python
-class equimo.finetune.ScaleShiftConfig(scale_init: 'float' = 1.0, shift_init: 'float' = 0.0, init: "Literal['identity', 'normal']" = 'identity', init_std: 'float' = 0.02, axis: "Literal['feature', 'channel']" = 'feature', target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('attention', 'mlp', 'norm'), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None), train_head: 'bool' = True, mergeable: 'bool' = True) -> None
+class meristax.finetune.ScaleShiftConfig(scale_init: 'float' = 1.0, shift_init: 'float' = 0.0, init: "Literal['identity', 'normal']" = 'identity', init_std: 'float' = 0.02, axis: "Literal['feature', 'channel']" = 'feature', target: 'TargetSpec' = TargetSpec(tags_all=(), tags_any=('attention', 'mlp', 'norm'), include=(), exclude=(), predicate=None, min_depth=None, max_depth=None, target_kind='leaf', allow_empty=False, expected_logical_ids=None, info_predicate=None), train_head: 'bool' = True, mergeable: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.peft.scale_shift`.
+Defined in `meristax.finetune.peft.scale_shift`.
 
 > Configuration for feature-axis scale/shift tuning.
 
-<!-- equimo.finetune:ScaleShiftWrapper -->
+<!-- meristax.finetune:ScaleShiftWrapper -->
 
-<a id="equimo-finetune-scaleshiftwrapper"></a>
+<a id="meristax-finetune-scaleshiftwrapper"></a>
 
 ## `ScaleShiftWrapper`
 
 ```python
-class equimo.finetune.ScaleShiftWrapper(base: 'eqx.Module', scale_shift: 'ScaleShift', mergeable: 'bool' = True) -> None
+class meristax.finetune.ScaleShiftWrapper(base: 'eqx.Module', scale_shift: 'ScaleShift', mergeable: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.peft.scale_shift`.
+Defined in `meristax.finetune.peft.scale_shift`.
 
 > Wrap a module output with a trainable scale/shift transform.
 
-<!-- equimo.finetune:SerialAdapterBlock -->
+<!-- meristax.finetune:SerialAdapterBlock -->
 
-<a id="equimo-finetune-serialadapterblock"></a>
+<a id="meristax-finetune-serialadapterblock"></a>
 
 ## `SerialAdapterBlock`
 
 ```python
-class equimo.finetune.SerialAdapterBlock(base: 'eqx.Module', adapters: 'tuple[BottleneckAdapter, ...]', adapter_names: 'tuple[str, ...]' = (), active_adapter: 'ActiveAdapter | None' = None, adapter_fusion: 'AdapterFusion | None' = None, train_base: 'bool' = False) -> None
+class meristax.finetune.SerialAdapterBlock(base: 'eqx.Module', adapters: 'tuple[BottleneckAdapter, ...]', adapter_names: 'tuple[str, ...]' = (), active_adapter: 'ActiveAdapter | None' = None, adapter_fusion: 'AdapterFusion | None' = None, train_base: 'bool' = False) -> None
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Wrap a block and add residual adapters after the block output.
 
-<!-- equimo.finetune:set_active_adapter -->
+<!-- meristax.finetune:set_active_adapter -->
 
-<a id="equimo-finetune-set-active-adapter"></a>
+<a id="meristax-finetune-set-active-adapter"></a>
 
 ## `set_active_adapter`
 
 ```python
-equimo.finetune.set_active_adapter(model: 'PyTree', name: 'str') -> 'PyTree'
+meristax.finetune.set_active_adapter(model: 'PyTree', name: 'str') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Return `model` with all named serial adapter banks switched to `name`.
 
-<!-- equimo.finetune:SoftPromptConfig -->
+<!-- meristax.finetune:SoftPromptConfig -->
 
-<a id="equimo-finetune-softpromptconfig"></a>
+<a id="meristax-finetune-softpromptconfig"></a>
 
 ## `SoftPromptConfig`
 
 ```python
-class equimo.finetune.SoftPromptConfig(num_tokens: 'int' = 20, depth: "Literal['shallow', 'deep', 'all']" = 'shallow', init: 'str' = 'from_embedding_if_available', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'input', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
+class meristax.finetune.SoftPromptConfig(num_tokens: 'int' = 20, depth: "Literal['shallow', 'deep', 'all']" = 'shallow', init: 'str' = 'from_embedding_if_available', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'input', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.peft.prompts`.
+Defined in `meristax.finetune.peft.prompts`.
 
 > Soft prompt tuning defaults for text encoders.
 
-<!-- equimo.finetune:StaticRankMaskedLoRAConfig -->
+<!-- meristax.finetune:StaticRankMaskedLoRAConfig -->
 
-<a id="equimo-finetune-staticrankmaskedloraconfig"></a>
+<a id="meristax-finetune-staticrankmaskedloraconfig"></a>
 
 ## `StaticRankMaskedLoRAConfig`
 
 ```python
-class equimo.finetune.StaticRankMaskedLoRAConfig(rank: 'int' = 12, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'kaiming_A_zero_B', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None, initial_rank: 'int' = 12, target_rank: 'int' = 8, min_rank: 'int' = 1, max_rank: 'int' = 16, rank_mask_init: "Literal['all_active', 'target_rank']" = 'all_active') -> None
+class meristax.finetune.StaticRankMaskedLoRAConfig(rank: 'int' = 12, alpha: 'float' = 16.0, scaling: 'ScalingMode' = 'alpha_over_r', dropout: 'float' = 0.0, target: 'TargetSpec' = <factory>, init: 'str' = 'kaiming_A_zero_B', train_base: 'bool' = False, mergeable: 'bool' = True, fan_in_fan_out: 'bool' = False, weight_layout: 'WeightLayout | None' = None, initial_rank: 'int' = 12, target_rank: 'int' = 8, min_rank: 'int' = 1, max_rank: 'int' = 16, rank_mask_init: "Literal['all_active', 'target_rank']" = 'all_active') -> None
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Static rank-mask LoRA configuration.
 
-<!-- equimo.finetune:strip_adapters -->
+<!-- meristax.finetune:strip_adapters -->
 
-<a id="equimo-finetune-strip-adapters"></a>
+<a id="meristax-finetune-strip-adapters"></a>
 
 ## `strip_adapters`
 
 ```python
-equimo.finetune.strip_adapters(model: 'PyTree') -> 'PyTree'
+meristax.finetune.strip_adapters(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Replace adapter wrappers by their base blocks.
 
-<!-- equimo.finetune:strip_lora -->
+<!-- meristax.finetune:strip_lora -->
 
-<a id="equimo-finetune-strip-lora"></a>
+<a id="meristax-finetune-strip-lora"></a>
 
 ## `strip_lora`
 
 ```python
-equimo.finetune.strip_lora(model: 'PyTree') -> 'PyTree'
+meristax.finetune.strip_lora(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Replace LoRA-family wrappers with their unmerged base linears.
 
-<!-- equimo.finetune:strip_vera -->
+<!-- meristax.finetune:strip_vera -->
 
-<a id="equimo-finetune-strip-vera"></a>
+<a id="meristax-finetune-strip-vera"></a>
 
 ## `strip_vera`
 
 ```python
-equimo.finetune.strip_vera(model: 'PyTree') -> 'PyTree'
+meristax.finetune.strip_vera(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.vera`.
+Defined in `meristax.finetune.peft.vera`.
 
 > Replace VeRA wrappers with their base linears.
 
-<!-- equimo.finetune:unmerge_fourierft -->
+<!-- meristax.finetune:unmerge_fourierft -->
 
-<a id="equimo-finetune-unmerge-fourierft"></a>
+<a id="meristax-finetune-unmerge-fourierft"></a>
 
 ## `unmerge_fourierft`
 
 ```python
-equimo.finetune.unmerge_fourierft(model: 'PyTree') -> 'PyTree'
+meristax.finetune.unmerge_fourierft(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Unmerge every merged FourierFT module in `model`.
 
-<!-- equimo.finetune:unmerge_lora -->
+<!-- meristax.finetune:unmerge_lora -->
 
-<a id="equimo-finetune-unmerge-lora"></a>
+<a id="meristax-finetune-unmerge-lora"></a>
 
 ## `unmerge_lora`
 
 ```python
-equimo.finetune.unmerge_lora(model: 'PyTree') -> 'PyTree'
+meristax.finetune.unmerge_lora(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Unmerge every supported merged LoRA-family module in `model`.
 
-<!-- equimo.finetune:unmerge_lora_fa -->
+<!-- meristax.finetune:unmerge_lora_fa -->
 
-<a id="equimo-finetune-unmerge-lora-fa"></a>
+<a id="meristax-finetune-unmerge-lora-fa"></a>
 
 ## `unmerge_lora_fa`
 
 ```python
-equimo.finetune.unmerge_lora_fa(model: 'PyTree') -> 'PyTree'
+meristax.finetune.unmerge_lora_fa(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Unmerge every merged LoRA-FA module in `model`.
 
-<!-- equimo.finetune:unmerge_orthogonal_adapters -->
+<!-- meristax.finetune:unmerge_orthogonal_adapters -->
 
-<a id="equimo-finetune-unmerge-orthogonal-adapters"></a>
+<a id="meristax-finetune-unmerge-orthogonal-adapters"></a>
 
 ## `unmerge_orthogonal_adapters`
 
 ```python
-equimo.finetune.unmerge_orthogonal_adapters(model: 'PyTree') -> 'PyTree'
+meristax.finetune.unmerge_orthogonal_adapters(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.adapters`.
+Defined in `meristax.finetune.peft.adapters`.
 
 > Unmerge every orthogonal adapter in `model`.
 
-<!-- equimo.finetune:unmerge_randlora -->
+<!-- meristax.finetune:unmerge_randlora -->
 
-<a id="equimo-finetune-unmerge-randlora"></a>
+<a id="meristax-finetune-unmerge-randlora"></a>
 
 ## `unmerge_randlora`
 
 ```python
-equimo.finetune.unmerge_randlora(model: 'PyTree') -> 'PyTree'
+meristax.finetune.unmerge_randlora(model: 'PyTree') -> 'PyTree'
 ```
 
-Defined in `equimo.finetune.peft.lora`.
+Defined in `meristax.finetune.peft.lora`.
 
 > Unmerge every merged RandLoRA module in `model`.
 
-<!-- equimo.finetune:VeRAConfig -->
+<!-- meristax.finetune:VeRAConfig -->
 
-<a id="equimo-finetune-veraconfig"></a>
+<a id="meristax-finetune-veraconfig"></a>
 
 ## `VeRAConfig`
 
 ```python
-class equimo.finetune.VeRAConfig(rank: 'int' = 256, shared: 'bool' = True, seed_required: 'bool' = True, frozen_A_init: 'str' = 'kaiming_uniform', frozen_B_init: 'str' = 'kaiming_uniform', trainable_input_scale_init: 'float' = 1.0, trainable_output_scale_init: 'float' = 0.0, mergeable: 'bool' = True, target: 'TargetSpec' = <factory>) -> None
+class meristax.finetune.VeRAConfig(rank: 'int' = 256, shared: 'bool' = True, seed_required: 'bool' = True, frozen_A_init: 'str' = 'kaiming_uniform', frozen_B_init: 'str' = 'kaiming_uniform', trainable_input_scale_init: 'float' = 1.0, trainable_output_scale_init: 'float' = 0.0, mergeable: 'bool' = True, target: 'TargetSpec' = <factory>) -> None
 ```
 
-Defined in `equimo.finetune.peft.vera`.
+Defined in `meristax.finetune.peft.vera`.
 
 > Configuration for VeRA linear wrappers.
 
-<!-- equimo.finetune:VeRALinear -->
+<!-- meristax.finetune:VeRALinear -->
 
-<a id="equimo-finetune-veralinear"></a>
+<a id="meristax-finetune-veralinear"></a>
 
 ## `VeRALinear`
 
 ```python
-class equimo.finetune.VeRALinear(base: 'eqx.nn.Linear', *, rank: 'int', key: 'jax.Array', shared: 'bool' = True, frozen_A_init: 'str' = 'kaiming_uniform', frozen_B_init: 'str' = 'kaiming_uniform', input_scale_init: 'float' = 1.0, output_scale_init: 'float' = 0.0, mergeable: 'bool' = True, vera_A: 'jax.Array | None' = None, vera_B: 'jax.Array | None' = None, vera_input_scale: 'jax.Array | None' = None, vera_output_scale: 'jax.Array | None' = None, basis_generation: 'str' = 'jax.random.PRNGKey_split', basis_key_data: 'tuple[int, ...]' = (), basis_pool_key: 'tuple[int | str, ...]' = (), share_scope: 'str' = 'shape_compatible')
+class meristax.finetune.VeRALinear(base: 'eqx.nn.Linear', *, rank: 'int', key: 'jax.Array', shared: 'bool' = True, frozen_A_init: 'str' = 'kaiming_uniform', frozen_B_init: 'str' = 'kaiming_uniform', input_scale_init: 'float' = 1.0, output_scale_init: 'float' = 0.0, mergeable: 'bool' = True, vera_A: 'jax.Array | None' = None, vera_B: 'jax.Array | None' = None, vera_input_scale: 'jax.Array | None' = None, vera_output_scale: 'jax.Array | None' = None, basis_generation: 'str' = 'jax.random.PRNGKey_split', basis_key_data: 'tuple[int, ...]' = (), basis_pool_key: 'tuple[int | str, ...]' = (), share_scope: 'str' = 'shape_compatible')
 ```
 
-Defined in `equimo.finetune.peft.vera`.
+Defined in `meristax.finetune.peft.vera`.
 
 > VeRA wrapper with frozen random bases and trainable scales.
 
-<!-- equimo.finetune:VPTDeepConfig -->
+<!-- meristax.finetune:VPTDeepConfig -->
 
-<a id="equimo-finetune-vptdeepconfig"></a>
+<a id="meristax-finetune-vptdeepconfig"></a>
 
 ## `VPTDeepConfig`
 
 ```python
-class equimo.finetune.VPTDeepConfig(num_tokens: 'int' = 10, depth: "Literal['deep']" = 'deep', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
+class meristax.finetune.VPTDeepConfig(num_tokens: 'int' = 10, depth: "Literal['deep']" = 'deep', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.peft.prompts`.
+Defined in `meristax.finetune.peft.prompts`.
 
 > Visual Prompt Tuning deep configuration.
 
-<!-- equimo.finetune:VPTShallowConfig -->
+<!-- meristax.finetune:VPTShallowConfig -->
 
-<a id="equimo-finetune-vptshallowconfig"></a>
+<a id="meristax-finetune-vptshallowconfig"></a>
 
 ## `VPTShallowConfig`
 
 ```python
-class equimo.finetune.VPTShallowConfig(num_tokens: 'int' = 50, depth: "Literal['shallow']" = 'shallow', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
+class meristax.finetune.VPTShallowConfig(num_tokens: 'int' = 50, depth: "Literal['shallow']" = 'shallow', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
 ```
 
-Defined in `equimo.finetune.peft.prompts`.
+Defined in `meristax.finetune.peft.prompts`.
 
 > Visual Prompt Tuning shallow configuration.

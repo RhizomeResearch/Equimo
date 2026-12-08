@@ -45,7 +45,7 @@ class ImportedGraph(eqx.Module):
 ```
 
 Add `buffer` or other tags on top of what `canonical_tags_for_path` returns, or combine taggers with
-`equimo.finetune.tags.merge_taggers`, which unions their tags.
+`meristax.finetune.tags.merge_taggers`, which unions their tags.
 
 A `tagger=` argument still takes precedence. Only the model object itself is read: a prompt or prefix wrapper around it,
 or a tuple of models, falls back to the canonical tagger unless one is passed.
@@ -56,6 +56,6 @@ Empty selectors raise by default. Use explicit tags and inspect the result:
 paths = eqft.resolve_target_paths(model, eqft.TargetSpec(tags_any=("attention.qkv",)))
 ```
 
-For a required selection, set `expected_logical_ids` on `TargetSpec` or `TrainableSpec`. Equimo compares the resolved
+For a required selection, set `expected_logical_ids` on `TargetSpec` or `TrainableSpec`. Meristax compares the resolved
 set after exclusions and raises with missing or unexpected IDs. Logical IDs use escaped paths, so a string key
 containing a dot differs from two nested path components.

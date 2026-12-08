@@ -1,9 +1,9 @@
-"""Tests for the mask operations in equimo.vision.segmentation."""
+"""Tests for the mask operations in meristax.vision.segmentation."""
 
 import jax.numpy as jnp
 import numpy as np
 
-from equimo.vision.segmentation import (
+from meristax.vision.segmentation import (
     boxes_from_masks,
     greedy_iom_nms,
     iom_matrix,

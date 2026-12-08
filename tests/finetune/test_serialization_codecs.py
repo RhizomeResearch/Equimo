@@ -12,11 +12,11 @@ import jax.random as jr
 import lz4.frame
 import pytest
 
-import equimo.finetune as eqft
-from equimo.finetune._serialization_codecs import build_codec_registry
-from equimo.finetune.peft import PEFTConfig
-from equimo.finetune.peft.lora import architecture_hash
-import equimo.finetune.serialization as serialization
+import meristax.finetune as eqft
+from meristax.finetune._serialization_codecs import build_codec_registry
+from meristax.finetune.peft import PEFTConfig
+from meristax.finetune.peft.lora import architecture_hash
+import meristax.finetune.serialization as serialization
 
 
 METHODS = (
@@ -181,7 +181,7 @@ def test_codec_schema1_roundtrip_behavior_matrix(
             manifest_file = tar.extractfile("manifest.json")
             assert manifest_file is not None
             manifest = json.loads(manifest_file.read().decode())
-    assert manifest["format"] == "equimo.finetune.bundle"
+    assert manifest["format"] == "meristax.finetune.bundle"
     assert manifest["format_version"] == 1
     assert manifest["bundle"]["method"] == method
     assert manifest["bundle"]["schema_version"] == 1

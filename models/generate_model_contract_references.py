@@ -1,4 +1,4 @@
-"""Generate small deterministic Equimo model-family regression references."""
+"""Generate small deterministic Meristax model-family regression references."""
 
 from __future__ import annotations
 

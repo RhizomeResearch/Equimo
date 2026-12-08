@@ -3,8 +3,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from equimo.core.factory import build_model_variant
-from equimo.core.layers.activation import get_act
+from meristax.core.factory import build_model_variant
+from meristax.core.layers.activation import get_act
 
 
 class _ToyModel(eqx.Module):
@@ -67,7 +67,7 @@ def test_maps_pretrained_identifier_and_allows_overrides_by_default(monkeypatch)
         loaded.update(identifier=identifier, inference_mode=inference_mode)
         return model
 
-    monkeypatch.setattr("equimo.serialization.load_weights", fake_load_weights)
+    monkeypatch.setattr("meristax.serialization.load_weights", fake_load_weights)
     model = build_model_variant(
         _ToyModel,
         {"default": ({"width": 1}, {})},
@@ -93,7 +93,7 @@ def test_maps_pretrained_identifier_and_allows_overrides_by_default(monkeypatch)
 def test_convnext_pretrained_factories_preserve_exact_gelu(
     monkeypatch, factory_name, identifier
 ):
-    import equimo.vision.models as models
+    import meristax.vision.models as models
 
     loaded = {}
 
@@ -101,7 +101,7 @@ def test_convnext_pretrained_factories_preserve_exact_gelu(
         loaded.update(kwargs)
         return model
 
-    monkeypatch.setattr("equimo.serialization.load_weights", load_weights)
+    monkeypatch.setattr("meristax.serialization.load_weights", load_weights)
     factory = getattr(models, factory_name)
     dimensions = {"depths": [1, 1, 1, 1], "dims": [8, 16, 32, 64]}
     model = factory(pretrained=True, inference_mode=False, **dimensions)
@@ -121,7 +121,7 @@ def test_convnext_pretrained_factories_preserve_exact_gelu(
 
 
 def test_convnext_unpublished_size_rejects_pretrained():
-    from equimo.vision.models import convnext_xxlarge
+    from meristax.vision.models import convnext_xxlarge
 
     with pytest.raises(ValueError, match="No pretrained weights are available"):
         convnext_xxlarge(pretrained=True)
@@ -139,13 +139,13 @@ def test_convnext_unpublished_size_rejects_pretrained():
 def test_convnext_tagged_factories_select_checkpoint_heads(
     monkeypatch, identifier, num_classes
 ):
-    import equimo.vision.models as models
+    import meristax.vision.models as models
 
     def load_weights(model, **kwargs):
         assert kwargs["identifier"] == identifier
         return model
 
-    monkeypatch.setattr("equimo.serialization.load_weights", load_weights)
+    monkeypatch.setattr("meristax.serialization.load_weights", load_weights)
     model = getattr(models, identifier)(
         pretrained=True, depths=[1, 1, 1, 1], dims=[8, 16, 32, 64]
     )
@@ -179,7 +179,7 @@ def test_convnext_tagged_factories_select_checkpoint_heads(
 def test_dinov3_convnext_factories_build_headless_exactgelu_backbones(
     monkeypatch, identifier, expected_depths, expected_dims
 ):
-    import equimo.vision.models as models
+    import meristax.vision.models as models
 
     factory = getattr(models, identifier)
     abstract = eqx.filter_eval_shape(factory, pretrained=False)
@@ -196,7 +196,7 @@ def test_dinov3_convnext_factories_build_headless_exactgelu_backbones(
         loaded.update(kwargs)
         return model
 
-    monkeypatch.setattr("equimo.serialization.load_weights", fake_load_weights)
+    monkeypatch.setattr("meristax.serialization.load_weights", fake_load_weights)
     tiny = factory(
         pretrained=True,
         inference_mode=False,

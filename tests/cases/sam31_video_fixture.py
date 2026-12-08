@@ -2,7 +2,7 @@
 
 The fixture holds a clip's preprocessed frames and the float32 reference's decision
 trace and per-frame masks, too large to keep in the repository. It is packed as a
-``.tar.lz4`` beside the converted archives so that ``equimo.serialization.download``
+``.tar.lz4`` beside the converted archives so that ``meristax.serialization.download``
 fetches and verifies it with the digest pinned here. Packing and reading a fixture
 archive only need the standard library and ``lz4``.
 """
@@ -17,7 +17,7 @@ from pathlib import Path
 import lz4.frame
 import numpy as np
 
-from equimo.serialization import DEFAULT_REPOSITORY_URL, download
+from meristax.serialization import DEFAULT_REPOSITORY_URL, download
 
 IDENTIFIER = "sam31_video_reference"
 ARCHIVE_SHA256 = "5946d471743bac299736484adffca8f7349ca28be890dde791edbcdc9b7e016f"
@@ -26,7 +26,7 @@ _MEMBER = f"{IDENTIFIER}.npz"
 
 def fixture_path() -> Path:
     """Return where the downloaded fixture archive is cached."""
-    return Path(f"~/.cache/equimo/sam31/{IDENTIFIER}.tar.lz4").expanduser()
+    return Path(f"~/.cache/meristax/sam31/{IDENTIFIER}.tar.lz4").expanduser()
 
 
 def download_fixture() -> Path:

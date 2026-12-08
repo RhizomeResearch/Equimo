@@ -5,18 +5,18 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-from equimo.core.layers import (
+from meristax.core.layers import (
     Attention,
     CrossAttention,
     with_attention_implementation,
 )
-from equimo.core.layers._apply import _apply_linear, _apply_module_last_dim
-from equimo.core.layers.attention import AttentionBlock, _fused_attention
-from equimo.core.layers.rotary import RotaryFactors
-from equimo.serialization import _model_signature
-from equimo.tabular.layers.attention import InContextAttention
-from equimo.tabular.models import TabPFN
-from equimo.vision.models import VisionTransformer
+from meristax.core.layers._apply import _apply_linear, _apply_module_last_dim
+from meristax.core.layers.attention import AttentionBlock, _fused_attention
+from meristax.core.layers.rotary import RotaryFactors
+from meristax.serialization import _model_signature
+from meristax.tabular.layers.attention import InContextAttention
+from meristax.tabular.models import TabPFN
+from meristax.vision.models import VisionTransformer
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 

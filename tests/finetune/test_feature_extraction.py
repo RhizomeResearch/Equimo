@@ -8,11 +8,11 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.finetune import feature_extraction, pooling
-from equimo.audio.models import AudioSpectrogramTransformer
-from equimo.language.models import TextTransformerEncoder
-from equimo.vision.models import VisionTransformer
+import meristax.finetune as eqft
+from meristax.finetune import feature_extraction, pooling
+from meristax.audio.models import AudioSpectrogramTransformer
+from meristax.language.models import TextTransformerEncoder
+from meristax.vision.models import VisionTransformer
 
 from fixtures import TinyVisionTransformer, assert_tree_allclose
 

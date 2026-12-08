@@ -8,12 +8,12 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-import equimo.finetune.merging as merging
-import equimo.finetune.serialization as serialization
-from equimo.finetune import FineTuneBundleError
-from equimo.finetune.peft import adapters, lora
-from equimo.vision.layers.posemb import DinoRoPE
+import meristax.finetune as eqft
+import meristax.finetune.merging as merging
+import meristax.finetune.serialization as serialization
+from meristax.finetune import FineTuneBundleError
+from meristax.finetune.peft import adapters, lora
+from meristax.vision.layers.posemb import DinoRoPE
 
 from fixtures import TinyVisionTransformer
 

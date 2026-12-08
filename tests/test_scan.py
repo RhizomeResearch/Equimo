@@ -3,7 +3,7 @@
 import jax.numpy as jnp
 import jax.random as jr
 
-from equimo.core.ops import selective_scan, ssd
+from meristax.core.ops import selective_scan, ssd
 
 
 def _ssd_reference(x, a, b, c, initial_state):

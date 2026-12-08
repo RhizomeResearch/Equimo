@@ -3,12 +3,12 @@
 from dataclasses import dataclass
 from typing import Any
 
-import equimo.audio.models as audio_models
-import equimo.tabular.models as tabular_models
-import equimo.vision.models as vision_models
-from equimo.language import sam31_text
-from equimo.vision.models.sam3 import sam31_multiplex
-from equimo.timeseries.models import t0_alpha
+import meristax.audio.models as audio_models
+import meristax.tabular.models as tabular_models
+import meristax.vision.models as vision_models
+from meristax.language import sam31_text
+from meristax.vision.models.sam3 import sam31_multiplex
+from meristax.timeseries.models import t0_alpha
 
 
 @dataclass(frozen=True)

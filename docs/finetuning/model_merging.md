@@ -1,6 +1,6 @@
 # Model Merging
 
-Equimo includes pure PyTree utilities:
+Meristax includes pure PyTree utilities:
 
 ```python
 wise = eqft.interpolate_models(base, tuned, alpha=0.5, include_head=False)

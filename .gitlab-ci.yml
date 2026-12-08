@@ -103,7 +103,7 @@ test:reference-parity:
       when: manual
     - when: never
   variables:
-    EQUIMO_REQUIRE_REFERENCE_CACHE: "1"
+    MERISTAX_REQUIRE_REFERENCE_CACHE: "1"
     PYTHON_VERSION: "3.12"
   before_script:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --group reference --extra audio --extra clip
@@ -117,7 +117,7 @@ test:extra:extras:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
   variables:
-    EQUIMO_TEST_OPTIONAL_EXTRA: extras
+    MERISTAX_TEST_OPTIONAL_EXTRA: extras
   before_script:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --extra extras
   script:
@@ -129,7 +129,7 @@ test:extra:audio:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
   variables:
-    EQUIMO_TEST_OPTIONAL_EXTRA: audio
+    MERISTAX_TEST_OPTIONAL_EXTRA: audio
   before_script:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --extra audio
   script:
@@ -142,7 +142,7 @@ test:extra:language:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13"]
   variables:
-    EQUIMO_TEST_OPTIONAL_EXTRA: language
+    MERISTAX_TEST_OPTIONAL_EXTRA: language
   before_script:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --extra language
   script:
@@ -154,7 +154,7 @@ test:extra:clip:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
   variables:
-    EQUIMO_TEST_OPTIONAL_EXTRA: clip
+    MERISTAX_TEST_OPTIONAL_EXTRA: clip
   before_script:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --extra clip
   script:
@@ -166,7 +166,7 @@ test:extra:torch:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
   variables:
-    EQUIMO_TEST_OPTIONAL_EXTRA: torch
+    MERISTAX_TEST_OPTIONAL_EXTRA: torch
   before_script:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --extra torch
   script:
@@ -205,7 +205,7 @@ publish:
       aud: pypi
   environment:
     name: release
-    url: https://pypi.org/project/equimo/
+    url: https://pypi.org/project/meristax/
   script:
     - |
       TAG_VERSION=${CI_COMMIT_TAG#v}

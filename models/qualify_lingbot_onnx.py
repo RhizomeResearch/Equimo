@@ -17,9 +17,9 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 
-import equimo.finetune as eqft
-from equimo.serialization import load_weights
-from equimo.vision.models import lingbot_vits16
+import meristax.finetune as eqft
+from meristax.serialization import load_weights
+from meristax.vision.models import lingbot_vits16
 
 ATOL = 1.5e-4
 RTOL = 1e-4

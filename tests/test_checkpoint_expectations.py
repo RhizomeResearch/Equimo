@@ -15,8 +15,8 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-from equimo._io import write_sha256_record
-from equimo.serialization import (
+from meristax._io import write_sha256_record
+from meristax.serialization import (
     CheckpointLimits,
     inspect_checkpoint,
     load_weights,
@@ -71,7 +71,7 @@ def read_checkpoint(path, *, operation, **kwargs):
 
 
 def record_sha256(monkeypatch):
-    """Return a callable listing the digests Equimo's I/O computed, one per hash."""
+    """Return a callable listing the digests Meristax's I/O computed, one per hash."""
     hashes = []
 
     def sha256(data=b""):
@@ -79,8 +79,8 @@ def record_sha256(monkeypatch):
         return hashes[-1]
 
     recording = types.SimpleNamespace(sha256=sha256)
-    monkeypatch.setattr("equimo._io.hashlib", recording)
-    monkeypatch.setattr("equimo.serialization.hashlib", recording)
+    monkeypatch.setattr("meristax._io.hashlib", recording)
+    monkeypatch.setattr("meristax.serialization.hashlib", recording)
     return lambda: [hash_.hexdigest() for hash_ in hashes]
 
 
@@ -91,12 +91,12 @@ def extraction_of(archive):
 def cache_download(tmp_path, monkeypatch, archive):
     """Cache *archive* as the verified download of ``scaled_test`` and return it."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    cached = Path("~/.cache/equimo/scaled/scaled_test.tar.lz4").expanduser()
+    cached = Path("~/.cache/meristax/scaled/scaled_test.tar.lz4").expanduser()
     cached.parent.mkdir(parents=True)
     cached.write_bytes(archive.read_bytes())
     write_sha256_record(cached, digest(archive))
     monkeypatch.setattr(
-        "equimo.serialization.requests.get",
+        "meristax.serialization.requests.get",
         lambda *args, **kwargs: pytest.fail("Cached archive was downloaded"),
     )
     return cached
@@ -132,7 +132,7 @@ def test_archive_replaced_after_its_digest_is_known_is_not_extracted(
         if source == "recorded download":
             del kwargs["expected_sha256"]
 
-    from equimo import serialization
+    from meristax import serialization
 
     decompress = serialization._decompress_archive
 
@@ -175,7 +175,7 @@ def test_local_archive_accepts_correct_digest_without_network(tmp_path, monkeypa
     def unexpected_download(*args, **kwargs):
         pytest.fail("Local loading attempted a download")
 
-    monkeypatch.setattr("equimo.serialization._download", unexpected_download)
+    monkeypatch.setattr("meristax.serialization._download", unexpected_download)
     loaded = load_weights(
         ScaledLinear(seed=1), path=archive, expected_sha256=digest(archive)
     )
@@ -340,7 +340,7 @@ def test_reader_accepts_exact_byte_limit_and_rejects_one_below(tmp_path, field):
 def test_archive_compressed_limit_precedes_extraction(tmp_path, monkeypatch):
     path = save_model(tmp_path / "model", ScaledLinear(), CONFIG)
     monkeypatch.setattr(
-        "equimo.serialization._extract_model_archive",
+        "meristax.serialization._extract_model_archive",
         lambda *args, **kwargs: pytest.fail("Extraction started"),
     )
     with pytest.raises(ValueError, match="compressed byte limit"):
@@ -365,7 +365,7 @@ def test_array_limits_reject_before_deserialization(
 ):
     path = make_checkpoint(tmp_path / "model")
     monkeypatch.setattr(
-        "equimo.serialization.eqx.tree_deserialise_leaves",
+        "meristax.serialization.eqx.tree_deserialise_leaves",
         lambda *args, **kwargs: pytest.fail("Array allocation started"),
     )
     with pytest.raises(ValueError, match=message):
@@ -389,7 +389,7 @@ def test_declared_oversized_tensor_rejected_before_allocation(tmp_path, monkeypa
     metadata["weights_sha256"] = digest(weights)
     metadata_path.write_text(json.dumps(metadata))
     monkeypatch.setattr(
-        "equimo.serialization.eqx.tree_deserialise_leaves",
+        "meristax.serialization.eqx.tree_deserialise_leaves",
         lambda *args, **kwargs: pytest.fail("Array allocation started"),
     )
     with pytest.raises(ValueError, match="shape|allocation"):
@@ -399,7 +399,7 @@ def test_declared_oversized_tensor_rejected_before_allocation(tmp_path, monkeypa
 def test_loading_deserializes_the_inspected_bytes(tmp_path, monkeypatch):
     path = make_checkpoint(tmp_path / "model")
     replacement = make_checkpoint(tmp_path / "other", model=ScaledLinear(seed=2))
-    from equimo import serialization
+    from meristax import serialization
 
     inspect = serialization._inspect_checkpoint
 

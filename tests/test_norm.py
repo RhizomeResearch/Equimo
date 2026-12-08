@@ -1,4 +1,4 @@
-"""Tests for equimo.core.layers.norm."""
+"""Tests for meristax.core.layers.norm."""
 
 import equinox as eqx
 import jax
@@ -6,7 +6,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.core.layers.norm import (
+from meristax.core.layers.norm import (
     GRN,
     DyT,
     LayerNorm2d,
@@ -176,7 +176,7 @@ class TestDyT:
 
     def test_registered_name_works_as_block_norm_layer(self):
         """Blocks build norms as norm_layer(dim, eps=eps); DyT must accept that."""
-        from equimo.core.layers import AttentionBlock
+        from meristax.core.layers import AttentionBlock
 
         block = AttentionBlock(DIM, 2, norm_layer="dynamictanh", key=KEY)
         x = jr.normal(KEY, (4, DIM))

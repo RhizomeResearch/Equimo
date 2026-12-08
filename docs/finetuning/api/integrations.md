@@ -8,48 +8,48 @@ Public audio, language, tabular, and vision modality namespaces.
 
 ## Symbols
 
-- [`audio`](#equimo-finetune-audio)
-- [`language`](#equimo-finetune-language)
-- [`vision`](#equimo-finetune-vision)
+- [`audio`](#meristax-finetune-audio)
+- [`language`](#meristax-finetune-language)
+- [`vision`](#meristax-finetune-vision)
 
-<!-- equimo.finetune:audio -->
+<!-- meristax.finetune:audio -->
 
-<a id="equimo-finetune-audio"></a>
+<a id="meristax-finetune-audio"></a>
 
 ## `audio`
 
 ```python
-module equimo.finetune.audio
+module meristax.finetune.audio
 ```
 
-Defined in `equimo.finetune.audio`.
+Defined in `meristax.finetune.audio`.
 
 > Audio fine-tuning selectors and recipes.
 
-<!-- equimo.finetune:language -->
+<!-- meristax.finetune:language -->
 
-<a id="equimo-finetune-language"></a>
+<a id="meristax-finetune-language"></a>
 
 ## `language`
 
 ```python
-module equimo.finetune.language
+module meristax.finetune.language
 ```
 
-Defined in `equimo.finetune.language`.
+Defined in `meristax.finetune.language`.
 
 > Language fine-tuning selectors and recipes.
 
-<!-- equimo.finetune:vision -->
+<!-- meristax.finetune:vision -->
 
-<a id="equimo-finetune-vision"></a>
+<a id="meristax-finetune-vision"></a>
 
 ## `vision`
 
 ```python
-module equimo.finetune.vision
+module meristax.finetune.vision
 ```
 
-Defined in `equimo.finetune.vision`.
+Defined in `meristax.finetune.vision`.
 
 > Vision fine-tuning probes and dense-feature utilities.

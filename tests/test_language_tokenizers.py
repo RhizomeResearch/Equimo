@@ -6,9 +6,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from equimo.language import ClipBpeTokenizer, SentencePieceTokenizer
-from equimo.language.tokenizers import DEFAULT_TOKENIZER_REPOSITORY
-from equimo.serialization import DEFAULT_REPOSITORY_REVISION, DEFAULT_REPOSITORY_URL
+from meristax.language import ClipBpeTokenizer, SentencePieceTokenizer
+from meristax.language.tokenizers import DEFAULT_TOKENIZER_REPOSITORY
+from meristax.serialization import DEFAULT_REPOSITORY_REVISION, DEFAULT_REPOSITORY_URL
 from _optional import require_extra
 
 
@@ -94,7 +94,7 @@ def test_tokenizer_cache_is_keyed_by_full_url(tmp_path, monkeypatch):
         "https://example.test/rev-b/tok.model": b"revision b",
     }
     monkeypatch.setattr(
-        "equimo.language.tokenizers.requests.get",
+        "meristax.language.tokenizers.requests.get",
         lambda url, **kwargs: _FakeResponse(contents[url]),
     )
 
@@ -105,7 +105,7 @@ def test_tokenizer_cache_is_keyed_by_full_url(tmp_path, monkeypatch):
 
     assert paths[0] != paths[1]
     assert [path.read_bytes() for path in paths] == list(contents.values())
-    assert all(path.is_relative_to(tmp_path / ".cache" / "equimo") for path in paths)
+    assert all(path.is_relative_to(tmp_path / ".cache" / "meristax") for path in paths)
 
 
 def test_missing_language_extra_fails_before_downloading(tmp_path, monkeypatch):
@@ -118,9 +118,11 @@ def test_missing_language_extra_fails_before_downloading(tmp_path, monkeypatch):
         raise AssertionError("download attempted without the language extra")
 
     monkeypatch.setattr(
-        "equimo.language.tokenizers._require_tensorflow_text", missing_extra
+        "meristax.language.tokenizers._require_tensorflow_text", missing_extra
     )
-    monkeypatch.setattr("equimo.language.tokenizers.requests.get", unexpected_download)
+    monkeypatch.setattr(
+        "meristax.language.tokenizers.requests.get", unexpected_download
+    )
 
     with pytest.raises(ImportError, match="language extra missing"):
         SentencePieceTokenizer(identifier="tok")
@@ -137,7 +139,7 @@ def fake_tensorflow_text(tmp_path, monkeypatch):
     module = type("tensorflow_text", (), {})
     module.SentencepieceTokenizer = _FakeSentencepieceTokenizer
     monkeypatch.setattr(
-        "equimo.language.tokenizers._require_tensorflow_text", lambda: (None, module)
+        "meristax.language.tokenizers._require_tensorflow_text", lambda: (None, module)
     )
 
 
@@ -148,7 +150,7 @@ def _serve(monkeypatch, response):
         requests_made.append(url)
         return response
 
-    monkeypatch.setattr("equimo.language.tokenizers.requests.get", get)
+    monkeypatch.setattr("meristax.language.tokenizers.requests.get", get)
     return requests_made
 
 
@@ -159,7 +161,7 @@ def test_sentencepiece_download_checks_the_pinned_digest(
 
     with pytest.raises(ValueError, match="checksum mismatch"):
         SentencePieceTokenizer(identifier="sentencepiece_tips")
-    assert not list(Path("~/.cache/equimo/tokenizers").expanduser().rglob("*.model"))
+    assert not list(Path("~/.cache/meristax/tokenizers").expanduser().rglob("*.model"))
 
 
 def test_sentencepiece_download_without_a_trusted_digest_is_rejected(
@@ -169,7 +171,7 @@ def test_sentencepiece_download_without_a_trusted_digest_is_rejected(
 
     with pytest.raises(ValueError, match="expected_sha256"):
         SentencePieceTokenizer(url="https://example.com/tokenizer.model")
-    assert not list(Path("~/.cache/equimo/tokenizers").expanduser().rglob("*.model"))
+    assert not list(Path("~/.cache/meristax/tokenizers").expanduser().rglob("*.model"))
 
 
 def test_sentencepiece_download_verifies_and_reuses_its_cache(
@@ -185,14 +187,14 @@ def test_sentencepiece_download_verifies_and_reuses_its_cache(
     assert SentencePieceTokenizer(url=url).tokenizer.model == b"model"
     assert requests_made == [url]
 
-    (cached,) = Path("~/.cache/equimo/tokenizers").expanduser().rglob("*.model")
+    (cached,) = Path("~/.cache/meristax/tokenizers").expanduser().rglob("*.model")
     cached.write_bytes(b"changed")
     with pytest.raises(ValueError, match="checksum mismatch"):
         SentencePieceTokenizer(url=url)
 
 
 def _cached_tokenizers():
-    return list(Path("~/.cache/equimo/tokenizers").expanduser().rglob("*.model"))
+    return list(Path("~/.cache/meristax/tokenizers").expanduser().rglob("*.model"))
 
 
 def _seed_tokenizer_cache(url, content):
@@ -236,14 +238,14 @@ def test_sentencepiece_stale_pinned_cache_is_downloaded_again(
 ):
     requests_made = _serve(monkeypatch, _FakeResponse(b"old model"))
     monkeypatch.setattr(
-        "equimo.language.tokenizers.PRETRAINED_TOKENIZER_SHA256",
+        "meristax.language.tokenizers.PRETRAINED_TOKENIZER_SHA256",
         {"tok": hashlib.sha256(b"old model").hexdigest()},
     )
     SentencePieceTokenizer(identifier="tok")
 
     requests_made = _serve(monkeypatch, _FakeResponse(b"new model"))
     monkeypatch.setattr(
-        "equimo.language.tokenizers.PRETRAINED_TOKENIZER_SHA256",
+        "meristax.language.tokenizers.PRETRAINED_TOKENIZER_SHA256",
         {"tok": hashlib.sha256(b"new model").hexdigest()},
     )
     assert SentencePieceTokenizer(identifier="tok").tokenizer.model == b"new model"
@@ -257,7 +259,7 @@ def test_sentencepiece_repository_with_a_trailing_slash_keeps_its_pinned_url(
 ):
     requests_made = _serve(monkeypatch, _FakeResponse(b"model"))
     monkeypatch.setattr(
-        "equimo.language.tokenizers.PRETRAINED_TOKENIZER_SHA256",
+        "meristax.language.tokenizers.PRETRAINED_TOKENIZER_SHA256",
         {"tok": hashlib.sha256(b"model").hexdigest()},
     )
 
@@ -275,7 +277,7 @@ def test_sentencepiece_oversized_cache_is_downloaded_again_with_a_digest(
     url = "https://example.com/tokenizer.model"
     _serve(monkeypatch, _FakeResponse(b"x" * 10))
     _downloader().download(url, expected_sha256=hashlib.sha256(b"x" * 10).hexdigest())
-    monkeypatch.setattr("equimo.language.tokenizers._MAX_TOKENIZER_BYTES", 8)
+    monkeypatch.setattr("meristax.language.tokenizers._MAX_TOKENIZER_BYTES", 8)
 
     with pytest.raises(ValueError, match="size limit"):
         SentencePieceTokenizer(url=url)
@@ -293,7 +295,7 @@ def test_sentencepiece_oversized_cache_is_downloaded_again_with_a_digest(
 def test_sentencepiece_loads_the_cached_bytes_it_verified(
     fake_tensorflow_text, monkeypatch
 ):
-    import equimo.language.tokenizers as tokenizers
+    import meristax.language.tokenizers as tokenizers
 
     url = "https://example.com/tokenizer.model"
     _serve(monkeypatch, _FakeResponse(b"model"))
@@ -315,7 +317,7 @@ def test_sentencepiece_download_enforces_size_limit(fake_tensorflow_text, monkey
         monkeypatch,
         _FakeResponse(content, headers={"ETag": hashlib.sha256(content).hexdigest()}),
     )
-    monkeypatch.setattr("equimo.language.tokenizers._MAX_TOKENIZER_BYTES", 4)
+    monkeypatch.setattr("meristax.language.tokenizers._MAX_TOKENIZER_BYTES", 4)
 
     with pytest.raises(ValueError, match="size limit"):
         SentencePieceTokenizer(url="https://example.com/tokenizer.model")

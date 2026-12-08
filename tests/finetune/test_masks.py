@@ -7,7 +7,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 from fixtures import (
     FLAT_GRAPH_BUFFERS,

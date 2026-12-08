@@ -2,7 +2,7 @@
 
 Supply a directory containing the four source files listed in SOURCES. This
 maintainer-only command executes selected, unmodified upstream functions and
-needs the optional PyTorch reference environment. It never imports Equimo.
+needs the optional PyTorch reference environment. It never imports Meristax.
 """
 
 from __future__ import annotations

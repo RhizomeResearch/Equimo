@@ -7,9 +7,9 @@ from dataclasses import replace
 import jax.numpy as jnp
 import pytest
 
-import equimo.finetune as eqft
-from equimo.serialization import CheckpointLimits
-import equimo.finetune.serialization as serialization
+import meristax.finetune as eqft
+from meristax.serialization import CheckpointLimits
+import meristax.finetune.serialization as serialization
 
 
 def _artifacts():
@@ -60,7 +60,7 @@ def test_calibration_reader_enforces_array_limit(tmp_path, monkeypatch):
     path = tmp_path / "calibration.eqft"
     eqft.save_calibration_artifacts(path, _artifacts())
     monkeypatch.setattr(
-        "equimo.finetune.serialization.eqx.tree_deserialise_leaves",
+        "meristax.finetune.serialization.eqx.tree_deserialise_leaves",
         lambda *args, **kwargs: pytest.fail("Array allocation started"),
     )
     with pytest.raises(eqft.FineTuneBundleError, match="allocation"):

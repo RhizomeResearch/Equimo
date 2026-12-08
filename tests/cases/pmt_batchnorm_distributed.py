@@ -7,7 +7,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from equimo.vision.models.pmd import ReferenceBatchNorm
+from meristax.vision.models.pmd import ReferenceBatchNorm
 
 
 def main():

@@ -5,9 +5,9 @@ import jax
 import jax.numpy as jnp
 import pytest
 
-from equimo.core import update_ema_model
-from equimo.core.layers.dropout import DropPathAdd
-from equimo.core.parameters import buffer
+from meristax.core import update_ema_model
+from meristax.core.layers.dropout import DropPathAdd
+from meristax.core.parameters import buffer
 
 
 class _EmaState(eqx.Module):

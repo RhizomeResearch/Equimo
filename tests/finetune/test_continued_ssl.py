@@ -7,8 +7,8 @@ import jax
 import jax.random as jr
 import pytest
 
-import equimo.finetune as eqft
-from equimo.vision.models.vit import VisionTransformer
+import meristax.finetune as eqft
+from meristax.vision.models.vit import VisionTransformer
 
 
 def test_continued_ssl_default_applies_lora_and_unfreezes_last_block(

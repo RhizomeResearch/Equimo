@@ -1,6 +1,6 @@
 # Classification losses and numerical stability
 
-`equimo.core.ops` provides optimizer-independent probability operations based on
+`meristax.core.ops` provides optimizer-independent probability operations based on
 [A Fix for Softmax and Cross-Entropy](https://arxiv.org/html/2610.31642v1). They support JIT, batching with `jax.vmap`,
 and forward/reverse and higher-order differentiation. They compute in at least float32, preserving float64 when JAX's
 64-bit mode is enabled, and return the input floating-point dtype.
@@ -8,7 +8,7 @@ and forward/reverse and higher-order differentiation. They compute in at least f
 ## Integer labels
 
 ```python
-from equimo.core.ops import softmax_cross_entropy_with_integer_labels
+from meristax.core.ops import softmax_cross_entropy_with_integer_labels
 
 # logits: (..., classes); labels: (...) integer class indices.
 loss = softmax_cross_entropy_with_integer_labels(logits, labels).mean()
@@ -28,7 +28,7 @@ label an infinite loss, both with the gradient of that limiting softmax.
 ## Teacher-logit distillation
 
 ```python
-from equimo.core.ops import softmax_cross_entropy_with_logit_targets
+from meristax.core.ops import softmax_cross_entropy_with_logit_targets
 
 temperature = 4.0
 loss = temperature**2 * softmax_cross_entropy_with_logit_targets(
@@ -51,7 +51,7 @@ feature distillation with MSE or cosine distance serves a different objective.
 ## Softmax and log-softmax
 
 ```python
-from equimo.core.ops import log_softmax, softmax
+from meristax.core.ops import log_softmax, softmax
 
 probabilities = softmax(logits, axis=-1)
 log_probabilities = log_softmax(logits, axis=-1)
@@ -64,7 +64,7 @@ zero gradients.
 `softmax` computes `jax.nn.softmax` in at least float32 and returns the input dtype; its derivative changes. When one
 probability exceeds 3/4, the derivative works with logit differences from that entry, retaining its small gradient
 instead of rounding `1 - p` to zero. The correction applies whenever differentiated, including calls with
-`inference=True`. Equimo uses it for softmaxes outside token-to-token attention: attention pooling, attention-pooling
+`inference=True`. Meristax uses it for softmaxes outside token-to-token attention: attention pooling, attention-pooling
 heads, adapter fusion, the tabular decoder, and the `"softmax"` activation. Attention between tokens computes
 `jax.nn.softmax` in float32; there the correction costs 5-10% of a ViT training step. The
 [performance notes](../performance.md#softmax-precision) give the measurements.

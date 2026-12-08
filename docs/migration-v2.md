@@ -1,5 +1,8 @@
 # Migrating to Equimo 2.0
 
+> **Note:** This document covers the historical Equimo v1 → v2 migration. To migrate from Equimo 2.x to **Meristax
+> 3.0**, see the [v3 migration guide](migration-v3.md).
+
 Equimo 2.0 establishes the first stable public contract. It intentionally does not preserve the v1 package layout or v1
 checkpoint-loading API. Existing model archives produced and uploaded for the 2.0 alpha series remain supported.
 

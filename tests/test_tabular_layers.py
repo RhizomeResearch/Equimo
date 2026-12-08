@@ -4,10 +4,10 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.core.layers.ffn import Mlp as CoreMlp
-from equimo.tabular import layers
-from equimo.tabular.layers import attention, blocks, decoder, preprocessing, registry
-from equimo.tabular.layers.mlp import _call_mlp
+from meristax.core.layers.ffn import Mlp as CoreMlp
+from meristax.tabular import layers
+from meristax.tabular.layers import attention, blocks, decoder, preprocessing, registry
+from meristax.tabular.layers.mlp import _call_mlp
 from _jaxpr_utils import assert_prng_free_jaxpr
 
 

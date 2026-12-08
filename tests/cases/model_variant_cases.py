@@ -4,19 +4,19 @@ from dataclasses import dataclass
 from importlib import import_module
 from types import ModuleType
 
-ast = import_module("equimo.audio.models.ast")
-language = import_module("equimo.language.models")
-tabpfn = import_module("equimo.tabular.models.tabpfn")
-t0 = import_module("equimo.timeseries.models.t0")
-attnet = import_module("equimo.vision.models.attnet")
-convnext = import_module("equimo.vision.models.convnext")
-deq = import_module("equimo.vision.models.deq")
-iformer = import_module("equimo.vision.models.iformer")
-lowformer = import_module("equimo.vision.models.lowformer")
-mobilenet = import_module("equimo.vision.models.mobilenet")
-reduceformer = import_module("equimo.vision.models.reduceformer")
-sam3 = import_module("equimo.vision.models.sam3.model")
-vit = import_module("equimo.vision.models.vit")
+ast = import_module("meristax.audio.models.ast")
+language = import_module("meristax.language.models")
+tabpfn = import_module("meristax.tabular.models.tabpfn")
+t0 = import_module("meristax.timeseries.models.t0")
+attnet = import_module("meristax.vision.models.attnet")
+convnext = import_module("meristax.vision.models.convnext")
+deq = import_module("meristax.vision.models.deq")
+iformer = import_module("meristax.vision.models.iformer")
+lowformer = import_module("meristax.vision.models.lowformer")
+mobilenet = import_module("meristax.vision.models.mobilenet")
+reduceformer = import_module("meristax.vision.models.reduceformer")
+sam3 = import_module("meristax.vision.models.sam3.model")
+vit = import_module("meristax.vision.models.vit")
 
 
 @dataclass(frozen=True)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import jax.random as jr
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 def _lora(model):

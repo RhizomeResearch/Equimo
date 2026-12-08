@@ -21,9 +21,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from equimo.conversion.utils import stringify_name
-from equimo.serialization import save_model
-from equimo.timeseries.models.t0 import T0, _T0_REGISTRY
+from meristax.conversion.utils import stringify_name
+from meristax.serialization import save_model
+from meristax.timeseries.models.t0 import T0, _T0_REGISTRY
 
 
 IDENTIFIER = "t0_alpha"
@@ -31,8 +31,8 @@ MODEL_ID = "theforecastingcompany/t0-alpha"
 REVISION = "f8727c2357e0d81f1d9f56fe3aaac43068b5fc72"
 CHECKPOINT_SHA256 = "16c030d3fd70f06dc4238e9a8356e9b5a631d07f80f1bc76ba539991aed5897f"
 REFERENCE_PATH = Path("t0_alpha_reference.npz")
-DEFAULT_OUTPUT_DIR = Path("/tmp/equimo-references")
-DEFAULT_SAVE_DIR = Path("~/.cache/equimo/t0").expanduser()
+DEFAULT_OUTPUT_DIR = Path("/tmp/meristax-references")
+DEFAULT_SAVE_DIR = Path("~/.cache/meristax/t0").expanduser()
 RTOL = 2e-4
 ATOL = 2e-4
 
@@ -90,13 +90,13 @@ def _model_config(torch_model) -> dict:
     expected = base_cfg | variant_cfg
     if upstream != expected:
         raise ValueError(
-            "Upstream T0-alpha configuration does not match Equimo's registered "
+            "Upstream T0-alpha configuration does not match Meristax's registered "
             f"architecture: expected {expected}, got {upstream}."
         )
     return upstream
 
 
-def convert_torch_to_equimo(model: T0, torch_model) -> T0:
+def convert_torch_to_meristax(model: T0, torch_model) -> T0:
     state = torch_model.state_dict()
     dynamic, static = eqx.partition(model, eqx.is_array)
     flat, treedef = jax.tree_util.tree_flatten_with_path(dynamic)
@@ -104,11 +104,11 @@ def convert_torch_to_equimo(model: T0, torch_model) -> T0:
     converted = []
     used = set()
     for tree_path, leaf in flat:
-        equimo_name = stringify_name(tree_path)
-        torch_name = _checkpoint_name(equimo_name)
+        meristax_name = stringify_name(tree_path)
+        torch_name = _checkpoint_name(meristax_name)
         if torch_name not in state:
             raise KeyError(
-                f"No T0 checkpoint tensor maps to Equimo parameter {equimo_name!r}; "
+                f"No T0 checkpoint tensor maps to Meristax parameter {meristax_name!r}; "
                 f"expected {torch_name!r}."
             )
         array = _to_numpy(state[torch_name])
@@ -178,7 +178,7 @@ def _assert_close(name: str, jax_value, torch_value) -> None:
     torch_array = _to_numpy(torch_value)
     if jax_array.shape != torch_array.shape:
         raise ValueError(
-            f"{name}: Equimo shape {jax_array.shape} != upstream {torch_array.shape}."
+            f"{name}: Meristax shape {jax_array.shape} != upstream {torch_array.shape}."
         )
     delta = np.abs(jax_array.astype(np.float64) - torch_array.astype(np.float64))
     mae = float(np.mean(delta))
@@ -279,7 +279,7 @@ def validate_stages(model: T0, torch_model, series, arrays: dict, *, seed: int):
 
     if len(jax_blocks) != len(torch_blocks):
         raise ValueError(
-            f"Expected {len(torch_blocks)} Equimo block outputs, got {len(jax_blocks)}."
+            f"Expected {len(torch_blocks)} Meristax block outputs, got {len(jax_blocks)}."
         )
     for index, (jax_block, torch_block) in enumerate(
         zip(jax_blocks, torch_blocks, strict=True)
@@ -423,7 +423,7 @@ def main(argv=None):
     cpu = jax.devices("cpu")[0]
     with jax.default_device(cpu):
         model = T0(**model_config, key=jax.random.PRNGKey(args.seed))
-        model = convert_torch_to_equimo(model, torch_model)
+        model = convert_torch_to_meristax(model, torch_model)
         official_output = validate_stages(
             model,
             torch_model,

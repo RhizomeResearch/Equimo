@@ -3,7 +3,7 @@
 import equinox as eqx
 import jax.random as jr
 
-import equimo.finetune as eqft
+import meristax.finetune as eqft
 
 
 base = eqx.nn.MLP(4, 2, 8, 2, key=jr.PRNGKey(0))

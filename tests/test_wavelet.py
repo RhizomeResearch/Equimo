@@ -1,4 +1,4 @@
-"""Tests for equimo.vision.layers.wavelet."""
+"""Tests for meristax.vision.layers.wavelet."""
 
 import equinox as eqx
 import jax
@@ -6,7 +6,7 @@ import jax.numpy as jnp
 import jax.random as jr
 import pytest
 
-from equimo.vision.layers.wavelet import (
+from meristax.vision.layers.wavelet import (
     HWDConv,
     _depthwise_conv2d_stride2,
     _haar_1d,

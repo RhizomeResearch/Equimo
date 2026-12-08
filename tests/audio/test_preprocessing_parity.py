@@ -6,8 +6,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-import equimo.audio.models as am
-from equimo.audio import get_ast_preprocessing_spec, preprocess_ast_waveform
+import meristax.audio.models as am
+from meristax.audio import get_ast_preprocessing_spec, preprocess_ast_waveform
 from _optional import require_extra
 
 require_extra("torchaudio", "audio")
@@ -28,11 +28,11 @@ CASES = (
 
 def _require_cached_checkpoint(identifier):
     archive = Path(
-        f"~/.cache/equimo/{identifier.split('_')[0]}/{identifier}.tar.lz4"
+        f"~/.cache/meristax/{identifier.split('_')[0]}/{identifier}.tar.lz4"
     ).expanduser()
     if not archive.is_file():
         message = f"Converted checkpoint {identifier!r} is not cached locally."
-        if os.environ.get("EQUIMO_REQUIRE_REFERENCE_CACHE") == "1":
+        if os.environ.get("MERISTAX_REQUIRE_REFERENCE_CACHE") == "1":
             pytest.fail(message)
         pytest.skip(message)
 
