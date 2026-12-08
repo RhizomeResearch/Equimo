@@ -20,10 +20,14 @@ __all__ = [
     "LabelEmbedding",
     "LinearLabelEmbedding",
     "RegressionDecoder",
+    "bar_distribution_mean",
+    "bar_distribution_mode",
+    "bar_distribution_quantile",
     "get_decoder",
     "get_embedding",
     "register_decoder",
     "register_embedding",
+    "regression_borders",
     # FFN
     "Mlp",
     "get_ffn",
@@ -60,10 +64,14 @@ from .decoder import (
     LabelEmbedding,
     LinearLabelEmbedding,
     RegressionDecoder,
+    bar_distribution_mean,
+    bar_distribution_mode,
+    bar_distribution_quantile,
     get_decoder,
     get_embedding,
     register_decoder,
     register_embedding,
+    regression_borders,
 )
 from meristax.core.layers.ffn import Mlp, get_ffn, register_ffn
 from .preprocessing import Preprocessor, get_preprocessor, register_preprocessor

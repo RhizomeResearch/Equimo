@@ -236,7 +236,7 @@ class Mlp(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "seqlen in_dim"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         mask: Optional[Float[Array, "seqlen 1"]] = None,
         inference: Optional[bool] = None,
     ) -> Float[Array, "seqlen out_dim"]:
@@ -385,7 +385,7 @@ class SwiGlu(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "seqlen in_dim"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
     ) -> Float[Array, "seqlen out_dim"]:
         key_dr1, key_dr2 = split_for_mode(key, 2, inference=inference)
@@ -481,7 +481,7 @@ class SwiGluFused(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "seqlen in_dim"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
     ) -> Float[Array, "seqlen out_dim"]:
         key_dr1, key_dr2 = split_for_mode(key, 2, inference=inference)

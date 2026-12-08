@@ -9,6 +9,7 @@ import json
 import pickle
 import tarfile
 
+import jax
 import jax.random as jr
 import jax.numpy as jnp
 import lz4.frame
@@ -73,12 +74,116 @@ def test_finetune_bundle_has_required_lora_metadata(tmp_path, tiny_vision_transf
     assert bundle.adapter_config["entries"]
     assert bundle.adapter_config["entries"][0]["path"] == "blocks.0.attn.proj"
     assert bundle.metadata["total_params"] > 0
-    assert bundle.metadata["trainable_params"] > 0
+    # Two (2, 4) lora_A plus two (4, 2) lora_B factors on the 4-wide proj layers.
+    assert bundle.metadata["trainable_params"] == 32
     assert bundle.metadata["dtype_summary"]
     assert bundle.metadata["method_profile_id"] == "lora"
     assert bundle.metadata["calibration_artifact_references"] == ()
     assert bundle.metadata["recalibration_required"] is False
     assert "meristax_source_revision" in bundle.metadata
+
+
+def _perturb_trainable(model, spec):
+    plan = mxft.prepare_finetune(model, trainable=spec)
+    leaves, treedef = jax.tree.flatten(plan.trainable)
+    keys = jr.split(jr.PRNGKey(7), len(leaves))
+    leaves = [
+        leaf + 0.1 * jr.normal(key, leaf.shape, leaf.dtype)
+        for leaf, key in zip(leaves, keys)
+    ]
+    return plan.combine(jax.tree.unflatten(treedef, leaves))
+
+
+PROJ = mxft.TargetSpec(tags_any=("attention.proj",))
+ADAPTERS_ONLY = mxft.TrainableSpec(mode="peft", train_head=False)
+WITH_HEAD = mxft.TrainableSpec(mode="peft")
+
+
+# TinyVisionTransformer: two blocks with a Linear(4, 4) proj (16 weights + 4
+# biases each) and a Linear(4, 2) head (10 parameters).
+@pytest.mark.parametrize(
+    ("apply", "method", "trained", "expected"),
+    [
+        pytest.param(
+            lambda m: mxft.apply_lora(m, LORA_PROJ, key=jr.PRNGKey(0)),
+            "lora",
+            WITH_HEAD,
+            32 + 10,
+            id="lora-factors-and-trained-head",
+        ),
+        pytest.param(
+            lambda m: mxft.apply_lora(m, LORA_PROJ, key=jr.PRNGKey(0)),
+            "lora",
+            ADAPTERS_ONLY,
+            32,
+            id="lora-unchanged-head-not-stored",
+        ),
+        pytest.param(
+            lambda m: mxft.apply_lora(
+                m, replace(LORA_PROJ, train_base=True), key=jr.PRNGKey(0)
+            ),
+            "lora",
+            ADAPTERS_ONLY,
+            32 + 2 * (16 + 4),
+            id="lora-trained-base",
+        ),
+        pytest.param(
+            lambda m: mxft.apply_lora(
+                m, mxft.PiSSAConfig(rank=2, alpha=4.0, target=PROJ), key=jr.PRNGKey(0)
+            ),
+            "lora",
+            ADAPTERS_ONLY,
+            32,
+            id="pissa-residual-excluded",
+        ),
+        pytest.param(
+            lambda m: mxft.apply_lora_fa(
+                m, mxft.LoRAFAConfig(rank=2, target=PROJ), key=jr.PRNGKey(0)
+            ),
+            "lora",
+            ADAPTERS_ONLY,
+            2 * (4 * 2),
+            id="lora-fa-frozen-a-excluded",
+        ),
+        pytest.param(
+            lambda m: mxft.apply_randlora(
+                m, mxft.RandLoRAConfig(basis_count=4, target=PROJ), key=jr.PRNGKey(0)
+            ),
+            "lora",
+            ADAPTERS_ONLY,
+            2 * 4,
+            id="randlora-random-bases-excluded",
+        ),
+        pytest.param(
+            lambda m: mxft.apply_vera(
+                m, mxft.VeRAConfig(rank=2, target=PROJ), key=jr.PRNGKey(0)
+            ),
+            "vera",
+            WITH_HEAD,
+            2 * (2 + 4) + 10,
+            id="vera-scales-and-trained-head",
+        ),
+    ],
+)
+def test_save_delta_records_trainable_params_the_bundle_restores(
+    tmp_path, tiny_vision_transformer, apply, method, trained, expected
+):
+    model = _perturb_trainable(apply(tiny_vision_transformer), trained)
+
+    bundle = mxft.save_delta(
+        model,
+        tmp_path / "delta.eqft",
+        base_model=tiny_vision_transformer,
+        spec=WITH_HEAD,
+        method=method,
+    )
+
+    assert bundle.metadata["trainable_params"] == expected
+    assert bundle.metadata["trainable_fraction"] == pytest.approx(
+        expected / bundle.metadata["total_params"]
+    )
+    loaded = mxft.load_finetune_bundle(tmp_path / "delta.eqft")
+    assert loaded.metadata["trainable_params"] == expected
 
 
 def test_lora_delta_bundle_roundtrip(tmp_path, tiny_vision_transformer):

@@ -44,10 +44,11 @@ directory = save_model(Path("tiny_vit_dir"), model, model_config=config, compres
 print(archive, directory)  # tiny_vit.tar.lz4 tiny_vit_dir
 ```
 
-`model_config` is recorded in the metadata so the checkpoint documents how to rebuild its model, and it can be checked
-at load time (below); it must be JSON-serializable. Loading never reads it to construct anything: you always provide the
-model. `torch_hub_cfg` and `timm_cfg` are free-form provenance fields; Meristax's conversion scripts store the upstream
-source, revision, and parity measurements there.
+`save_model`, `inspect_checkpoint`, and `load_weights` accept a `str` or any `os.PathLike` path; `save_model` returns a
+`Path`. `model_config` is recorded in the metadata so the checkpoint documents how to rebuild its model, and it can be
+checked at load time (below); it must be JSON-serializable. Loading never reads it to construct anything: you always
+provide the model. `torch_hub_cfg` and `timm_cfg` are free-form provenance fields; Meristax's conversion scripts store
+the upstream source, revision, and parity measurements there.
 
 Saving preserves dtypes: a `bfloat16` model is stored and reloaded as `bfloat16`. Writes are atomic, through a temporary
 file or directory renamed into place.
@@ -80,7 +81,7 @@ print(info.weights_sha256, info.meristax_version)
 
 | Field                      | Meaning                                                                             |
 | -------------------------- | ----------------------------------------------------------------------------------- |
-| `path`                     | The path you passed                                                                 |
+| `path`                     | The path you passed, as a `Path`                                                    |
 | `format`, `format_version` | `meristax.model.checkpoint` version 1 (or the legacy Equimo format, below)          |
 | `weights_sha256`           | SHA-256 of the serialized parameter stream (`weights.eqx`), not of the archive file |
 | `model_class`              | Module path and qualified name of the saved model's class                           |

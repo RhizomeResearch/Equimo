@@ -334,6 +334,90 @@ def test_lpft_stage_plans_accept_custom_tagger(tiny_vision_transformer):
     )
 
 
+_TINY_BLOCK_LEAVES = tuple(
+    f"{module}.{leaf}"
+    for module in (
+        "norm1",
+        "attn.qkv",
+        "attn.proj",
+        "norm2",
+        "mlp.fc1",
+        "mlp.fc2",
+    )
+    for leaf in ("weight", "bias")
+)
+
+_PARTIAL_RECIPES = pytest.mark.parametrize(
+    "make_plan",
+    (
+        lambda model, train_head=True: mxft.partial_ft_last_k_blocks(
+            model, k=1, train_head=train_head
+        ),
+        lambda model, train_head=True: mxft.partial_unfreeze(
+            model, mxft.PartialUnfreezeConfig(fraction=0.5, train_head=train_head)
+        ),
+    ),
+    ids=("last_k_blocks", "partial_unfreeze"),
+)
+
+
+@_PARTIAL_RECIPES
+def test_partial_recipes_train_the_final_norm_but_not_frozen_block_norms(
+    tiny_vision_transformer, make_plan
+):
+    plan = make_plan(tiny_vision_transformer)
+
+    assert set(plan.report.target_paths) == {
+        *(f"blocks.1.{leaf}" for leaf in _TINY_BLOCK_LEAVES),
+        "norm.weight",
+        "norm.bias",
+        "head.weight",
+        "head.bias",
+    }
+    assert not any(label.startswith("block_00") for label in plan.group_specs)
+
+
+class _NormedHead(eqx.Module):
+    norm: eqx.nn.LayerNorm
+    fc: eqx.nn.Linear
+
+
+class _PreAndPostNormModel(eqx.Module):
+    ln_pre: eqx.nn.LayerNorm
+    blocks: tuple[eqx.nn.Linear, ...]
+    norm: eqx.nn.LayerNorm
+    head: _NormedHead
+
+
+def _pre_and_post_norm_model():
+    keys = jr.split(jr.PRNGKey(0), 3)
+    return _PreAndPostNormModel(
+        ln_pre=eqx.nn.LayerNorm(2),
+        blocks=tuple(eqx.nn.Linear(2, 2, key=key) for key in keys[:2]),
+        norm=eqx.nn.LayerNorm(2),
+        head=_NormedHead(eqx.nn.LayerNorm(2), eqx.nn.Linear(2, 2, key=keys[2])),
+    )
+
+
+@_PARTIAL_RECIPES
+@pytest.mark.parametrize("train_head", (True, False))
+def test_partial_recipes_leave_pre_block_and_head_norms_to_their_own_flags(
+    make_plan, train_head
+):
+    # ``ln_pre`` runs before the first block (SAM3 trunk layout), so training it
+    # would need gradients through every frozen block.
+    plan = make_plan(_pre_and_post_norm_model(), train_head)
+
+    head = {"head.norm.weight", "head.norm.bias", "head.fc.weight", "head.fc.bias"}
+    assert set(plan.report.target_paths) == {
+        "blocks.1.weight",
+        "blocks.1.bias",
+        "norm.weight",
+        "norm.bias",
+        *(head if train_head else ()),
+    }
+
+
 def test_vision_partial_recipe_uses_last_blocks(tiny_vision_transformer):
     plan = mxft.recipes.partial_ft_last_k_blocks(
         tiny_vision_transformer,
@@ -368,9 +452,32 @@ def test_recommended_recipe_aliases_work(tiny_vision_transformer):
     )
 
     assert lora.blocks[0].attn.qkv.lora_A.shape[0] == 2
-    assert lora_all.head.lora_A.shape[0] == 2
+    assert lora_all.blocks[0].mlp.fc1.lora_A.shape[0] == 2
     assert prompted.prompts[0].shape == (2, 4)
     assert bank.blocks[0].mlp.adapter_names == ("task_a", "task_b")
+
+
+def test_lora_all_linear_recipe_wraps_every_linear_but_the_head(
+    tiny_vision_transformer,
+):
+    model = mxft.lora_transformer_all_linear(
+        tiny_vision_transformer, key=jr.PRNGKey(0), rank=2
+    )
+    plan = mxft.prepare_finetune(
+        model, trainable=mxft.TrainableSpec(mode="peft", method_name="lora")
+    )
+
+    assert {mxft.path_to_str(path) for path, _ in mxft.iter_lora_modules(model)} == {
+        "patch_embed.proj",
+        *(
+            f"blocks.{index}.{module}"
+            for index in range(2)
+            for module in ("attn.qkv", "attn.proj", "mlp.fc1", "mlp.fc2")
+        ),
+    }
+    assert type(model.head) is eqx.nn.Linear
+    assert plan.trainable.head.weight is not None
+    assert plan.trainable.head.bias is not None
 
 
 class _LooselyNamedNorm(eqx.Module):
@@ -483,6 +590,18 @@ def test_lora_recipes_skip_tagger_buffers(recipe, flat_graph_model):
 
     assert isinstance(model.modules["blocks.0.attn.qkv"], mxft.LoRAMergedLinear)
     assert type(model.modules["blocks.1.attn.qkv"]) is eqx.nn.Linear
+    assert type(model.modules["head.fc"]) is eqx.nn.Linear
+
+
+def test_lora_all_linear_recipe_finds_the_head_with_a_declared_tagger(
+    declared_flat_graph_model,
+):
+    model = mxft.lora_transformer_all_linear(
+        declared_flat_graph_model, key=jr.PRNGKey(0)
+    )
+
+    assert isinstance(model.modules["blocks.0.mlp.fc1"], mxft.LoRALinear)
+    assert type(model.modules["head.fc"]) is eqx.nn.Linear
 
 
 def test_dropout_exclusion_is_ignored_without_dropout_modules(flat_graph_model):

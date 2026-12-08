@@ -93,6 +93,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         ffn_kwargs: dict = {},
         norm_layer: str | type[eqx.Module] = "layernorm",
         head_norm_layer: str | type[eqx.Module] | None = None,
+        head_norm_eps: float | None = None,
         init_values: float | None = None,
         global_pool: Literal[
             "token", "cls_patch_mean", "avg", "avgmax", "max"
@@ -178,7 +179,9 @@ class AudioSpectrogramTransformer(eqx.Module):
         self.norm = norm_layer(dim, eps=eps)
         head_in_features = 2 * dim if global_pool == "cls_patch_mean" else dim
         self.head_norm = (
-            get_norm(head_norm_layer)(head_in_features, eps=eps)
+            get_norm(head_norm_layer)(
+                head_in_features, eps=eps if head_norm_eps is None else head_norm_eps
+            )
             if head_norm_layer is not None
             else eqx.nn.Identity()
         )
@@ -312,24 +315,33 @@ _AST_BASE_CFG: dict = {
     "fstride": 10,
     "tstride": 10,
     "num_classes": 527,
-    "act_layer": "gelu",
+}
+
+# Reference AST (YuanGongND/ast) without ImageNet or AudioSet weights: a timm
+# DeiT backbone (exact GELU, LayerNorm eps 1e-6) plus an ``mlp_head`` whose
+# LayerNorm keeps PyTorch's default eps 1e-5.
+_AST_REFERENCE_CFG: dict = _AST_BASE_CFG | {
+    "act_layer": "exactgelu",
+    "eps": 1e-6,
+    "head_norm_layer": "layernorm",
+    "head_norm_eps": 1e-5,
 }
 
 _AST_REGISTRY: dict[str, tuple[dict, dict]] = {
     "ast_tiny_patch16_224": (
-        _AST_BASE_CFG,
+        _AST_REFERENCE_CFG,
         {"dim": 192, "num_heads": [3], "depths": [12]},
     ),
     "ast_small_patch16_224": (
-        _AST_BASE_CFG,
+        _AST_REFERENCE_CFG,
         {"dim": 384, "num_heads": [6], "depths": [12]},
     ),
     "ast_base_patch16_224": (
-        _AST_BASE_CFG,
+        _AST_REFERENCE_CFG,
         {"dim": 768, "num_heads": [12], "depths": [12]},
     ),
     "ast_base_patch16_384": (
-        _AST_BASE_CFG,
+        _AST_REFERENCE_CFG,
         {"dim": 768, "num_heads": [12], "depths": [12]},
     ),
     "ast_base_patch16_audioset_10_10_0_4593": (

@@ -100,5 +100,28 @@ Beyond the rename, 3.0.0 includes the breaking API and behavioral changes accumu
   archive and `SentencePieceTokenizer` downloads.
 - Updated custom `Attention._project_qkv`, `TabPFN` label embedding/decoder hooks, `HeadPlusNormConfig.trainable_spec`,
   and empty-target PEFT validation.
+- Removed `LoRAPlusLabelConfig`; LoRA plans label the factors `lora_A_*` and `lora_B_*`, which optimizer LoRA+ rules
+  match directly.
+- Changed fine-tuning recipe defaults: `FourierFTConfig` targets `attention.qkv` and `attention.proj` (pass a `target`
+  for models without attention tags), `lora_transformer_all_linear` leaves `head`-tagged linears unwrapped (to load full
+  checkpoints adapted the earlier way, build the template with
+  `apply_lora(model, LoRAConfig(rank=rank, alpha=alpha, target=TargetSpec(predicate=is_linear)), key=key)`), and
+  `partial_ft_last_k_blocks` and `partial_unfreeze` train only the norms after the last block (use
+  `TrainableSpec(mode="partial", depth_range=..., train_norm=True)` to train every norm).
+- Made silent fine-tuning mistakes raise `ValueError`: `apply_scale_shift` with an `axis` that contradicts the layer's
+  registered output axis (use `axis="channel"` or `ScaleShiftConfig.convnet()` on convolutions and 2-D norms), and
+  `save_delta` with `base_model` when changed leaves are not selected by `spec` (pass the training `TrainableSpec` as
+  `spec=`).
+- Aligned feature readouts with the reference conventions: named `cls`, `mean_patch`, and `cls_patch_mean` pooling
+  follows the model's prefix and prompt layout and reads normalized ViT and AST tokens, and `PromptedModel` reads out
+  like VPT. Retrain linear probes and heads fitted on earlier readouts.
+- Restricted `build_model_variant(pretrained_variants=None)`, and so `pretrained=True`, to variants with a published
+  archive.
+- Rebuilt the non-pretrained AST factories (`ast_tiny_patch16_224`, `ast_small_patch16_224`, `ast_base_patch16_224`,
+  `ast_base_patch16_384`) as the reference AST; checkpoints saved from them with the earlier defaults no longer load.
+- Resampled `LearnedPosEmbed` tables at non-native sizes as each family's PyTorch reference does, removing the
+  `interpolation` and `dim` keywords of `resample` and `__call__` (set `interpolation` on the module or
+  `interpolate_mode` on `VisionTransformer`). The recorded `positional_configuration` of `vit_*`, `dinov2_*`, and
+  `tips_*` encoders changes, so re-record PMT artifacts and feature caches made against them.
 
 The full compatibility contract is documented in the [stability policy](stability.md).

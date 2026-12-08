@@ -198,6 +198,26 @@ def test_fourierft_identity_trainables_and_merge_equivalence(tiny_vision_transfo
     assert jnp.allclose(trained(x), merged(x), atol=1e-6)
 
 
+def test_fourierft_default_targets_attention_qkv_and_proj(tiny_vision_transformer):
+    tuned = mxft.apply_fourierft(
+        tiny_vision_transformer,
+        mxft.FourierFTConfig(num_coefficients=2),
+        key=jr.PRNGKey(0),
+    )
+
+    # Like LoRA, which HF PEFT's FourierFT target mapping copies.
+    assert {
+        mxft.path_to_str(path) for path, _ in mxft.iter_fourierft_modules(tuned)
+    } == {
+        "blocks.0.attn.qkv",
+        "blocks.0.attn.proj",
+        "blocks.1.attn.qkv",
+        "blocks.1.attn.proj",
+    }
+    assert isinstance(tuned.blocks[0].norm1, eqx.nn.LayerNorm)
+    assert isinstance(tuned.blocks[0].mlp.fc1, eqx.nn.Linear)
+
+
 def test_fourierft_deduplicates_conjugate_frequencies(tiny_vision_transformer):
     model = mxft.apply_fourierft(
         tiny_vision_transformer,

@@ -21,8 +21,9 @@ The subpackages layer as follows:
 - `conversion` ports PyTorch weights into Equinox models for the maintainer scripts in the repository's `models/`
   directory.
 
-Pretrained loading always flows the same way: a modality factory calls `core/factory.py:build_model_variant`, which
-calls `serialization.py:load_weights`, which downloads into `~/.cache/meristax/` when needed.
+Pretrained loading always flows the same way: a modality factory calls `core/factory.py:build_model_variant`. That
+function rejects variants outside its pretrained allow-list (by default, those with a pinned archive digest), then calls
+`serialization.py:load_weights`, which downloads into `~/.cache/meristax/` when needed.
 
 ## Local Interface & Invariants
 
@@ -40,7 +41,10 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/meristax/`
   modules listed in `[catalog.py:_CATALOG_PROVIDERS]` (ViT, AST, TabPFN, T0).
 - `[serialization.py:save_model]`:
   `save_model(path, model, model_config, torch_hub_cfg=None, timm_cfg=None, compression=True) -> Path` writes a
-  deterministic `.tar.lz4` archive, or a directory when `compression=False`.
+  deterministic `.tar.lz4` archive, or a directory when `compression=False`. `save_model`, `load_weights`, and
+  `inspect_checkpoint` accept `str | os.PathLike[str]` paths. `save_model` converts its path to `Path` itself,
+  `[serialization.py:_resolve_weights_dir]` converts it for `load_weights`, and `[serialization.py:_inspect_checkpoint]`
+  for `inspect_checkpoint`; the helpers below them take `Path`. `CheckpointInfo.path` is the caller's path as a `Path`.
 - `[serialization.py:download]`:
   `download(identifier, repository, timeout=60, expected_sha256=None, *, limits=None) -> Path` fetches
   `{repository}/{model}/{identifier}.tar.lz4` into the cache, where `{model}` is the identifier's first `_`-separated
@@ -72,9 +76,10 @@ calls `serialization.py:load_weights`, which downloads into `~/.cache/meristax/`
     `[_io.py:read_sha256_record]`, `[_io.py:write_sha256_record]` and `[_io.py:sha256_record_path]` check and keep the
     `.sha256` record beside a cached file.
   - `[_pretrained.py:PRETRAINED_ARCHIVE_SHA256]` maps 136 pretrained identifiers to archive digests. It is used by
-    `serialization.download` and `vision/models/convnext.py`. `[_pretrained.py:PRETRAINED_TOKENIZER_SHA256]` maps
-    tokenizer identifiers to file digests for `language/tokenizers.py`. `[_pretrained.py:pinned_sha256]` looks a digest
-    up only for the default repository (a trailing `/` ignored), for `serialization.py` and `language/tokenizers.py`.
+    `serialization.download`, `core/factory.py` (the default pretrained allow-list) and `vision/models/convnext.py`.
+    `[_pretrained.py:PRETRAINED_TOKENIZER_SHA256]` maps tokenizer identifiers to file digests for
+    `language/tokenizers.py`. `[_pretrained.py:pinned_sha256]` looks a digest up only for the default repository (a
+    trailing `/` ignored), for `serialization.py` and `language/tokenizers.py`.
     `[_pretrained.py:DEFAULT_REPOSITORY_REVISION]` is used by `serialization.py` and `language/tokenizers.py`.
   - `[_legacy_layouts.py:legacy_leaves_with_path]`, `legacy_layout` and `restore_layout` describe pre-2.8 layouts.
     `serialization.py` imports all three. `finetune/peft/_compat.py` (bundle hashes) and `vision/_encoder_identity.py`

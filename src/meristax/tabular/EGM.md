@@ -10,14 +10,17 @@ into the TabPFN v3 classifier and regressor variants.
 
 - [layers](./layers/EGM.md): `Preprocessor`, tabular `Attention` / `CrossAttention` / `InContextAttention` /
   `SoftmaxScaling`, attention blocks, `FeatureDistributionEncoder`, `ColumnAggregator`, label embeddings,
-  `AttentionDecoder`, `RegressionDecoder`, and the per-family `register_*` / `get_*` registries.
+  `AttentionDecoder`, `RegressionDecoder`, the regression decoding functions `regression_borders` /
+  `bar_distribution_mean` / `bar_distribution_quantile` / `bar_distribution_mode`, and the per-family `register_*` /
+  `get_*` registries.
 - [models](./models/EGM.md): `TabPFN` (model `"tabpfn"`) and the `tabpfn*` variant factories.
 
 ## Invariants
 
-- The leading `n_train` rows are the training context everywhere: preprocessing statistics, label embeddings, and
-  in-context keys and values come only from them \[layers/preprocessing.py:Preprocessor.\_\_call\_\_,
-  layers/attention.py:InContextAttention.\_\_call\_\_, models/tabpfn.py:TabPFN.features\].
+- The leading `n_train` rows are the training context everywhere: preprocessing statistics, the target-imputation mean,
+  label embeddings, and in-context keys and values come only from them
+  \[layers/preprocessing.py:Preprocessor.\_\_call\_\_, layers/attention.py:InContextAttention.\_\_call\_\_,
+  models/tabpfn.py:\_impute_train_targets, models/tabpfn.py:TabPFN.features\].
 - Modules are unbatched; batch datasets with `jax.vmap` [models/tabpfn.py:TabPFN].
 - `TabPFN` resolves its pluggable submodules through the tabular family registries, which return non-string values
   unchanged, so a custom layer needs the matching `register_*` decorator only when it is named by string

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 import jax
 
-from ._typing import PyTree
+from ._typing import Path, PyTree
 from .config import FineTunePlan, LLRDConfig, ParamInfo, TargetSpec, TrainableSpec
+from .paths import is_path_prefix
 from .peft.adapters import (
     AdaptFormerConfig,
     AdapterConfig,
@@ -96,7 +98,12 @@ class HeadPlusNormConfig:
 
 @dataclass(frozen=True)
 class PartialUnfreezeConfig:
-    """Configuration metadata for partial unfreezing."""
+    """Configuration metadata for partial unfreezing.
+
+    ``train_norm`` adds only the normalization leaves that come after the last
+    block (such as a final ``norm`` or ``ln_final``); see
+    :func:`partial_unfreeze`.
+    """
 
     span: Literal["last"] = "last"
     fraction: float = 1 / 3
@@ -310,28 +317,31 @@ def partial_ft_last_k_blocks(
     labels: LLRDConfig | None = None,
     tagger: Tagger | None = None,
 ) -> FineTunePlan:
-    """Prepare a partial fine-tuning plan over the last ``k`` blocks."""
+    """Prepare a partial fine-tuning plan over the last ``k`` blocks.
 
-    depths = sorted(
-        {
-            info.depth
-            for info in iter_param_infos(model, tagger=tagger)
-            if info.depth is not None
-        }
-    )
+    The plan trains the selected blocks, the head when ``train_head``, and,
+    when ``train_norm``, the normalization leaves that come after the last
+    block in parameter order (such as a final ``norm`` or ``ln_final``), as in
+    MAE partial fine-tuning, which freezes all other blocks. Norms of frozen
+    blocks and norms before the first block stay frozen, so the backward pass
+    stops at the first selected block. ``TrainableSpec(mode="partial",
+    train_norm=True)`` trains every norm instead.
+    """
+
+    infos = iter_param_infos(model, tagger=tagger)
+    depths = sorted({info.depth for info in infos if info.depth is not None})
     if not depths:
         raise ValueError("Model has no transformer blocks for partial fine-tuning.")
-    count = _resolve_last_k(k, len(depths))
-    selected = depths[-count:]
-    depth_range = (selected[0], selected[-1] + 1)
+    selected = depths[-_resolve_last_k(k, len(depths)) :]
 
     return prepare_finetune(
         model,
         trainable=TrainableSpec(
-            mode="partial",
-            depth_range=depth_range,
+            mode="surgical",
+            target=TargetSpec(
+                info_predicate=_block_selector(infos, selected, train_norm)
+            ),
             train_head=train_head,
-            train_norm=train_norm,
             freeze=_patch_freeze(freeze_patch_embed),
         ),
         labels=LLRDConfig(decay=decay) if labels is None else labels,
@@ -346,24 +356,26 @@ def partial_unfreeze(
     labels: LLRDConfig | None = None,
     tagger: Tagger | None = None,
 ) -> FineTunePlan:
-    """Prepare a partial-unfreeze plan from ``PartialUnfreezeConfig``."""
+    """Prepare a partial-unfreeze plan from ``PartialUnfreezeConfig``.
+
+    The plan trains the last ``fraction`` of the blocks and, as
+    :func:`partial_ft_last_k_blocks` does, only the normalization leaves after
+    the last block when ``train_norm``; norms of frozen blocks stay frozen.
+    """
 
     config = PartialUnfreezeConfig() if config is None else config
     if config.span != "last":
         raise ValueError("PartialUnfreezeConfig currently supports span='last'.")
-    depths = sorted(
-        {
-            info.depth
-            for info in iter_param_infos(model, tagger=tagger)
-            if info.depth is not None
-        }
-    )
-    selected_depths = frozenset(
-        _last_fraction_depths(depths, config.fraction, config.min_blocks)
+    infos = iter_param_infos(model, tagger=tagger)
+    depths = sorted({info.depth for info in infos if info.depth is not None})
+    selects_block = _block_selector(
+        infos,
+        _last_fraction_depths(depths, config.fraction, config.min_blocks),
+        config.train_norm,
     )
 
     def selects(info: ParamInfo) -> bool:
-        if info.depth in selected_depths:
+        if selects_block(info):
             return True
         if config.train_embeddings and "embedding.patch" in info.tags:
             return True
@@ -375,7 +387,6 @@ def partial_unfreeze(
             mode="surgical",
             target=TargetSpec(info_predicate=selects),
             train_head=config.train_head,
-            train_norm=config.train_norm,
         ),
         labels=LLRDConfig() if labels is None else labels,
         tagger=tagger,
@@ -465,11 +476,30 @@ def lora_transformer_all_linear(
     alpha: float = 16.0,
     tagger: Tagger | None = None,
 ) -> PyTree:
-    """Apply LoRA to every linear module selected by the generic predicate."""
+    """Apply LoRA to every linear module outside the head.
+
+    Linears holding a ``head``-tagged leaf are left unwrapped, as PEFT's
+    ``all-linear`` leaves out the output layer: ``TrainableSpec(mode="peft")``
+    trains them in full (``train_head=True``), and with ``train_head=False``
+    they stay frozen.
+    """
+
+    head_paths = tuple(
+        info.path
+        for info in iter_param_infos(model, tagger=tagger)
+        if "head" in info.tags
+    )
+
+    def is_backbone_linear(path: Path, node: Any) -> bool:
+        return is_linear(path, node) and not any(
+            is_path_prefix(path, head_path) for head_path in head_paths
+        )
 
     return apply_lora(
         model,
-        LoRAConfig(rank=rank, alpha=alpha, target=TargetSpec(predicate=is_linear)),
+        LoRAConfig(
+            rank=rank, alpha=alpha, target=TargetSpec(predicate=is_backbone_linear)
+        ),
         key=key,
         tagger=tagger,
     )
@@ -519,6 +549,37 @@ def _patch_freeze(enabled: bool) -> TargetSpec | None:
     # Models without a patch embedding (text, flat imported graphs) have nothing to freeze.
     return (
         TargetSpec(tags_any=("embedding.patch",), allow_empty=True) if enabled else None
+    )
+
+
+def _block_selector(
+    infos: tuple[ParamInfo, ...], selected_depths: Iterable[int], train_norm: bool
+) -> Callable[[ParamInfo], bool]:
+    selected = frozenset(selected_depths)
+    trailing_norms = _trailing_norm_paths(infos) if train_norm else frozenset()
+    return lambda info: info.depth in selected or info.path in trailing_norms
+
+
+def _trailing_norm_paths(infos: tuple[ParamInfo, ...]) -> frozenset[Path]:
+    # Parameter order follows module field order, which places a final norm
+    # after the blocks and a pre-block norm (SAM3 ``ln_pre``) before them.
+    # Dictionary keys flatten sorted, so in a dict-keyed graph a final norm
+    # whose key sorts before the block keys (``encoder.layer_norm`` beside
+    # ``encoder.layers.N``) is not trailing.
+    last_block = max(
+        (index for index, info in enumerate(infos) if info.depth is not None),
+        default=None,
+    )
+    if last_block is None:
+        return frozenset()
+    return frozenset(
+        info.path
+        for info in infos[last_block + 1 :]
+        if "norm" in info.tags
+        and "head" not in info.tags
+        and not any(
+            tag == "embedding" or tag.startswith("embedding.") for tag in info.tags
+        )
     )
 
 

@@ -254,7 +254,7 @@ class PWSEDownsampler(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "in_channels height width"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: bool | None = None,
     ) -> Float[Array, "out_channels new_height new_width"]:
         """Apply downsampling to input features.

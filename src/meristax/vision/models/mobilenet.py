@@ -200,6 +200,7 @@ def _build_mobilenet(
         pretrained=pretrained,
         inference_mode=inference_mode,
         key=key,
+        pretrained_label="MobileNetV3",
         **overrides,
     )
 

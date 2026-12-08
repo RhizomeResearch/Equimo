@@ -1,9 +1,12 @@
 """Tests for meristax.vision.layers.posemb."""
 
+import math
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import pytest
 
 from meristax.vision.layers.posemb import (
@@ -34,6 +37,59 @@ SEQLEN = H * W  # 64
 
 def _factor_arrays(factors):
     return factors.sin, factors.cos
+
+
+def _torch_cubic(distance, a):
+    distance = np.abs(distance)
+    near = ((a + 2) * distance - (a + 3)) * distance**2 + 1
+    far = ((a * distance - 5 * a) * distance + 8 * a) * distance - 4 * a
+    return np.where(distance < 1, near, np.where(distance < 2, far, 0.0))
+
+
+def _torch_interpolate_matrix(old, new, *, mode, antialias, offset):
+    """(new, old) weights of ``F.interpolate(align_corners=False)`` on one axis.
+
+    Written from PyTorch's CPU kernels: ``scale_factor=(new + offset) / old``
+    (or ``size=new`` without an offset); the plain bicubic kernel (A=-0.75)
+    reads clamped indices; plain bilinear clamps the source position at 0;
+    the antialiased filters (bicubic A=-0.5, triangle) widen by the downscale
+    factor and renormalize over in-bounds taps; and the bilinear and
+    antialiased kernels copy an axis whose size does not change.
+    """
+    weights = np.zeros((new, old))
+    if new == old and (antialias or mode == "bilinear"):
+        return np.eye(old)
+    inv_scale = old / (new + offset)
+    for i in range(new):
+        if antialias:
+            support_scale = max(inv_scale, 1.0)
+            radius = (2.0 if mode == "bicubic" else 1.0) * support_scale
+            center = (i + 0.5) * inv_scale
+            lo = max(int(center - radius + 0.5), 0)
+            hi = min(int(center + radius + 0.5), old)
+            taps = np.arange(lo, hi)
+            x = (taps + 0.5 - center) / support_scale
+            w = (
+                _torch_cubic(x, -0.5)
+                if mode == "bicubic"
+                else np.maximum(0.0, 1.0 - np.abs(x))
+            )
+            weights[i, taps] += w / w.sum()
+        elif mode == "bicubic":
+            source = (i + 0.5) * inv_scale - 0.5
+            base = math.floor(source)
+            for tap in range(base - 1, base + 3):
+                weights[i, min(max(tap, 0), old - 1)] += _torch_cubic(
+                    source - tap, -0.75
+                )
+        else:
+            source = max((i + 0.5) * inv_scale - 0.5, 0.0)
+            base = math.floor(source)
+            upper = min(base + 1, old - 1)
+            fraction = source - base
+            weights[i, base] += 1.0 - fraction
+            weights[i, upper] += fraction
+    return weights
 
 
 # LearnedPosEmbed
@@ -118,10 +174,89 @@ class TestLearnedPosEmbed:
         out = pe(x, cls_token=None, reg_tokens=None, dynamic_img_size=False)
         assert jnp.all(jnp.isfinite(out))
 
-    def test_resample_returns_same_when_equal_size(self):
+    def test_resample_returns_table_unchanged_at_native_size(self):
         pe = self._make(num_patches=64, embed_size=8)
         resampled = pe.resample(new_size=(8, 8), old_size=(8, 8))
-        assert resampled.shape == (64, DIM)
+        np.testing.assert_array_equal(resampled, pe.weight)
+
+    @pytest.mark.parametrize(
+        ("mode", "antialias", "offset"),
+        [
+            ("bicubic", False, 0.0),  # Hugging Face SigLIP, ViT-5
+            ("bicubic", False, 0.1),  # DINOv2 without registers
+            ("bicubic", True, 0.0),  # timm, DINOv2 with registers
+            ("bilinear", True, 0.0),  # TIPS
+            ("bilinear", False, 0.0),
+            ("bicubic", True, 0.1),
+            ("bilinear", False, 0.1),
+        ],
+    )
+    @pytest.mark.parametrize("new_size", [(5, 5), (12, 12), (6, 6), (6, 11), (6, 4)])
+    def test_resample_matches_torch_interpolate(
+        self, mode, antialias, offset, new_size
+    ):
+        old_h, old_w = 6, 4
+        pe = LearnedPosEmbed(
+            weight=jr.normal(KEY, (1 + old_h * old_w, 3)),
+            dim=3,
+            embed_size=old_h,
+            num_prefix_tokens=1,
+            num_embedded_prefix_tokens=1,
+            global_pos_embed_cls=True,
+            global_pos_embed_reg=False,
+            antialias=antialias,
+            interpolation=mode,
+            interpolate_offset=offset,
+        )
+        grid = np.asarray(pe.weight[1:], np.float64).reshape(old_h, old_w, 3)
+        rows = _torch_interpolate_matrix(
+            old_h, new_size[0], mode=mode, antialias=antialias, offset=offset
+        )
+        columns = _torch_interpolate_matrix(
+            old_w, new_size[1], mode=mode, antialias=antialias, offset=offset
+        )
+        expected = np.einsum("ip,jq,pqd->ijd", rows, columns, grid)
+
+        resampled = pe.resample(new_size=new_size, old_size=(old_h, old_w))
+
+        np.testing.assert_array_equal(resampled[0], pe.weight[0])
+        np.testing.assert_allclose(
+            resampled[1:], expected.reshape(-1, 3), rtol=1e-5, atol=1e-5
+        )
+
+    def test_resample_computes_in_float32_and_keeps_table_dtype(self):
+        pe = self._make()
+        low = eqx.tree_at(lambda m: m.weight, pe, pe.weight.astype(jnp.bfloat16))
+        widened = eqx.tree_at(lambda m: m.weight, pe, low.weight.astype(jnp.float32))
+
+        resampled = low.resample(new_size=(5, 7), old_size=(8, 8))
+
+        assert resampled.dtype == jnp.bfloat16
+        np.testing.assert_array_equal(
+            resampled,
+            widened.resample(new_size=(5, 7), old_size=(8, 8)).astype(jnp.bfloat16),
+        )
+
+    @pytest.mark.parametrize(
+        ("options", "match"),
+        [
+            ({"interpolation": "nearest"}, "interpolation"),
+            ({"interpolate_offset": 1.0}, "interpolate_offset"),
+            ({"interpolate_offset": -0.1}, "interpolate_offset"),
+        ],
+    )
+    def test_rejects_unsupported_interpolation_options(self, options, match):
+        with pytest.raises(ValueError, match=match):
+            LearnedPosEmbed(
+                weight=jr.normal(KEY, (SEQLEN, DIM)),
+                dim=DIM,
+                embed_size=H,
+                num_prefix_tokens=0,
+                num_embedded_prefix_tokens=0,
+                global_pos_embed_cls=False,
+                global_pos_embed_reg=False,
+                **options,
+            )
 
 
 # PosEmbMLPSwinv1D
@@ -371,6 +506,20 @@ class TestDinoRoPE:
         )
         assert jnp.allclose(sin1, sin2)
         assert jnp.allclose(cos1, cos2)
+
+    def test_inference_needs_no_key(self):
+        rope = self._make(shift_coords=0.1, jitter_coords=1.5, rescale_coords=1.5)
+        sin, cos = _factor_arrays(rope.get_factors(H=H, W=W, inference=True))
+        ref_sin, ref_cos = _factor_arrays(
+            rope.get_factors(H=H, W=W, key=jr.PRNGKey(1), inference=True)
+        )
+        assert jnp.array_equal(sin, ref_sin)
+        assert jnp.array_equal(cos, ref_cos)
+
+    def test_training_without_key_raises(self):
+        rope = self._make(shift_coords=0.5)
+        with pytest.raises(ValueError, match="PRNG key is required"):
+            rope.get_factors(H=H, W=W, inference=False)
 
     def test_stochastic_in_training(self):
         """Training augmentations must produce different outputs for different keys."""
@@ -869,6 +1018,13 @@ class TestPosCNN2D:
         out1 = layer(x, key=jr.PRNGKey(1), inference=True)
         out2 = layer(x, key=jr.PRNGKey(2), inference=True)
         assert jnp.allclose(out1, out2)
+
+    def test_inference_needs_no_key(self):
+        layer = PosCNN2D(DIM, key=KEY)
+        x = jr.normal(KEY, (DIM, H, W))
+        assert jnp.array_equal(
+            layer(x, inference=True), layer(x, key=KEY, inference=True)
+        )
 
     def test_output_changes_input(self):
         """Adding the conv encoding changes the spatial features."""

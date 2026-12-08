@@ -8,7 +8,9 @@ import onnx
 import onnxruntime as ort
 import pytest
 from jax2onnx import to_onnx
+from onnxruntime.capi.onnxruntime_pybind11_state import Fail as OrtFail
 
+import meristax.vision.models as mxvm
 from meristax.core.ops import softmax
 from meristax.vision.layers.posemb import (
     DinoRoPE,
@@ -151,3 +153,146 @@ def test_builtin_model_family_exports_to_onnx_with_runtime_parity(case):
     assert actual.shape == expected.shape
     assert actual.dtype == expected.dtype
     np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.parametrize("size", [32, 16, 48])
+@pytest.mark.parametrize(
+    ("mode", "antialias", "offset"),
+    [
+        ("bicubic", True, 0.0),  # timm vit_*, dinov2_*_reg
+        ("bicubic", False, 0.1),  # dinov2_*
+        ("bicubic", False, 0.0),  # siglip2_*, vit5_*
+        ("bilinear", True, 0.0),  # tips_*
+    ],
+)
+def test_learned_pos_embed_vit_exports_at_non_native_size(
+    mode, antialias, offset, size
+):
+    model = mxvm.VisionTransformer(
+        img_size=32,
+        in_channels=3,
+        dim=32,
+        patch_size=8,
+        num_heads=[2],
+        depths=[1],
+        num_classes=0,
+        dynamic_img_size=True,
+        interpolate_mode=mode,
+        interpolate_antialias=antialias,
+        interpolate_offset=offset,
+        key=jr.PRNGKey(0),
+    )
+    images = jr.normal(jr.PRNGKey(1), (1, 3, size, size))
+
+    def inference(x):
+        return jax.vmap(lambda image: model.features(image, key=None, inference=True))(
+            x
+        )
+
+    exported = to_onnx(inference, inputs=[images], opset=18)
+    onnx.checker.check_model(exported)
+    # jax2onnx lowers jax.image.resize to an ONNX Resize that fails for bicubic
+    # or antialiased resampling, so the table must export as dense contractions.
+    assert "Resize" not in {node.op_type for node in exported.graph.node}
+    session = ort.InferenceSession(
+        exported.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    (actual,) = session.run(None, {exported.graph.input[0].name: np.asarray(images)})
+    np.testing.assert_allclose(actual, inference(images), rtol=1e-5, atol=1e-5)
+
+
+def _jax2onnx_resize_bug(reason, raises):
+    # Strict, so the case fails loudly once jax2onnx fixes its Resize lowering
+    # and docs/export.md can drop the limitation.
+    return pytest.mark.xfail(
+        strict=True, raises=raises, reason=f"jax2onnx 0.19.0 resize lowering: {reason}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("in_shape", "out_shape", "method", "antialias"),
+    [
+        # Layouts and methods that Meristax layers export today.
+        ((4, 4, 8), (6, 6, 8), "linear", False),
+        ((4, 4, 8), (8, 8, 8), "nearest", False),
+        # Below jax2onnx's 1e6-weight cap (input elements times output
+        # elements), these methods lower to an exact dense MatMul.
+        ((4, 4, 8), (6, 6, 8), "cubic-pytorch", False),
+        ((4, 4, 8), (3, 3, 8), "area", True),
+        pytest.param(
+            (37, 37, 64),
+            (16, 16, 64),
+            "cubic-pytorch",
+            False,
+            marks=_jax2onnx_resize_bug(
+                "above the exact-MatMul cap, cubic-pytorch falls back to a cubic "
+                "Resize that ONNX Runtime rejects on 3-D inputs",
+                OrtFail,
+            ),
+        ),
+        pytest.param(
+            (4, 4, 8),
+            (6, 6, 8),
+            "cubic",
+            False,
+            marks=_jax2onnx_resize_bug(
+                "ONNX Runtime runs cubic Resize only on 2-D or 4-D inputs", OrtFail
+            ),
+        ),
+        pytest.param(
+            (1, 8, 4, 4),
+            (1, 8, 6, 6),
+            "cubic",
+            False,
+            marks=_jax2onnx_resize_bug(
+                "Resize omits exclude_outside=1, so border values differ from JAX",
+                AssertionError,
+            ),
+        ),
+        pytest.param(
+            (8, 8),
+            (5, 5),
+            "linear",
+            True,
+            marks=_jax2onnx_resize_bug(
+                "antialias=True raises NotImplementedError", NotImplementedError
+            ),
+        ),
+        # The SAM 3 tracker's mask upsampling: antialias changes nothing when
+        # upsampling, yet jax2onnx still rejects it.
+        pytest.param(
+            (2, 8, 8),
+            (2, 16, 16),
+            "bilinear",
+            True,
+            marks=_jax2onnx_resize_bug(
+                "antialias=True raises NotImplementedError", NotImplementedError
+            ),
+        ),
+    ],
+    ids=[
+        "linear-hwc",
+        "nearest-hwc",
+        "cubic-pytorch-hwc",
+        "area-antialias-hwc",
+        "cubic-pytorch-hwc-above-cap",
+        "cubic-hwc",
+        "cubic-nchw",
+        "linear-antialias-downsample",
+        "bilinear-antialias-upsample",
+    ],
+)
+def test_image_resize_exports_with_runtime_parity(
+    in_shape, out_shape, method, antialias
+):
+    image = jr.normal(jr.PRNGKey(0), in_shape)
+
+    def resize(x):
+        return jax.image.resize(x, out_shape, method, antialias=antialias)
+
+    exported = to_onnx(resize, inputs=[image], opset=18)
+    session = ort.InferenceSession(
+        exported.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    (actual,) = session.run(None, {exported.graph.input[0].name: np.asarray(image)})
+    np.testing.assert_allclose(actual, resize(image), rtol=1e-5, atol=1e-5)

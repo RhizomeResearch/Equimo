@@ -161,7 +161,8 @@ except ValueError as error:
   serialize a callback.
 - `pooling` supports `None`/`none`, `native`, `cls`, `cls_patch_mean`, `global_avg`, `mean_token`, `mean_patch`,
   `mean_frame`, `attention`, `gem`, and `last_token`. `native` requires `model.global_pool` and runs that declared
-  readout. `attention` draws a fresh random query from the `key` on every call and raises without one.
+  readout; `PromptedModel` exposes its base's `global_pool`, and the readout follows the prompt layout. `attention`
+  draws a fresh random query from the `key` on every call and raises without one.
 - `mask_field` names one endpoint argument. Its polarity is fixed: zero means valid and nonzero means padding. Its shape
   must equal the feature tensor with the feature axis removed. Masked mean and last-valid operations return a zero
   vector for an all-padding example, including under JIT. (Pooling modules and heads use the opposite convention: their

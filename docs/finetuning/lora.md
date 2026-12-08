@@ -47,6 +47,8 @@ print(plan.report.target_paths[:2])
 `TrainableSpec(mode="peft")` trains the PEFT leaves plus the head; pass `train_head=False` to train the factors only.
 The recipes `mxft.lora_transformer(model, key=..., rank=8, alpha=16.0, target=(...))` and
 `mxft.lora_transformer_all_linear(model, key=...)` apply common configurations in one call.
+`lora_transformer_all_linear` wraps every linear layer except those under a `head`-tagged module, which `mode="peft"`
+trains in full (they stay frozen with `train_head=False`).
 
 ## Choosing target modules
 
@@ -148,8 +150,8 @@ Wrappers return the dtype of their input, so float32 parameters can run under fl
 ## Saving and loading the delta
 
 `save_delta` writes the factors to a small `.eqft` bundle, plus the head when `spec` trains it (which requires
-`base_model`, so the bundle can record the trained base leaves against it); `load_delta` rebuilds the wrappers on a
-fresh base model:
+`base_model`, so the bundle can record the trained base leaves against it; with `base_model`, a changed head that `spec`
+does not select raises `ValueError` instead of being dropped); `load_delta` rebuilds the wrappers on a fresh base model:
 
 ```python
 mxft.save_delta(tuned, "adapter.eqft", base_model=model, spec=spec, method="lora")

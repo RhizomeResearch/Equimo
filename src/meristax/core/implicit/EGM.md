@@ -91,16 +91,18 @@ Re-exported by `meristax.core.implicit` ([`__init__.py`](./__init__.py)): `DEQBl
 - `[stabilizers.py:Damped]`, `[stabilizers.py:DampedProject]`: these classes take `init_alpha`, `learnable` and `mode`
   arguments.
   - `init_alpha` must lie in `[0, 1]`, and `mode` must be `"scalar"` or `"channel"`. Both are checked with `assert`.
-  - With `learnable=True`, alpha is a float32 logit with shape `(1,)` or `(dim, 1, 1)`, passed through a sigmoid. With
-    `learnable=False`, `init_alpha` is stored as `fixed_alpha` and there is no parameter.
+  - With `learnable=True`, alpha is a float32 logit with shape `(1,)` or `(dim, 1, 1)`, passed through a sigmoid. The
+    initial logit is computed on the host (`math.log`), so construction does not trace. With `learnable=False`,
+    `init_alpha` is stored as `fixed_alpha` and there is no parameter.
   - A float32 logit with lower-precision `z_in` or `z_out` returns float32 by JAX type promotion; nothing casts back. A
     fixed alpha, a Python float, adds no promotion.
   - `fixed_alpha` and `mode` are static fields.
 - `[stabilizers.py:GroupNormProject]`, `[stabilizers.py:DampedProject]`: the GroupNorm group count is
   `nearest_power_of_2_divisor(dim, num_groups)`, not `num_groups` itself.
 - `[injectors.py:FiLM]`: `gamma_proj` is zero-initialised, so the layer starts as `norm(z) + beta`.
-  `[injectors.py:Gated]` stores its gate as a float32 logit of `init_gate`, clamped to `[1e-4, 1 - 1e-4]`. With that
-  float32 logit and lower-precision `z` or `x`, the output is float32 by JAX type promotion; nothing casts back.
+  `[injectors.py:Gated]` stores its gate as a float32 logit of `init_gate`, clamped to `[1e-4, 1 - 1e-4]` and computed
+  on the host with `math.log`, so it can be built under `eqx.filter_eval_shape`. With that float32 logit and
+  lower-precision `z` or `x`, the output is float32 by JAX type promotion; nothing casts back.
 - `[strategies.py:ScheduledInjection]`: an empty `indices` raises `ValueError`. At call time, indices outside
   `[0, len(blocks)]` are ignored. If none remain, the strategy falls back to entry injection `(0,)`.
 - `[injectors.py:register_injector]`, `[stabilizers.py:register_stabilizer]`, `[strategies.py:register_strategy]`: these

@@ -22,9 +22,9 @@ holds only a docstring; import subpackages explicitly (`meristax.vision.models`,
 
 ### Image loading (`io.py`)
 
-- `load_image(path, mean=None, std=None, size=None, center_crop=False) -> [3, H, W]`: reads an RGB image with Pillow,
-  scales to `[0, 1]` float32, optionally center-crops to a square, resizes bilinearly to `size x size`, normalizes with
-  `mean` / `std` when both are given, and returns channel-first. `[io.py:load_image]`
+- `load_image(path: str | os.PathLike[str], mean=None, std=None, size=None, center_crop=False) -> [3, H, W]`: reads an
+  RGB image with Pillow, scales to `[0, 1]` float32, optionally center-crops to a square, resizes bilinearly to
+  `size x size`, normalizes with `mean` / `std` when both are given, and returns channel-first. `[io.py:load_image]`
 
 ### Sampling operations (`ops.py`)
 
@@ -79,7 +79,8 @@ holds only a docstring; import subpackages explicitly (`meristax.vision.models`,
   decoder snapshots. The loaded model's `backbone_digest` is set to the digest of its loaded encoder.
   `[pmt_checkpoint.py:save_pmt_checkpoint]`, `[pmt_checkpoint.py:load_pmt_checkpoint]`
 - `save_pmt_decoder(...)` and `load_pmt_decoder(...)`: decoder-only artifacts bound to exact encoder arrays.
-  `[pmt_checkpoint.py:save_pmt_decoder]`, `[pmt_checkpoint.py:load_pmt_decoder]`
+  `[pmt_checkpoint.py:save_pmt_decoder]`, `[pmt_checkpoint.py:load_pmt_decoder]`. All four functions take
+  `path: str | os.PathLike[str]` and pass it unchanged to `save_model`, `inspect_checkpoint` and `load_weights`.
 
 ### Encoder identity (`_encoder_identity.py`)
 

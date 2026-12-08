@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
 from typing import cast
 
@@ -110,7 +111,10 @@ def _configuration(model: PMT, *, kind: str, base_digest: str) -> dict:
 
 
 def _recorded_configuration(
-    path: Path, template: eqx.Module, *, limits: CheckpointLimits | None
+    path: str | os.PathLike[str],
+    template: eqx.Module,
+    *,
+    limits: CheckpointLimits | None,
 ) -> dict:
     info = inspect_checkpoint(path, model=template, allow_legacy=False, limits=limits)
     directory = _resolve_weights_dir(
@@ -137,7 +141,7 @@ def _check_configuration(recorded: dict, expected: dict, *, full: bool) -> None:
 
 
 def save_pmt_checkpoint(
-    path: Path,
+    path: str | os.PathLike[str],
     model: PMT,
     *,
     state: eqx.nn.State | None = None,
@@ -155,7 +159,7 @@ def save_pmt_checkpoint(
 
 
 def load_pmt_checkpoint(
-    path: Path,
+    path: str | os.PathLike[str],
     template: PMT,
     *,
     state: eqx.nn.State | None = None,
@@ -184,7 +188,7 @@ def load_pmt_checkpoint(
 
 
 def save_pmt_decoder(
-    path: Path,
+    path: str | os.PathLike[str],
     model: PMT,
     *,
     state: eqx.nn.State | None = None,
@@ -204,7 +208,7 @@ def save_pmt_decoder(
 
 
 def load_pmt_decoder(
-    path: Path,
+    path: str | os.PathLike[str],
     template: PMT,
     *,
     state: eqx.nn.State | None = None,

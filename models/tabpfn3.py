@@ -18,6 +18,7 @@ import numpy as np
 import meristax.tabular.models as tm
 from meristax.conversion.utils import stringify_name
 from meristax.serialization import save_model
+from meristax.tabular.layers import regression_borders
 
 TABPFN_MODULE = importlib.import_module("meristax.tabular.models.tabpfn")
 CHECKPOINT_DIR = Path(__file__).resolve().parent / "tabpfn3"
@@ -72,6 +73,8 @@ UPSTREAM_REVISION = "e923ba9be85784206c9e2f43b0035c84d5fd5747"
 REFERENCE_CHECKPOINT_SHA256 = (
     "d0d865d54dfbc524f5703104be90620182dca7e5fb2c16de72e9959ea18f3988"
 )
+# Meristax recomputes both from the config instead of storing them; the
+# regression borders are checked against that recomputation during conversion.
 IGNORED_TORCH_KEYS = {"regression_borders", "column_aggregator.rope.freqs"}
 TOLERANCES = {"classification": 1e-4, "regression": 2e-3}
 
@@ -247,6 +250,16 @@ def convert_torch_to_meristax(model, torch_model, *, task_type: str):
     ]
     if leftover:
         raise KeyError(f"Unconverted Torch params: {leftover}")
+    if task_type == "regression":
+        stored = _to_numpy(state["regression_borders"])
+        if not np.array_equal(
+            stored, np.asarray(regression_borders(model.num_buckets))
+        ):
+            raise ValueError(
+                "Checkpoint regression_borders differ from "
+                "meristax.tabular.layers.regression_borders"
+                f"({model.num_buckets}); Meristax cannot decode this checkpoint."
+            )
 
     converted_tree = jax.tree_util.tree_unflatten(treedef, converted)
     return eqx.nn.inference_mode(eqx.combine(converted_tree, static), value=True)

@@ -44,6 +44,77 @@ class ConvFeatureModel(eqx.Module):
         return x
 
 
+class PrefixFreeTokenModel(eqx.Module):
+    """ViT-like model whose features are bare patch tokens, like FasterViT."""
+
+    patch_embed: tuple[()] = eqx.field(static=True)
+    blocks: tuple[()] = eqx.field(static=True)
+
+    def __init__(self):
+        self.patch_embed = ()
+        self.blocks = ()
+
+    def features(self, x):
+        return x
+
+
+class PrefixFreeEmbeddingModel(eqx.Module):
+    """Token-embedding model without prefix tokens, for prompt-layout tests."""
+
+    token_embed: eqx.nn.Embedding
+    blocks: tuple[()] = eqx.field(static=True)
+
+    def __init__(self, *, key):
+        self.token_embed = eqx.nn.Embedding(10, 4, key=key)
+        self.blocks = ()
+
+
+class MeanPatchPolicyModel(eqx.Module):
+    """Array-feature model with CLS and register prefix tokens and a mean-patch policy."""
+
+    cls_token: jnp.ndarray
+    reg_tokens: jnp.ndarray
+    pool_policy: str = eqx.field(static=True)
+
+    def __init__(self):
+        self.cls_token = jnp.full((1, 4), 100.0)
+        self.reg_tokens = jnp.full((2, 4), -100.0)
+        self.pool_policy = "mean_patch"
+
+    def features(self, x):
+        return jnp.concatenate([self.cls_token, self.reg_tokens, x], axis=0)
+
+
+def _tiny_vit(**kwargs):
+    cfg = {
+        "img_size": 16,
+        "in_channels": 3,
+        "dim": 8,
+        "patch_size": 8,
+        "num_heads": 2,
+        "depths": [1],
+        "num_classes": 0,
+    }
+    cfg.update(kwargs)
+    return VisionTransformer(**cfg)
+
+
+def _tiny_ast(**kwargs):
+    cfg = {
+        "input_fdim": 16,
+        "input_tdim": 16,
+        "dim": 8,
+        "patch_size": 8,
+        "fstride": 8,
+        "tstride": 8,
+        "num_heads": 2,
+        "depths": [1],
+        "num_classes": 0,
+    }
+    cfg.update(kwargs)
+    return AudioSpectrogramTransformer(**cfg)
+
+
 class IntermediateTokenModel(eqx.Module):
     cls_token: jnp.ndarray
     norm: eqx.nn.LayerNorm
@@ -130,44 +201,203 @@ def test_extract_features_pool_cls_and_mean_patch(tiny_vision_transformer):
     assert cls_patch_mean.shape == (8,)
 
 
-def test_extract_features_real_vit_uses_normalized_readouts():
+# Builders take a key; input shape; CLS, distillation, and register tokens
+# before the patch tokens (ViT [cls, reg*n, patches], AST [cls, dist, patches]).
+_REAL_TOKEN_MODELS = [
+    pytest.param(
+        lambda key: _tiny_vit(reg_tokens=1, key=key), (3, 16, 16), 2, id="vit-1-reg"
+    ),
+    pytest.param(
+        lambda key: _tiny_vit(reg_tokens=4, key=key), (3, 16, 16), 5, id="vit-4-reg"
+    ),
+    pytest.param(lambda key: _tiny_ast(key=key), (16, 16), 2, id="ast"),
+]
+
+
+@pytest.mark.parametrize(("build", "input_shape", "prefix"), _REAL_TOKEN_MODELS)
+def test_extract_features_real_token_models_use_normalized_readouts(
+    build, input_shape, prefix
+):
     key = jr.PRNGKey(10)
-    model = VisionTransformer(
-        img_size=16,
-        in_channels=3,
-        dim=8,
-        patch_size=8,
-        num_heads=2,
-        depths=[1],
-        reg_tokens=1,
-        num_classes=0,
-        key=key,
-    )
-    x = jr.normal(jr.PRNGKey(11), (3, 16, 16))
+    model = build(key)
+    x = jr.normal(jr.PRNGKey(11), input_shape)
 
     raw = model.features(x, key=key, inference=True)
     normalized = jax.vmap(model.norm)(raw)
+    patch_mean = jnp.mean(normalized[prefix:], axis=0)
     cls = mxft.extract_features(model, x, pool="cls", key=key, inference=True)
     mean_patch = mxft.extract_features(
         model, x, pool="mean_patch", key=key, inference=True
     )
+    cls_patch_mean = mxft.extract_features(
+        model, x, pool="cls_patch_mean", key=key, inference=True
+    )
     unpooled = mxft.extract_features(model, x, pool="none", key=key, inference=True)
 
     assert jnp.allclose(cls, normalized[0])
-    assert jnp.allclose(mean_patch, jnp.mean(normalized[2:], axis=0))
+    assert jnp.allclose(mean_patch, patch_mean)
+    assert jnp.allclose(
+        cls_patch_mean, jnp.concatenate([normalized[0], patch_mean], axis=0)
+    )
     assert jnp.array_equal(unpooled, raw)
 
 
-def test_extract_features_cls_patch_mean_excludes_register_tokens():
+@pytest.mark.parametrize(("build", "input_shape", "prefix"), _REAL_TOKEN_MODELS)
+def test_extract_features_pool_modules_read_normalized_token_sequence(
+    build, input_shape, prefix
+):
+    key = jr.PRNGKey(12)
+    model = build(key)
+    x = jr.normal(jr.PRNGKey(13), input_shape)
+
+    # A module (or a name without an x_norm entry) sees the whole final-norm
+    # sequence, like the named readouts.
+    tokens = jax.vmap(model.norm)(model.features(x, key=key, inference=True))
+    mean_patch = mxft.extract_features(
+        model, x, pool=mxft.MeanPatchPool(num_prefix_tokens=prefix), key=key
+    )
+    second = mxft.extract_features(model, x, pool=mxft.CLSPool(1), key=key)
+    last = mxft.extract_features(model, x, pool="last_token", key=key)
+
+    assert jnp.allclose(mean_patch, jnp.mean(tokens[prefix:], axis=0), atol=1e-6)
+    assert jnp.allclose(second, tokens[1], atol=1e-6)
+    assert jnp.allclose(last, tokens[-1], atol=1e-6)
+
+
+@pytest.mark.parametrize("pool", ["mean_patch", "cls_patch_mean"])
+def test_extract_features_named_patch_pools_exclude_register_tokens(pool):
     model = TinyVisionTransformer(num_reg_tokens=2, key=jr.PRNGKey(0))
-    x = jnp.ones((2, 3))
+    x = jr.normal(jr.PRNGKey(1), (2, 3))
+    head = mxft.LinearHead(8 if pool == "cls_patch_mean" else 4, 3, key=jr.PRNGKey(2))
 
-    pooled = mxft.extract_features(model, x, pool="cls_patch_mean")
+    pooled = mxft.extract_features(model, x, pool=pool)
+    probed = mxft.LinearProbe(model, head, pool=pool)(x)
+
+    # Token layout is [cls, reg, reg, patch, patch].
     features = model.features(x)
-    expected = jnp.concatenate([features[0], jnp.mean(features[3:], axis=0)], axis=0)
-
-    assert pooled.shape == (8,)
+    patch_mean = jnp.mean(features[3:], axis=0)
+    expected = (
+        jnp.concatenate([features[0], patch_mean], axis=0)
+        if pool == "cls_patch_mean"
+        else patch_mean
+    )
     assert jnp.allclose(pooled, expected)
+    assert jnp.allclose(probed, head(expected))
+    assert not jnp.allclose(pooled[-4:], jnp.mean(features[1:], axis=0))
+
+
+@pytest.mark.parametrize("exclude_prompt_tokens", [True, False])
+@pytest.mark.parametrize(
+    ("prepend_to", "cls_index", "prompt_slice"),
+    [("after_cls", 0, slice(1, 4)), ("before_all", 3, slice(0, 3))],
+)
+@pytest.mark.parametrize("pool", ["cls", "mean_patch", "cls_patch_mean"])
+def test_extract_features_named_pools_follow_prompt_layout_on_normalized_tokens(
+    pool, prepend_to, cls_index, prompt_slice, exclude_prompt_tokens
+):
+    key = jr.PRNGKey(20)
+    base = _tiny_vit(reg_tokens=4, key=key)
+    prompted = mxft.apply_prompts(
+        base,
+        mxft.PromptConfig(
+            num_tokens=3,
+            prepend_to=prepend_to,
+            exclude_prompt_tokens_from_pool=exclude_prompt_tokens,
+        ),
+        key=jr.PRNGKey(21),
+    )
+    x = jr.normal(jr.PRNGKey(22), (3, 16, 16))
+
+    pooled = mxft.extract_features(prompted, x, pool=pool, key=key)
+    from_spec = mxft.extract_features(
+        prompted,
+        x,
+        pool=pool,
+        feature_spec=mxft.FeatureSpec(
+            "forward_features",
+            "BNC",
+            "all",
+            pool,
+            exclude_prompt_tokens=exclude_prompt_tokens,
+        ),
+        key=key,
+    )
+
+    # Probes read the base ViT's final-norm output, as for an unprompted ViT
+    # (DINOv2 linear evaluation) and as VPT's classifier does. 1 CLS + 3 prompts
+    # + 4 registers precede the 4 patch tokens.
+    tokens = jax.vmap(base.norm)(prompted.features(x, key=key))
+    pooled_tokens = tokens[8:]
+    if not exclude_prompt_tokens:
+        pooled_tokens = jnp.concatenate([tokens[prompt_slice], pooled_tokens])
+    patch_mean = jnp.mean(pooled_tokens, axis=0)
+    expected = {
+        "cls": tokens[cls_index],
+        "mean_patch": patch_mean,
+        "cls_patch_mean": jnp.concatenate([tokens[cls_index], patch_mean], axis=0),
+    }[pool]
+    assert jnp.allclose(pooled, expected, atol=1e-6)
+    assert jnp.allclose(pooled, from_spec, atol=1e-6)
+
+
+@pytest.mark.parametrize("exclude_prompt_tokens", [True, False])
+def test_extract_features_mean_patch_keeps_first_token_of_prefix_free_prompted_model(
+    exclude_prompt_tokens,
+):
+    prompted = mxft.apply_prompts(
+        PrefixFreeEmbeddingModel(key=jr.PRNGKey(0)),
+        mxft.PromptConfig(
+            num_tokens=3,
+            prepend_to="after_cls",
+            exclude_prompt_tokens_from_pool=exclude_prompt_tokens,
+        ),
+        key=jr.PRNGKey(1),
+    )
+    ids = jnp.array([1, 2, 3, 4])
+
+    pooled = mxft.extract_features(prompted, ids, pool="mean_patch")
+    from_spec = mxft.extract_features(
+        prompted,
+        ids,
+        pool="mean_patch",
+        feature_spec=mxft.FeatureSpec(
+            "features",
+            "BNC",
+            "all",
+            "mean_patch",
+            exclude_prompt_tokens=exclude_prompt_tokens,
+        ),
+    )
+
+    # With no prefix token, after_cls prompts follow the first input token:
+    # [t0, p0, p1, p2, t1, t2, t3].
+    features = prompted.features(ids)
+    inputs = prompted.base.token_embed.weight[ids]
+    assert jnp.allclose(features[jnp.array([0, 4, 5, 6])], inputs)
+    pooled_tokens = inputs if exclude_prompt_tokens else features
+    expected = jnp.mean(pooled_tokens, axis=0)
+    assert jnp.allclose(pooled, expected, atol=1e-6)
+    assert jnp.allclose(from_spec, expected, atol=1e-6)
+
+
+def test_extract_features_auto_pool_mean_patch_policy_skips_prefix_tokens():
+    x = jnp.arange(12.0, dtype=jnp.float32).reshape(3, 4)
+
+    pooled = mxft.extract_features(MeanPatchPolicyModel(), x, pool="auto")
+
+    # Token layout is [cls, reg, reg, patch, patch, patch]; only patches count.
+    assert jnp.allclose(pooled, jnp.array([4.0, 5.0, 6.0, 7.0]))
+
+
+def test_extract_features_named_patch_pools_without_prefix_tokens():
+    model = PrefixFreeTokenModel()
+    x = jr.normal(jr.PRNGKey(0), (3, 4))
+
+    mean_patch = mxft.extract_features(model, x, pool="mean_patch")
+
+    assert jnp.allclose(mean_patch, jnp.mean(x, axis=0))
+    with pytest.raises(ValueError, match="CLS prefix token"):
+        mxft.extract_features(model, x, pool="cls_patch_mean")
 
 
 def test_extract_features_auto_pool_audio_uses_native_token_readout(
@@ -184,19 +414,7 @@ def test_extract_features_auto_pool_audio_uses_native_token_readout(
 @pytest.mark.parametrize("global_pool", ["avg", "avgmax", "max", "cls_patch_mean"])
 def test_extract_features_real_ast_auto_excludes_prefix_tokens(global_pool):
     key = jr.PRNGKey(12)
-    model = AudioSpectrogramTransformer(
-        input_fdim=16,
-        input_tdim=16,
-        dim=8,
-        patch_size=8,
-        fstride=8,
-        tstride=8,
-        num_heads=2,
-        depths=[1],
-        global_pool=global_pool,
-        num_classes=0,
-        key=key,
-    )
+    model = _tiny_ast(global_pool=global_pool, key=key)
     x = jr.normal(jr.PRNGKey(13), (16, 16))
     native = model.forward_features(x, key=key, inference=True)
     patches = native["x_norm_patchtokens"]
@@ -219,19 +437,7 @@ def test_extract_features_real_ast_auto_excludes_prefix_tokens(global_pool):
 
 def test_extract_features_real_ast_auto_uses_normalized_cls_dist_readout():
     key = jr.PRNGKey(14)
-    model = AudioSpectrogramTransformer(
-        input_fdim=16,
-        input_tdim=16,
-        dim=8,
-        patch_size=8,
-        fstride=8,
-        tstride=8,
-        num_heads=2,
-        depths=[1],
-        global_pool="token",
-        num_classes=0,
-        key=key,
-    )
+    model = _tiny_ast(global_pool="token", key=key)
     x = jr.normal(jr.PRNGKey(15), (16, 16))
     native = model.forward_features(x, key=key, inference=True)
     raw = model.features(x, key=key, inference=True)

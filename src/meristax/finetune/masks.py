@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Set as AbstractSet
 from typing import Any
 
 import equinox as eqx
@@ -13,6 +14,9 @@ from .paths import key_path_to_path
 from .peft.merge import _MERGEABLE_PEFT_TAGS, _UNMERGEABLE_PEFT_TAGS
 from .selectors import _check_expected_ids, resolve_target
 from .tags import Tagger, iter_param_infos
+
+# Leaves carrying these tags (frozen PEFT bases, buffers) never join a trainable plan.
+NEVER_TRAINABLE_TAGS = frozenset({"peft.metadata", "buffer"})
 
 
 def make_trainable_filter(
@@ -50,7 +54,7 @@ def resolve_trainable_paths(
     if spec.freeze is not None:
         selected.difference_update(_target_paths(model, spec.freeze, tagger=tagger))
 
-    selected.difference_update(_paths_with_any_tag(infos, {"peft.metadata", "buffer"}))
+    selected.difference_update(_paths_with_any_tag(infos, NEVER_TRAINABLE_TAGS))
 
     if not selected and spec.mode != "frozen":
         raise ValueError("Trainability plan selected no trainable floating leaves.")
@@ -144,7 +148,7 @@ def _target_paths(
 
 def _paths_with_any_tag(
     infos: tuple[ParamInfo, ...],
-    tags: set[str],
+    tags: AbstractSet[str],
 ) -> set[Path]:
     return {info.path for info in infos if not info.tags.isdisjoint(tags)}
 

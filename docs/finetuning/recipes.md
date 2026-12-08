@@ -12,11 +12,11 @@ recipe as a baseline, then drop to `prepare_finetune` and the [selectors](select
 | -------------------------------------------------- | --------------------- | ------------------------------------------------------------------- | ---------------------------------------------------- |
 | `head_plus_norm(model, config=None)`               | `FineTunePlan`        | head and normalization layers (`HeadPlusNormConfig`)                | cheap baseline above a linear probe                  |
 | `full_ft_llrd(model, decay=0.75)`                  | `FineTunePlan`        | everything but the patch embedding, LLRD labels                     | full fine-tuning of a ViT                            |
-| `partial_ft_last_k_blocks(model, k="one_third")`   | `FineTunePlan`        | last `k` blocks, head, every norm, LLRD labels                      | small data, limited compute                          |
-| `partial_unfreeze(model, config=None)`             | `FineTunePlan`        | last fraction of blocks, head, every norm (`PartialUnfreezeConfig`) | as above, sized by a fraction                        |
+| `partial_ft_last_k_blocks(model, k="one_third")`   | `FineTunePlan`        | last `k` blocks, head, final norm, LLRD labels                      | small data, limited compute                          |
+| `partial_unfreeze(model, config=None)`             | `FineTunePlan`        | last fraction of blocks, head, final norm (`PartialUnfreezeConfig`) | as above, sized by a fraction                        |
 | `lpft(...)`                                        | `LPFTRecipe`          | stage 1: head; stage 2: everything (with the trained head)          | linear probe, then fine-tune ([LP-FT](lpft.md))      |
 | `lora_transformer(model, key=...)`                 | model                 | LoRA on `attention.qkv` and `attention.proj`                        | default PEFT for transformers                        |
-| `lora_transformer_all_linear(model, key=...)`      | model                 | LoRA on every linear layer, head included                           | higher-capacity LoRA                                 |
+| `lora_transformer_all_linear(model, key=...)`      | model                 | LoRA on every linear layer outside the head                         | higher-capacity LoRA                                 |
 | `adapter_transformer(model, key=...)`              | model                 | bottleneck adapters after each block MLP                            | adapter tuning                                       |
 | `adaptformer_transformer(model, key=...)`          | model                 | AdaptFormer branches beside each MLP                                | adapter tuning for vision                            |
 | `vpt_deep(model, key=...)`                         | `PromptedModel`       | 10 prompt tokens before every block                                 | visual prompt tuning                                 |
@@ -92,8 +92,9 @@ show("full FT + LLRD", plan)
 print(sorted(plan.group_specs))  # one label per depth, decay and no-decay groups
 ```
 
-`partial_ft_last_k_blocks` trains the last `k` blocks (an integer, or `"one_third"`) plus the head and every
-normalization layer (`train_head`, `train_norm`), with LLRD labels. `partial_unfreeze` selects the last `fraction` of
+`partial_ft_last_k_blocks` trains the last `k` blocks (an integer, or `"one_third"`) plus the head (`train_head`) and
+the normalization layers after the last block, such as the final `norm` (`train_norm`), with LLRD labels. As in MAE
+partial fine-tuning, the other blocks stay frozen, norms included. `partial_unfreeze` selects the last `fraction` of
 blocks (at least `min_blocks`) and can also train the patch and positional embeddings:
 
 ```python
@@ -133,7 +134,7 @@ show("LoRA qkv/proj", peft_plan(lora, "lora"))
 
 lora_all = mxft.lora_transformer_all_linear(model, key=keys[1], rank=4)
 show("LoRA all linears", peft_plan(lora_all, "lora"))
-assert isinstance(lora_all.head, mxft.LoRALinear)  # the classifier is a linear layer too
+assert type(lora_all.head) is eqx.nn.Linear  # the head trains in full under mode="peft"
 
 adapters = mxft.adapter_transformer(model, key=keys[2], bottleneck=8)  # placement="after_mlp"
 show("adapters", peft_plan(adapters, "adapter"))

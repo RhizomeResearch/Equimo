@@ -34,6 +34,7 @@ from meristax.serialization import (
 from meristax.vision.io import _center_crop_square
 from meristax.vision.layers.posemb import VisionRoPE
 from _optional import require_extra
+from _pathlike import FsPath
 
 KEY = jr.PRNGKey(0)
 
@@ -508,6 +509,43 @@ class TestSaveLoadRoundTrip:
         loaded = load_weights(self._make_model(), path=path)
         x = jr.normal(KEY, (4, 8))
         assert jnp.allclose(model(x), loaded(x), atol=1e-5)
+
+    @pytest.mark.parametrize("as_path", (str, FsPath), ids=("str", "pathlike"))
+    @pytest.mark.parametrize(
+        ("compression", "written_name"),
+        ((True, "model.tar.lz4"), (False, "model")),
+        ids=("archive", "directory"),
+    )
+    def test_save_load_and_inspect_accept_str_and_pathlike_paths(
+        self, tmp_path, as_path, compression, written_name
+    ):
+        model = self._make_model()
+
+        result = save_model(
+            as_path(tmp_path / "model"),
+            model,
+            self._model_config(),
+            compression=compression,
+        )
+        loaded = load_weights(self._make_model(), path=as_path(result))
+        info = inspect_checkpoint(as_path(result), model=self._make_model())
+
+        assert isinstance(result, Path)
+        assert result == tmp_path / written_name
+        assert jnp.array_equal(loaded.linear.weight, model.linear.weight)
+        assert info.verified
+        assert info.path == result
+
+    def test_load_weights_expected_sha256_accepts_str_archive_path(self, tmp_path):
+        model = self._make_model()
+        archive = save_model(tmp_path / "model", model, self._model_config())
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+
+        loaded = load_weights(
+            self._make_model(), path=str(archive), expected_sha256=digest
+        )
+
+        assert jnp.array_equal(loaded.linear.weight, model.linear.weight)
 
     def test_load_weights_accepts_existing_alpha_metadata(self, tmp_path):
         model = self._make_model()

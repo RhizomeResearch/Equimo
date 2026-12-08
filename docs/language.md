@@ -161,10 +161,10 @@ the encoders above.
 ### `ClipBpeTokenizer` (SAM 3.1)
 
 `ClipBpeTokenizer(context_length=32, path=None)` reads the packaged MIT CLIP vocabulary (or a gzip-compressed vocabulary
-at `path`) and never touches the network. `encode(texts)` takes a list of strings (a single `str` raises `TypeError`),
-lower-cases and cleans them, adds the start and end tokens, pads with id `0`, and truncates while keeping the end token.
-It returns `int32` ids and a `bool` mask where `True` marks padding. Id `0` is a real CLIP token, so only the mask
-identifies padding.
+at `path`, a `str` or `os.PathLike`) and never touches the network. `encode(texts)` takes a list of strings (a single
+`str` raises `TypeError`), lower-cases and cleans them, adds the start and end tokens, pads with id `0`, and truncates
+while keeping the end token. It returns `int32` ids and a `bool` mask where `True` marks padding. Id `0` is a real CLIP
+token, so only the mask identifies padding.
 
 ```python docs-test:requires=ftfy,regex
 clip_tokenizer = ClipBpeTokenizer()
@@ -192,7 +192,7 @@ print(features.shape)  # (2, 32, 256)
 
 `SentencePieceTokenizer(identifier=None, url=None, path=None, repository=DEFAULT_TOKENIZER_REPOSITORY, expected_sha256=None)`
 loads a SentencePiece model from one of three sources (first match wins): a Meristax tokenizer `identifier` such as
-`"sentencepiece_tips"`, an `http(s)://` `url`, or a local `path`. Downloads are cached under
+`"sentencepiece_tips"`, an `http(s)://` `url`, or a local `path` (`str` or `os.PathLike`). Downloads are cached under
 `~/.cache/meristax/tokenizers/` and verified against a pinned or supplied SHA-256 digest.
 
 `encode(input_text, max_length=64, lowercase=True)` tokenizes a list of strings without adding BOS/EOS tokens, pads or

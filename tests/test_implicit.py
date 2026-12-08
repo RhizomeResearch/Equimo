@@ -268,6 +268,27 @@ def test_injector_gated_init_gate_high_approaches_pure_injection():
     assert jnp.allclose(out, 0.99 * x, atol=1e-4)
 
 
+@pytest.mark.parametrize(
+    "build, leaf",
+    (
+        (lambda: Gated(channels=DIM, init_gate=0.25, key=KEY), "gamma"),
+        (lambda: Damped(dim=DIM, init_alpha=0.25, mode="channel"), "alpha_param"),
+        (
+            lambda: DampedProject(dim=DIM, init_alpha=0.25, mode="channel"),
+            "alpha_param",
+        ),
+    ),
+    ids=("gated", "damped", "damped_project"),
+)
+def test_logit_initialized_modules_build_under_eval_shape(build, leaf):
+    """The inverse-sigmoid init is host math, so templates build without tracing."""
+    shape = eqx.filter_eval_shape(build)
+
+    assert getattr(shape, leaf).shape == (DIM, 1, 1)
+    # sigmoid(logit(0.25)) recovers 0.25, i.e. the stored logit is log(1 / 3).
+    assert jnp.allclose(getattr(build(), leaf), jnp.log(0.25 / 0.75))
+
+
 def test_injector_film_prepare_returns_pair():
     inj = FiLM(in_channels=DIM, out_channels=DIM, key=KEY)
     _, x = _zx()

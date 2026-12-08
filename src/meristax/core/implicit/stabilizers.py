@@ -20,6 +20,7 @@ Common strategies, increasing in strength:
   you want both bounded iterates and a smooth trajectory.
 """
 
+import math
 from typing import Callable, Optional
 
 import equinox as eqx
@@ -135,7 +136,7 @@ class Damped(AbstractStabilizer):
             # Inverse-sigmoid of init_alpha gives the starting logit.
             # Clamp to avoid inf when init_alpha is exactly 0 or 1.
             a = min(max(init_alpha, 1e-4), 1.0 - 1e-4)
-            logit = float(jnp.log(a / (1.0 - a)))
+            logit = math.log(a / (1.0 - a))
             shape = (1,) if mode == "scalar" else (dim, 1, 1)
             self.alpha_param = jnp.full(shape, logit, dtype=jnp.float32)
             self.fixed_alpha = None
@@ -194,7 +195,7 @@ class DampedProject(AbstractStabilizer):
         self.mode = mode
         if learnable:
             a = min(max(init_alpha, 1e-4), 1.0 - 1e-4)
-            logit = float(jnp.log(a / (1.0 - a)))
+            logit = math.log(a / (1.0 - a))
             shape = (1,) if mode == "scalar" else (dim, 1, 1)
             self.alpha_param = jnp.full(shape, logit, dtype=jnp.float32)
             self.fixed_alpha = None

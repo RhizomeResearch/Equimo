@@ -10,6 +10,8 @@ import equinox as eqx
 import jax
 from jaxtyping import PRNGKeyArray
 
+from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
+
 
 def build_model_variant[M: eqx.Module](
     model_cls: Callable[..., M],
@@ -41,8 +43,10 @@ def build_model_variant[M: eqx.Module](
             ``PRNGKey(42)`` when ``None``.
         deepcopy_cfg: Deep-copy the merged config before construction, for
             models that mutate nested config containers.
-        pretrained_variants: When given, restrict ``pretrained=True`` to this
-            set and raise a ``ValueError`` for anything else.
+        pretrained_variants: Variants that accept ``pretrained=True``; a
+            ``ValueError`` is raised for any other variant. Defaults to the
+            registry variants whose checkpoint identifier has a published
+            archive at the default repository revision.
         pretrained_identifiers: Optional variant-to-checkpoint-identifier
             overrides; defaults to the variant name itself.
         pretrained_label: Human-readable family name used in the
@@ -54,24 +58,37 @@ def build_model_variant[M: eqx.Module](
 
     Raises:
         KeyError: If ``variant`` is not found in ``registry``.
-        ValueError: If pretrained weights are unavailable for ``variant`` or
-            configuration overrides are disabled for pretrained models.
+        ValueError: If ``pretrained`` is ``True`` and ``variant`` has no
+            published pretrained weights, or configuration overrides are
+            disabled for pretrained models. Both are raised before the model is
+            built.
     """
 
     if variant not in registry:
         raise KeyError(f"Unknown model variant: {variant!r}.")
 
     if pretrained:
-        if pretrained_variants is not None and variant not in pretrained_variants:
-            supported = ", ".join(sorted(pretrained_variants))
-            label = pretrained_label or "model"
+        label = pretrained_label or "model"
+        if pretrained_variants is None:
+            # Weights always come from the default repository, so only identifiers
+            # pinned at that revision can be downloaded.
+            identifiers = pretrained_identifiers or {}
+            pretrained_variants = frozenset(
+                name
+                for name in registry
+                if identifiers.get(name, name) in PRETRAINED_ARCHIVE_SHA256
+            )
+        if variant not in pretrained_variants:
+            if pretrained_variants:
+                supported = ", ".join(sorted(pretrained_variants))
+                detail = f"Supported {label} pretrained variants: {supported}."
+            else:
+                detail = f"No {label} variant has published pretrained weights."
             raise ValueError(
-                f"No pretrained weights are available for {variant!r}. "
-                f"Supported {label} pretrained variants: {supported}."
+                f"No pretrained weights are available for {variant!r}. {detail}"
             )
         if not allow_pretrained_overrides and overrides:
             names = ", ".join(sorted(overrides))
-            label = pretrained_label or "model"
             raise ValueError(
                 f"Pretrained {label} variants do not accept configuration "
                 f"overrides; got: {names}."

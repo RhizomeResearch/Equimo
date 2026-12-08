@@ -1,4 +1,5 @@
 import io
+import os
 from typing import Optional
 
 import jax
@@ -20,7 +21,7 @@ def _center_crop_square(array: Float[Array, "..."]) -> Float[Array, "..."]:
 
 
 def load_image(
-    path: str,
+    path: str | os.PathLike[str],
     mean: Optional[list[float]] = None,
     std: Optional[list[float]] = None,
     size: Optional[int] = None,

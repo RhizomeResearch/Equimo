@@ -1,8 +1,11 @@
 """Tests for meristax.vision.layers.convolution."""
 
+import math
+
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import pytest
 import equinox as eqx
 
@@ -31,6 +34,7 @@ from meristax.vision.layers.convolution import (
     ShiftNeck,
     ShiftFFN,
     FreeNetBlock,
+    _adaptive_avg_pool1d,
     get_conv,
 )
 from _jaxpr_utils import assert_prng_free_jaxpr
@@ -205,3 +209,58 @@ class TestConvolutionLayers:
         x = jr.normal(KEY, (IN_CHANNELS, H, W))
         out = final_model(x, inference=True)
         assert out.shape[0] == OUT_CHANNELS
+
+
+def _torch_adaptive_avg_pool1d(x: np.ndarray, output_size: int) -> np.ndarray:
+    """torch.nn.AdaptiveAvgPool1d window rule (ATen AdaptivePooling.h)."""
+    length = x.shape[-1]
+    windows = [
+        (
+            math.floor(i * length / output_size),
+            math.ceil((i + 1) * length / output_size),
+        )
+        for i in range(output_size)
+    ]
+    return np.stack([x[..., a:b].mean(axis=-1) for a, b in windows], axis=-1)
+
+
+def test_atconv_pool_on_fewer_positions_than_outputs_repeats_and_overlaps():
+    # Windows for L=4, n=9: [0,1) [0,1) [0,2) [1,2) [1,3) [2,3) [2,4) [3,4) [3,4).
+    pooled = _adaptive_avg_pool1d(jnp.arange(4, dtype=jnp.float32)[None], 9)
+
+    np.testing.assert_array_equal(
+        pooled, [[0.0, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.0]]
+    )
+
+
+@pytest.mark.parametrize(
+    "length, output_size",
+    [(1, 9), (4, 9), (9, 9), (10, 9), (49, 9), (64, 25), (3136, 9)],
+)
+def test_atconv_pool_matches_torch_adaptive_avg_pool1d(length, output_size):
+    x = np.asarray(jr.normal(KEY, (3, length)))
+
+    np.testing.assert_allclose(
+        _adaptive_avg_pool1d(jnp.asarray(x), output_size),
+        _torch_adaptive_avg_pool1d(x, output_size),
+        rtol=1e-6,
+        atol=1e-6,
+    )
+
+
+def test_atconv_pool_keeps_bfloat16():
+    x = jr.normal(KEY, (3, 49)).astype(jnp.bfloat16)
+
+    assert _adaptive_avg_pool1d(x, 9).dtype == jnp.bfloat16
+
+
+@pytest.mark.parametrize("height, width", [(1, 1), (2, 2), (2, 3), (7, 7)])
+def test_atconv_accepts_maps_smaller_than_kernel_area(height, width):
+    layer = ATConv(IN_CHANNELS, key=KEY)
+    x = jr.normal(KEY, (IN_CHANNELS, height, width))
+
+    assert_prng_free_jaxpr(lambda value: layer(value, inference=True), x)
+    out = jax.jit(lambda value: layer(value, inference=True))(x)
+
+    assert out.shape == x.shape
+    assert jnp.all(jnp.isfinite(out))

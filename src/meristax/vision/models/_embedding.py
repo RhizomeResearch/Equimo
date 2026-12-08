@@ -5,7 +5,7 @@ existing fields. They must never wrap components in a submodule: nesting would
 change ``jtu.keystr`` paths and break every saved checkpoint signature.
 """
 
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -49,6 +49,8 @@ def build_token_embeddings(
     global_pos_embed_reg: bool,
     use_global_pos_embed: bool,
     interpolate_antialias: bool,
+    interpolate_mode: Literal["bicubic", "bilinear"],
+    interpolate_offset: float,
     embed_size: int,
     key_patchemb: PRNGKeyArray,
     key_posemb: PRNGKeyArray,
@@ -95,6 +97,8 @@ def build_token_embeddings(
             global_pos_embed_cls=global_pos_embed_cls,
             global_pos_embed_reg=global_pos_embed_reg,
             antialias=interpolate_antialias,
+            interpolation=interpolate_mode,
+            interpolate_offset=interpolate_offset,
         )
     else:
         global_pos_embed = None

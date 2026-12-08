@@ -19,6 +19,7 @@ Available injectors:
 * :class:`FiLM` — feature-wise linear modulation. Most expressive, heaviest.
 """
 
+import math
 from typing import Callable, Optional
 
 import equinox as eqx
@@ -61,7 +62,7 @@ def get_injector(module: str | type[AbstractInjector]) -> type[AbstractInjector]
 def _logit(p: float, eps: float = 1e-4) -> float:
     """Numerically safe ``log(p / (1 - p))`` for ``p ∈ (0, 1)``."""
     p = min(max(p, eps), 1.0 - eps)
-    return float(jnp.log(p / (1.0 - p)))
+    return math.log(p / (1.0 - p))
 
 
 @register_injector(name="add")

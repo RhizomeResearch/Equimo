@@ -21,6 +21,7 @@ from meristax.core.layers.norm import (
 
 from .._typing import Path, PyTree
 from ..config import TargetSpec
+from ..paths import path_to_str
 from ..tags import Tagger
 from . import _common
 from .base import get_path, iter_wrappers, map_wrappers
@@ -81,12 +82,14 @@ class ScaleShiftConfig:
     ) -> "ScaleShiftConfig":
         """Return the SSF ViT paper-profile initialization and insertion tags."""
 
+        # SSF scales each embedding channel. The conv patch embedding returns a
+        # channels-first map; the other targets run per token, where both axes agree.
         return cls(
             scale_init=1.0,
             shift_init=0.0,
             init="normal",
             init_std=0.02,
-            axis="feature",
+            axis="channel",
             target=target,
             train_head=train_head,
             mergeable=mergeable,
@@ -199,7 +202,13 @@ def apply_scale_shift(
     tagger: Tagger | None = None,
     key: jax.Array | None = None,
 ) -> PyTree:
-    """Apply scale/shift wrappers to selected modules."""
+    """Apply scale/shift wrappers to selected modules.
+
+    Raises ``ValueError`` when ``config.axis`` contradicts the output axis a
+    selected layer's type was registered with in :func:`register_affine_output`,
+    such as the ``"feature"`` axis on a convolution or a 2-D norm, whose output
+    channels come first.
+    """
 
     config = ScaleShiftConfig() if config is None else config
     module_paths = _target_module_paths(model, config.target, tagger=tagger)
@@ -210,6 +219,7 @@ def apply_scale_shift(
         module = get_path(updated, module_path)
         if _common.inside_wrapper(updated, module_path, ScaleShiftWrapper):
             continue
+        _check_output_axis(module, config.axis, module_path)
         dim = _infer_output_dim(module)
         wrapper = ScaleShiftWrapper(
             module,
@@ -282,6 +292,27 @@ for _module_type, _axis in (
     register_affine_output(_module_type, axis=_axis)
 
 
+def _registered_affine_type(module: object) -> type | None:
+    """Return the nearest type in *module*'s MRO declared as an affine output."""
+
+    return next((cls for cls in type(module).__mro__ if cls in _AFFINE_OUTPUTS), None)
+
+
+def _check_output_axis(
+    module: object, axis: Literal["feature", "channel"], path: Path
+) -> None:
+    registered = _registered_affine_type(module)
+    if registered is None:
+        return
+    expected = _AFFINE_OUTPUTS[registered]
+    if expected is not None and axis != expected:
+        raise ValueError(
+            f"Cannot apply a {axis!r}-axis scale/shift to "
+            f"{type(module).__name__} at {path_to_str(path)}, whose output "
+            f"channels lie on the {expected!r} axis; use axis={expected!r}."
+        )
+
+
 def _fold_scale_shift(wrapper: ScaleShiftWrapper) -> eqx.Module:
     """Return the base of *wrapper* with its scale and shift folded in."""
 
@@ -289,14 +320,14 @@ def _fold_scale_shift(wrapper: ScaleShiftWrapper) -> eqx.Module:
         raise ValueError("This scale/shift module is not mergeable.")
     base = wrapper.base
     name = type(base).__name__
-    registered = [cls for cls in type(base).__mro__ if cls in _AFFINE_OUTPUTS]
-    if not registered:
+    registered = _registered_affine_type(base)
+    if registered is None:
         raise ValueError(
             f"Cannot merge scale/shift into {name}: register its type with "
             "register_affine_output if it ends with out * weight + bias, or "
             "fold it with merge_peft if it is another method's PEFT wrapper."
         )
-    axis = _AFFINE_OUTPUTS[registered[0]]
+    axis = _AFFINE_OUTPUTS[registered]
     if axis is not None and wrapper.scale_shift.axis != axis:
         raise ValueError(
             f"Cannot merge a {wrapper.scale_shift.axis!r}-axis scale/shift into "

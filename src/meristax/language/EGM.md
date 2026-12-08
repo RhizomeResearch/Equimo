@@ -35,6 +35,8 @@ wrapper that fetches Meristax tokenizer files and a CLIP BPE tokenizer with a pa
   `download(url, expected_sha256=None) -> Path` [tokenizers.py:SentencePieceTokenizer].
 - `ClipBpeTokenizer(context_length=32, path=None)` with `encode(texts) -> (token_ids, padding_mask)`, both NumPy arrays
   of shape `(len(texts), context_length)`, `int32` and `bool` [tokenizers.py:ClipBpeTokenizer].
+- Both tokenizers take `path` as a `str` or `os.PathLike[str]` and expand `~`
+  [tokenizers.py:SentencePieceTokenizer.\_\_init\_\_, tokenizers.py:ClipBpeTokenizer.\_\_init\_\_].
 - `DEFAULT_TOKENIZER_REPOSITORY`: Hugging Face `poiretclement/equimo` tokenizer folder pinned to
   `DEFAULT_REPOSITORY_REVISION` [tokenizers.py:DEFAULT_TOKENIZER_REPOSITORY].
 

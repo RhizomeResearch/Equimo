@@ -16,8 +16,12 @@ followed by test rows) and returns predictions for the test rows.
   - `intermediate_features(x, y, n_train, ..., indices=None, n_last_blocks=None)` returns selected context-block outputs
     [tabpfn.py:TabPFN.intermediate_features].
   - `forward_features(...)` returns `x_norm_train`, `x_norm_test`, `x_prenorm` [tabpfn.py:TabPFN.forward_features].
-  - `__call__(x, y, n_train, ...)` returns decoder output for the test rows `x[n_train:]`
+  - `__call__(x, y, n_train, ...)` returns decoder output for the test rows `x[n_train:]`, passed through
+    `jnp.nan_to_num(nan=0.0)` (NaN becomes 0, ±inf becomes the dtype's finite max/min), as the TabPFN-3 forward does
     [tabpfn.py:TabPFN.\_\_call\_\_].
+  - `regression_borders` property returns `meristax.tabular.layers.regression_borders(num_buckets)` for regressors and
+    raises `ValueError` for classifiers; it is computed, not stored, so it adds no PyTree leaf
+    [tabpfn.py:TabPFN.regression_borders].
 - Custom submodule classes must accept the arguments `TabPFN` passes; `act_layer` arrives as a resolved callable and
   `norm_layer` as a resolved class \[tabpfn.py:TabPFN.\_\_init\_\_, tabpfn.py:TabPFN.features,
   tabpfn.py:TabPFN.\_\_call\_\_\]:
@@ -27,7 +31,8 @@ followed by test rows) and returns predictions for the test rows.
   - `preprocessor_layer` is built with keywords `feature_group_size` and `use_nan_indicators` and called as
     `(x, n_train)`.
   - `label_embedding_layer` is built as `(num_outputs, width, key=...)` for widths `dim` and `dim * num_cls_tokens` and
-    called on `y[:n_train]`.
+    called on `y[:n_train]` after non-finite float targets are imputed (see Invariants)
+    [tabpfn.py:\_impute_train_targets].
   - `decoder_layer` is built as `(num_outputs, dim * num_cls_tokens, ...)` with keywords `head_dim`, `num_heads`,
     `use_softmax_scaling`, `scaling_mlp_hidden_dim`, `mlp_ratio`, `act_layer`, and `key`, and is called as
     `(train_tokens, test_tokens, y[:n_train], n_train)`.
@@ -59,10 +64,20 @@ followed by test rows) and returns predictions for the test rows.
   the third (`ValueError` otherwise) [tabpfn.py:TabPFN.\_\_init\_\_]. `num_heads` is an int or a list or tuple of
   exactly three entries; another length raises `AssertionError` [src/meristax/utils.py:to_list].
 - Output width is `num_classes` for classification and `num_buckets` for regression [tabpfn.py:TabPFN.\_\_init\_\_].
+- Regression logits are bucket logits over `regression_borders` in z-scored target space: pretrained regressors expect
+  `y[:n_train]` standardized as `(y - mean) / (std + 1e-20)` (population std, as upstream `TabPFNRegressor`), and
+  raw-space values come from decoding with `borders * y_std + y_mean`. The conversion script raises unless a regressor
+  checkpoint's stored `regression_borders` equal the spline exactly \[tabpfn.py:TabPFN.regression_borders,
+  models/tabpfn3.py:convert_torch_to_meristax\].
 - The embedding input width is `feature_group_size * 2` with NaN indicators, `feature_group_size` without
   [tabpfn.py:TabPFN.\_\_init\_\_].
 - Label embeddings are added only to training rows, both before the feature encoder (per column) and before the context
   blocks [tabpfn.py:TabPFN.features].
+- Before both label embeddings, `_context_tokens` replaces `NaN`/`±inf` entries of a floating `y[:n_train]` with the
+  mean of its finite entries, or `0` when none is finite, accumulated in at least `float32`; classification rounds
+  imputed values up with `ceil`. Integer labels pass through unchanged. This matches upstream `_prepare_y` /
+  `_impute_target_nan_and_inf`. The decoder receives the raw `y[:n_train]`, as upstream's many-class decoder does
+  [tabpfn.py:\_impute_train_targets, tabpfn.py:TabPFN.\_context_tokens, tabpfn.py:TabPFN.\_\_call\_\_].
 - `features` and `intermediate_features` share the steps before the context blocks (preprocessor, `x_embed`, column
   label embedding, feature encoder, column aggregator, context label embedding) through the private `_context_tokens`,
   which also derives the keys: `x_embed` at site 0, the column label embedding at site 1, and the context label

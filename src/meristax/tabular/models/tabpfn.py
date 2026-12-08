@@ -17,6 +17,7 @@ from typing import Optional, Tuple
 
 import equinox as eqx
 import jax
+import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
@@ -34,9 +35,33 @@ from meristax.tabular.layers import (
     get_decoder,
     get_embedding,
     get_preprocessor,
+    regression_borders,
 )
 from meristax.utils import make_drop_path_schedule, to_list
 from meristax.core.factory import build_model_variant
+
+
+def _impute_train_targets(y_train: Array, task_type: str) -> Array:
+    """Replace non-finite training targets with the mean of the finite ones.
+
+    Matches the TabPFN-3 forward (``_impute_target_nan_and_inf``): the mean is
+    taken over finite training targets (``0`` when none is finite), and
+    classification rounds imputed positions up. Integer labels cannot be
+    non-finite, so they pass through unchanged.
+    """
+    if not jnp.issubdtype(y_train.dtype, jnp.floating):
+        return y_train
+    finite = jnp.isfinite(y_train)
+    count = finite.sum(axis=0)
+    total = (
+        jnp.where(finite, y_train, 0)
+        .astype(jnp.promote_types(y_train.dtype, jnp.float32))
+        .sum(axis=0)
+    )
+    mean = jnp.where(count > 0, total / jnp.maximum(count, 1), 0).astype(y_train.dtype)
+    if task_type == "classification":
+        mean = jnp.ceil(mean)
+    return jnp.where(finite, y_train, mean)
 
 
 @register_model("tabpfn", modality="tabular")
@@ -216,6 +241,24 @@ class TabPFN(eqx.Module):
         self.num_cls_tokens = num_cls_tokens
         self.use_nan_indicators = use_nan_indicators
 
+    @property
+    def regression_borders(self) -> Float[Array, " borders"]:
+        """Fixed TabPFN-3 bucket borders of a regressor, in z-scored target space.
+
+        Bucket ``i`` of the regression logits covers
+        ``[borders[i], borders[i + 1]]``. Pretrained regressors expect training
+        targets standardized as ``(y - y_mean) / y_std``; decode with
+        :func:`~meristax.tabular.layers.bar_distribution_mean` or
+        :func:`~meristax.tabular.layers.bar_distribution_quantile` on
+        ``borders * y_std + y_mean``.
+        """
+        if self.task_type != "regression":
+            raise ValueError(
+                "regression_borders is only defined for task_type='regression', "
+                f"got {self.task_type!r}."
+            )
+        return regression_borders(self.num_buckets)
+
     def _context_tokens(
         self,
         x: Float[Array, "rows columns"],
@@ -233,9 +276,10 @@ class TabPFN(eqx.Module):
         x = self.preprocessor(x, n_train)
         x = _apply_linear(self.x_embed, x, key=key, inference=inference, site=0)
 
+        y_train = _impute_train_targets(jnp.asarray(y)[:n_train], self.task_type)
         x = x.at[:n_train].add(
             self.column_label_embedding(
-                y[:n_train],
+                y_train,
                 key=site_key(key, 1, inference=inference),
                 inference=inference,
             )[:, None, :]
@@ -251,7 +295,7 @@ class TabPFN(eqx.Module):
         x_context = cls.reshape(cls.shape[0], -1)
         x_context = x_context.at[:n_train].add(
             self.context_label_embedding(
-                y[:n_train],
+                y_train,
                 key=site_key(key, 2, inference=inference),
                 inference=inference,
             )
@@ -357,7 +401,7 @@ class TabPFN(eqx.Module):
         x = self.features(x, y, n_train, key=key, inference=inference, **kwargs)
         x = jax.vmap(self.norm)(x)
         # Sites 0 to 2 of the same key are used by the context tokens.
-        return self.head(
+        out = self.head(
             x[:n_train],
             x[n_train:],
             y[:n_train],
@@ -365,6 +409,9 @@ class TabPFN(eqx.Module):
             key=site_key(key, 3, inference=inference),
             inference=inference,
         )
+        # The TabPFN-3 forward ends with torch.nan_to_num(out, nan=0.0), which
+        # also clamps infinities to the dtype's finite range, as jnp does.
+        return jnp.nan_to_num(out, nan=0.0)
 
 
 _TABPFN_BASE_CFG: dict = {

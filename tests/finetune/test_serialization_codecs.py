@@ -7,11 +7,13 @@ import json
 import tarfile
 from typing import get_args
 
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 import lz4.frame
 import pytest
 
+from _pathlike import FsPath
 import meristax.finetune as mxft
 from meristax.finetune._serialization_codecs import build_codec_registry
 from meristax.finetune.peft import PEFTConfig
@@ -185,6 +187,48 @@ def test_codec_schema1_roundtrip_behavior_matrix(
     assert manifest["format_version"] == 1
     assert manifest["bundle"]["method"] == method
     assert manifest["bundle"]["schema_version"] == 1
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_save_delta_with_base_model_and_no_spec_roundtrips_every_method(
+    method,
+    tmp_path,
+    tiny_vision_transformer,
+):
+    adapted = _apply_method(method, tiny_vision_transformer)
+    plan = mxft.prepare_finetune(
+        adapted,
+        trainable=mxft.TrainableSpec(mode="peft", method_name=method, train_head=False),
+    )
+    x = jnp.ones((2, 3))
+
+    def loss(trainable):
+        return jnp.sum(plan.combine(trainable)(x) ** 2)
+
+    # A real optimizer step leaves caches derived from adapter parameters (such
+    # as PrefixAttention.state) stale in the stored tree; they must not be
+    # reported as unselected base-leaf changes.
+    grads = jax.grad(loss)(plan.trainable)
+    trained = plan.combine(
+        jax.tree_util.tree_map(lambda p, g: p - 0.1 * g, plan.trainable, grads)
+    )
+    path = tmp_path / f"{method}.eqft"
+
+    mxft.save_delta(trained, path, base_model=tiny_vision_transformer, method=method)
+    loaded = mxft.load_delta(tiny_vision_transformer, path)
+
+    assert jnp.allclose(loaded(x), trained(x), atol=1e-6)
+
+
+def test_save_delta_accepts_os_pathlike(tmp_path, tiny_vision_transformer):
+    model = _apply_method("lora", tiny_vision_transformer)
+    path = tmp_path / "lora.eqft"
+
+    mxft.save_delta(model, FsPath(path))
+    loaded = mxft.load_finetune_bundle(FsPath(path))
+
+    assert path.is_file()
+    assert loaded.method == "lora"
 
 
 @pytest.mark.parametrize("method", METHODS)

@@ -113,6 +113,13 @@ class TestPWSEDownsampler:
         out1 = ds(x, jr.PRNGKey(1), inference=True)
         out2 = ds(x, jr.PRNGKey(2), inference=True)
         assert jnp.allclose(out1, out2)
+        assert jnp.array_equal(ds(x, inference=True), out1)
+
+    def test_requires_a_key_outside_inference(self):
+        ds = PWSEDownsampler(IN_CHANNELS, OUT_CHANNELS, drop_path=0.5, key=KEY)
+        x = jr.normal(KEY, (IN_CHANNELS, H, W))
+        with pytest.raises(ValueError, match="PRNG key is required"):
+            ds(x, inference=False)
 
     def test_stochastic_in_train_mode(self):
         ds = PWSEDownsampler(IN_CHANNELS, OUT_CHANNELS, drop_path=0.5, key=KEY)

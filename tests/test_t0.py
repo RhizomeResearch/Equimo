@@ -3,6 +3,7 @@ import jax.random as jr
 import pytest
 
 import meristax.serialization as serialization
+from meristax.catalog import model_info
 from meristax.core.layers import (
     Attention,
     BlockChunk,
@@ -15,7 +16,7 @@ from meristax.timeseries import layers
 from meristax.timeseries.layers import registry as timeseries_registry
 from meristax.timeseries.layers.axis_attn import _time_rotary_factors
 from meristax.timeseries.models import Forecast, T0, t0, t0_alpha
-from meristax.timeseries.models.t0 import _T0_REGISTRY
+from meristax.timeseries.models.t0 import _T0_REGISTRY, _prepare_input
 
 
 KEY = jr.PRNGKey(0)
@@ -97,6 +98,28 @@ def test_predict_supports_missing_values_and_future_covariates():
     assert forecast.median.shape == (1, 2, 5)
     assert bool(jnp.all(jnp.isfinite(forecast.quantiles)))
     assert bool(jnp.all(jnp.diff(forecast.quantiles, axis=-1) >= 0))
+
+
+def test_catalog_input_dtypes_match_the_arrays_predict_feeds_the_backbone():
+    values, mask, groups, types, *_ = _prepare_input(
+        jnp.zeros((2, 2, 7)), jnp.zeros((2, 1, 12)), 5
+    )
+    descriptor = {
+        item.name: item.dtype for item in model_info("timeseries/t0_alpha").inputs
+    }
+
+    assert descriptor == {
+        "values": "float32",
+        "mask": "int8",
+        "group_ids": "int32",
+        "variate_type": "int32",
+    }
+    assert descriptor == {
+        "values": str(values.dtype),
+        "mask": str(mask.dtype),
+        "group_ids": str(groups.dtype),
+        "variate_type": str(types.dtype),
+    }
 
 
 def test_forecast_interpolates_median_when_not_requested():

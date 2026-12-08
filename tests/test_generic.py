@@ -134,6 +134,15 @@ class TestResidual:
         out2 = layer(x, jr.PRNGKey(2), inference=True)
         assert jnp.array_equal(out1, out2)
 
+    def test_runs_without_a_key_under_inference(self):
+        layer = Residual(_IdentityBlock(), drop_path=0.5)
+        x = jr.normal(KEY, SHAPE)
+        assert jnp.array_equal(
+            layer(x, inference=True), layer(x, jr.PRNGKey(1), inference=True)
+        )
+        with pytest.raises(ValueError, match="PRNG key is required"):
+            layer(x)
+
     def test_pass_args_true_forwards_key_inference(self):
         """pass_args=True should forward key and inference to the wrapped module."""
         layer = Residual(_IdentityBlock(), drop_path=0.0)
@@ -374,6 +383,43 @@ class TestBlockChunk:
         assert_prng_free_jaxpr(lambda value: chunk(value, key=KEY, inference=True), x)
         out = chunk(x, key=KEY, inference=True)
         assert out.shape == SHAPE
+
+    def test_runs_without_a_key_under_inference(self):
+        chunk = BlockChunk(
+            depth=2,
+            module="attentionblock",
+            module_kwargs={"dim": DIM, "num_heads": 2},
+            drop_path=0.1,
+            key=KEY,
+        )
+        x = jr.normal(KEY, (8, DIM))
+        keyed_key = jr.PRNGKey(1)
+
+        assert jnp.array_equal(
+            chunk(x, inference=True), chunk(x, key=keyed_key, inference=True)
+        )
+        final, outs = chunk.intermediate_features(x, inference=True, indices=[0])
+        ref_final, ref_outs = chunk.intermediate_features(
+            x, key=keyed_key, inference=True, indices=[0]
+        )
+        assert jnp.array_equal(final, ref_final)
+        assert len(outs) == len(ref_outs) == 1
+        assert jnp.array_equal(outs[0], ref_outs[0])
+
+    def test_requires_a_key_outside_inference(self):
+        chunk = BlockChunk(
+            depth=2,
+            module="attentionblock",
+            module_kwargs={"dim": DIM, "num_heads": 2},
+            drop_path=0.1,
+            key=KEY,
+        )
+        x = jr.normal(KEY, (8, DIM))
+
+        with pytest.raises(ValueError, match="PRNG key is required"):
+            chunk(x)
+        with pytest.raises(ValueError, match="PRNG key is required"):
+            chunk.intermediate_features(x, inference=False, indices=[0])
 
     def test_checkpoint_matches_uncheckpointed_outputs_and_gradients(self):
         chunk = BlockChunk(

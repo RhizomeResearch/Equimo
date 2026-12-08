@@ -15,7 +15,7 @@ from ..config import TargetSpec
 from ..paths import path_to_str
 from ..tags import Tagger
 from .base import get_path, iter_wrappers, map_wrappers
-from .lora import ScalingMode, _init_lora
+from .lora import ScalingMode, _init_lora, _scaling
 from . import _common
 
 
@@ -101,11 +101,7 @@ class DoRALinear(eqx.Module):
 
     @property
     def scaling(self) -> float:
-        if self.scaling_mode == "alpha_over_r":
-            return float(self.alpha / self.rank)
-        if self.scaling_mode == "alpha_over_sqrt_r":
-            return float(self.alpha / jnp.sqrt(self.rank))
-        raise ValueError(f"Unsupported DoRA scaling mode {self.scaling_mode!r}.")
+        return _scaling(self.scaling_mode, self.alpha, self.rank)
 
     def weight(self) -> jax.Array:
         direction = self.base.weight + self._delta_weight()

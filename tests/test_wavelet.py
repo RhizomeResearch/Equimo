@@ -334,6 +334,13 @@ class TestHWDConv:
         out1 = layer(x, key=jr.PRNGKey(1), inference=True)
         out2 = layer(x, key=jr.PRNGKey(2), inference=True)
         assert jnp.array_equal(out1, out2)
+        assert jnp.array_equal(layer(x, inference=True), out1)
+
+    def test_active_dropout_requires_a_key(self):
+        layer = HWDConv(4, 8, dropout=0.5, key=KEY)
+        x = jr.normal(KEY, (4, 16, 16))
+        with pytest.raises(RuntimeError, match="requires a key"):
+            layer(x)
 
     def test_band_grouped_out_not_divisible_by_4_raises(self):
         with pytest.raises(ValueError, match="divisible by 4"):

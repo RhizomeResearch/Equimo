@@ -3,6 +3,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
 from meristax.core.factory import build_model_variant
 from meristax.core.layers.activation import get_act
 
@@ -30,6 +31,37 @@ def test_rejects_unsupported_pretrained_variant_before_construction():
             "tiny",
             pretrained=True,
             pretrained_variants=frozenset({"other"}),
+            pretrained_label="Toy",
+        )
+
+    assert not constructed
+
+
+@pytest.mark.parametrize(
+    ("published", "message"),
+    [
+        ({"other"}, "Supported Toy pretrained variants: other"),
+        (set(), "No Toy variant has published pretrained weights"),
+    ],
+)
+def test_defaults_pretrained_variants_to_published_archives(
+    monkeypatch, published, message
+):
+    constructed = False
+
+    def model_cls(**kwargs):
+        nonlocal constructed
+        constructed = True
+        return _ToyModel(**kwargs)
+
+    for name in published:
+        monkeypatch.setitem(PRETRAINED_ARCHIVE_SHA256, name, "0" * 64)
+    with pytest.raises(ValueError, match=message):
+        build_model_variant(
+            model_cls,
+            {"tiny": ({"width": 1}, {}), "other": ({"width": 2}, {})},
+            "tiny",
+            pretrained=True,
             pretrained_label="Toy",
         )
 
@@ -68,6 +100,7 @@ def test_maps_pretrained_identifier_and_allows_overrides_by_default(monkeypatch)
         return model
 
     monkeypatch.setattr("meristax.serialization.load_weights", fake_load_weights)
+    monkeypatch.setitem(PRETRAINED_ARCHIVE_SHA256, "published", "0" * 64)
     model = build_model_variant(
         _ToyModel,
         {"default": ({"width": 1}, {})},
@@ -120,11 +153,51 @@ def test_convnext_pretrained_factories_preserve_exact_gelu(
     )
 
 
-def test_convnext_unpublished_size_rejects_pretrained():
-    from meristax.vision.models import convnext_xxlarge
+@pytest.mark.parametrize(
+    ("factory_name", "label"),
+    [
+        ("convnext_xxlarge", "ConvNeXt"),
+        ("vit_tiny_patch16_224", "ViT"),
+        ("vit5_small", "ViT"),
+        ("mobilenetv3_small", "MobileNetV3"),
+        ("lowformer_backbone_b0", "LowFormer"),
+        ("reduceformer_backbone_b1", "ReduceFormer"),
+        ("attnet_xxs", "AttNet"),
+        ("deq_convnext_t", "DEQ"),
+        ("iformer_t", "IFormer"),
+    ],
+)
+def test_unpublished_factories_reject_pretrained_without_download(
+    monkeypatch, factory_name, label
+):
+    import meristax.vision.models as models
 
-    with pytest.raises(ValueError, match="No pretrained weights are available"):
-        convnext_xxlarge(pretrained=True)
+    def load_weights(model, **kwargs):
+        pytest.fail(f"unexpected download of {kwargs.get('identifier')!r}")
+
+    monkeypatch.setattr("meristax.serialization.load_weights", load_weights)
+    with pytest.raises(
+        ValueError, match=rf"No pretrained weights are available.* {label} "
+    ):
+        getattr(models, factory_name)(pretrained=True)
+
+
+def test_mapped_published_identifier_loads_with_default_guard(monkeypatch):
+    from meristax.tabular.models import tabpfn
+
+    loaded = {}
+
+    def load_weights(model, **kwargs):
+        loaded.update(kwargs)
+        return model
+
+    monkeypatch.setattr("meristax.serialization.load_weights", load_weights)
+    tabpfn(pretrained=True)
+
+    assert loaded == {
+        "identifier": "tabpfn_v3_classifier_default",
+        "inference_mode": True,
+    }
 
 
 @pytest.mark.parametrize(

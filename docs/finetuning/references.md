@@ -11,10 +11,12 @@ These are the papers the fine-tuning APIs and recipes follow. They are not a com
 - Lee et al. 2019, Mixout.
 - Kirkpatrick et al. 2017, EWC.
 - Foret et al. 2021, SAM, as an optimizer-side reference only.
+- He et al. 2022, MAE (partial fine-tuning: tune the last blocks, freeze the others).
 
 ## Parameter-efficient methods
 
 - Hu et al. 2021, LoRA.
+- Dettmers et al. 2023, QLoRA (LoRA on every linear layer but the output layer).
 - Liu et al. 2024, DoRA.
 - Kalajdzievski 2023, rsLoRA.
 - Meng et al. 2024, PiSSA.

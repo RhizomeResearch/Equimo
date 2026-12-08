@@ -15,6 +15,7 @@ import jax.tree_util as jtu
 import numpy as np
 import pytest
 
+from meristax.finetune import extract_features
 from meristax.finetune.vision import pmt_head_finetune
 from meristax.utils import nearest_power_of_2_divisor
 from meristax.vision.models import PMT, PMTConfig, PlainMaskDecoder, VisionTransformer
@@ -160,6 +161,23 @@ def test_cached_features_reject_a_different_encoder_with_the_same_name():
     assert features.backbone_digest != different.backbone_digest
     with pytest.raises(ValueError, match="encoder"):
         different.decode(features, key=jr.PRNGKey(18))
+
+
+@pytest.mark.parametrize("pool", ["mean_patch", "cls_patch_mean"])
+def test_named_patch_pools_skip_class_and_register_tokens(pool: str):
+    model, _ = _model()
+    image = jr.normal(jr.PRNGKey(5), (3, 16, 24))
+    tokens = model.encoder_features(image)
+    # The fixture encoder has one class and one register token before six patches.
+    assert tokens.shape == (8, 8)
+    patch_mean = tokens[2:].mean(axis=0)
+    expected = (
+        patch_mean if pool == "mean_patch" else jnp.concatenate([tokens[0], patch_mean])
+    )
+
+    pooled = extract_features(model, image, pool=pool)
+
+    np.testing.assert_allclose(pooled, expected, rtol=1e-6, atol=1e-6)
 
 
 def test_encoders_differing_only_in_rope_periods_are_distinct(tmp_path: Path):
@@ -476,6 +494,22 @@ def test_native_checkpoints_and_exact_base_rejection(tmp_path: Path, norm: str):
             wrong_ontology,
             state=ontology_state if norm == "batchnorm" else None,
         )
+
+
+def test_native_checkpoints_accept_str_paths(tmp_path: Path):
+    model, _ = _model()
+    full = save_pmt_checkpoint(str(tmp_path / "full"), model)
+    decoder = save_pmt_decoder(str(tmp_path / "decoder"), model)
+
+    template, _ = _model(seed=99)
+    restored, _, _ = load_pmt_checkpoint(str(full), template)
+    restored_decoder, _, _ = load_pmt_decoder(str(decoder), _model()[0])
+
+    assert full == tmp_path / "full.tar.lz4"
+    assert decoder == tmp_path / "decoder.tar.lz4"
+    assert restored.backbone_digest == model.backbone_digest
+    np.testing.assert_array_equal(restored.head.queries, model.head.queries)
+    assert restored_decoder.backbone_digest == model.backbone_digest
 
 
 class _StoredFreqs(eqx.Module):

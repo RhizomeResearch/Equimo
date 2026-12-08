@@ -122,6 +122,30 @@ class PromptedModel(eqx.Module):
             "prefix tokens, and blocks."
         )
 
+    @property
+    def global_pool(self) -> str:
+        """Readout of ``__call__``: the base ViT's ``global_pool``, else its CLS token."""
+
+        if _is_meristax_vit_like(self.base):
+            return self.base.global_pool
+        return "token"
+
+    def forward_features(
+        self,
+        *args,
+        key: jax.Array | None = None,
+        inference: bool | None = True,
+        **kwargs,
+    ) -> jax.Array:
+        """Return the prompted token sequence after the base model's final norm."""
+
+        x = self.features(*args, key=key, inference=inference, **kwargs)
+        # Token models already end in their norm; ViT-like ``features`` stop
+        # before it, and VPT reads out the encoder-normed sequence.
+        if _is_meristax_vit_like(self.base):
+            x = jax.vmap(self.base.norm)(x)
+        return x
+
     def __call__(
         self,
         *args,
@@ -134,20 +158,11 @@ class PromptedModel(eqx.Module):
                 "PromptedModel.__call__ reads out prompted features through the base "
                 "model's `head`; this base has none, so call `features()` instead."
             )
-        features = self.features(*args, key=key, inference=inference, **kwargs)
-        if _is_meristax_vit_like(self.base):
-            from meristax.utils import pool_sd
+        from ..feature_extraction import _layout_readout_pool
 
-            x = jax.vmap(self.base.norm)(features)
-            x = pool_sd(
-                x,
-                num_prefix_tokens=self.num_base_prefix_tokens + self.config.num_tokens,
-                pool_type=self.base.global_pool,
-                reduce_include_prefix=False,
-            )
-            return self.base.head(x)
-        token_index = self.config.num_tokens if _prepends_before_all(self.config) else 0
-        return self.base.head(features[token_index])
+        x = self.forward_features(*args, key=key, inference=inference, **kwargs)
+        x = _layout_readout_pool(self, self.global_pool)(x)
+        return self.base.head(x)
 
 
 def apply_prompts(

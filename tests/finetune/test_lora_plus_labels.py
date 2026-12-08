@@ -25,8 +25,9 @@ _LORA_ONLY = mxft.TrainableSpec(mode="peft", method_name="lora", train_head=Fals
 def test_lora_plus_labels_expose_a_and_b(tiny_vision_transformer):
     plan = mxft.prepare_finetune(_lora(tiny_vision_transformer), trainable=_LORA_ONLY)
 
-    assert "lora_A_decay" in plan.group_specs
-    assert "lora_B_decay" in plan.group_specs
+    # LoRA+ optimizer rules match the fixed lora_B label prefix or the factor tag.
+    assert "lora.factor_A" in plan.group_specs["lora_A_decay"].tags
+    assert "lora.factor_B" in plan.group_specs["lora_B_decay"].tags
 
 
 def test_lora_labels_name_the_block_under_layer_wise_decay(tiny_vision_transformer):

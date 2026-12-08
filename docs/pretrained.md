@@ -32,8 +32,8 @@ A factory builds the model from its registered configuration, then calls
 `meristax.serialization.load_weights(model, identifier=...)`. Keyword overrides are applied before loading, so overrides
 that keep parameter shapes (for example `dynamic_img_size=True` on a ViT) work with `pretrained=True`, while overrides
 that change shapes fail when the checkpoint is checked against the model. The SAM 3.1, `sam31_text`, and T0 factories
-reject every override when `pretrained=True`. `pretrained=True` on a variant without published weights fails: the
-ConvNeXt, AST, and T0 factories raise `ValueError` before downloading, and the others fail at download.
+reject every override when `pretrained=True`. `pretrained=True` on a variant without published weights raises
+`ValueError` before the model is built or anything is downloaded.
 
 Loading returns the model in inference mode (`eqx.nn.inference_mode(model, True)`); pass `inference_mode=False` to the
 factory to keep training defaults for layers that read their own `inference` field. The

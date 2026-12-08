@@ -309,9 +309,30 @@ def _pool_feature_dict(
         return features["pooler_output"]
     if pool == "auto" and "last_hidden_state" in features:
         return pool_features(features["last_hidden_state"], "mean_token", **kwargs)
+    tokens = _normalized_token_sequence(features)
+    if tokens is not None:
+        return pool_features(tokens, pool, **kwargs)
     if "x_prenorm" in features:
         return pool_features(features["x_prenorm"], pool, **kwargs)
     return features
+
+
+def _normalized_token_sequence(features: dict) -> jax.Array | None:
+    # Pool modules and the remaining names read the same post-norm tokens as the
+    # named readouts above; ViT and AST order their prefix CLS, distillation,
+    # then register tokens, as ``x_prenorm`` does.
+    patch_tokens = features.get("x_norm_patchtokens")
+    if patch_tokens is None:
+        return None
+    prefix = [
+        features[name][None]
+        for name in ("x_norm_cls_token", "x_norm_dist_token")
+        if features.get(name) is not None
+    ]
+    reg_tokens = features.get("x_norm_reg_tokens")
+    if reg_tokens is not None:
+        prefix.append(reg_tokens)
+    return jnp.concatenate([*prefix, patch_tokens], axis=0)
 
 
 def _pool_module(pool: PoolName, features: jax.Array) -> eqx.Module:

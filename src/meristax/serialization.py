@@ -355,7 +355,7 @@ def _write_deterministic_archive(path: Path, directory: Path) -> None:
 
 
 def save_model(
-    path: Path,
+    path: str | os.PathLike[str],
     model: eqx.Module,
     model_config: dict,
     torch_hub_cfg: list[str] | dict | None = None,
@@ -381,6 +381,7 @@ def save_model(
         The exact path written. A ``.tar.lz4`` suffix is included when it was
         appended automatically.
     """
+    path = Path(path)
     # Guard against mutable-default aliasing from callers.
     torch_hub_cfg = torch_hub_cfg if torch_hub_cfg is not None else {}
     timm_cfg = timm_cfg if timm_cfg is not None else []
@@ -544,7 +545,7 @@ def _download(
 
 def _resolve_weights_dir(
     identifier: str | None,
-    path: Path | None,
+    path: str | os.PathLike[str] | None,
     repository: str,
     expected_sha256: str | None,
     limits: CheckpointLimits,
@@ -567,6 +568,8 @@ def _resolve_weights_dir(
         raise ValueError(
             "Both `identifier` and `path` are defined. Please provide only one of them."
         )
+    if path is not None:
+        path = Path(path)
 
     if identifier is not None:
         path, expected_sha256 = _download(
@@ -590,7 +593,7 @@ def _resolve_weights_dir(
 
 
 def inspect_checkpoint(
-    path: Path,
+    path: str | os.PathLike[str],
     *,
     model: eqx.Module | None = None,
     allow_legacy: bool = False,
@@ -629,7 +632,7 @@ def inspect_checkpoint(
 
     Returns:
         Immutable checkpoint identity and verification information. ``path`` is
-        the exact path supplied by the caller, not an extraction-cache path.
+        the caller's path as a ``Path``, not an extraction-cache path.
     """
 
     info, _ = _inspect_checkpoint(
@@ -644,7 +647,7 @@ def inspect_checkpoint(
 
 
 def _inspect_checkpoint(
-    path: Path,
+    path: str | os.PathLike[str],
     *,
     model: eqx.Module | None,
     allow_legacy: bool,
@@ -971,7 +974,7 @@ def _metadata_signature(metadata: dict, field: str) -> str:
 def load_weights(
     model: eqx.Module,
     identifier: str | None = None,
-    path: Path | None = None,
+    path: str | os.PathLike[str] | None = None,
     repository: str = DEFAULT_REPOSITORY_URL,
     inference_mode: bool = True,
     expected_sha256: str | None = None,

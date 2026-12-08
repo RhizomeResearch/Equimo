@@ -58,9 +58,11 @@ its submodule.
   `build_model_variant(model_cls, registry, variant, *, pretrained=False, inference_mode=True, key=None, deepcopy_cfg=False, pretrained_variants=None, pretrained_identifiers=None, pretrained_label=None, allow_pretrained_overrides=True, **overrides)`.
   - It builds `model_cls(**(base_cfg | variant_cfg | overrides), key=key)`, where `registry[variant]` is the pair
     `(base_cfg, variant_cfg)`.
-  - When `pretrained=True`, it then calls `meristax.serialization.load_weights` with `inference_mode` and the identifier
-    `pretrained_identifiers[variant]`, or `variant` itself when no identifier is given. `pretrained_label` names the
-    family in the pretrained error messages.
+  - When `pretrained=True`, it first checks `variant` against `pretrained_variants`. That argument defaults to the
+    registry variants whose identifier (`pretrained_identifiers[name]`, or `name` itself) is in
+    `meristax._pretrained.PRETRAINED_ARCHIVE_SHA256`, because weights always come from the default repository revision.
+    After building the model, it calls `meristax.serialization.load_weights` with `inference_mode` and that identifier.
+    `pretrained_label` names the family in the pretrained error messages.
 - `[intermediates.py:intermediate_indices]`:
   `intermediate_indices(total, *, indices=None, n_last_blocks=None) -> frozenset[int]`. It returns every index by
   default, the last `n_last_blocks` indices, or the given `indices` with negative values wrapped.
@@ -110,7 +112,9 @@ Subdirectories:
   `jax.lax.stop_gradient`. Values that follow from static configuration are computed at use instead of being stored.
 - `[factory.py:build_model_variant]`: it raises these errors:
   - `KeyError` when `variant` is unknown;
-  - `ValueError` when `pretrained=True`, `pretrained_variants` is set, and `variant` is not in it;
+  - `ValueError` before construction when `pretrained=True` and `variant` is not in `pretrained_variants` (by default,
+    the variants with a pinned archive digest). The message lists the supported variants, or says the family has no
+    published weights;
   - `ValueError` when `pretrained=True`, `allow_pretrained_overrides=False` and overrides are given.
 - `[factory.py:build_model_variant]`: on configs and keys:
   - Overrides take precedence over `variant_cfg`, which takes precedence over `base_cfg`.
@@ -125,8 +129,9 @@ Subdirectories:
 
 ## Side Effects
 
-- `[factory.py:build_model_variant]`: with `pretrained=True`, it lazily imports `meristax.serialization.load_weights`,
-  which fetches and deserializes the checkpoint (network and disk I/O).
+- `[factory.py:build_model_variant]`: with `pretrained=True`, it rejects variants outside `pretrained_variants` before
+  any I/O. It then lazily imports `meristax.serialization.load_weights`, which fetches and deserializes the checkpoint
+  (network and disk I/O).
 - `[factory.py:build_model_variant]`: model constructors can mutate nested config containers that are shared with the
   registry unless `deepcopy_cfg=True`.
 - Subpackages fill module-global layer and component registries when imported. See [layers/EGM.md](./layers/EGM.md) and

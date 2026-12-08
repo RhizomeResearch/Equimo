@@ -174,7 +174,7 @@ class WindowedAttention(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "seqlen dim"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
     ) -> Float[Array, "seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
@@ -401,7 +401,7 @@ class HATBlock(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         carrier_tokens: Float[Array, "..."],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
     ) -> Tuple[Float[Array, "seqlen dim"], Float[Array, "..."]]:
         key_attn, key_hattn, key_dr1, key_hdr1, key_dr2, key_hdr2, key_mlp, key_hmlp = (
@@ -530,7 +530,7 @@ class HATBlock(eqx.Module):
 
 @register_attn()
 class SHSA(eqx.Module):
-    """Signe-Head Self Attention module from the SHViT paper.
+    """Single-Head Self-Attention module from the SHViT paper.
 
     "In SHSA, self-attention with a single head is applied to just a subset of
     the input channels, while the others remain unchanged. SHSA layer not only
@@ -709,7 +709,7 @@ class SHMA(eqx.Module):
         self.attn_drop = eqx.nn.Dropout(attn_drop)
 
     def _calculate_attention(
-        self, x, key: PRNGKeyArray, inference: Optional[bool] = None
+        self, x, key: PRNGKeyArray | None, inference: Optional[bool] = None
     ):
         """Core attention logic applied to a single spatial map (image or window).
 
@@ -746,7 +746,10 @@ class SHMA(eqx.Module):
         return self.proj(x_attn, inference=inference, key=key_proj)
 
     def __call__(
-        self, x: jax.Array, key: PRNGKeyArray, inference: Optional[bool] = None
+        self,
+        x: jax.Array,
+        key: PRNGKeyArray | None = None,
+        inference: Optional[bool] = None,
     ):
         """
         Args:
@@ -869,7 +872,7 @@ class SHMABlock(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "channels height width"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
     ) -> Float[Array, "channels height width"]:
         key_pe, key_attn, key_ffn, key_dr1, key_dr2 = split_for_mode(
@@ -1275,7 +1278,7 @@ class MMSA(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "seqlen dim"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
     ) -> Float[Array, "seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
@@ -1394,7 +1397,7 @@ class SQA(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         q: Float[Array, "1 dim"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
     ) -> Float[Array, "seqlen_x dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
@@ -1656,7 +1659,7 @@ class LinearAngularAttention(eqx.Module):
         sparsity_threshold: Threshold for sparse attention
 
     References:
-        [1]: You, et al., 2024. https://arxiv.org/abs/2211.10526
+        [1]: You, et al., 2023. https://arxiv.org/abs/2211.10526
     """
 
     dim: int = eqx.field(static=True)
@@ -1716,7 +1719,7 @@ class LinearAngularAttention(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "seqlen dim"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
     ) -> Float[Array, "seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
@@ -1863,7 +1866,7 @@ class RFAttention(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "dim height width"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
     ) -> Float[Array, "dim height width"]:
         qkv_base = self.qkv(x)
@@ -1972,7 +1975,7 @@ class RFAttentionBlock(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "dim height width"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
     ):
         key_context, key_local, key_dr1, key_dr2 = split_for_mode(

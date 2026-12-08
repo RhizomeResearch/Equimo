@@ -48,7 +48,7 @@ has the full signatures.
 
 LoRA+ needs no Meristax configuration: LoRA plans label the `B` factors with labels starting with `lora_B` (see
 [LLRD](llrd.md)), and the optimizer scales their learning rate, for example Auxinax's `lora_b_lr_ratio`
-([Auxinax integration](with_auxinax.md)). `mxft.LoRAPlusLabelConfig` is exported, but nothing reads it.
+([Auxinax integration](with_auxinax.md)); the B factors also carry the tag `lora.factor_B`.
 
 ## Method fidelity notes
 
@@ -74,7 +74,7 @@ released code; "safe default" means Meristax deliberately deviates for identity-
 | VeRA                          | safe default                                                             | Kopiczko et al. 2024                         | shape-compatible frozen random bases; exactness requires a pinned seed             |
 | DoRA                          | paper-exact with the default `norm_gradient="full"` / reference (NVlabs) | Liu et al. 2024                              | magnitude taken over the merged weight norm                                        |
 | EVA initializer               | reference implementation                                                 | Paischer et al. 2024                         | requires activation-SVD calibration artifacts                                      |
-| FourierFT                     | reference implementation                                                 | Gao et al. 2024                              | exactness requires an explicit frequency seed                                      |
+| FourierFT                     | reference implementation                                                 | Gao et al. 2024                              | qkv+proj default targets; exactness requires an explicit frequency seed            |
 | OFT                           | reference implementation                                                 | Qiu et al. 2023                              | Cayley parameterization                                                            |
 | BOFT                          | reference implementation                                                 | Liu et al. 2024                              | butterfly-factored Cayley; requires explicit block size                            |
 | RandLoRA                      | reference implementation                                                 | Albert et al. 2025                           | serialized frozen random bases                                                     |

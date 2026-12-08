@@ -24,6 +24,8 @@ exposed both as a raw backbone over flattened variates and through a `predict` r
 - Factories `t0(pretrained=False, inference_mode=True, **kwargs)` and `t0_alpha(...)` [t0.py:t0, t0.py:t0_alpha].
 - Re-exported registry helpers `get_model_cls`, `register_model` [\_\_init\_\_.py].
 - Internal catalog hook `_catalog_model_variants()` describing `timeseries/t0_alpha` [t0.py:\_catalog_model_variants].
+  Its input dtypes (`values` float32, `mask` int8, `group_ids` and `variate_type` int32) are the ones `predict` feeds
+  the backbone, so they stay valid without `jax_enable_x64` [t0.py:\_prepare_input].
 
 ## Invariants
 

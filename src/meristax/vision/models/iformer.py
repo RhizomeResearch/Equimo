@@ -26,7 +26,12 @@ from meristax.vision.models._features import DenseStageFeatures
 
 @register_model("iformer", modality="vision")
 class IFormer(DenseStageFeatures, eqx.Module):
-    """Inception Transformer image classifier assembled from staged chunks."""
+    """iFormer mobile ConvNet/transformer hybrid classifier assembled from staged chunks [1].
+
+    References:
+        [1]: Zheng, 2025. iFormer: Integrating ConvNet and Transformer for Mobile
+        Application. ICLR. https://arxiv.org/abs/2501.15369
+    """
 
     blocks: Tuple[BlockChunk, ...]
     dropout: eqx.nn.Dropout
@@ -307,6 +312,7 @@ def _build_iformer(
         pretrained=pretrained,
         inference_mode=inference_mode,
         key=key,
+        pretrained_label="IFormer",
         **overrides,
     )
 

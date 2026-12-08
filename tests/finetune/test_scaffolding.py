@@ -43,7 +43,6 @@ def test_required_public_api_exports():
         "GlobalAveragePool",
         "GreedySoupConfig",
         "HeadPlusNormConfig",
-        "LoRAPlusLabelConfig",
         "MixoutConfig",
         "PEFTConfig",
         "OutputAdapterModule",

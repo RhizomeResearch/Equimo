@@ -703,6 +703,72 @@ def test_dinov3_local_rope_config_matches_official(factory, periods_dtype):
     )
 
 
+@pytest.mark.parametrize(
+    ("factory", "expected"),
+    (
+        # timm layers/pos_embed.py resample_abs_pos_embed defaults.
+        (mxvm.vit_tiny_patch16_224, ("bicubic", True, 0.0)),
+        # dinov2/hub/backbones.py: _make_dinov2_model defaults, and the
+        # dinov2_*_reg builders' interpolate_antialias / interpolate_offset.
+        (mxvm.dinov2_vits14, ("bicubic", False, 0.1)),
+        (mxvm.dinov2_vits14_reg, ("bicubic", True, 0.0)),
+        # transformers SiglipVisionEmbeddings.interpolate_pos_encoding.
+        (mxvm.siglip2_vitb16_224, ("bicubic", False, 0.0)),
+        # tips/pytorch/run_image_encoder_inference.py with
+        # image_encoder.interpolate_pos_encoding (mode="bilinear").
+        (mxvm.tips_vits14_hr, ("bilinear", True, 0.0)),
+        # ViT-5 main.py resizes checkpoint tables with plain bicubic.
+        (mxvm.vit5_small, ("bicubic", False, 0.0)),
+    ),
+    ids=("vit", "dinov2", "dinov2_reg", "siglip2", "tips", "vit5"),
+)
+def test_learned_pos_embed_resampling_matches_family_reference(factory, expected):
+    model = factory(depths=[1])
+    pos_embed = model.global_pos_embed
+    interpolation, antialias, offset = expected
+
+    assert (
+        pos_embed.interpolation,
+        pos_embed.antialias,
+        pos_embed.interpolate_offset,
+    ) == expected
+    # Features at other sizes depend on these options, so they are part of the
+    # recorded encoder identity; bicubic without an offset, the only behaviour
+    # before these options existed, keeps the earlier records.
+    side = model.embed_size * model.patch_embed.patch_size[0]
+    metadata = model.feature_metadata(
+        jnp.zeros((3, side, side)), endpoint="features", endpoint_options={}
+    )
+    positions = dict(metadata["positional_configuration"])
+    assert positions["global.antialias"] == str(antialias)
+    assert positions.get("global.interpolation", "bicubic") == interpolation
+    assert float(positions.get("global.interpolate_offset", 0.0)) == offset
+
+
+def test_dynamic_vit_at_native_size_matches_fixed_size_vit():
+    config = dict(
+        img_size=32,
+        in_channels=3,
+        dim=16,
+        patch_size=8,
+        num_heads=[2],
+        depths=[1],
+        reg_tokens=1,
+        num_classes=0,
+        interpolate_antialias=True,
+        interpolate_offset=0.1,
+        key=KEY,
+    )
+    fixed = mxvm.VisionTransformer(**config)
+    dynamic = mxvm.VisionTransformer(**config, dynamic_img_size=True)
+    image = jr.normal(KEY, (3, 32, 32))
+
+    np.testing.assert_array_equal(
+        dynamic.features(image, key=None, inference=True),
+        fixed.features(image, key=None, inference=True),
+    )
+
+
 def test_vision_transformer_rejects_unknown_constructor_options():
     with pytest.raises(TypeError, match="local_pos_embed_config"):
         mxvm.VisionTransformer(

@@ -42,10 +42,18 @@ print(bundle.method, bundle.metadata["trainable_params"])
 ```
 
 `method` defaults to `"lora"`; the supported delta methods are `lora`, `dora`, `adapter`, `prompt`, `prefix`,
-`scale_shift`, `ia3`, and `vera`. `base_model` and `spec` are recorded as lineage and metadata (parameter counts, dtype
-summary, target paths, base-checkpoint hash, mergeability). Without `base_model`, `save_delta` raises `ValueError` when
-the run also trained base leaves (a wrapper with `train_base=True`, or a spec with a non-PEFT mode or a truthy
-`train_head`, `train_norm`, or `train_bias`), because those changes would otherwise be lost.
+`scale_shift`, `ia3`, and `vera`. `base_model` and `spec` also record lineage and metadata (parameter counts, dtype
+summary, target paths, base-checkpoint hash, mergeability). `metadata["trainable_params"]` counts the trainable
+parameters the bundle restores: the adapter parameters (not the frozen bases some methods store to rebuild the wrapper,
+such as VeRA's random matrices or PiSSA's residual) plus every stored head, norm, bias, or base-weight difference.
+`spec` selects which non-adapter leaves (head, norms, biases, trained base weights) are stored as differences from
+`base_model`; without it, only the adapter parameters and wrapper bases built with `train_base=True` are. With
+`base_model`, `save_delta` raises `ValueError` naming any leaf that differs from the base but that `spec` does not
+select (for example a trained head saved without `spec`), instead of writing a bundle that would drop it. Pass the
+`TrainableSpec` used for training, reset those leaves to the base values to leave them out deliberately, or save the
+whole model with `save_model`. Without `base_model`, `save_delta` raises `ValueError` when the run also trained base
+leaves (a wrapper with `train_base=True`, or a spec with a non-PEFT mode or a truthy `train_head`, `train_norm`, or
+`train_bias`), because those changes would otherwise be lost.
 
 Loading checks the architecture hash, the base-checkpoint hash, and target shapes, and raises `FineTuneBundleError` on a
 mismatch:

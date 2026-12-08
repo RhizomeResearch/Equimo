@@ -214,6 +214,8 @@ class VisionTransformer(eqx.Module):
         ] = "avg",
         num_classes: int | None = 1000,
         interpolate_antialias: bool = False,
+        interpolate_mode: Literal["bicubic", "bilinear"] = "bicubic",
+        interpolate_offset: float = 0.0,
         eps: float = 1e-5,
     ):
         depth = sum(depths)
@@ -252,6 +254,8 @@ class VisionTransformer(eqx.Module):
             global_pos_embed_reg=global_pos_embed_reg,
             use_global_pos_embed=use_global_pos_embed,
             interpolate_antialias=interpolate_antialias,
+            interpolate_mode=interpolate_mode,
+            interpolate_offset=interpolate_offset,
             embed_size=self.embed_size,
             key_patchemb=key_patchemb,
             key_posemb=key_posemb,
@@ -506,12 +510,26 @@ class VisionTransformer(eqx.Module):
             ),
         ]
         if self.global_pos_embed is not None:
+            global_pos_embed = self.global_pos_embed
             configuration.extend(
                 (
-                    ("global.embed_size", str(self.global_pos_embed.embed_size)),
-                    ("global.antialias", str(self.global_pos_embed.antialias)),
+                    ("global.embed_size", str(global_pos_embed.embed_size)),
+                    ("global.antialias", str(global_pos_embed.antialias)),
                 )
             )
+            # Omitted when they equal the setting implied before these options
+            # existed (bicubic, no offset), so such records keep their keys.
+            if global_pos_embed.interpolation != "bicubic":
+                configuration.append(
+                    ("global.interpolation", global_pos_embed.interpolation)
+                )
+            if global_pos_embed.interpolate_offset:
+                configuration.append(
+                    (
+                        "global.interpolate_offset",
+                        str(global_pos_embed.interpolate_offset),
+                    )
+                )
         if self.local_pos_embed is not None:
             patch_rope = self.local_pos_embed.patch_rope
             configuration.extend(
@@ -783,6 +801,8 @@ _VIT_BASE_CFG: dict = {
     "use_mask_token": False,
     "dynamic_img_size": False,
     "act_layer": "gelu",
+    # timm resample_abs_pos_embed defaults.
+    "interpolate_antialias": True,
 }
 _DINOV2_BASE_CFG: dict = {
     "img_size": 518,
@@ -794,6 +814,14 @@ _DINOV2_BASE_CFG: dict = {
     "eps": 1e-6,
     "dynamic_img_size": False,
     "act_layer": "exactgelu",
+    # Upstream hub defaults.
+    "interpolate_antialias": False,
+    "interpolate_offset": 0.1,
+}
+# The upstream hub builders for the register variants interpolate differently.
+_DINOV2_REG_BASE_CFG: dict = _DINOV2_BASE_CFG | {
+    "interpolate_antialias": True,
+    "interpolate_offset": 0.0,
 }
 _DINOV3_LOCAL_ROPE_CFG: dict = {
     "strategy": "period",
@@ -869,6 +897,8 @@ _SIGLIP2_BASE_CFG: dict = {
     "eps": 1e-6,
     "dynamic_img_size": False,
     "act_layer": "gelu",
+    # Hugging Face SiglipVisionEmbeddings.interpolate_pos_encoding.
+    "interpolate_antialias": False,
 }
 _TIPS_BASE_CFG: dict = {
     "in_channels": 3,
@@ -880,6 +910,10 @@ _TIPS_BASE_CFG: dict = {
     "eps": 1e-6,
     "dynamic_img_size": False,
     "act_layer": "exactgelu",
+    # TIPS builds its PyTorch encoder with bilinear, antialiased, offset-free
+    # interpolation, like the bilinear jax.image.resize of its Scenic model.
+    "interpolate_mode": "bilinear",
+    "interpolate_antialias": True,
 }
 _VIT5_BASE_CFG: dict = {
     "img_size": 224,
@@ -913,6 +947,8 @@ _VIT5_BASE_CFG: dict = {
     "qkv_bias": False,
     "qk_norm": True,
     "init_values": 1e-4,  # layer scale
+    # ViT-5 resizes its table only when loading a checkpoint, with plain bicubic.
+    "interpolate_antialias": False,
 }
 
 
@@ -964,7 +1000,7 @@ _VIT_REGISTRY: dict[str, tuple[dict, dict]] = {
         {"dim": 384, "num_heads": [6], "depths": [12], "reg_tokens": 0},
     ),
     "dinov2_vits14_reg": (
-        _DINOV2_BASE_CFG,
+        _DINOV2_REG_BASE_CFG,
         {"dim": 384, "num_heads": [6], "depths": [12], "reg_tokens": 4},
     ),
     "dinov2_vitb14": (
@@ -972,7 +1008,7 @@ _VIT_REGISTRY: dict[str, tuple[dict, dict]] = {
         {"dim": 768, "num_heads": [12], "depths": [12], "reg_tokens": 0},
     ),
     "dinov2_vitb14_reg": (
-        _DINOV2_BASE_CFG,
+        _DINOV2_REG_BASE_CFG,
         {"dim": 768, "num_heads": [12], "depths": [12], "reg_tokens": 4},
     ),
     "dinov2_vitl14": (
@@ -980,7 +1016,7 @@ _VIT_REGISTRY: dict[str, tuple[dict, dict]] = {
         {"dim": 1024, "num_heads": [16], "depths": [24], "reg_tokens": 0},
     ),
     "dinov2_vitl14_reg": (
-        _DINOV2_BASE_CFG,
+        _DINOV2_REG_BASE_CFG,
         {"dim": 1024, "num_heads": [16], "depths": [24], "reg_tokens": 4},
     ),
     "dinov2_vitg14": (
@@ -994,7 +1030,7 @@ _VIT_REGISTRY: dict[str, tuple[dict, dict]] = {
         },
     ),
     "dinov2_vitg14_reg": (
-        _DINOV2_BASE_CFG,
+        _DINOV2_REG_BASE_CFG,
         {
             "dim": 1536,
             "num_heads": [24],
@@ -1346,6 +1382,8 @@ def _build_vit(
 
     Raises:
         KeyError: If *variant* is not found in the registry.
+        ValueError: If *pretrained* is ``True`` and *variant* has no published
+            checkpoint.
     """
     return build_model_variant(
         VisionTransformer,
@@ -1354,6 +1392,7 @@ def _build_vit(
         pretrained=pretrained,
         inference_mode=inference_mode,
         key=key,
+        pretrained_label="ViT",
         **overrides,
     )
 

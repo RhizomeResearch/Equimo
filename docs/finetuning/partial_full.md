@@ -55,8 +55,10 @@ A range naming blocks the model does not have raises `ValueError`. With a `targe
 ## Last-k blocks on a probe
 
 `partial_ft_last_k_blocks` counts the model's actual blocks and selects the final `k` (default `"one_third"`), the head,
-and, with `train_norm=True` (the default), every normalization leaf. It also freezes the patch embedding and adds LLRD
-labels (`decay=0.75`). Here it trains exactly the last two blocks and the new probe head, keeping the backbone's final
+and, with `train_norm=True` (the default), the normalization leaves after the last block, such as the backbone's final
+`norm`. As in MAE partial fine-tuning, the norms of frozen blocks and norms before the first block stay frozen, so the
+backward pass stops at the first selected block. It also freezes the patch embedding and adds LLRD labels
+(`decay=0.75`). Here it trains exactly the last two blocks and the new probe head, keeping the backbone's final
 normalization, embeddings, and tokens frozen:
 
 ```python
@@ -79,7 +81,14 @@ except ValueError as error:
 
 The selected blocks' own normalization leaves are always included.
 `mxft.partial_unfreeze(model, mxft.PartialUnfreezeConfig(fraction=1 / 3, min_blocks=1, train_norm=True, ...))` selects
-the last fraction of blocks the same way and can also unfreeze embeddings and positional parameters.
+the last fraction of blocks the same way and can also unfreeze embeddings and positional parameters. Its `train_norm`
+likewise adds only the norms after the last block. "After" follows the PyTree's leaf order: module field order, with
+dictionary keys sorted. So in a dictionary-keyed graph, a final norm whose key sorts before the block keys (such as
+`encoder.layer_norm` next to `encoder.layers.N`) is not added, and in a model with several block stacks only norms after
+the last stack count. Select such norms with
+`mxft.TrainableSpec(mode="surgical", target=mxft.TargetSpec(info_predicate=...))`, or use
+`mxft.prepare_finetune(model, trainable=mxft.TrainableSpec(mode="partial", depth_range=..., train_norm=True))`, which
+trains the last blocks and every normalization leaf.
 
 ## Other selective modes
 
@@ -99,8 +108,8 @@ Surgical fine-tuning (Lee et al. 2023) tunes the block matching the distribution
 the first block and the patch embedding, `"corruption"` the first block, `"feature"` and `"subpopulation"` the middle
 block, and `"output"` or `"label_space"` (the default) the last block.
 
-`train_head`, `train_norm`, and `train_bias` add those leaves to any mode, and `freeze` removes a selection from any
-mode:
+`TrainableSpec`'s `train_head`, `train_norm`, and `train_bias` add those leaves, model-wide, to any mode, and `freeze`
+removes a selection from any mode:
 
 ```python
 surgical = mxft.prepare_finetune(model, trainable=mxft.TrainableSpec(mode="surgical", method_name="input"))

@@ -159,7 +159,7 @@ class Mamba2Mixer(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         *,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: bool = False,
     ) -> Float[Array, "seqlen dim"]:
         dtype = x.dtype

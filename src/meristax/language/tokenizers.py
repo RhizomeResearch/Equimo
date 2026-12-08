@@ -4,6 +4,7 @@ import html
 import importlib.resources
 import io
 import math
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Optional
@@ -131,7 +132,7 @@ class SentencePieceTokenizer:
         self,
         identifier: Optional[str] = None,
         url: Optional[str] = None,
-        path: Optional[str] = None,
+        path: Optional[str | os.PathLike[str]] = None,
         repository: str = DEFAULT_TOKENIZER_REPOSITORY,
         expected_sha256: Optional[str] = None,
     ):
@@ -256,7 +257,9 @@ class ClipBpeTokenizer:
     ``path``. Requires the ``clip`` extra.
     """
 
-    def __init__(self, context_length: int = 32, path: Optional[str] = None):
+    def __init__(
+        self, context_length: int = 32, path: Optional[str | os.PathLike[str]] = None
+    ):
         _, regex = _require_clip()
         vocabulary = (
             importlib.resources.files("meristax.language")

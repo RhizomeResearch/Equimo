@@ -53,6 +53,11 @@ tabular layer registry.
   test-row log-probabilities, and `RegressionDecoder(num_outputs, dim, *, key, mlp_ratio=2.0, ...)` returning test-row
   bucket logits \[decoder.py:LabelEmbedding, decoder.py:LinearLabelEmbedding, decoder.py:AttentionDecoder,
   decoder.py:RegressionDecoder\].
+- Regression decoding \[decoder.py\]: `regression_borders(num_buckets)` returns the fixed TabPFN-3 borders,
+  `(num_buckets + 1,)` float32 in z-scored target space [decoder.py:regression_borders];
+  `bar_distribution_mean(logits, borders)`, `bar_distribution_quantile(logits, q, borders)`, and
+  `bar_distribution_mode(logits, borders)` map bucket logits `(..., num_buckets)` to values `(...)`
+  [decoder.py:bar_distribution_mean, decoder.py:bar_distribution_quantile, decoder.py:bar_distribution_mode].
 - `Preprocessor(feature_group_size=3, use_nan_indicators=True)(x, n_train)` maps `(rows, columns)` to
   `(rows, columns, feature_group_size)`, or `(rows, columns, 2 * feature_group_size)` with NaN indicators
   [preprocessing.py:Preprocessor].
@@ -71,6 +76,17 @@ tabular layer registry.
   back to the value dtype; fewer KV heads than query heads are repeated [attention.py:\_scaled_dot_product_attention].
 - `AttentionDecoder` uses `meristax.core.ops.softmax` on float32-promoted scores, averages over heads, and returns
   `log(clip(probs, 1e-5) + 3e-5)` [decoder.py:AttentionDecoder.\_\_call\_\_].
+- `regression_borders` ports upstream `_spline_based_regression_borders`: float64 `np.interp` over the v2.5 reference
+  points (x scaled by `num_buckets / 5000`, antisymmetric around index `num_buckets / 2`, ends at ±128), cast to
+  float32, so it bit-matches the upstream buffer; `num_buckets < 1` raises `ValueError` [decoder.py:regression_borders].
+  The bar-distribution decoders promote logits and borders to at least float32 before `meristax.core.ops.softmax`,
+  return that dtype, raise `ValueError` unless `borders` is 1D and `logits.shape[-1] == len(borders) - 1`, and take no
+  temperature. `bar_distribution_mean` replaces the outer bucket centres with half-normal tail means
+  `borders[1] - w0 * sqrt(2/pi) / Phi^-1(0.75)` and `borders[-2] + w_last * sqrt(2/pi) / Phi^-1(0.75)` (upstream
+  `FullSupportBarDistribution.mean`); `bar_distribution_quantile` uses the first bucket whose CDF reaches `q` (torch
+  `searchsorted(side='left')`, clipped to the last bucket) and interpolates linearly inside it (upstream
+  `BarDistribution.icdf`); `bar_distribution_mode` returns the centre of the highest-density bucket
+  [decoder.py:bar_distribution_mean, decoder.py:bar_distribution_quantile, decoder.py:bar_distribution_mode].
 - Training rows are the leading `n_train` rows: `InContextAttention` builds keys and values only from `x[:n_train]`;
   with `num_kv_heads_test` set, test rows attend through only the first `num_kv_heads_test` KV heads
   [attention.py:InContextAttention.\_\_call\_\_]. `InducedAttentionBlock` summarizes only training rows into inducing

@@ -208,7 +208,8 @@ for the published configuration in bfloat16 (`G = 72`, `S = 16`, `dim = 256`, ab
   `[tracker.py:Sam3Tracker.commit_point_object]`, `[tracker.py:Sam3Tracker.commit_point_step]`
 - `Sam3Tracker.empty_state` reads the model width from `memory_time_embed`, so it works when `pointer_time_proj` is
   wrapped. `[tracker.py:Sam3Tracker.empty_state]`
-- `MemoryEncoder` resizes masks to 16 times the feature grid in float32 before downsampling.
+- `MemoryEncoder` resizes masks to 16 times the feature grid in float32 with antialiased bilinear `jax.image.resize`
+  before downsampling, which jax2onnx cannot export (see [`../../layers/EGM.md`](../../layers/EGM.md)).
   `[tracker.py:MemoryEncoder]`
 - A slot goes from empty to active and from active to removed. Objects are only added to empty slots, so a removed slot
   stays removed until its bucket is released. `[tracker.py:Sam3Tracker.commit]`

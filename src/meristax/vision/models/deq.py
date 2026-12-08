@@ -493,6 +493,7 @@ def _build_deq(
         pretrained=pretrained,
         inference_mode=inference_mode,
         key=key,
+        pretrained_label="DEQ",
         **overrides,
     )
 

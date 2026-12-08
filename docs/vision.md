@@ -95,21 +95,26 @@ Each family is a set of factories over `VisionTransformer`. Factories with weigh
 the initialization key (default `PRNGKey(42)`). Weights keep their upstream licenses; check the
 [pretrained-model license index](../LICENSES/pretrained/README.md) before using them.
 
-| Family                           | Factories                                                                                                                                                                                         | Native input                    | Prefix tokens      | Weights                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------ | ----------------------------------------- |
-| DINOv2                           | `dinov2_vit{s,b,l,g}14`, `dinov2_vit{s,b,l,g}14_reg`                                                                                                                                              | 518, fixed                      | class, 0 or 4 regs | Apache 2.0                                |
-| DINOv3 ViT (LVD-1689M, SAT-493M) | `dinov3_vit{s16,s16plus,b16,l16,h16plus,7b16}_pretrain_lvd1689m`, `dinov3_vit{l16,7b16}_pretrain_sat493m`                                                                                         | 224, any multiple of 16 (RoPE)  | class, 4 regs      | DINOv3 License                            |
-| SigLIP2 (vision tower)           | `siglip2_vitb16_{224,256,384,512}`, `siglip2_vitb32_256`, `siglip2_vitl16_{256,384,512}`, `siglip2_vitso400m14_{224,378}`, `siglip2_vitso400m16_{256,384,512}`, `siglip2_vitgiantopt16_{256,384}` | the suffix, fixed               | none               | Apache 2.0                                |
-| TIPS (vision tower)              | `tips_vit{s,b,l}14_hr`, `tips_vitso400m14_hr`, `tips_vitg14_{lr,hr}`                                                                                                                              | 448 (`hr`) or 224 (`lr`), fixed | class, 1 reg       | CC BY 4.0                                 |
-| EUPE                             | `eupe_vit{t,s,b}16`                                                                                                                                                                               | 224, any multiple of 16 (RoPE)  | class, 4 regs      | FAIR Noncommercial Research v1            |
-| LingBot-Vision                   | `lingbot_vit{s,b,l,g}16`                                                                                                                                                                          | 512, any multiple of 16 (RoPE)  | class, 4 regs      | Apache 2.0                                |
-| ViT-5                            | `vit5_{small,base,large,xlarge}`                                                                                                                                                                  | 224, fixed                      | class, 4 regs      | no weights                                |
-| ViT (Dosovitskiy et al.)         | `vit_{tiny,small,base,large}_patch{16,32}_224`, `vit_huge_patch{14,16}_224`                                                                                                                       | 224, fixed                      | class              | no weights (`vit_*` take no `pretrained`) |
+| Family                           | Factories                                                                                                                                                                                         | Native input                    | Prefix tokens      | Weights                        |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------ | ------------------------------ |
+| DINOv2                           | `dinov2_vit{s,b,l,g}14`, `dinov2_vit{s,b,l,g}14_reg`                                                                                                                                              | 518, fixed                      | class, 0 or 4 regs | Apache 2.0                     |
+| DINOv3 ViT (LVD-1689M, SAT-493M) | `dinov3_vit{s16,s16plus,b16,l16,h16plus,7b16}_pretrain_lvd1689m`, `dinov3_vit{l16,7b16}_pretrain_sat493m`                                                                                         | 224, any multiple of 16 (RoPE)  | class, 4 regs      | DINOv3 License                 |
+| SigLIP2 (vision tower)           | `siglip2_vitb16_{224,256,384,512}`, `siglip2_vitb32_256`, `siglip2_vitl16_{256,384,512}`, `siglip2_vitso400m14_{224,378}`, `siglip2_vitso400m16_{256,384,512}`, `siglip2_vitgiantopt16_{256,384}` | the suffix, fixed               | none               | Apache 2.0                     |
+| TIPS (vision tower)              | `tips_vit{s,b,l}14_hr`, `tips_vitso400m14_hr`, `tips_vitg14_{lr,hr}`                                                                                                                              | 448 (`hr`) or 224 (`lr`), fixed | class, 1 reg       | CC BY 4.0                      |
+| EUPE                             | `eupe_vit{t,s,b}16`                                                                                                                                                                               | 224, any multiple of 16 (RoPE)  | class, 4 regs      | FAIR Noncommercial Research v1 |
+| LingBot-Vision                   | `lingbot_vit{s,b,l,g}16`                                                                                                                                                                          | 512, any multiple of 16 (RoPE)  | class, 4 regs      | Apache 2.0                     |
+| ViT-5                            | `vit5_{small,base,large,xlarge}`                                                                                                                                                                  | 224, fixed                      | class, 4 regs      | no weights                     |
+| ViT (Dosovitskiy et al.)         | `vit_{tiny,small,base,large}_patch{16,32}_224`, `vit_huge_patch{14,16}_224`                                                                                                                       | 224, fixed                      | class              | no weights                     |
 
 "Fixed" models have `dynamic_img_size=False` and raise when the input size differs from `img_size`. Passing
 `dynamic_img_size=True` interpolates their absolute position embedding to other sizes (multiples of the patch size)
-without changing the parameter layout, so pretrained weights still load. All pretrained backbones are headless
-(`num_classes=0`); ViT-5 and the plain `vit_*` factories build a 1000-class head.
+without changing the parameter layout, so pretrained weights still load. The interpolation follows each family's
+reference implementation: timm's antialiased bicubic for `vit_*`, DINOv2's bicubic with `interpolate_offset=0.1`
+(antialiased bicubic without an offset for the `_reg` variants), plain bicubic for SigLIP2 (as Hugging Face) and ViT-5,
+and antialiased bilinear for TIPS. Override `interpolate_mode` (`"bicubic"` or `"bilinear"`), `interpolate_antialias` or
+`interpolate_offset` (in `[0, 1)`) to change it; a model with a learned position embedding raises `ValueError` for other
+values. All pretrained backbones are headless (`num_classes=0`); ViT-5 and the plain `vit_*` factories build a
+1000-class head.
 
 SigLIP2 ships only the vision towers; there is no SigLIP2 text tower in Meristax. The TIPS text towers (`tips_*_text`)
 are text encoders, covered in [Language](language.md).
@@ -257,8 +262,8 @@ pooled = model(image, inference=True)  # (768,)
 
 ## Other architectures
 
-These architectures have no pretrained weights. They take `num_classes`, follow the same input contract, and expose
-`features` and `intermediate_features`.
+These architectures have no pretrained weights; `pretrained=True` on their factories raises `ValueError`. They take
+`num_classes`, follow the same input contract, and expose `features` and `intermediate_features`.
 
 | Model         | Paper                                                                                                                                | Year | Class and factories                                 |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---- | --------------------------------------------------- |
@@ -266,7 +271,7 @@ These architectures have no pretrained weights. They take `num_classes`, follow 
 | FasterViT     | [FasterViT: Fast Vision Transformers with Hierarchical Attention](https://arxiv.org/abs/2306.06189)                                  | 2023 | `FasterViT`                                         |
 | IFormer       | [iFormer: Integrating ConvNet and Transformer for Mobile Application](https://arxiv.org/abs/2501.15369)                              | 2025 | `IFormer`, `iformer_{t,s,m,m_faster,l,l_faster}`    |
 | LowFormer     | [LowFormer: Hardware Efficient Design for Convolutional Transformer Backbones](https://arxiv.org/abs/2409.03460)                     | 2024 | `LowFormer`, `lowformer_backbone_{b0,b1,b15,b2,b3}` |
-| MLLA          | [Mamba-like Linear Attention](https://arxiv.org/abs/2405.16605)                                                                      | 2024 | `Mlla`                                              |
+| MLLA          | [Demystify Mamba in Vision: A Linear Attention Perspective](https://arxiv.org/abs/2405.16605)                                        | 2024 | `Mlla`                                              |
 | MobileNetV3   | [Searching for MobileNetV3](https://arxiv.org/abs/1905.02244)                                                                        | 2019 | `MobileNetv3`, `mobilenetv3_{small,large}`          |
 | PartialFormer | [Efficient Vision Transformers with Partial Attention](https://eccv.ecva.net/virtual/2024/poster/1877)                               | 2024 | `PartialFormer`                                     |
 | ReduceFormer  | [ReduceFormer: Attention with Tensor Reduction by Summation](https://arxiv.org/abs/2406.07488)                                       | 2024 | `ReduceFormer`, `reduceformer_backbone_{b1,b2,b3}`  |
@@ -282,7 +287,8 @@ assert predict(reduceformer, image64).shape == (10,)
 stem_and_stages = eqx.filter_jit(reduceformer.intermediate_features)(image64, inference=True, n_last_blocks=2)
 ```
 
-AttNet's attentive convolutions pool the last stage to a 3 x 3 kernel, so AttNet needs inputs of at least 96 x 96
+AttNet's attentive convolutions pool each stage's map to a 3 x 3 kernel with the overlapping windows of
+`torch.nn.AdaptiveAvgPool1d`, as the reference implementation does, so AttNet also runs on inputs smaller than 96 x 96
 pixels. LowFormer follows the official layout but uses GroupNorm instead of BatchNorm and a single linear head.
 `PartialFormer.features(..., return_qa=True)` also returns the final query-attention token.
 

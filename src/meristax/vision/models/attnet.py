@@ -240,6 +240,7 @@ def _build_attnet(
         pretrained=pretrained,
         inference_mode=inference_mode,
         key=key,
+        pretrained_label="AttNet",
         **overrides,
     )
 

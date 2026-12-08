@@ -269,7 +269,7 @@ class Attention(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "... seqlen dim"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
         mask: Optional[Array] = None,
         rotary: Optional[RotaryFactors] = None,
@@ -547,7 +547,7 @@ class AttentionBlock(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "seqlen dim"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
         *,
         mask: Optional[Float[Array, ""]] = None,

@@ -370,6 +370,7 @@ def _build_reduceformer(
         pretrained=pretrained,
         inference_mode=inference_mode,
         key=key,
+        pretrained_label="ReduceFormer",
         deepcopy_cfg=True,
         **overrides,
     )

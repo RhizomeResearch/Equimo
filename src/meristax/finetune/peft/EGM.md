@@ -15,8 +15,8 @@ VPT, P-Tuning v2), and BitFit.
 
 - `PEFTConfig`: union alias of
   `LoRAConfig | DoRAConfig | AdapterConfig | OrthogonalAdapterConfig | FourierFTConfig | PromptConfig | PrefixConfig | ScaleShiftConfig | IA3Config | VeRAConfig`
-  (excludes `BitFitConfig`, `AdaptFormerConfig`, `AdapterBankConfig`, `AdapterFusionConfig`, `EVAInitializerConfig`,
-  `LoRAPlusLabelConfig`, and `CalibrationSpec`) [\_\_init\_\_.py:PEFTConfig]
+  (excludes `BitFitConfig`, `AdaptFormerConfig`, `AdapterBankConfig`, `AdapterFusionConfig`, `EVAInitializerConfig`, and
+  `CalibrationSpec`) [\_\_init\_\_.py:PEFTConfig]
 - Package exports: public names of `adapters`, `bitfit`, `dora`, `ia3`, `lora`, `merge`, `prefix`, `prompts`,
   `scale_shift`, and `vera`. `architecture_hash`, `lora_config_to_dict`, `iter_dora_modules`, `strip_prefixes`, and
   `iter_prefix_attentions` are only in their module `__all__`; `base`, `_common`, and `_compat` are not re-exported
@@ -52,9 +52,9 @@ VPT, P-Tuning v2), and BitFit.
 ### LoRA family (`lora.py`)
 
 - Configs: `LoRAConfig` (rank 8, alpha 16, target tags `attention.qkv`/`attention.proj`), `RsLoRAConfig`, `PiSSAConfig`,
-  `StaticRankMaskedLoRAConfig`, `AdaLoRAConfig`, `LoRAFAConfig`, `RandLoRAConfig`, `LoRAPlusLabelConfig`,
-  `AdaLoRAMetadata`, `CalibrationSpec`, `EVAInitializerConfig`, `FourierFTConfig` [lora.py:LoRAConfig]
-  [lora.py:RsLoRAConfig] [lora.py:EVAInitializerConfig] [lora.py:FourierFTConfig]
+  `StaticRankMaskedLoRAConfig`, `AdaLoRAConfig`, `LoRAFAConfig`, `RandLoRAConfig`, `AdaLoRAMetadata`, `CalibrationSpec`,
+  `EVAInitializerConfig`, `FourierFTConfig` (target tags `attention.qkv`/`attention.proj`, like `LoRAConfig`)
+  [lora.py:LoRAConfig] [lora.py:RsLoRAConfig] [lora.py:EVAInitializerConfig] [lora.py:FourierFTConfig]
 - Wrappers: `LoRALinear` (`lora_A (rank, in)`, `lora_B (out, rank)`, optional `rank_mask`, `base_weight_delta`,
   `projection_segments`), `LoRAMergedLinear` (fused QKV marker), `LoRAFALinear`, `RandLoRALinear`, `FourierFTLinear`,
   `AdaLoRAModule` (with `orthogonality_loss`) [lora.py:LoRALinear] [lora.py:LoRAFALinear] [lora.py:RandLoRALinear]
@@ -102,13 +102,19 @@ VPT, P-Tuning v2), and BitFit.
   [ia3.py:IA3Linear.\_\_call\_\_] [ia3.py:IA3Linear.scale_vector]
 - VeRA: `VeRAConfig`, `VeRALinear`, `apply_vera`, `merge_vera`, `strip_vera`, `iter_vera_modules` [vera.py:VeRALinear]
   [vera.py:apply_vera]
-- Scale/shift: `ScaleShiftConfig` (presets `safe_default`, `paper_lian2022_vit`, `convnet`), `ScaleShift`,
-  `ScaleShiftWrapper`, `apply_scale_shift`, `merge_scale_shift`, `iter_scale_shift_wrappers`
-  [scale_shift.py:ScaleShiftConfig] [scale_shift.py:apply_scale_shift] [scale_shift.py:merge_scale_shift]
+- Scale/shift: `ScaleShiftConfig` (presets `safe_default`, `paper_lian2022_vit` with `axis="channel"` so the Conv patch
+  embedding is scaled per embedding channel as SSF does, `convnet`), `ScaleShift`, `ScaleShiftWrapper`,
+  `apply_scale_shift`, `merge_scale_shift`, `iter_scale_shift_wrappers` [scale_shift.py:ScaleShiftConfig]
+  [scale_shift.py:apply_scale_shift] [scale_shift.py:merge_scale_shift]. `apply_scale_shift` raises `ValueError` before
+  wrapping when `config.axis` contradicts the axis a selected layer's type was registered with in
+  `register_affine_output` (the `"feature"` default on convs and 2-D norms); `merge_scale_shift` keeps the same check
+  for directly built or bundle-loaded wrappers, through the shared MRO lookup `_registered_affine_type`
+  [scale_shift.py:\_check_output_axis] [scale_shift.py:\_registered_affine_type]
 - Prefix tuning: `PrefixConfig`, `PrefixTunedModel`, `PrefixAttention`, `PrefixProjection`, `apply_prefixes`,
   `strip_prefixes`, `iter_prefix_attentions` [prefix.py:PrefixTunedModel] [prefix.py:apply_prefixes]
 - Prompt tuning: `PromptConfig`, `SoftPromptConfig`, `VPTShallowConfig`, `VPTDeepConfig`, `PTuningV2Config`,
-  `PromptedModel`, `apply_prompts` [prompts.py:PromptConfig] [prompts.py:PromptedModel] [prompts.py:apply_prompts]
+  `PromptedModel` (`features`, `forward_features`, `global_pool`, `__call__`), `apply_prompts` [prompts.py:PromptConfig]
+  [prompts.py:PromptedModel] [prompts.py:apply_prompts]
 - BitFit: `BitFitConfig`, `bitfit_trainable_spec(config=None) -> TrainableSpec` (no wrapper; trainability only)
   [bitfit.py:bitfit_trainable_spec]
 
@@ -133,20 +139,24 @@ VPT, P-Tuning v2), and BitFit.
   `residual_handling="freeze_residual"` the base weight compensates; with `"none"` nothing does, so the wrapped model's
   output differs from the base at initialization [lora.py:\_pissa_init] [lora.py:\_pissa_prepare]
 - LoRA scaling is `alpha / rank` for `alpha_over_r` and `alpha / sqrt(rank)` for `alpha_over_sqrt_r`; any other mode
-  raises `ValueError`. `LoRALinear`, `LoRAFALinear`, `RandLoRALinear`, and `AdaLoRAModule` reject ranks below 1.
-  `apply_adalora` applies the configured scaling mode, raises `ValueError` for a nonzero `config.dropout`, since
-  `AdaLoRAModule` has no dropout path, and does not read `fan_in_fan_out`. `apply_lora_fa` and `apply_randlora` do not
-  read `config.dropout`. LoRA-FA with `A_init="orthonormal_rows"` (the default) raises `ValueError` for a rank above the
-  input width, which has fewer orthonormal rows [lora.py:\_scaling] [lora.py:LoRALinear] [lora.py:LoRAFALinear]
+  raises `ValueError`. Every LoRA-family wrapper, DoRA included, computes it on the host as a Python float from its
+  static `rank`, `alpha`, and mode, so wrappers trace under `jit` and `eqx.filter_eval_shape`. `LoRALinear`,
+  `LoRAFALinear`, `RandLoRALinear`, and `AdaLoRAModule` reject ranks below 1. `apply_adalora` applies the configured
+  scaling mode, raises `ValueError` for a nonzero `config.dropout`, since `AdaLoRAModule` has no dropout path, and does
+  not read `fan_in_fan_out`. `apply_lora_fa` and `apply_randlora` do not read `config.dropout`. LoRA-FA with
+  `A_init="orthonormal_rows"` (the default) raises `ValueError` for a rank above the input width, which has fewer
+  orthonormal rows [lora.py:\_scaling] [dora.py:DoRALinear] [lora.py:LoRALinear] [lora.py:LoRAFALinear]
   [lora.py:RandLoRALinear] [lora.py:AdaLoRAModule] [lora.py:apply_adalora] [lora.py:apply_lora_fa]
   [lora.py:apply_randlora] [lora.py:\_init_lora_fa_A]
 - RandLoRA with `seed` set builds every wrapper's bases from `jr.PRNGKey(seed)`, so same-shape modules share bases; with
   `seed=None` each module uses its split subkey [lora.py:RandLoRALinear]
 - Unsupported options raise `ValueError`: `apply_lora` with an init other than `kaiming_A_zero_B` or `pissa`,
   `apply_dora` with an init other than `kaiming_A_zero_B`, `apply_ia3` with an `axis` other than `"feature"`,
-  `apply_lora_fa` and `apply_randlora` with `fan_in_fan_out=True`, and `apply_prompts` with
-  `PTuningV2Config(reparameterizer="mlp")` [lora.py:apply_lora] [dora.py:apply_dora] [ia3.py:apply_ia3]
-  [lora.py:apply_lora_fa] [lora.py:apply_randlora] [prompts.py:\_validate_prompt_config]
+  `apply_lora_fa` and `apply_randlora` with `fan_in_fan_out=True`, `apply_prompts` with
+  `PTuningV2Config(reparameterizer="mlp")`, and `apply_scale_shift` with a `config.axis` that contradicts the axis a
+  selected layer's type was registered with in `register_affine_output` (checked before any wrapping)
+  [lora.py:apply_lora] [dora.py:apply_dora] [ia3.py:apply_ia3] [lora.py:apply_lora_fa] [lora.py:apply_randlora]
+  [prompts.py:\_validate_prompt_config] [scale_shift.py:\_check_output_axis]
 - Every `apply_*` that takes a `TargetSpec` resolves it with the tagger it receives, else the one the model declares.
   The LoRA family, DoRA, IA3, VeRA, OFT, and scale/shift resolve it to the modules owning a selected `weight` or `bias`
   leaf (or `scale` for scale/shift), so a selected loose array is skipped; when no module is left, they raise
@@ -165,11 +175,13 @@ VPT, P-Tuning v2), and BitFit.
   [adapters.py:apply_adapter_fusion]
 - A target that is not linear raises `TypeError`. `apply_dora`, `apply_ia3`, and `apply_vera` require exactly
   `eqx.nn.Linear`; the LoRA family and `apply_orthogonal_adapters` accept any linear-like module (callable, with a
-  two-dimensional inexact `weight`); `apply_scale_shift` wraps any module with a `weight`, `bias`, or `scale` leaf.
-  Paths are processed in sorted order with one split subkey each; `apply_ia3` and `apply_orthogonal_adapters` take no
-  key, and `apply_scale_shift` uses one only with `init="normal"` [lora.py:apply_lora] [dora.py:apply_dora]
-  [ia3.py:apply_ia3] [vera.py:apply_vera] [adapters.py:apply_orthogonal_adapters] [\_compat.py:is_linear_like]
+  two-dimensional inexact `weight`); `apply_scale_shift` wraps any module with a `weight`, `bias`, or `scale` leaf whose
+  type's registered output axis, if any, matches `config.axis` (a mismatch raises `ValueError`). Paths are processed in
+  sorted order with one split subkey each; `apply_ia3` and `apply_orthogonal_adapters` take no key, and
+  `apply_scale_shift` uses one only with `init="normal"` [lora.py:apply_lora] [dora.py:apply_dora] [ia3.py:apply_ia3]
+  [vera.py:apply_vera] [adapters.py:apply_orthogonal_adapters] [\_compat.py:is_linear_like]
   [ia3.py:\_target_linear_specs] [scale_shift.py:\_target_module_paths] [scale_shift.py:\_module_keys]
+  [scale_shift.py:\_check_output_axis]
 - Re-applying a method does not nest wrappers: the LoRA family, DoRA, VeRA, IA3, orthogonal adapters, and scale/shift
   skip a target that names or lies inside their own wrapper type, `apply_adapters` skips block wrappers and existing
   `OutputAdapterModule` sites, and `apply_adaptformer` skips `AdaptFormerBlock`s. `add_adapter` deliberately stacks: it
@@ -313,20 +325,26 @@ VPT, P-Tuning v2), and BitFit.
   `SoftPromptConfig` default) copies `token_embed.weight` rows in the embedding dtype, with the same rows for every
   layer, and falls back to float32 normal prompts when there is no token embedding [prompts.py:PromptedModel]
   [prompts.py:\_init_prompts] [prompts.py:\_prompt_from_embedding]
-- `PromptedModel.__call__` reads prompted features out through the base's `head` and raises `ValueError` when the base
-  has none; use `features()` for headless bases [prompts.py:PromptedModel]
+- `PromptedModel.features()` returns the prompted tokens as the base's `features()` would, so before the final norm on
+  Meristax ViT-like bases. `forward_features()` returns them after `base.norm`; simple token bases already end in their
+  norm, and for them it returns `features()`. `global_pool` is the base ViT's `global_pool`, or `"token"` for simple
+  token bases. `__call__` applies that readout to `forward_features()` at the prompt layout shared with
+  `meristax.finetune.feature_extraction` (`_token_layout`, `_layout_readout_pool`), as VPT does (encoder norm, then
+  CLS): `token` reads the CLS token, which follows the prompts under `before_all`/`input`; patch readouts never include
+  registers, and include prompts only when `exclude_prompt_tokens_from_pool=False`. It then calls `base.head`, and
+  raises `ValueError` when the base has none; use `features()` or `forward_features()` for headless bases
+  [prompts.py:PromptedModel] [../feature_extraction.py:\_layout_readout_pool]
 - `PEFTConfig` must equal the set of config types registered by the parent package's serialization codecs, which is
   checked at import time [\_\_init\_\_.py:PEFTConfig] [../serialization.py:\_validate_codec_config_families]
-- Accepted but currently unused: `LoRAPlusLabelConfig.label_A`, `label_B`, and `label_base`, `VeRAConfig.seed_required`,
-  `DoRAConfig.magnitude_axis`, `LoRAConfig.weight_layout`, `init` on `AdaLoRAConfig`, `LoRAFAConfig`, and
-  `RandLoRAConfig`, `EVAInitializerConfig.svd` and `allocation`, `ParallelAdapterConfig.branch` and `fusion`,
-  `AdaptFormerConfig.placement`, and `OrthogonalAdapterConfig.eps`. `PiSSAConfig.svd` and `niter` are only validated and
-  recorded in metadata, and PiSSA always runs a full SVD. No `apply_*` reads `train_head` on `IA3Config`,
-  `ScaleShiftConfig`, `PrefixConfig`, `PromptConfig`, or `AdaptFormerConfig`; `save_delta` reads it only when such a
-  config is passed as `spec` [lora.py:LoRAPlusLabelConfig] [lora.py:AdaLoRAConfig] [vera.py:VeRAConfig]
-  [dora.py:DoRAConfig] [ia3.py:IA3Config] [scale_shift.py:ScaleShiftConfig] [prefix.py:PrefixConfig]
-  [prompts.py:PromptConfig] [adapters.py:AdaptFormerConfig] [../serialization.py:\_trainable_spec]
-  [../serialization.py:\_require_base_for_unrepresented_trainables]
+- Accepted but currently unused: `VeRAConfig.seed_required`, `DoRAConfig.magnitude_axis`, `LoRAConfig.weight_layout`,
+  `init` on `AdaLoRAConfig`, `LoRAFAConfig`, and `RandLoRAConfig`, `EVAInitializerConfig.svd` and `allocation`,
+  `ParallelAdapterConfig.branch` and `fusion`, `AdaptFormerConfig.placement`, and `OrthogonalAdapterConfig.eps`.
+  `PiSSAConfig.svd` and `niter` are only validated and recorded in metadata, and PiSSA always runs a full SVD. No
+  `apply_*` reads `train_head` on `IA3Config`, `ScaleShiftConfig`, `PrefixConfig`, `PromptConfig`, or
+  `AdaptFormerConfig`; `save_delta` reads it only when such a config is passed as `spec` [lora.py:AdaLoRAConfig]
+  [vera.py:VeRAConfig] [dora.py:DoRAConfig] [ia3.py:IA3Config] [scale_shift.py:ScaleShiftConfig]
+  [prefix.py:PrefixConfig] [prompts.py:PromptConfig] [adapters.py:AdaptFormerConfig]
+  [../serialization.py:\_trainable_spec] [../serialization.py:\_require_base_for_unrepresented_trainables]
 
 ## Side Effects
 

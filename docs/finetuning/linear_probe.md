@@ -88,8 +88,10 @@ train a head on the cached arrays.
 
 For ViT-like backbones, `pool="cls_patch_mean"` concatenates the class token with the mean of the patch tokens, so the
 head input width is `2 * dim`. Register and distillation tokens are excluded from the patch mean when the model
-publishes that metadata. To train a fresh normalization layer for the concatenated readout, wrap the head with
-`LayerNormReadoutHead`:
+publishes that metadata. On Meristax ViT and AST the readout uses the normalized CLS and patch tokens, as in DINOv2
+linear evaluation. Pooling modules passed as `pool=` read the same normalized tokens, and a prompted ViT
+(`apply_prompts`) is probed on its normalized `forward_features()`. To train a fresh normalization layer for the
+concatenated readout, wrap the head with `LayerNormReadoutHead`:
 
 ```python
 head = mxft.LayerNormReadoutHead(

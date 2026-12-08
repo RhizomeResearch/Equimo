@@ -217,9 +217,10 @@ checkpointed = stage(features, key=key, inference=True, checkpoint=True)
 selected, outputs = stage.intermediate_features(features, key=key, inference=True, indices=[0])
 ```
 
-`BlockChunk.__call__` takes `key` as a required keyword (pass `key=None` under `inference=True`). `checkpoint=True`
-wraps each block in `eqx.filter_checkpoint` to trade compute for activation memory, and extra keywords such as `rotary`
-or `mask` are forwarded to every block. `intermediate_features` returns the final output and the selected block outputs.
+`BlockChunk.__call__` and `intermediate_features` take keyword-only `key=None`, which is valid only under
+`inference=True`; training calls need a key. `checkpoint=True` wraps each block in `eqx.filter_checkpoint` to trade
+compute for activation memory, and extra keywords such as `rotary` or `mask` are forwarded to every block.
+`intermediate_features` returns the final output and the selected block outputs.
 
 ## Model Variants
 
@@ -235,8 +236,9 @@ print(shallow(image, inference=True).shape)  # (5,)
 To define a named variant of your own, call the factory machinery directly.
 `build_model_variant(model_cls, registry, variant, *, pretrained=False, key=None, **overrides)` takes a mapping of
 variant names to `(base_cfg, variant_cfg)` pairs and builds
-`model_cls(**(base_cfg | variant_cfg | overrides), key=key)`; with `pretrained=True` it then loads the checkpoint named
-after the variant.
+`model_cls(**(base_cfg | variant_cfg | overrides), key=key)`; with `pretrained=True` it then loads the published
+checkpoint named after the variant (or its `pretrained_identifiers` entry), and raises `ValueError` before construction
+when no such checkpoint is published. Variants you define yourself therefore build only with `pretrained=False`.
 
 ```python
 MY_VARIANTS = {

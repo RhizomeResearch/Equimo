@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import replace
 from importlib import metadata as package_metadata
 from pathlib import Path
@@ -37,7 +38,7 @@ from meristax._io import (
 )
 from meristax._legacy_layouts import is_legacy_stored_leaf
 
-from ._typing import PyTree
+from ._typing import Path as TreePath, PyTree
 from ._serialization_codecs import (
     DeltaCodec,
     build_codec_registry,
@@ -52,8 +53,8 @@ from .config import (
     TargetSpec,
     TrainableSpec,
 )
-from .masks import resolve_trainable_paths
-from .paths import key_path_to_path, path_to_str, str_to_path
+from .masks import NEVER_TRAINABLE_TAGS, resolve_trainable_paths
+from .paths import iter_param_leaves, key_path_to_path, path_to_str, str_to_path
 from .peft import PEFTConfig
 from .peft.adapters import (
     AdapterConfig,
@@ -107,7 +108,7 @@ from .peft.prompts import (
 from .peft.scale_shift import ScaleShift, ScaleShiftWrapper, _infer_output_dim
 from .peft.scale_shift import ScaleShiftConfig
 from .peft.vera import VeRAConfig, VeRALinear, strip_vera
-from .tags import Tagger
+from .tags import Tagger, iter_param_infos
 
 _FORMAT = "meristax.finetune.bundle"
 _FORMAT_VERSION = 1
@@ -153,7 +154,7 @@ def _scan_bundle_arrays(
 
 def save_delta(
     model: PyTree,
-    path: str | Path,
+    path: str | os.PathLike[str],
     *,
     base_model: PyTree | None = None,
     spec: Any | None = None,
@@ -166,15 +167,20 @@ def save_delta(
 ) -> FineTuneBundle:
     """Save a method delta bundle and return the saved bundle.
 
-    ``base_model`` and ``spec`` are metadata inputs; optimizers remain
+    The method's adapter parameters are always saved. *spec* selects which
+    non-adapter leaves (head, norms, biases, trained base weights) are also
+    persisted as differences from *base_model*; without *spec*, only adapter
+    parameters and wrapper bases built with ``train_base=True`` are selected.
+    With *base_model*, a leaf that differs from it but that *spec* does not
+    select raises ``ValueError`` instead of being dropped. Optimizers remain
     external. ``model_state`` must be a bundle-serializable snapshot when
     supplied; otherwise use ``recalibration_required=True`` for exports whose
     state must be recalibrated before evaluation. *spec* is resolved with
     *tagger*; pass the tagger the plan was prepared with.
     """
 
-    if not isinstance(path, (str, Path)):
-        raise TypeError("save_delta path must be a str or pathlib.Path.")
+    if not isinstance(path, (str, os.PathLike)):
+        raise TypeError("save_delta path must be a str or os.PathLike.")
     resolved_base_model = base_model
     resolved_spec = spec
 
@@ -209,7 +215,7 @@ def save_delta(
 
 def load_delta(
     base_model: PyTree,
-    path_or_bundle: str | Path | FineTuneBundle,
+    path_or_bundle: str | os.PathLike[str] | FineTuneBundle,
     *,
     limits: CheckpointLimits | None = None,
 ) -> PyTree:
@@ -230,7 +236,9 @@ def load_delta(
     return _apply_trainable_delta(model, bundle)
 
 
-def save_finetune_bundle(path: str | Path, bundle: FineTuneBundle) -> FineTuneBundle:
+def save_finetune_bundle(
+    path: str | os.PathLike[str], bundle: FineTuneBundle
+) -> FineTuneBundle:
     """Write a ``FineTuneBundle`` to disk and return it."""
 
     _check_schema(bundle)
@@ -243,7 +251,7 @@ def save_finetune_bundle(path: str | Path, bundle: FineTuneBundle) -> FineTuneBu
 
 
 def save_calibration_artifacts(
-    path: str | Path,
+    path: str | os.PathLike[str],
     artifacts: Mapping[str, CalibrationArtifact],
 ) -> dict[str, CalibrationArtifact]:
     """Write a validated set of calibration artifacts using the safe array codec."""
@@ -278,7 +286,7 @@ def save_calibration_artifacts(
 
 
 def load_calibration_artifacts(
-    path: str | Path,
+    path: str | os.PathLike[str],
     *,
     limits: CheckpointLimits | None = None,
 ) -> dict[str, CalibrationArtifact]:
@@ -324,7 +332,7 @@ def load_calibration_artifacts(
 
 
 def load_finetune_bundle(
-    path: str | Path,
+    path: str | os.PathLike[str],
     base_model: PyTree | None = None,
     *,
     limits: CheckpointLimits | None = None,
@@ -338,7 +346,7 @@ def load_finetune_bundle(
 
 
 def _read_bundle(
-    path: str | Path, *, limits: CheckpointLimits | None = None
+    path: str | os.PathLike[str], *, limits: CheckpointLimits | None = None
 ) -> FineTuneBundle:
     path = Path(path)
     limits = _reader_limits(limits)
@@ -1214,7 +1222,7 @@ def _enrich_bundle(
         if base_model is not None
         else _metadata_base_model(model, bundle.method)
     )
-    stats = _bundle_stats(model, metadata_model, bundle)
+    stats = _bundle_stats(model, metadata_model, bundle, tagger=tagger)
     if spec is not None:
         stats["spec"] = _metadata_repr(spec)
     if user_metadata:
@@ -1295,10 +1303,14 @@ def _enrich_bundle(
 
 
 def _bundle_stats(
-    model: PyTree, base_model: PyTree, bundle: FineTuneBundle
+    model: PyTree,
+    base_model: PyTree,
+    bundle: FineTuneBundle,
+    *,
+    tagger: Tagger | None,
 ) -> dict[str, Any]:
     total_params = _param_count(base_model)
-    trainable_params = _delta_param_count(bundle)
+    trainable_params = _delta_param_count(model, bundle, tagger=tagger)
     return {
         "total_params": total_params,
         "trainable_params": trainable_params,
@@ -1490,16 +1502,36 @@ def _strip_wrappers(model: PyTree, wrapper_type: type) -> PyTree:
     return stripped
 
 
-def _delta_param_count(bundle: FineTuneBundle) -> int:
-    if bundle.method == "vera":
-        return int(
-            sum(
-                entry["vera_input_scale"].size + entry["vera_output_scale"].size
-                for entry in bundle.adapter_config.get("entries", ())
-            )
+def _delta_param_count(
+    model: PyTree, bundle: FineTuneBundle, *, tagger: Tagger | None
+) -> int:
+    """Count the trainable parameters the bundle restores.
+
+    That is every adapter array except the frozen ones the bundle also stores
+    to rebuild the wrapper (VeRA and RandLoRA bases, PiSSA residuals, LoRA-FA's
+    frozen A), which the model marks with the same tags that keep them out of
+    every trainable plan, plus the head, norm, bias, and base-weight deltas.
+    """
+    frozen = {
+        path_to_str(info.path)
+        for info in iter_param_infos(model, tagger=tagger)
+        if not info.tags.isdisjoint(NEVER_TRAINABLE_TAGS)
+    }
+    count = _param_count(
+        {key: value for key, value in bundle.adapter_config.items() if key != "entries"}
+    )
+    for entry in bundle.adapter_config.get("entries", ()):
+        prefix = entry.get("path")
+        count += sum(
+            _param_count(value)
+            for field, value in entry.items()
+            if prefix is None or f"{prefix}.{field}" not in frozen
         )
-    leaves = jtu.tree_leaves(bundle.adapter_config)
-    return int(sum(leaf.size for leaf in leaves if eqx.is_inexact_array(leaf)))
+    if bundle.delta_tree is not None:
+        count += sum(
+            _param_count(entry["delta"]) for entry in bundle.delta_tree["entries"]
+        )
+    return count
 
 
 def _dtype_summary(tree: PyTree) -> dict[str, int]:
@@ -1601,6 +1633,16 @@ def _capture_trainable_delta(
     trainable_paths = resolve_trainable_paths(
         model, _trainable_spec(spec, bundle.method), tagger=tagger
     )
+    # Both sides go through the same strip-and-load round trip: it refreshes
+    # leaves derived from adapter parameters (PrefixAttention.state is synced
+    # only at call time), and the reference reproduces the model's merged
+    # state, so the unmerge/re-merge rounding of merged wrappers cancels and
+    # only real base-leaf changes remain.
+    _reject_unselected_changes(
+        codec.load(codec.strip_to_base(model), bundle),
+        codec.load(codec.strip_to_base(reference), bundle),
+        trainable_paths,
+    )
     entries: list[dict[str, Any]] = []
     for path in sorted(trainable_paths, key=path_to_str):
         trained = get_path(model, path)
@@ -1633,6 +1675,38 @@ def _capture_trainable_delta(
         bundle,
         delta_tree={"format": "path_additions_v1", "entries": tuple(entries)},
     )
+
+
+def _reject_unselected_changes(
+    model: PyTree, reference: PyTree, trainable_paths: frozenset[TreePath]
+) -> None:
+    baseline = dict(iter_param_leaves(reference))
+    changed = []
+    for path, leaf in iter_param_leaves(model):
+        if path in trainable_paths:
+            continue
+        base_leaf = baseline.get(path)
+        if (
+            base_leaf is None
+            or base_leaf.shape != leaf.shape
+            or base_leaf.dtype != leaf.dtype
+            or not np.array_equal(
+                np.asarray(leaf), np.asarray(base_leaf), equal_nan=True
+            )
+        ):
+            changed.append(path_to_str(path))
+    if changed:
+        shown = ", ".join(changed[:8])
+        if len(changed) > 8:
+            shown += f", and {len(changed) - 8} more"
+        raise ValueError(
+            "save_delta found leaves that differ from base_model but are not "
+            f"selected by spec, so the bundle would drop them: {shown}. Pass the "
+            "TrainableSpec the model was trained with as spec= "
+            "(TrainableSpec(mode='peft') trains the head by default), reset those "
+            "leaves to base_model's values to leave them out deliberately, or save "
+            "the whole model with meristax.serialization.save_model."
+        )
 
 
 def _apply_trainable_delta(model: PyTree, bundle: FineTuneBundle) -> PyTree:

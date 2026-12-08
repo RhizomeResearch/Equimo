@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
@@ -472,3 +473,84 @@ def test_prompted_headless_model_call_requires_head():
     assert prompted.features(token_ids).shape == (5, 4)
     with pytest.raises(ValueError, match="head"):
         prompted(token_ids)
+
+
+def _prompted_real_vit(global_pool, prepend_to, exclude_prompt_tokens):
+    base = VisionTransformer(
+        img_size=16,
+        in_channels=3,
+        dim=8,
+        patch_size=8,
+        num_heads=2,
+        depths=[1],
+        reg_tokens=4,
+        num_classes=3,
+        global_pool=global_pool,
+        key=jr.PRNGKey(30),
+    )
+    return mxft.apply_prompts(
+        base,
+        mxft.PromptConfig(
+            num_tokens=3,
+            prepend_to=prepend_to,
+            exclude_prompt_tokens_from_pool=exclude_prompt_tokens,
+        ),
+        key=jr.PRNGKey(31),
+    )
+
+
+def _expected_vpt_readout(tokens, global_pool, prepend_to, exclude_prompt_tokens):
+    # VPT (Jia et al. 2022; KMnP/vpt src/models/vit_prompt/vit.py) applies the
+    # encoder norm, then classifies the CLS token. Layouts with 3 prompts and 4
+    # registers: after_cls [cls, p*3, reg*4, patch*4]; before_all
+    # [p*3, cls, reg*4, patch*4].
+    cls_index, prompts = (
+        (0, tokens[1:4]) if prepend_to == "after_cls" else (3, tokens[:3])
+    )
+    pooled_tokens = tokens[8:]
+    if not exclude_prompt_tokens:
+        pooled_tokens = jnp.concatenate([prompts, pooled_tokens])
+    patch_mean = jnp.mean(pooled_tokens, axis=0)
+    return {
+        "token": tokens[cls_index],
+        "avg": patch_mean,
+        "cls_patch_mean": jnp.concatenate([tokens[cls_index], patch_mean]),
+    }[global_pool]
+
+
+@pytest.mark.parametrize("exclude_prompt_tokens", [True, False])
+@pytest.mark.parametrize("prepend_to", ["after_cls", "before_all"])
+@pytest.mark.parametrize("global_pool", ["token", "avg", "cls_patch_mean"])
+def test_prompted_vit_reads_out_normalized_cls_and_patches_by_layout(
+    global_pool, prepend_to, exclude_prompt_tokens
+):
+    prompted = _prompted_real_vit(global_pool, prepend_to, exclude_prompt_tokens)
+    base = prompted.base
+    x = jr.normal(jr.PRNGKey(32), (3, 16, 16))
+
+    tokens = jax.vmap(base.norm)(prompted.features(x))
+    readout = _expected_vpt_readout(
+        tokens, global_pool, prepend_to, exclude_prompt_tokens
+    )
+
+    assert jnp.allclose(prompted.forward_features(x), tokens)
+    assert jnp.allclose(prompted(x), base.head(readout), atol=1e-6)
+    # The default probe pool reads the same classifier input.
+    auto = mxft.extract_features(prompted, x)
+    assert jnp.allclose(auto, readout, atol=1e-6)
+
+
+def test_prompted_text_model_auto_pool_reads_first_input_token(tiny_text_encoder):
+    prompted = mxft.apply_prompts(
+        tiny_text_encoder,
+        mxft.SoftPromptConfig(num_tokens=2),
+        key=jr.PRNGKey(0),
+    )
+    token_ids = jnp.array([1, 2, 3])
+
+    features = prompted.features(token_ids)
+    pooled = mxft.extract_features(prompted, token_ids)
+
+    # Input prompts come first, so the first input token follows them.
+    assert jnp.allclose(pooled, features[2])
+    assert jnp.allclose(prompted(token_ids), prompted.base.head(features[2]))

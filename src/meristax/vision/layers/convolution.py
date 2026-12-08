@@ -1396,8 +1396,8 @@ class ConvNeXtBlock(eqx.Module):
     ``use_grn=True, init_values=None``.
 
     ``norm_layer`` is orthogonal to the V1/V2 choice above: it swaps the
-    block's internal norm (LayerNorm2d by default, RMSNorm2d for the
-    zepto_rms size family).
+    block's internal norm (LayerNorm2d by default, SimpleNorm2d for the
+    zepto_rms size family, as in timm).
 
     Input/Output convention: (C, H, W).
     """
@@ -2560,6 +2560,21 @@ class GLUConv(eqx.Module):
         return x
 
 
+def _adaptive_avg_pool1d(
+    x: Float[Array, "... length"], output_size: int
+) -> Float[Array, "... output_size"]:
+    # torch.nn.AdaptiveAvgPool1d windows, [floor(i*L/n), ceil((i+1)*L/n)), which the
+    # reference ATConv uses. They may overlap, so n > L is valid; eqx.nn.AdaptiveAvgPool1d
+    # splits the axis differently and fails when L < n.
+    length = x.shape[-1]
+    pooled = []
+    for i in range(output_size):
+        start = (i * length) // output_size
+        end = -(-(i + 1) * length // output_size)
+        pooled.append(x[..., start:end].mean(axis=-1))
+    return jnp.stack(pooled, axis=-1)
+
+
 @register_conv()
 class ATConv(eqx.Module):
     """
@@ -2573,7 +2588,11 @@ class ATConv(eqx.Module):
     performs a depthwise convolution followed by a 1×1 projection, matching the reference design
     that unifies attention-like expressivity with convolutional efficiency[1].
 
-    Referencea:
+    The k*k kernel summaries average the flattened spatial map over the same windows as
+    ``torch.nn.AdaptiveAvgPool1d`` in the reference implementation, so feature maps with
+    fewer than k*k positions are valid.
+
+    References:
         [1]. Yu, et al., Attentive Convolution: Unifying the Expressivity of Self-Attention with Convolutional
              Efficiency. 2025. arXiv:2510.20092
     """
@@ -2586,7 +2605,6 @@ class ATConv(eqx.Module):
     kernel_proj: eqx.nn.Conv2d
     kernel_act: Callable
     kernel_gen: eqx.nn.Linear
-    pool: eqx.nn.AdaptiveAvgPool1d
     difference_control: jax.Array
 
     def __init__(
@@ -2634,7 +2652,6 @@ class ATConv(eqx.Module):
         )
         self.kernel_act = act_layer
         self.kernel_gen = eqx.nn.Linear(k2, k2, use_bias=use_bias, key=key_kg)
-        self.pool = eqx.nn.AdaptiveAvgPool1d(target_shape=k2)
         self.difference_control = jnp.zeros((1, 1, 1, channels))
 
     def _generate_kernels(
@@ -2645,7 +2662,9 @@ class ATConv(eqx.Module):
         inference: bool | None,
     ) -> Float[Array, "k k 1 channels"]:
         kernels = self.kernel_proj(x)
-        kernels = self.pool(rearrange(kernels, "c h w -> c (h w)"))
+        kernels = _adaptive_avg_pool1d(
+            rearrange(kernels, "c h w -> c (h w)"), self.kernel_size**2
+        )
         kernels = self.kernel_act(kernels)
         kernels = _apply_linear(self.kernel_gen, kernels, key=key, inference=inference)
         kernels = rearrange(

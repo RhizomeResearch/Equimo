@@ -29,6 +29,14 @@ auto-imports every module and merges each module's `__all__` into the package na
 - `VisionTransformer(img_size, in_channels, dim, patch_size, num_heads, depths, *, key, ...)`: class, register, and mask
   tokens; optional learned absolute position embedding and/or local RoPE; string layer names resolved through the layer
   registries. `[vit.py:VisionTransformer]`
+- The learned position embedding follows `interpolate_mode`, `interpolate_antialias` and `interpolate_offset`
+  (constructor defaults bicubic, `False`, `0.0`), and `_VIT_REGISTRY` pins each family to its reference: `vit_*` timm
+  `resample_abs_pos_embed` (bicubic, antialias); `dinov2_*` hub defaults (bicubic, offset 0.1); `dinov2_*_reg` hub
+  register builders (bicubic, antialias, no offset); `siglip2_*` Hugging Face
+  `SiglipVisionEmbeddings.interpolate_pos_encoding` (plain bicubic); `tips_*` the TIPS PyTorch inference script
+  (bilinear, antialias); `vit5_*` ViT-5 `main.py` checkpoint resize (plain bicubic). These only affect
+  `dynamic_img_size=True` inputs off `img_size`, and RoPE-only models (no learned embedding) neither use nor validate
+  them. `[vit.py:_VIT_REGISTRY]`, `[vit.py:_DINOV2_REG_BASE_CFG]`
 - Endpoints, all on one unbatched `[C, H, W]` image: `__call__(x, key=None, inference=None) -> [num_classes]`;
   `features(x, key=None, mask=None, inference=None) -> [seqlen, dim]` (pre-norm tokens, order cls, registers, patches);
   `intermediate_features(x, ..., indices=None, n_last_blocks=None, apply_norm=False)`; `forward_features(x) -> dict`
@@ -38,7 +46,11 @@ auto-imports every module and merges each module's `__all__` into the package na
   `[vit.py:VisionTransformer.forward_features]`, `[vit.py:VisionTransformer.feature_metadata]`,
   `[vit.py:VisionTransformer.prepare_tokens]`, `[vit.py:VisionTransformer.block_at]`
 - `_feature_position_configuration()` describes the position-embedding setup; PMT checkpoints and features record it as
-  identity metadata. `[vit.py:VisionTransformer._feature_position_configuration]`
+  identity metadata. It lists `global.interpolation` and `global.interpolate_offset` only when they differ from bicubic
+  without an offset, the setting implied before those options existed, so a record whose antialias, interpolation and
+  offset are unchanged keeps the same keys and values. The record does not encode the resampling kernel itself:
+  antialias=False records written before 3.0 meant JAX Keys bicubic but now mean PyTorch A=-0.75 bicubic, and still
+  match. `[vit.py:VisionTransformer._feature_position_configuration]`
 - `features` is built on two private hooks. `_prepare_tokens(x, *, key, mask, inference) -> (tokens, H, W, rotary)`
   embeds patches, applies the mask token and prepends prefix tokens; it returns `rotary` only at inference, and `None`
   otherwise. `_run_blocks(prepared, *, key, inference, token_transform=None, token_transform_key=None)` runs the blocks
@@ -67,7 +79,9 @@ auto-imports every module and merges each module's `__all__` into the package na
 - `PMT(backbone: VisionTransformer, num_classes, *, key, config=None, backbone_id="unbound", input_view="native", class_ontology=None)`:
   frozen ViT encoder plus a trainable `PlainMaskDecoder`. `encode(image) -> PMTFeatures`,
   `decode(features, state=..., *, inference, key, mask_state, example_valid)`, `__call__`, `is_stateful()`,
-  `encoder_features` / `features`; `mask_free_pmt(model, mask_state)`. `[pmt.py:PMT]`, `[pmt.py:mask_free_pmt]`
+  `encoder_features` / `features` (class/register/patch order), and the read-only `num_prefix_tokens` property (the
+  backbone's, so fine-tuning's `prefix_token_count` skips class and register tokens when pooling `features`);
+  `mask_free_pmt(model, mask_state)`. `[pmt.py:PMT]`, `[pmt.py:mask_free_pmt]`
 - `PMTConfig` (frozen dataclass with `small()`, `base()`, `large()` presets), `PMTFeatures` (`levels`, `rotary`, and the
   static `grid_size`, `patch_size`, `prefix_tokens`, `taps`, `positional_configuration`, `backbone_id`,
   `backbone_digest`, `input_view`), `PMTOutput(final, auxiliary)` (`auxiliary` is empty when masked attention is off),
@@ -209,8 +223,11 @@ auto-imports every module and merges each module's `__all__` into the package na
 - Importing the package registers every architecture in the global model registry (duplicate names raise) and mutates
   module-level config registries such as the ConvNeXt tagged-variant loop. `[__init__.py:__all__]`,
   `[convnext.py:_CONVNEXT_REGISTRY]`
-- Factories with `pretrained=True` delegate to `build_model_variant`, which downloads and deserializes checkpoints
-  through `meristax.serialization.load_weights` (network and file IO). `[vit.py:_build_vit]`,
+- Factories with `pretrained=True` delegate to `build_model_variant`. It raises `ValueError` before construction for a
+  variant without a published archive (every MobileNetV3, LowFormer, ReduceFormer, AttNet, DEQ and IFormer variant, plus
+  plain `vit_*` and `vit5_*`), and otherwise downloads and deserializes the checkpoint through
+  `meristax.serialization.load_weights` (network and file IO). The ViT, MobileNetV3, LowFormer, ReduceFormer, AttNet,
+  DEQ and IFormer builders pass `pretrained_label` so the error names the family. `[vit.py:_build_vit]`,
   `[convnext.py:_build_convnext]`
 - `ReferenceBatchNorm` updates running statistics in `eqx.nn.State` during training and performs `lax.psum` over its
   `axis_name`. `[pmd.py:ReferenceBatchNorm]`
@@ -228,3 +245,6 @@ auto-imports every module and merges each module's `__all__` into the package na
   the checked-in `tests/data/pmt_tiny_reference.npz` and `.json`, and needs no marker.
   `tests/test_checkpoint_signature_stability.py` checks the structure signatures of tiny ViT, EoMT, ConvNeXt, DEQ,
   hybrid-backbone and `Sam3` builds, which guard the checkpoint-path invariants above.
+- `tests/test_models.py::test_learned_pos_embed_resampling_matches_family_reference` pins each ViT family's
+  interpolation settings to its upstream reference, and `test_dynamic_vit_at_native_size_matches_fixed_size_vit` guards
+  that native-size outputs are unchanged by resampling.

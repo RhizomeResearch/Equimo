@@ -51,10 +51,13 @@ def _selected_ids(plan):
     return {row.logical_id for row in plan.report.parameters if row.trainable}
 
 
+@pytest.mark.parametrize("train_norm", (False, True))
 @pytest.mark.parametrize("kind", ("pooled", "dense"))
-def test_last_two_blocks_cross_chunks_and_freeze_other_backbone_leaves(kind):
+def test_last_two_blocks_cross_chunks_and_freeze_other_backbone_leaves(
+    kind, train_norm
+):
     model = _probe(kind)
-    plan = mxft.partial_ft_last_k_blocks(model, k=2, train_norm=False)
+    plan = mxft.partial_ft_last_k_blocks(model, k=2, train_norm=train_norm)
     expected = {
         mxft.path_to_str(("backbone", "blocks", chunk, "blocks", block, *leaf))
         for chunk, block in ((1, 1), (2, 0))
@@ -74,8 +77,14 @@ def test_last_two_blocks_cross_chunks_and_freeze_other_backbone_leaves(kind):
         )
     }
     expected.update(("head.linear.weight", "head.linear.bias"))
+    if train_norm:
+        expected.update(("backbone.norm.weight", "backbone.norm.bias"))
     assert _selected_ids(plan) == expected
-    assert plan.trainable.backbone.norm.weight is None
+    assert (plan.trainable.backbone.norm.weight is None) is not train_norm
+    assert not any(
+        label.startswith(("block_00", "block_01", "block_02"))
+        for label in plan.group_specs
+    )
     assert plan.trainable.backbone.reg_tokens is None
     assert plan.trainable.backbone.cls_token is None
     assert plan.trainable.backbone.patch_embed.proj.weight is None

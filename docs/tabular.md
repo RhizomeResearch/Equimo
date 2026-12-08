@@ -6,7 +6,9 @@ training set and predicts the test rows, with no gradient updates. Use this page
 your own tables, extract TabPFN row embeddings, or build a small randomly initialized model for experiments.
 
 Meristax exposes the model core, not the upstream scikit-learn style `TabPFNClassifier` / `TabPFNRegressor`. Their
-feature transforms, ensembling over preprocessings, and regression decoding are not reproduced.
+feature transforms and their ensembling over preprocessings and target transforms are not reproduced; Meristax provides
+the bucket borders and bar-distribution decoders that turn regression logits into values (see
+[Regression](#regression)).
 
 ## Input contract
 
@@ -16,22 +18,30 @@ A TabPFN model processes one unbatched dataset:
 model(x, y, n_train, key=None, inference=None)
 ```
 
-| Argument    | Shape / type       | Meaning                                                                                     |
-| ----------- | ------------------ | ------------------------------------------------------------------------------------------- |
-| `x`         | `(rows, columns)`  | Float features. The first `n_train` rows are the training context, the rest are test rows.  |
-| `y`         | `(rows,)`          | Integer class labels (classifier) or float targets (regressor). Only `y[:n_train]` is read. |
-| `n_train`   | Python `int`       | Number of leading context rows. It slices arrays, so it must be static under `jax.jit`.     |
-| `key`       | PRNG key or `None` | Optional when `inference=True`.                                                             |
-| `inference` | Python `bool`      | `True` disables dropout and drop-path and makes the call key-free.                          |
+| Argument    | Shape / type       | Meaning                                                                                                                  |
+| ----------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `x`         | `(rows, columns)`  | Float features. The first `n_train` rows are the training context, the rest are test rows.                               |
+| `y`         | `(rows,)`          | Integer class labels (classifier) or float targets (regressor, [standardized](#regression)). Only `y[:n_train]` is read. |
+| `n_train`   | Python `int`       | Number of leading context rows. It slices arrays, so it must be static under `jax.jit`.                                  |
+| `key`       | PRNG key or `None` | Optional when `inference=True`.                                                                                          |
+| `inference` | Python `bool`      | `True` disables dropout and drop-path and makes the call key-free.                                                       |
 
 Pass raw feature values. The model standardizes each column with statistics from the training rows, clips to
 `[-100, 100]`, imputes `NaN` and `±inf` with the training-row column mean, and adds indicator features that record which
 cells were `NaN`, `+inf`, or `-inf`.
 
-| Task           | `model(...)` returns                                                   |
-| -------------- | ---------------------------------------------------------------------- |
-| Classification | `(rows - n_train, num_classes)` log-probabilities (`num_classes=160`)  |
-| Regression     | `(rows - n_train, num_buckets)` raw bucket logits (`num_buckets=5000`) |
+Float training targets may also contain `NaN` or `±inf`: before the label embeddings, the model replaces them with the
+mean of the finite training targets (`0` if none is finite; classifiers round it up), as the TabPFN-3 forward does. In
+that case, compute the regression standardization statistics over the finite training targets only, for example
+`finite = jnp.isfinite(y_train)` and then `y_train[finite].mean()` / `y_train[finite].std()`, or `jnp.where`-masked sums
+divided by `finite.sum()` under `jax.jit`. `jnp.nanmean` and `jnp.nanstd` skip `NaN` but not `±inf`, so a single
+infinite target would make every standardized target non-finite. Any `NaN` in the output becomes `0`, and `±inf` is
+clamped to the largest or smallest finite value of the dtype.
+
+| Task           | `model(...)` returns                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Classification | `(rows - n_train, num_classes)` log-probabilities (`num_classes=160`)                                              |
+| Regression     | `(rows - n_train, num_buckets)` raw bucket logits (`num_buckets=5000`); decode them with `meristax.tabular.layers` |
 
 ## Classify with a small offline model
 
@@ -97,10 +107,17 @@ print(batched.shape)  # (3, 4, 4)
 ## Regression
 
 Regressor factories switch to a linear target embedding and an MLP decoder that returns logits over `num_buckets` target
-buckets for each test row, a discretized predictive distribution. `jax.nn.softmax` over the last axis gives bucket
-probabilities.
+buckets for each test row, a discretized predictive distribution. Bucket `i` covers `[borders[i], borders[i + 1]]`.
+`regressor.regression_borders` gives the `num_buckets + 1` fixed TabPFN-3 borders;
+`meristax.tabular.layers.regression_borders(num_buckets)` gives the same array. Upstream builds them from the same
+spline and never learns them, so they are not stored in the archives. The borders live in standardized target space.
+Pass the training targets as `(y - y_mean) / y_std`, using the population standard deviation plus `1e-20` as upstream
+`TabPFNRegressor` does. Then map the borders back with `borders * y_std + y_mean` and decode with
+`bar_distribution_mean`, `bar_distribution_quantile` (`q=0.5` is the median), or `bar_distribution_mode`.
 
 ```python
+from meristax.tabular.layers import bar_distribution_mean, bar_distribution_quantile
+
 regressor = mxtm.tabpfn_v3_regressor_default(
     num_buckets=16,
     dim=16,
@@ -110,17 +127,26 @@ regressor = mxtm.tabpfn_v3_regressor_default(
     num_cls_tokens=2,
     key=key,
 )
-targets = jr.normal(jr.PRNGKey(3), (n_train,))
+targets = 3.0 + 2.0 * jr.normal(jr.PRNGKey(3), (n_train,))
+y_mean, y_std = targets.mean(), targets.std() + 1e-20
 
-bucket_logits = regressor(x, targets, n_train, inference=True)
-bucket_probs = jax.nn.softmax(bucket_logits, axis=-1)
+bucket_logits = regressor(x, (targets - y_mean) / y_std, n_train, inference=True)
 print(bucket_logits.shape)  # (4, 16)
+
+logits = bucket_logits / 0.9  # upstream TabPFNRegressor's default softmax_temperature
+borders = regressor.regression_borders * y_std + y_mean
+mean = bar_distribution_mean(logits, borders)
+median = bar_distribution_quantile(logits, 0.5, borders)
+low, high = (bar_distribution_quantile(logits, q, borders) for q in (0.1, 0.9))
+print(mean.shape, median.shape)  # (4,) (4,)
 ```
 
-Meristax does not provide a way to turn bucket logits into values. A point estimate or quantile needs the bucket
-borders, which the conversion drops from the upstream checkpoint (`regression_borders`), and the target scaling the
-upstream regressor applies around the model. Neither is part of Meristax; use the upstream TabPFN package's decoding if
-you need calibrated values.
+Dividing by `0.9` applies the default `softmax_temperature` of upstream `TabPFNRegressor`; drop it to decode the model's
+raw distribution. The mean follows upstream `FullSupportBarDistribution`, which models the two outer buckets as
+half-normal tails, and the quantiles interpolate linearly inside a bucket. The decoders compute in at least float32.
+These values correspond to a single upstream estimator with an identity target transform. Upstream also preprocesses
+features, ensembles over feature preprocessings and target transforms, and special-cases constant training targets (a
+single unique value, where the standardized targets would all be zero). Meristax reproduces none of these.
 
 ## Row embeddings
 
@@ -183,7 +209,7 @@ log_probs = predict(x, y, n_train)  # (4, 160)
 probs = jax.nn.softmax(log_probs[:, :2], axis=-1)
 
 regressor = mxtm.tabpfn_v3_regressor_default(pretrained=True)
-bucket_logits = regressor(x, jnp.linspace(-1.0, 1.0, n_train), n_train, inference=True)
+bucket_logits = regressor(x, jnp.linspace(-1.0, 1.0, n_train), n_train, inference=True)  # standardize real targets
 print(bucket_logits.shape)  # (4, 5000)
 ```
 

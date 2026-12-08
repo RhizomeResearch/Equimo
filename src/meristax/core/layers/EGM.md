@@ -47,7 +47,8 @@ names that are not re-exported there.
 - `[attention.py:Attention]`: multi-head self-attention.
   - Constructor:
     `Attention(dim, num_heads, *, key, qkv_bias, proj_bias, qk_norm, attn_drop, proj_drop, norm_layer, eps, implementation="xla")`.
-  - Call: `__call__(x (..., seq, dim), key, inference=None, mask=None, rotary=None)`. `key` has no default.
+  - Call: `__call__(x (..., seq, dim), key=None, inference=None, mask=None, rotary=None)`. `key=None` is valid only
+    under `inference=True`.
   - Rotary factors are applied after the optional q/k norms.
 - `[attention.py:CrossAttention]`: multi-head attention from query tokens to separate context tokens. Not registered.
   - Constructor: `CrossAttention(dim, num_heads, *, key, kv_dim=dim, internal_dim=dim, implementation="xla")`. Linear
@@ -64,8 +65,8 @@ names that are not re-exported there.
   when `post_attention_norm=True`, and `Identity` otherwise.
   - Constructor:
     `AttentionBlock(dim, num_heads, *, key, mlp_ratio=4.0, drop_path=0.0, qkv_bias=True, proj_bias=True, qk_norm=False, attn_drop=0.0, proj_drop=0.0, act_layer="gelu", attn_layer="attention", ffn_layer="mlp", ffn_bias=True, ffn_norm=False, ffn_kwargs={}, norm_layer="layernorm", post_attention_norm=False, init_values=None, eps=1e-5)`.
-  - Call: `__call__(x (seqlen, dim), key, inference=None, *, mask=None, attn_mask=None, ffn_mask=None, **kwargs)`. `key`
-    has no default. `rotary` is read from `**kwargs`.
+  - Call: `__call__(x (seqlen, dim), key=None, inference=None, *, mask=None, attn_mask=None, ffn_mask=None, **kwargs)`.
+    `key=None` is valid only under `inference=True`. `rotary` is read from `**kwargs`.
   - Its sublayers are resolved by name through `get_attn`, `get_ffn`, `get_norm` and `get_act`.
 - `[attention.py:with_attention_implementation]`: returns the model with every module that has an `implementation` field
   switched to `"xla"` or `"cudnn"`. Parameters are unchanged.
@@ -136,9 +137,9 @@ names that are not re-exported there.
   - String layer types are resolved through `layer_resolver`, which defaults to `get_layer`. Its type,
     `[generic.py:LayerResolver]`, maps a name or class to a class and is not re-exported.
   - `intermediate_features(...)` returns `(x, selected block outputs)`.
-  - `__call__` and `intermediate_features` accept keyword-only `checkpoint=False`, wrapping each block in
-    `eqx.filter_checkpoint` when `True`, and pass extra keywords to every block, which is how `rotary` and `mask` reach
-    them.
+  - `__call__` and `intermediate_features` take keyword-only `key=None` (valid only under `inference=True`) and accept
+    keyword-only `checkpoint=False`, wrapping each block in `eqx.filter_checkpoint` when `True`, and pass extra keywords
+    to every block, which is how `rotary` and `mask` reach them.
 - `[generic.py:make_transformer_block_chunk]`: builds a transformer `BlockChunk`, or returns `None` when `depth <= 0`.
   Not re-exported.
 - `[generic.py:count_chunk_blocks]`: total number of blocks in a sequence of chunks. Not re-exported.
@@ -211,8 +212,8 @@ names that are not re-exported there.
 - `[attention.py:CrossAttention.__call__]` takes `key=None` and uses it only for projections that need it.
 - `[attention.py:Attention.__call__]`, `[attention.py:AttentionBlock.__call__]`, `[ffn.py:Mlp.__call__]`,
   `[ffn.py:SwiGlu.__call__]`, `[ffn.py:SwiGluFused.__call__]`, `[generic.py:Residual.__call__]`,
-  `[generic.py:BlockChunk.__call__]` and `[generic.py:WindowedSequence.__call__]` split keys with
-  `meristax.core._prng.split_for_mode`.
+  `[generic.py:BlockChunk.__call__]`, `[generic.py:BlockChunk.intermediate_features]` and
+  `[generic.py:WindowedSequence.__call__]` default `key=None` and split keys with `meristax.core._prng.split_for_mode`.
   - `key=None` is valid only under static `inference=True`. Otherwise `ValueError` is raised.
 - `[dropout.py:DropPath]`, `[dropout.py:DropPathAdd]`: both are declared `strict=True`. `inference=None` falls back to
   `self.inference`, and `p == 0` acts as inference. At `p == 1` in training, they return zeros and `x1` respectively
@@ -248,7 +249,8 @@ names that are not re-exported there.
 - `[mamba.py:Mamba2Mixer.__init__]`: `int(dim * expand)` must be a multiple of `head_dim`, or `ValueError` is raised.
 - `[mamba.py:Mamba2Mixer.__call__]`: computes `A = -exp(A_log)` and `softplus(dt + dt_bias)` in float32, then casts both
   back to the input dtype. Its `key` and `inference` reach only `in_proj` (site 0) and `out_proj` (site 1), and only
-  when they are replaced by layers that need them.
+  when they are replaced by layers that need them. `key` defaults to `None` and `inference` to `False`; it draws no
+  randomness itself, so a keyless call runs in either mode unless a replaced projection needs a key.
 - `[generic.py:BlockChunk.__init__]`: requires `module` or `downsampler` (an `assert`). A `drop_path` sequence whose
   length is not `depth` raises `ValueError`. List-valued `module_kwargs` entries of length `depth` are spread across the
   blocks.

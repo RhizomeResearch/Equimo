@@ -152,7 +152,8 @@ preprocessing, and view are unchanged.
 
 `encoder_features(image)` returns the final normalized encoder tap in class/register/patch order; `features(image)`
 returns the same array and accepts unused `key` and `inference` arguments for the generic feature interface. Neither
-contains decoder query tokens.
+contains decoder query tokens. `model.num_prefix_tokens` gives the number of class and register tokens, so
+`meristax.finetune.extract_features(model, image, pool="mean_patch")` averages only the patch tokens.
 
 ## Mask annealing and mask-free evaluation
 

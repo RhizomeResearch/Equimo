@@ -203,7 +203,10 @@ meristax.finetune.lora_transformer_all_linear(model: 'PyTree', *, key: 'jax.Arra
 
 Defined in `meristax.finetune.recipes`.
 
-> Apply LoRA to every linear module selected by the generic predicate.
+> Apply LoRA to every linear module outside the head.
+>
+> Linears holding a `head`-tagged leaf are left unwrapped, as PEFT's `all-linear` leaves out the output layer:
+> `TrainableSpec(mode="peft")` trains them in full (`train_head=True`), and with `train_head=False` they stay frozen.
 
 <!-- meristax.finetune:lpft -->
 
@@ -246,6 +249,11 @@ meristax.finetune.partial_ft_last_k_blocks(model: 'PyTree', *, k: 'int | str' = 
 Defined in `meristax.finetune.recipes`.
 
 > Prepare a partial fine-tuning plan over the last `k` blocks.
+>
+> The plan trains the selected blocks, the head when `train_head`, and, when `train_norm`, the normalization leaves that
+> come after the last block in parameter order (such as a final `norm` or `ln_final`), as in MAE partial fine-tuning,
+> which freezes all other blocks. Norms of frozen blocks and norms before the first block stay frozen, so the backward
+> pass stops at the first selected block. `TrainableSpec(mode="partial", train_norm=True)` trains every norm instead.
 
 <!-- meristax.finetune:partial_unfreeze -->
 
@@ -260,6 +268,9 @@ meristax.finetune.partial_unfreeze(model: 'PyTree', config: 'PartialUnfreezeConf
 Defined in `meristax.finetune.recipes`.
 
 > Prepare a partial-unfreeze plan from `PartialUnfreezeConfig`.
+>
+> The plan trains the last `fraction` of the blocks and, as :func:`partial_ft_last_k_blocks` does, only the
+> normalization leaves after the last block when `train_norm`; norms of frozen blocks stay frozen.
 
 <!-- meristax.finetune:PartialUnfreezeConfig -->
 
@@ -274,6 +285,9 @@ class meristax.finetune.PartialUnfreezeConfig(span: "Literal['last']" = 'last', 
 Defined in `meristax.finetune.recipes`.
 
 > Configuration metadata for partial unfreezing.
+>
+> `train_norm` adds only the normalization leaves that come after the last block (such as a final `norm` or `ln_final`);
+> see :func:`partial_unfreeze`.
 
 <!-- meristax.finetune:prepare_lpft_stage1_model -->
 

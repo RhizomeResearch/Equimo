@@ -141,10 +141,20 @@ Limits to keep in mind:
   PMT's frozen encoder features. Masked attention draws random masks and needs a key, so to export class and mask logits
   use a mask-free model (`masked_attention=False`, or `mask_free_eomt` / `mask_free_pmt` after training; see
   [Segmentation](segmentation.md)).
-- Export a ViT with a learned absolute position embedding (DINOv2, SigLIP2, TIPS, ViT-5, plain ViT, and models built
-  with the defaults) at its `img_size`, even with `dynamic_img_size=True`. At other sizes the embedding is resized with
-  a bicubic ONNX `Resize` that ONNX Runtime 1.28 rejects at run time. RoPE-only backbones (DINOv3, EUPE, LingBot-Vision)
-  export at any size that is a multiple of the patch size.
+- A ViT built with `dynamic_img_size=True` exports at any size that is a multiple of the patch size, including RoPE-only
+  backbones (DINOv3, EUPE, LingBot-Vision). A learned absolute position embedding (DINOv2, SigLIP2, TIPS, ViT-5, plain
+  ViT) is resampled with `jax.image.scale_and_translate`, which jax2onnx lowers to dense weight contractions rather than
+  an ONNX `Resize`.
+- Other `jax.image.resize` calls, such as those in your own heads, depend on the method. With jax2onnx 0.19 and ONNX
+  Runtime 1.28, `nearest`, `linear` and `cubic` go through an ONNX `Resize`, which is correct only for `nearest`, and
+  for `linear` with `antialias=False`. `cubic` on an input that is not 2-D or 4-D fails in ONNX Runtime at run time. On
+  4-D NCHW input it runs, but border values differ from JAX by up to about 0.1 because jax2onnx omits
+  `exclude_outside=1`, so do not reshape to NCHW to get around the error. Any `antialias=True` linear or cubic resize
+  (the `jax.image.resize` default) fails at export with `NotImplementedError`, even when upsampling. The SAM 3 tracker's
+  `MemoryEncoder`, which upsamples masks with antialiased bilinear, is affected. `cubic-pytorch` and `area` (with or
+  without antialias) export as an exact dense `MatMul` while the input's element count times the output's element count
+  stays at or below 1e6. Above that, `cubic-pytorch` falls back to a cubic `Resize` and fails like `cubic`, and `area`
+  fails at export. `lanczos3` and `lanczos5` do not export. The fix belongs in jax2onnx.
 - Training-mode calls (`inference=False`) and traced `inference` values do not export, because they stage PRNG
   operations.
 

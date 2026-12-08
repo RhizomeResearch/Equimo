@@ -273,3 +273,101 @@ def test_delta_roundtrip_preserves_trainable_head_and_base_weight(tmp_path):
         loaded.blocks[0].attn.proj.base.weight,
         adapted.blocks[0].attn.proj.base.weight,
     )
+
+
+@pytest.mark.parametrize(
+    "spec",
+    (None, mxft.TrainableSpec(mode="peft", train_head=False)),
+    ids=("no-spec", "spec-without-head"),
+)
+def test_save_delta_rejects_changed_leaves_that_spec_does_not_select(tmp_path, spec):
+    base = TinyVisionTransformer(key=jr.PRNGKey(0))
+    lora = _trained_like_lora(base)
+    # A non-constant change: a constant shift is cancelled by the zero-mean norm
+    # before the head and would hide a dropped head in the logits.
+    trained = eqx.tree_at(
+        lambda model: model.head.weight,
+        lora,
+        lora.head.weight + jr.normal(jr.PRNGKey(2), lora.head.weight.shape),
+    )
+    path = tmp_path / "delta.eqft"
+
+    with pytest.raises(ValueError, match=r"not selected by spec.*head\.weight"):
+        mxft.save_delta(trained, path, base_model=base, spec=spec)
+    assert not path.exists()
+
+
+def _trained_merged_pissa(base):
+    adapted = mxft.apply_lora(base, mxft.PiSSAConfig(rank=4), key=jr.PRNGKey(1))
+    noise = iter(jr.split(jr.PRNGKey(2), 64))
+    adapted = jtu.tree_map_with_path(
+        lambda path, leaf: (
+            leaf + 0.3 * jr.normal(next(noise), leaf.shape, leaf.dtype)
+            if "lora_B" in jtu.keystr(path)
+            else leaf
+        ),
+        adapted,
+    )
+    return mxft.merge_lora(adapted)
+
+
+def _wide_vision_transformer():
+    # Wide enough that the PiSSA principal product is not tiny next to the
+    # residual, so unmerging a merged wrapper does not round-trip exactly.
+    return VisionTransformer(
+        img_size=32,
+        in_channels=3,
+        dim=64,
+        patch_size=8,
+        num_heads=[4],
+        depths=[2],
+        num_classes=10,
+        key=jr.PRNGKey(0),
+    )
+
+
+def test_save_delta_accepts_merged_pissa_with_a_base_model(tmp_path):
+    base = _wide_vision_transformer()
+    merged = _trained_merged_pissa(base)
+    path = tmp_path / "delta.eqft"
+
+    bundle = mxft.save_delta(merged, path, base_model=base)
+    loaded = mxft.load_delta(base, path)
+
+    assert bundle.delta_tree is None
+    x = jr.normal(jr.PRNGKey(3), (3, 32, 32))
+    assert jnp.allclose(
+        loaded(x, key=None, inference=True),
+        merged(x, key=None, inference=True),
+        atol=1e-5,
+    )
+
+
+def test_save_delta_rejects_a_changed_head_on_merged_pissa(tmp_path):
+    base = _wide_vision_transformer()
+    merged = _trained_merged_pissa(base)
+    trained = eqx.tree_at(
+        lambda model: model.head.weight,
+        merged,
+        merged.head.weight + jr.normal(jr.PRNGKey(4), merged.head.weight.shape),
+    )
+
+    with pytest.raises(ValueError, match="not selected by spec") as excinfo:
+        mxft.save_delta(trained, tmp_path / "delta.eqft", base_model=base)
+    assert excinfo.value.args[0].count("head.weight") == 1
+    assert ".base.weight" not in excinfo.value.args[0]
+
+
+def test_save_delta_without_spec_accepts_a_base_model_when_only_adapters_changed(
+    tmp_path,
+):
+    base = TinyVisionTransformer(key=jr.PRNGKey(0))
+    lora = _trained_like_lora(base)
+    path = tmp_path / "delta.eqft"
+
+    bundle = mxft.save_delta(lora, path, base_model=base)
+    loaded = mxft.load_delta(base, path)
+
+    assert bundle.delta_tree is None
+    x = jnp.ones((2, 3))
+    assert jnp.allclose(loaded(x), lora(x), atol=1e-6)

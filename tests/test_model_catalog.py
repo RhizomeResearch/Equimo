@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import sys
 
+import jax.numpy as jnp
 import pytest
 
 from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
@@ -35,6 +36,9 @@ def validate_descriptor(descriptor: ModelVariant) -> None:
     input_names = set()
     for item in descriptor.inputs:
         assert item.name and item.dtype and item.description
+        # Without x64, JAX truncates 64-bit inputs, so a descriptor naming one
+        # would not describe the arrays the model actually receives.
+        assert jnp.dtype(item.dtype).itemsize <= 4, (descriptor.key, item.name)
         assert len(item.shape) == len(item.axes), (descriptor.key, item.name)
         assert item.name not in input_names, (descriptor.key, item.name)
         input_names.add(item.name)

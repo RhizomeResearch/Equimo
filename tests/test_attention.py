@@ -11,7 +11,14 @@ import equinox as eqx
 
 from meristax.core.layers import Attention as CoreAttention
 from meristax.core.layers import AttentionBlock as CoreAttentionBlock
-from meristax.core.layers import DropPath, Mamba2Mixer, Mlp, RotaryFactors
+from meristax.core.layers import (
+    DropPath,
+    Mamba2Mixer,
+    Mlp,
+    RotaryFactors,
+    SwiGlu,
+    SwiGluFused,
+)
 from meristax.core.layers import get_layer as get_core_layer
 from meristax.core.layers.norm import LayerScale
 from meristax.vision.layers import get_layer as get_vision_layer
@@ -554,3 +561,102 @@ def test_windowed_shma_runs_without_a_key_under_inference():
     attention = SHMA(DIM, num_heads=1, window_size=4, key=KEY)
     x = jnp.ones((DIM, 8, 8))
     assert attention(x, key=None, inference=True).shape == (DIM, 8, 8)
+
+
+_TOKENS = (SEQLEN, DIM)
+_FEATURE_MAP = (DIM, H, W)
+_HAT_CARRIER_TOKENS = jr.normal(jr.PRNGKey(3), (4, DIM))
+_SQA_QUERY = jr.normal(jr.PRNGKey(4), (1, DIM))
+
+# (layer factory taking dropout keywords, input shape, extra positional inputs).
+_KEYED_LAYERS = {
+    "attention": (lambda **d: CoreAttention(DIM, NUM_HEADS, key=KEY, **d), _TOKENS, ()),
+    "attention_block": (
+        lambda **d: CoreAttentionBlock(DIM, NUM_HEADS, key=KEY, **d),
+        _TOKENS,
+        (),
+    ),
+    "mlp": (
+        lambda **d: Mlp(DIM, key=KEY, dropout_rate=d.get("proj_drop", 0.0)),
+        _TOKENS,
+        (),
+    ),
+    "swiglu": (
+        lambda **d: SwiGlu(DIM, key=KEY, dropout_rate=d.get("proj_drop", 0.0)),
+        _TOKENS,
+        (),
+    ),
+    "swiglu_fused": (
+        lambda **d: SwiGluFused(DIM, key=KEY, dropout_rate=d.get("proj_drop", 0.0)),
+        _TOKENS,
+        (),
+    ),
+    "windowed_attention": (
+        lambda **d: WindowedAttention(
+            DIM, NUM_HEADS, resolution=4, seq_len=SEQLEN, key=KEY, **d
+        ),
+        _TOKENS,
+        (),
+    ),
+    "hat_block": (
+        lambda **d: HATBlock(DIM, NUM_HEADS, window_size=4, sr_ratio=2, key=KEY, **d),
+        _TOKENS,
+        (_HAT_CARRIER_TOKENS,),
+    ),
+    "shma": (lambda **d: SHMA(DIM, num_heads=1, key=KEY, **d), _FEATURE_MAP, ()),
+    "shma_block": (lambda **d: SHMABlock(DIM, key=KEY, **d), _FEATURE_MAP, ()),
+    "mmsa": (lambda **d: MMSA(DIM, NUM_HEADS, key=KEY, **d), _TOKENS, ()),
+    "sqa": (lambda **d: SQA(DIM, NUM_HEADS, key=KEY, **d), _TOKENS, (_SQA_QUERY,)),
+    "linear_angular_attention": (
+        lambda **d: LinearAngularAttention(DIM, NUM_HEADS, key=KEY, **d),
+        _TOKENS,
+        (),
+    ),
+    "rf_attention": (
+        lambda **d: RFAttention(DIM, DIM, key=KEY, proj_drop=d.get("proj_drop", 0.0)),
+        _FEATURE_MAP,
+        (),
+    ),
+    "rf_attention_block": (
+        lambda **d: RFAttentionBlock(DIM, key=KEY, drop_path=d.get("proj_drop", 0.0)),
+        _FEATURE_MAP,
+        (),
+    ),
+}
+
+
+def _build_with_dropout(name):
+    dropout = {"attn_drop": 0.1, "proj_drop": 0.1}
+    if name in ("shma", "shma_block"):
+        dropout = {"attn_drop": 0.1}
+    return _KEYED_LAYERS[name][0](**dropout)
+
+
+@pytest.mark.parametrize("name", [*_KEYED_LAYERS, "mamba2_mixer"])
+def test_layer_runs_without_a_key_under_inference(name):
+    if name == "mamba2_mixer":
+        layer, shape, extra = Mamba2Mixer(DIM, head_dim=8, key=KEY), _TOKENS, ()
+    else:
+        _, shape, extra = _KEYED_LAYERS[name]
+        layer = _build_with_dropout(name)
+    x = jr.normal(jr.PRNGKey(1), shape)
+
+    keyless = layer(x, *extra, inference=True)
+    keyed = layer(x, *extra, key=jr.PRNGKey(2), inference=True)
+
+    for out, ref in zip(jax.tree.leaves(keyless), jax.tree.leaves(keyed), strict=True):
+        assert jnp.array_equal(out, ref)
+
+
+# RFAttention's only random part is its SingleConvBlock projection, which follows the
+# convolution-block convention of substituting a fixed key instead of raising.
+@pytest.mark.parametrize(
+    "name", [name for name in _KEYED_LAYERS if name != "rf_attention"]
+)
+def test_stochastic_layer_requires_a_key_outside_inference(name):
+    _, shape, extra = _KEYED_LAYERS[name]
+    layer = _build_with_dropout(name)
+    x = jr.normal(jr.PRNGKey(1), shape)
+
+    with pytest.raises(ValueError, match="PRNG key is required"):
+        layer(x, *extra, inference=False)

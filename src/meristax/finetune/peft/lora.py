@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Literal, Protocol, cast
@@ -89,15 +90,6 @@ class PiSSAConfig(LoRAConfig):
     niter: int = 4
     residual_handling: str = "freeze_residual"
     fallback_init: str = "kaiming_A_zero_B"
-
-
-@dataclass(frozen=True)
-class LoRAPlusLabelConfig:
-    """Label metadata for LoRA+ A/B learning-rate groups."""
-
-    label_A: str = "lora_A"
-    label_B: str = "lora_B"
-    label_base: str = "frozen"
 
 
 @dataclass(frozen=True)
@@ -194,7 +186,11 @@ class FourierFTConfig:
     scale: float = 1.0
     seed: int | None = None
     frequency_indices: tuple[int, ...] = ()
-    target: TargetSpec = field(default_factory=TargetSpec)
+    target: TargetSpec = field(
+        default_factory=lambda: TargetSpec(
+            tags_any=("attention.qkv", "attention.proj"),
+        )
+    )
 
 
 class LoRALinear(eqx.Module):
@@ -265,11 +261,7 @@ class LoRALinear(eqx.Module):
 
     @property
     def scaling(self) -> float:
-        if self.scaling_mode == "alpha_over_r":
-            return float(self.alpha / self.rank)
-        if self.scaling_mode == "alpha_over_sqrt_r":
-            return float(self.alpha / jnp.sqrt(self.rank))
-        raise ValueError(f"Unsupported LoRA scaling mode {self.scaling_mode!r}.")
+        return _scaling(self.scaling_mode, self.alpha, self.rank)
 
     @property
     def _needs_key(self) -> bool:
@@ -1945,10 +1937,12 @@ def _pissa_init(
 
 
 def _scaling(mode: ScalingMode, alpha: float, rank: int) -> float:
+    # Host-side math on static fields: a JAX op here would be staged into a
+    # trace, and float() of the tracer fails under jit and eval_shape.
     if mode == "alpha_over_r":
         return float(alpha / rank)
     if mode == "alpha_over_sqrt_r":
-        return float(alpha / jnp.sqrt(rank))
+        return float(alpha / math.sqrt(rank))
     raise ValueError(f"Unsupported LoRA scaling mode {mode!r}.")
 
 
@@ -2400,7 +2394,6 @@ __all__ = (
     "LoRAConfig",
     "LoRALinear",
     "LoRAMergedLinear",
-    "LoRAPlusLabelConfig",
     "PiSSAConfig",
     "StaticRankMaskedLoRAConfig",
     "RsLoRAConfig",

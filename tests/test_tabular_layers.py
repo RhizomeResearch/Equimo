@@ -256,6 +256,122 @@ def test_preprocessor_multirow_uses_sample_standard_deviation():
     assert jnp.allclose(preprocessor(x, n_train=2), expected)
 
 
+# Upstream tabpfn_v3._spline_based_regression_borders anchors (bucket index at
+# 5000 buckets, border value); the right half mirrors the left half.
+_UPSTREAM_BORDER_ANCHORS = (
+    (0, -128.0),
+    (5, -16.9),
+    (20, -13.0),
+    (100, -9.9),
+    (200, -8.47),
+    (500, -6.48),
+    (1000, -4.40),
+    (2500, 0.0),
+    (4000, 4.40),
+    (4500, 6.48),
+    (4800, 8.47),
+    (4900, 9.9),
+    (4980, 13.0),
+    (4995, 16.9),
+    (5000, 128.0),
+)
+# Phi^-1(0.75): a half-normal with scale s has half its mass below 0.6745 * s
+# and mean s * sqrt(2 / pi).
+_HALF_NORMAL_MEDIAN = 0.6744897501960817
+
+
+@pytest.mark.parametrize("num_buckets", (5000, 10000))
+def test_regression_borders_interpolate_upstream_reference_points(num_buckets):
+    borders = layers.regression_borders(num_buckets)
+    scale = num_buckets // 5000
+
+    assert borders.shape == (num_buckets + 1,)
+    assert borders.dtype == jnp.float32
+    for index, value in _UPSTREAM_BORDER_ANCHORS:
+        assert borders[index * scale] == jnp.float32(value), index
+    assert bool(jnp.all(jnp.diff(borders) > 0))
+    assert jnp.array_equal(borders, -borders[::-1])
+
+
+def test_regression_borders_scale_to_small_bucket_counts():
+    borders = layers.regression_borders(16)
+
+    # Index 1 lies between the scaled anchors 200 * 16 / 5000 = 0.64 (-8.47)
+    # and 500 * 16 / 5000 = 1.6 (-6.48).
+    expected_first_inner = -8.47 + (1 - 0.64) / (1.6 - 0.64) * (-6.48 + 8.47)
+    assert borders.shape == (17,)
+    assert (borders[0], borders[8], borders[16]) == (-128.0, 0.0, 128.0)
+    assert jnp.allclose(borders[1], expected_first_inner)
+    assert jnp.array_equal(borders, -borders[::-1])
+    with pytest.raises(ValueError, match="num_buckets"):
+        layers.regression_borders(0)
+
+
+def _one_hot_logits(index, num_buckets):
+    return jnp.where(jnp.arange(num_buckets) == index, 100.0, -100.0)
+
+
+def test_bar_distribution_mean_uses_halfnormal_tails():
+    borders = jnp.array([-3.0, -1.0, 0.0, 2.0, 5.0])
+    tail = (2 / jnp.pi) ** 0.5 / _HALF_NORMAL_MEDIAN
+
+    left = layers.bar_distribution_mean(_one_hot_logits(0, 4), borders)
+    right = layers.bar_distribution_mean(_one_hot_logits(3, 4), borders)
+    inner = layers.bar_distribution_mean(_one_hot_logits(2, 4), borders)
+    mixed = layers.bar_distribution_mean(
+        jnp.log(jnp.array([0, 0.25, 0.75, 0])), borders
+    )
+
+    assert jnp.allclose(left, -1.0 - 2.0 * tail)
+    assert jnp.allclose(right, 2.0 + 3.0 * tail)
+    assert jnp.allclose(inner, 1.0)
+    assert jnp.allclose(mixed, 0.25 * -0.5 + 0.75 * 1.0)
+
+
+def test_bar_distribution_quantile_interpolates_within_bucket():
+    borders = jnp.array([0.0, 1.0, 2.0, 3.0, 4.0])
+    uniform = jnp.zeros(4)
+    skewed = jnp.log(jnp.array([0.5, 0.25, 0.125, 0.125]))
+    logits = jnp.stack((uniform, skewed))
+
+    def quantile(q):
+        return layers.bar_distribution_quantile(logits, q, borders)
+
+    assert quantile(0.5).shape == (2,)
+    assert jnp.allclose(quantile(0.125), jnp.array([0.5, 0.25]))
+    assert jnp.allclose(quantile(0.5), jnp.array([2.0, 1.0]))
+    assert jnp.allclose(quantile(0.6), jnp.array([2.4, 1.4]))
+    assert jnp.allclose(quantile(0.875), jnp.array([3.5, 3.0]))
+    levels = jnp.stack([quantile(q) for q in (0.05, 0.25, 0.5, 0.75, 0.95)])
+    assert bool(jnp.all(jnp.diff(levels, axis=0) > 0))
+
+
+def test_bar_distribution_mode_uses_density():
+    borders = jnp.array([0.0, 0.1, 1.0, 2.0])
+    # Bucket 0 holds less mass than bucket 1 but has the highest density.
+    logits = jnp.log(jnp.array([0.2, 0.5, 0.3]))
+
+    assert jnp.allclose(layers.bar_distribution_mode(logits, borders), 0.05)
+
+
+def test_bar_distribution_decoders_promote_bfloat16_and_match_under_jit():
+    borders = layers.regression_borders(16)
+    logits = jr.normal(jr.PRNGKey(0), (3, 16))
+    decoders = (
+        layers.bar_distribution_mean,
+        layers.bar_distribution_mode,
+        lambda logits, borders: layers.bar_distribution_quantile(logits, 0.3, borders),
+    )
+
+    for decode in decoders:
+        out = decode(logits.astype(jnp.bfloat16), borders)
+        assert out.shape == (3,)
+        assert out.dtype == jnp.float32
+        assert jnp.allclose(jax.jit(decode)(logits, borders), decode(logits, borders))
+    with pytest.raises(ValueError, match="num_buckets"):
+        layers.bar_distribution_mean(logits, borders[:-1])
+
+
 def test_tabular_mlp_helper_preserves_leading_dimensions():
     mlp = layers.Mlp(
         in_dim=4,

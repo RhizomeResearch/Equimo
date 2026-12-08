@@ -97,6 +97,14 @@ class PMT(eqx.Module):
         self.input_view = input_view
         self.class_ontology = ontology
 
+    @property
+    def num_prefix_tokens(self) -> int:
+        """Class and register tokens before the patches in ``features``.
+
+        Fine-tuning pools read this so patch means skip every prefix token.
+        """
+        return self.backbone.num_prefix_tokens
+
     def is_stateful(self) -> bool:
         """Whether the selected lateral normalization has mutable state."""
         return self.head.is_stateful()

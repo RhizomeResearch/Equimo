@@ -1,3 +1,4 @@
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
@@ -124,6 +125,42 @@ def test_regressor_forward_shape_and_finite():
     assert bool(jnp.all(jnp.isfinite(out)))
 
 
+def test_regressor_exposes_regression_borders():
+    borders = _tiny_regressor().regression_borders
+
+    assert borders.shape == (17,)
+    assert jnp.array_equal(borders, layers.regression_borders(16))
+    assert (borders[0], borders[-1]) == (-128.0, 128.0)
+    with pytest.raises(ValueError, match="regression"):
+        _ = _tiny().regression_borders
+
+
+def test_regressor_logits_decode_to_raw_target_values():
+    model = _tiny_regressor()
+    x, _, n_train = _inputs()
+    y_train = 3.0 + 2.0 * jr.normal(jr.PRNGKey(3), (n_train,))
+    y_mean, y_std = y_train.mean(), y_train.std() + 1e-20
+    borders = model.regression_borders * y_std + y_mean
+
+    def decode(x, y):
+        logits = model(x, (y - y_mean) / y_std, n_train, inference=True)
+        return (
+            layers.bar_distribution_mean(logits, borders),
+            layers.bar_distribution_quantile(logits, 0.1, borders),
+            layers.bar_distribution_quantile(logits, 0.9, borders),
+        )
+
+    mean, low, high = decode(x, y_train)
+    jit_mean, jit_low, jit_high = jax.jit(decode)(x, y_train)
+
+    assert mean.shape == low.shape == high.shape == (x.shape[0] - n_train,)
+    assert bool(jnp.all(jnp.isfinite(mean)))
+    assert bool(jnp.all(low < high))
+    assert jnp.allclose(jit_mean, mean, rtol=1e-5, atol=1e-5)
+    assert jnp.allclose(jit_low, low, rtol=1e-5, atol=1e-5)
+    assert jnp.allclose(jit_high, high, rtol=1e-5, atol=1e-5)
+
+
 def test_features_and_forward_features_shapes():
     model = _tiny()
     x, y, n_train = _inputs()
@@ -163,6 +200,84 @@ def test_forward_handles_nan_and_inf():
     x[0, 0], x[3, 2], x[5, 1] = np.nan, np.inf, -np.inf
     out = model(jnp.asarray(x), y, n_train, key=KEY, inference=True)
     assert bool(jnp.all(jnp.isfinite(out)))
+
+
+@pytest.mark.parametrize(
+    ("task_type", "y", "expected"),
+    [
+        # TabPFN-3 imputes the mean of the finite training targets.
+        ("regression", [0.0, np.nan, 3.0, np.inf], [0.0, 1.5, 3.0, 1.5]),
+        # Classification rounds imputed positions up.
+        ("classification", [0.0, np.nan, 3.0, -np.inf], [0.0, 2.0, 3.0, 2.0]),
+        # No finite target falls back to zero.
+        ("regression", [np.nan, np.inf, -np.inf], [0.0, 0.0, 0.0]),
+    ],
+)
+def test_train_target_imputation_matches_tabpfn3(task_type, y, expected):
+    from meristax.tabular.models.tabpfn import _impute_train_targets
+
+    out = _impute_train_targets(jnp.asarray(y, dtype=jnp.float32), task_type)
+
+    np.testing.assert_array_equal(np.asarray(out), np.asarray(expected, np.float32))
+
+
+def test_integer_train_labels_pass_through_imputation():
+    from meristax.tabular.models.tabpfn import _impute_train_targets
+
+    labels = jnp.array([0, 3, 1], dtype=jnp.int32)
+    out = _impute_train_targets(labels, "classification")
+
+    assert out.dtype == jnp.int32
+    assert jnp.array_equal(out, labels)
+
+
+def test_regressor_imputes_non_finite_train_targets_with_their_mean():
+    model = _tiny_regressor()
+    x, _, n_train = _inputs()
+    y = np.asarray(jr.normal(jr.PRNGKey(3), (x.shape[0],)))
+    y_bad = y.copy()
+    y_bad[1], y_bad[4], y_bad[6] = np.nan, np.inf, -np.inf
+    y_bad[n_train:] = np.nan
+    finite_train = np.isfinite(y_bad[:n_train])
+    y_imputed = y_bad.copy()
+    y_imputed[:n_train][~finite_train] = y_bad[:n_train][finite_train].mean()
+
+    predict = jax.jit(lambda x, y: model(x, y, n_train, key=KEY, inference=True))
+    out = predict(x, jnp.asarray(y_bad))
+    expected = predict(x, jnp.asarray(y_imputed))
+
+    assert bool(jnp.all(jnp.isfinite(out)))
+    assert jnp.allclose(out, expected, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("task_type", ["classification", "regression"])
+def test_forward_replaces_non_finite_outputs_like_tabpfn3(task_type):
+    x, y, n_train = _inputs()
+    if task_type == "classification":
+        model = _tiny()
+        # A NaN query bias turns every decoder logit into NaN.
+        model = eqx.tree_at(
+            lambda m: m.head.q_proj.bias,
+            model,
+            jnp.full_like(model.head.q_proj.bias, jnp.nan),
+        )
+        expected_first = jnp.zeros((model.num_classes,))
+    else:
+        model = _tiny_regressor()
+        y = jr.normal(jr.PRNGKey(3), (x.shape[0],))
+        bias = model.head.fc2.bias.at[0].set(jnp.nan).at[1].set(jnp.inf)
+        model = eqx.tree_at(lambda m: m.head.fc2.bias, model, bias.at[2].set(-jnp.inf))
+        info = jnp.finfo(jnp.float32)
+        expected_first = jnp.array([0.0, info.max, info.min])
+
+    out = model(x, y, n_train, key=KEY, inference=True)
+
+    # torch.nan_to_num(out, nan=0.0): NaN -> 0, +/-inf -> dtype max/min.
+    assert bool(jnp.all(jnp.isfinite(out)))
+    width = expected_first.shape[0]
+    assert jnp.array_equal(
+        out[:, :width], jnp.broadcast_to(expected_first, (out.shape[0], width))
+    )
 
 
 def test_factory_and_registry():

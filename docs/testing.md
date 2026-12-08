@@ -100,3 +100,7 @@ ONNX adapters are batched through `vmap`. The model inventory can mark a family 
 `onnx_batch_limitation` reason) so such an exception cannot become an unnoticed fallback; no family needs it. The
 exports of MLLA, batched PartialFormer, SAM 3.1 and the `RoPE` and Swin position-embedding tables need jax2onnx 0.19.0
 or newer, which the `dev` group requires; earlier releases fail inside jax2onnx (enpasos/jax2onnx#291).
+`test_image_resize_exports_with_runtime_parity` in `tests/test_onnx_export.py` holds strict xfails for the
+`jax.image.resize` lowerings that jax2onnx 0.19 gets wrong (cubic, `antialias=True`, and `cubic-pytorch` above
+jax2onnx's exact-MatMul size cap), so a jax2onnx fix makes them fail until the limitation in [ONNX export](export.md) is
+removed.

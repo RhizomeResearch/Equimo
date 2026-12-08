@@ -190,7 +190,9 @@ def _prepare_input(context, future_covariates, horizon):
     missing = jnp.isnan(target_values)
     target_values = jnp.nan_to_num(target_values, nan=0.0)
     target_mask = jnp.where(missing, _MISSING, _VALID).astype(jnp.int8)
-    target_groups = jnp.repeat(jnp.arange(batch_size), n_variates)[:, None]
+    target_groups = jnp.repeat(jnp.arange(batch_size, dtype=jnp.int32), n_variates)[
+        :, None
+    ]
     target_groups = jnp.broadcast_to(target_groups, target_values.shape)
     target_types = jnp.full(target_values.shape, _TARGET, dtype=jnp.int32)
 
@@ -220,7 +222,9 @@ def _prepare_input(context, future_covariates, horizon):
     future_missing = jnp.isnan(future)
     future = jnp.nan_to_num(future, nan=0.0)
     future_mask = jnp.where(future_missing, _MISSING, _VALID).astype(jnp.int8)
-    future_groups = jnp.repeat(jnp.arange(batch_size), n_future)[:, None]
+    future_groups = jnp.repeat(jnp.arange(batch_size, dtype=jnp.int32), n_future)[
+        :, None
+    ]
     future_groups = jnp.broadcast_to(future_groups, future.shape)
     future_types = jnp.full(future.shape, _FUTURE, dtype=jnp.int32)
 
@@ -715,14 +719,14 @@ def _catalog_model_variants():
                     name="group_ids",
                     shape=("variates", "time"),
                     axes=("variates", "time"),
-                    dtype="int64",
+                    dtype="int32",
                     description="Per-cell sample grouping identifiers.",
                 ),
                 ModelInput(
                     name="variate_type",
                     shape=("variates", "time"),
                     axes=("variates", "time"),
-                    dtype="int64",
+                    dtype="int32",
                     description="Per-cell target, historical, or future role.",
                 ),
             ),

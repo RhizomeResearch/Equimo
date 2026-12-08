@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import math
 
 import equinox as eqx
 import jax
@@ -40,6 +41,17 @@ def test_multilabel_head_raw_logits():
 
     assert logits.shape == (3,)
     assert jnp.any((logits < 0.0) | (logits > 1.0))
+
+
+def test_multilabel_head_bias_prior_sets_logit_bias_and_builds_under_eval_shape():
+    head = mxft.MultiLabelHead(4, 3, key=jr.PRNGKey(0), bias_prior=0.1)
+    shape = eqx.filter_eval_shape(
+        lambda: mxft.MultiLabelHead(4, 3, key=jr.PRNGKey(0), bias_prior=0.1)
+    )
+
+    # A prior p initializes each bias to logit(p) so sigmoid(bias) starts at p.
+    assert jnp.allclose(head.head.linear.bias, math.log(0.1 / 0.9))
+    assert shape.head.linear.bias.shape == (3,)
 
 
 def test_ctc_head_frame_logits():

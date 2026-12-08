@@ -135,7 +135,7 @@ def test_report_marks_plans_with_wrappers_built_unmergeable_not_mergeable(
     assert plan.report.mergeable is False
 
 
-def test_report_marks_scale_shift_on_a_conv_patch_embedding_not_mergeable():
+def test_report_marks_scale_shift_on_a_base_that_cannot_fold_it_not_mergeable():
     model = VisionTransformer(
         img_size=16,
         in_channels=3,
@@ -146,9 +146,14 @@ def test_report_marks_scale_shift_on_a_conv_patch_embedding_not_mergeable():
         num_classes=2,
         key=jr.PRNGKey(0),
     )
-    # The preset also scales the patch embedding's conv along the feature axis.
-    ssf = mxft.apply_scale_shift(
-        model, mxft.ScaleShiftConfig.paper_lian2022_vit(), key=jr.PRNGKey(1)
+    # apply_scale_shift refuses this axis, so build the wrapper by hand: a
+    # feature-axis scale cannot fold into the channels-first conv output.
+    ssf = eqx.tree_at(
+        lambda m: m.patch_embed.proj,
+        model,
+        mxft.ScaleShiftWrapper(
+            model.patch_embed.proj, mxft.ScaleShift(16, axis="feature")
+        ),
     )
     plan = mxft.prepare_finetune(
         ssf, trainable=mxft.TrainableSpec(mode="peft", train_head=False)

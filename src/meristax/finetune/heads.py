@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Literal, cast
 
@@ -563,7 +564,7 @@ def _call_head(
 def _logit(p: float) -> float:
     if not 0.0 < p < 1.0:
         raise ValueError("bias_prior must be in the open interval (0, 1).")
-    return float(jnp.log(p / (1.0 - p)))
+    return math.log(p / (1.0 - p))
 
 
 __all__ = (

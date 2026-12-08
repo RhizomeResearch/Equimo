@@ -102,8 +102,15 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 
 ### Positional embeddings (`posemb.py`)
 
-- `LearnedPosEmbed`: learned table with three prefix-token modes and `resample(new_size, ...)` interpolation;
-  `__call__(x, *, cls_token, reg_tokens, dynamic_img_size, interpolation)`. `[posemb.py:LearnedPosEmbed]`
+- `LearnedPosEmbed`: learned table with three prefix-token modes, static `antialias` (default `True`), `interpolation`
+  (`"bicubic"` or `"bilinear"`) and `interpolate_offset` (`[0, 1)`, checked in `__check_init__`);
+  `resample(*, new_size, num_embedded_prefix_tokens=None, old_size=None)` and
+  `__call__(x, *, cls_token, reg_tokens, dynamic_img_size)`. Off the native grid the patch table is resized in float32
+  like PyTorch CPU `F.interpolate(align_corners=False)` with `scale_factor=(new + offset) / old`: plain bicubic is JAX
+  `cubic-pytorch` (A=-0.75, replicated borders); antialiased bicubic and bilinear renormalize in-bounds taps and copy an
+  axis whose size does not change. Prefix rows are kept and the result is cast back to the table dtype; at the native
+  square grid the table is returned unchanged. The resampling uses `jax.image.scale_and_translate`, which jax2onnx
+  exports as dense contractions (no ONNX `Resize`). `[posemb.py:LearnedPosEmbed]`, `[posemb.py:_resample_grid]`
 - `PosEmbMLPSwinv1D`, `PosEmbMLPSwinv2D` (Swin-v2 continuous relative position bias), called as
   `PosEmbMLPSwinv1D(x, *, key=None, inference=None)` and
   `PosEmbMLPSwinv2D(x, local_window_size, *, key=None, inference=None)`. They apply the layers of `cpb_mlp` one by one
@@ -159,14 +166,17 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `inference` is not `True`, so stochastic layers run with a fixed key rather than raising. `SingleConvBlock`
   substitutes a key only when `dropout.p > 0`. `[convolution.py:SingleConvBlock]`, `[convolution.py:MBConv]`,
   `[convolution.py:FasterNetBlock]`
-- Key and `inference` defaults are not uniform. `WindowedAttention`, `MMSA`, `HATBlock`, `SHMA`, `SHMABlock`, `SQA`,
-  `LinearAngularAttention`, `RFAttention`, `RFAttentionBlock`, `PWSEDownsampler`, and `PosCNN2D` take `key` with no
-  default, so a keyless `inference=True` call raises `TypeError`. `SHSA`, `LinearAttention`, `MllaBlock`,
-  `PartialFormerBlock`, `ConvAttention` and `LowFormerBlock` default `key=None`. `HWDConv` takes a required keyword
-  `key`; `PosCNN2D` and `HWDConv` default `inference=False`. `VisionRoPE` and `CompositeVisionRoPE` default
-  `key=None, inference=True`, while `DinoRoPE.get_factors` requires a keyword `key` and defaults `inference=False`.
-  `[attention.py:WindowedAttention]`, `[attention.py:MMSA]`, `[downsample.py:PWSEDownsampler]`, `[posemb.py:PosCNN2D]`,
-  `[wavelet.py:HWDConv]`, `[posemb.py:VisionRoPE]`, `[posemb.py:CompositeVisionRoPE]`, `[posemb.py:DinoRoPE]`
+- `WindowedAttention`, `MMSA`, `HATBlock`, `SHMA`, `SHMABlock`, `SQA`, `LinearAngularAttention`, `RFAttention`,
+  `RFAttentionBlock`, `PWSEDownsampler`, `SHSA`, `LinearAttention`, `MllaBlock`, `PartialFormerBlock`, `ConvAttention`,
+  `LowFormerBlock` and `HWDConv` (keyword-only) default `key=None`, so a keyless `inference=True` call runs
+  deterministically. Outside inference, layers that split with `split_for_mode` raise `ValueError` without a key;
+  `RFAttention` reaches randomness only through its `SingleConvBlock` projection, which substitutes a fixed key, and
+  `HWDConv` (default `inference=False`) passes the key straight to its dropout, so it raises Equinox's dropout
+  `RuntimeError` only when that dropout is active. `PosCNN2D` and `DinoRoPE.get_factors` (keyword-only) default
+  `key=None, inference=False`; `DinoRoPE` raises `ValueError` without a key outside inference. `VisionRoPE` and
+  `CompositeVisionRoPE` default `key=None, inference=True`. `[attention.py:WindowedAttention]`, `[attention.py:MMSA]`,
+  `[downsample.py:PWSEDownsampler]`, `[posemb.py:PosCNN2D]`, `[wavelet.py:HWDConv]`, `[posemb.py:VisionRoPE]`,
+  `[posemb.py:CompositeVisionRoPE]`, `[posemb.py:DinoRoPE]`
 - Attention logits are cast to float32 before softmax or sigmoid and probabilities are cast back to the input dtype;
   `LinearAngularAttention` accumulates `k^T v` and norms in float32 with `1e-6` guards; `RFAttention` sums in float32
   with denominator `max(sum_q * sum_k, eps)`. `[attention.py:WindowedAttention]`, `[attention.py:SHSA]`,
@@ -211,6 +221,10 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 - `PartialConv2d` requires `1 <= channels // n_dim <= channels` and `SAME` or centered odd integer padding.
   `[convolution.py:PartialConv2d]`
 - `S2Mixer` raises when the sampled branch channels exceed the channel count. `[convolution.py:S2Mixer]`
+- `ATConv` averages the flattened `(C, H*W)` kernel map into `kernel_size**2` windows `[floor(i*L/n), ceil((i+1)*L/n))`,
+  the `torch.nn.AdaptiveAvgPool1d` rule the reference implementation uses. Windows may overlap, so maps with fewer than
+  `kernel_size**2` positions are valid; the mean accumulates bfloat16 in float32 and returns the input dtype.
+  `[convolution.py:ATConv]`, `[convolution.py:_adaptive_avg_pool1d]`
 - `HWDConv` with `band_grouped` requires `out_channels % 4 == 0`; the `LL, HL, LH, HH` band order must stay contiguous
   for grouped norms and convs. `[wavelet.py:HWDConv]`
 - RoPE: `RoPE` requires `feature_dim % (2 * len(position_axes)) == 0`; `DinoRoPE` and period `VisionRoPE` require
@@ -232,6 +246,18 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   as a constant. Exporting `RoPE` and the Swin tables needs jax2onnx 0.19.0 or newer (enpasos/jax2onnx#291).
   `LinearAttention` applies its `RoPE` to queries and keys in one call, so programs hold one table per block.
   `[attention.py:LinearAttention]`
+- jax2onnx (0.19.0 to 0.19.2) lowers `nearest`, `linear` and `cubic` `jax.image.resize` calls to an ONNX `Resize`, and
+  only `nearest`, and `linear` with `antialias=False`, come out correct. `cubic` on a tensor that is not 2-D or 4-D is
+  rejected by ONNX Runtime 1.28 at run time. On 4-D NCHW it runs, but jax2onnx omits `exclude_outside=1`, so border
+  values differ from JAX by up to about 0.1. Any `antialias=True` linear or cubic resize (the `jax.image.resize`
+  default) raises `NotImplementedError` at export, even when upsampling. `cubic-pytorch` and `area` (with or without
+  antialias) instead lower to an exact dense `MatMul`, but only while the whole tensor's input elements times output
+  elements stay at or below 1e6. Above that, `cubic-pytorch` falls back to the failing cubic `Resize`, and `area` raises
+  `NotImplementedError`. `lanczos3` and `lanczos5` do not export. The layers here resize only with `nearest`
+  (`[attention.py]`, `[convolution.py]`). `LearnedPosEmbed` resamples with `jax.image.scale_and_translate`, which
+  jax2onnx exports as dense contractions. Do not reshape to NCHW to get past ONNX Runtime; the fix belongs in jax2onnx.
+  `tests/test_onnx_export.py::test_image_resize_exports_with_runtime_parity` holds a strict xfail for each failure, so a
+  jax2onnx fix turns them into failures that prompt removing this note and the matching docs/export.md limitation.
 - `LearnedPosEmbed` validates `cls_token` and `reg_tokens` shapes and resamples the grid part only, leaving prefix rows
   unchanged. `[posemb.py:LearnedPosEmbed]`
 
@@ -260,3 +286,14 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 - The computed position-embedding tables are also covered by
   `devenv shell -- uv run pytest tests/test_onnx_export.py::test_posemb_tables_export_as_constants tests/test_io.py tests/test_checkpoint_signature_stability.py -q`
   (constant export, which needs jax2onnx 0.19.0 or newer, and loading pre-2.8 checkpoints).
+  `tests/test_posemb.py::TestLearnedPosEmbed::test_resample_matches_torch_interpolate` checks `LearnedPosEmbed.resample`
+  against a NumPy transcription of PyTorch's CPU `F.interpolate` kernels for every interpolation, antialias and offset
+  combination, and `tests/test_onnx_export.py::test_learned_pos_embed_vit_exports_at_non_native_size` guards Resize-free
+  ONNX export of a dynamic learned-APE ViT. `tests/test_onnx_export.py::test_image_resize_exports_with_runtime_parity`
+  exports `jax.image.resize` for the methods these layers use (`nearest`, and `linear` without antialias) and for
+  jax2onnx's exact-MatMul methods below their size cap (`cubic-pytorch`, `area`). It holds strict xfails for the cubic,
+  antialiased and above-cap lowerings that jax2onnx gets wrong.
+- `ATConv` pooling is pinned against the torch window rule by
+  `tests/test_convolution.py::test_atconv_pool_matches_torch_adaptive_avg_pool1d`, and keyless `inference=True` calls of
+  the attention layers (with dropout configured) by
+  `tests/test_attention.py::test_layer_runs_without_a_key_under_inference`.

@@ -234,7 +234,7 @@ class HWDConv(eqx.Module):
         self.dropout = eqx.nn.Dropout(dropout)
 
     def __call__(
-        self, x: Array, *, key: PRNGKeyArray, inference: bool = False
+        self, x: Array, *, key: PRNGKeyArray | None = None, inference: bool = False
     ) -> Array:
         LL, HL, LH, HH = haar_dwt_split(x, dtype=x.dtype)  # each (C, H/2, W/2)
 

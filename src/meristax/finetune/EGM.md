@@ -108,7 +108,7 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   `_serialization_codecs.py` defines the `DeltaCodec` descriptor and the registry builder that `serialization.py` uses
   for its built-in codecs, and `supported_methods_text` formats the method names for the save error
   [\_serialization_codecs.py:DeltaCodec] [\_serialization_codecs.py:build_codec_registry]
-  [\_serialization_codecs.py:supported_methods_text]
+  [\_serialization_codecs.py:supported_methods_text]. Public path parameters take `str | os.PathLike[str]`.
 - Package surface: `__init__.py` eagerly re-exports the symbols above and the PEFT exports, except
   `make_trainable_report`, `resolve_trainable_paths`, `make_labeled_param_info_tree`, `key_path_to_path`,
   `is_path_prefix`, `Tagger`, `infer_role`, `make_param_info`, `merge_taggers`, `resolve_tagger`, `PoolName`,
@@ -149,19 +149,29 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   name existing depths (`ValueError` otherwise), and is intersected with `target` when one is set. Without block depths,
   `partial` raises `ValueError` if a range is given and otherwise selects nothing, as `surgical` does without a `target`
   [masks.py:\_paths_in_depth_range] [masks.py:\_surgical_paths]
+- `partial_ft_last_k_blocks` and `partial_unfreeze` train the selected block depths, the head when `train_head`, and,
+  when `train_norm`, only the `norm` leaves that come after the last depth-bearing leaf in PyTree order (module field
+  order, with dictionary keys sorted) and carry no `head` or `embedding`/`embedding.*` tag, such as a final `norm` or
+  `ln_final`. They never train the norms of frozen blocks or norms before the first block (SAM 3 `ln_pre`). In a
+  dictionary-keyed graph, a final norm whose key sorts before the block keys (`encoder.layer_norm` beside
+  `encoder.layers.N`) is not added. In a model with several block stacks, only norms after the last stack count (in SAM
+  3, the tracker mask-decoder norms). Both recipes build a `surgical` `TrainableSpec` whose `info_predicate` selects
+  these leaves and leave its `train_norm` at `False`, unlike `TrainableSpec(train_norm=True)`, which adds every `norm`
+  leaf [recipes.py:partial_ft_last_k_blocks] [recipes.py:partial_unfreeze] [recipes.py:\_block_selector]
+  [recipes.py:\_trailing_norm_paths]
 - `ParamInfo` records built from a model (`iter_param_infos`, `make_tag_tree`, selectors, masks, labels) combine path
   tags with the tags modules give a leaf (`meristax.core.parameters.module_tags`): `norm` for leaves of registered
   normalization layers, `block.layer_scale` and `ssm` from field declarations, and `buffer`. `make_param_info` adds
   module tags only through its `module_tags` argument [tags.py:\_model_param_info] [tags.py:make_param_info]. The masks
-  built by `HeadPlusNormConfig.trainable_spec()`, `partial_unfreeze`, `continued_ssl_trainable_spec`, and
-  `bitfit_trainable_spec` select through `TargetSpec.info_predicate`, so they read these records (module tags and depth
-  included) under the tagger the spec is resolved with, and `head_plus_norm()` and
+  built by `HeadPlusNormConfig.trainable_spec()`, `partial_ft_last_k_blocks`, `partial_unfreeze`,
+  `continued_ssl_trainable_spec`, and `bitfit_trainable_spec` select through `TargetSpec.info_predicate`, so they read
+  these records (module tags and depth included) under the tagger the spec is resolved with, and `head_plus_norm()` and
   `TrainableSpec(mode="head_plus_norm")` select the same `norm` leaves. `HeadPlusNormConfig.trainable_spec()` takes no
   tagger: the one given to `prepare_finetune` or `head_plus_norm`, plus the tags modules declare, decides which leaves
   are heads and norms. BitFit tells conv biases by the resolved `conv` tag alone, so under a custom tagger only that
   tagger's `conv` tag counts; the canonical tagger gives it to any path part containing `conv` in any case (`Conv_0`,
-  `DepthwiseConv`) [recipes.py:HeadPlusNormConfig.trainable_spec] [recipes.py:partial_unfreeze]
-  [continued_ssl.py:continued_ssl_trainable_spec] [peft/bitfit.py:\_bitfit_predicate]
+  `DepthwiseConv`) [recipes.py:HeadPlusNormConfig.trainable_spec] [recipes.py:partial_ft_last_k_blocks]
+  [recipes.py:partial_unfreeze] [continued_ssl.py:continued_ssl_trainable_spec] [peft/bitfit.py:\_bitfit_predicate]
   [../core/tags.py:\_add_conv_stage_tags]. `continued_ssl_trainable_spec`, `continued_ssl_adaptation`,
   `supervised_after_ssl`, and `save_delta` take a `tagger` for the specs they resolve
   [continued_ssl.py:continued_ssl_adaptation] [serialization.py:save_delta]
@@ -187,10 +197,11 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   `block.N`, `bias` for `bias` and `*_bias` leaves, `weight`) are derived from path parts, and `vector` from the leaf:
   any array with at most one axis, so PEFT vectors (DoRA magnitudes, AdaLoRA singular values, VeRA and RandLoRA scales,
   IA3 vectors, FourierFT coefficients, scale/shift, adapter scales) get `*_no_decay` labels by default. Meristax ViT
-  block depth uses execution order across chunks, including in the masks of `continued_ssl_trainable_spec` and
-  `partial_unfreeze`; `model_block_depth` maps a parameter path to the depth of the block containing it
-  [../core/tags.py:canonical_tags_for_path] [tags.py:make_param_info] [\_blocks.py:vision_block_depths]
-  [\_blocks.py:model_block_depth] [continued_ssl.py:continued_ssl_trainable_spec] [recipes.py:partial_unfreeze]
+  block depth uses execution order across chunks, including in the masks of `continued_ssl_trainable_spec`,
+  `partial_ft_last_k_blocks`, and `partial_unfreeze`; `model_block_depth` maps a parameter path to the depth of the
+  block containing it [../core/tags.py:canonical_tags_for_path] [tags.py:make_param_info]
+  [\_blocks.py:vision_block_depths] [\_blocks.py:model_block_depth] [continued_ssl.py:continued_ssl_trainable_spec]
+  [recipes.py:partial_ft_last_k_blocks] [recipes.py:partial_unfreeze]
 - `ParamInfo.depth` is the model's block depth, else the path depth (`infer_depth`), else the index of the tagger's
   `block.N` tags, else of its `stage.N` tags (`infer_depth_from_tags`), so models whose paths carry no index (flat
   dotted layer names) get depths from their tagger; tags naming two indices raise `ValueError`. LLRD depth follows
@@ -216,11 +227,10 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   folds), or `adapter`, `prompt`, `prefix`. `TrainableReport.mergeable` is true when a trainable leaf carries one of the
   first set, none carries one of the second, and `merge_peft` accepts the model's wrappers, flags, and bases whatever
   their values, checked by tracing it with `eqx.filter_eval_shape`. It is false for a wrapper built with
-  `mergeable=False`, for scale/shift on a base that cannot fold it (such as the Conv patch embedding that
-  `ScaleShiftConfig.paper_lian2022_vit()` targets), and for scale/shift on a bias-free layer, whose shift folds only
-  while it is zero (a traced shift cannot be known to be zero, so the fold raises `ValueError`, which counts as not
-  mergeable). Both tag sets come from the wrapper table in `peft/merge.py`, which pairs each wrapper type with its
-  method tag [inspection.py:\_is_adapter_leaf] [inspection.py:\_is_mergeable_plan] [peft/merge.py:\_MERGEABLE]
+  `mergeable=False`, for scale/shift on a base that cannot fold it, and for scale/shift on a bias-free layer, whose
+  shift folds only while it is zero (a traced shift cannot be known to be zero, so the fold raises `ValueError`, which
+  counts as not mergeable). Both tag sets come from the wrapper table in `peft/merge.py`, which pairs each wrapper type
+  with its method tag [inspection.py:\_is_adapter_leaf] [inspection.py:\_is_mergeable_plan] [peft/merge.py:\_MERGEABLE]
   [peft/merge.py:\_UNMERGEABLE]
 - All config and spec dataclasses are frozen. `FeatureSpec.__post_init__` validates layout, token selection, pooling,
   mask field, layer aggregation, and endpoint options; `TrainableSpec` and `LLRDConfig` values are not validated at
@@ -266,8 +276,18 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   class name, a `dist_token` attribute, or `modality="audio"`) and ViT-like (`patch_embed` and `blocks`) models use
   their native `global_pool`. For array features, text models use `cls` with a `pooler` or `cls_token` and mean tokens
   otherwise, ConvNets (`stem` and `stages`, no `patch_embed`) global average, MAE-like models mean patches, features of
-  at most one axis no pooling, and anything else `cls` [feature_extraction.py:extract_features]
-  [feature_extraction.py:\_resolve_pool]
+  at most one axis no pooling, and anything else `cls`. For array features of ViT-like or prefix-metadata models (for
+  example `PMT`, which forwards its backbone's `num_prefix_tokens`), named `cls`, `mean_patch` and `cls_patch_mean`
+  resolve to the model's token layout, the same one `FeatureSpec` uses: the CLS, distillation, and register prefix from
+  `prefix_token_count`, and prompts placed by `prepend_to` (`after_cls` prompts follow the first token even without a
+  prefix token), pooled only when `exclude_prompt_tokens_from_pool=False`. `cls_patch_mean` raises `ValueError` without
+  a prefix token. For array features of a model with prompt tokens, `pool="auto"` resolves to the model's `global_pool`
+  readout at that layout (CLS for unsupported readouts), the readout `PromptedModel.__call__` uses. Dict outputs keep
+  the pool name, so ViT/AST read the normalized `x_norm_*` entries. Pool modules and names without such an entry pool
+  the final-norm sequence rebuilt as CLS, distillation, register, then patch tokens, and fall back to `x_prenorm` only
+  without `x_norm_patchtokens` [feature_extraction.py:extract_features] [feature_extraction.py:\_resolve_pool]
+  [feature_extraction.py:\_layout_aware_pool] [feature_extraction.py:\_token_layout]
+  [feature_extraction.py:\_LayoutReadoutPool] [pooling.py:\_normalized_token_sequence]
 - Surgery and recipes return new trees through `eqx.tree_at`; `prepare_finetune` splits with `eqx.partition` and
   `FineTunePlan.combine` rejoins with `eqx.combine` [surgery.py:prepare_finetune] [config.py:FineTunePlan]
 - `extract_subtree` returns the `trainable` partition of a `peft`-mode plan with `train_head=False`: the leaves `target`
@@ -291,7 +311,9 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [vision/dense.py:make_dense_probe]
 - `adapter_transformer`, `adaptformer_transformer`, `lora_transformer`, `lora_transformer_all_linear`,
   `task_adapter_bank`, and `inspect_trainables` take a `tagger` like the other recipes; `vpt_deep` does not, as
-  `apply_prompts` uses none [recipes.py:lora_transformer] [inspection.py:inspect_trainables]
+  `apply_prompts` uses none. `lora_transformer_all_linear` wraps every `eqx.nn.Linear` except those holding a leaf the
+  resolved tagger tags `head`, the same leaves `train_head` selects [recipes.py:lora_transformer]
+  [recipes.py:lora_transformer_all_linear] [inspection.py:inspect_trainables]
 - Merging touches only inexact leaves. `interpolate_models`, `uniform_soup`, and `task_vector` skip head leaves unless
   `include_head` (`True` by default for `uniform_soup`) or, for `interpolate_models` with a config, `head_policy` says
   otherwise; `fisher_merge` and `regmean_merge` have no such option and merge head leaves. `apply_task_vector` checks
@@ -349,9 +371,21 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - Delta method dispatch uses the codec registry (`lora`, `dora`, `adapter`, `prompt`, `prefix`, `scale_shift`, `ia3`,
   `vera`); the registered config types must equal `peft.PEFTConfig`. `save_delta` without `base_model` raises
   `ValueError` when any wrapper has `train_base=True`, when `spec` is a `TrainableSpec` whose mode trains base leaves
-  (any mode but `peft` and `frozen`), or when `spec` has a truthy `train_head`, `train_norm`, or `train_bias`
-  [serialization.py:\_CODECS] [serialization.py:\_validate_codec_config_families]
-  [serialization.py:\_require_base_for_unrepresented_trainables]
+  (any mode but `peft` and `frozen`), or when `spec` has a truthy `train_head`, `train_norm`, or `train_bias`. With
+  `base_model`, `save_delta` rebuilds both the trained model and `reference = codec.load(base_model, bundle)` through
+  the same codec round trip (`codec.load(codec.strip_to_base(tree), bundle)`). The round trip refreshes call-time caches
+  such as `PrefixAttention.state`, and the unmerge/re-merge rounding of merged wrappers cancels, because `codec.load`
+  reproduces the recorded merged state. `save_delta` then raises `ValueError` naming the paths when an inexact leaf
+  outside the resolved trainable paths differs between the two in value, shape, or dtype, or is missing. With
+  `spec=None` the resolved paths are the adapter parameters and `train_base=True` wrapper bases, so a trained head needs
+  `spec=` [serialization.py:\_CODECS] [serialization.py:\_validate_codec_config_families]
+  [serialization.py:\_require_base_for_unrepresented_trainables] [serialization.py:\_reject_unselected_changes]
+- Bundle `metadata["trainable_params"]` counts the trainable parameters the bundle restores: the inexact
+  `adapter_config` arrays, except an entry field whose model leaf `<entry path>.<field>` is tagged `buffer` or
+  `peft.metadata` (VeRA and RandLoRA bases, PiSSA `base_weight_delta`, LoRA-FA `frozen_A`/`correction_matrix`; the same
+  tags `resolve_trainable_paths` drops), plus every `delta_tree` entry. A selected leaf that equals `base_model` is not
+  stored and not counted. The value is informational: no hash, fingerprint, or load check reads it
+  [serialization.py:\_delta_param_count] [serialization.py:\_bundle_stats]
 - Loading a scale/shift or IA3 delta sizes the target layer with the rules the method applies with (a scale/shift
   layer's width from `out_features`, `shape`, `weight` or `scale`; IA3 segments within the output rows) and raises
   `FineTuneBundleError` when they fail [serialization.py:\_build_scale_shift_wrapper]

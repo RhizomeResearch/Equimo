@@ -1,10 +1,13 @@
+import math
+import statistics
 from typing import Callable
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-from jaxtyping import Array, Float, Int, PRNGKeyArray
+import numpy as np
+from jaxtyping import Array, ArrayLike, Float, Int, PRNGKeyArray
 
 from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
@@ -227,3 +230,119 @@ class RegressionDecoder(eqx.Module):
             _apply_linear(self.fc1, test_embeddings, site=0, **mode)
         )
         return _apply_linear(self.fc2, hidden, site=1, **mode)
+
+
+# Upstream TabPFN-3 does not learn its regression borders: it rebuilds them from
+# these points, derived from the TabPFN v2.5 regressor's 5000 buckets
+# (tabpfn/architectures/tabpfn_v3.py:_spline_based_regression_borders).
+_BORDER_REFERENCE_POINTS = (
+    (0, -128.0),
+    (5, -16.9),
+    (20, -13.0),
+    (100, -9.9),
+    (200, -8.47),
+    (500, -6.48),
+    (1000, -4.40),
+)
+_REFERENCE_NUM_BUCKETS = 5000
+# A half-normal with scale s puts half its mass below s * Phi^-1(0.75).
+_HALF_NORMAL_MEDIAN = statistics.NormalDist().inv_cdf(0.75)
+
+
+def regression_borders(num_buckets: int) -> Float[Array, " borders"]:
+    """Return the fixed TabPFN-3 regression bucket borders.
+
+    Ports upstream ``_spline_based_regression_borders``: ``num_buckets + 1``
+    increasing float32 borders in z-scored target space, antisymmetric around
+    zero and spanning ``[-128, 128]``. Bucket ``i`` covers
+    ``[borders[i], borders[i + 1]]``. Map them to raw target space with
+    ``borders * y_std + y_mean``.
+    """
+    if num_buckets < 1:
+        raise ValueError(f"num_buckets must be at least 1, got {num_buckets}.")
+    points = (
+        _BORDER_REFERENCE_POINTS
+        + ((_REFERENCE_NUM_BUCKETS // 2, 0.0),)
+        + tuple(
+            (_REFERENCE_NUM_BUCKETS - x, -y) for x, y in _BORDER_REFERENCE_POINTS[::-1]
+        )
+    )
+    xp = np.array([x for x, _ in points]) * (num_buckets / _REFERENCE_NUM_BUCKETS)
+    fp = np.array([y for _, y in points])
+    # Interpolate in float64 before rounding, as upstream does, so the borders
+    # match its buffer bit for bit even under jit without x64.
+    borders = np.interp(np.arange(num_buckets + 1), xp, fp).astype(np.float32)
+    return jnp.asarray(borders)
+
+
+def _bar_distribution(
+    logits: ArrayLike, borders: ArrayLike
+) -> tuple[Array, Array, Array]:
+    """Return bucket probabilities, borders, and widths in at least float32."""
+    logits = jnp.asarray(logits)
+    borders = jnp.asarray(borders)
+    if borders.ndim != 1 or logits.shape[-1:] != (borders.shape[0] - 1,):
+        raise ValueError(
+            "Expected logits (..., num_buckets) and borders (num_buckets + 1,), "
+            f"got {logits.shape} and {borders.shape}."
+        )
+    dtype = jnp.promote_types(jnp.result_type(logits, borders), jnp.float32)
+    probs = softmax(logits.astype(dtype), axis=-1)
+    borders = borders.astype(dtype)
+    return probs, borders, borders[1:] - borders[:-1]
+
+
+def bar_distribution_mean(
+    logits: Float[ArrayLike, "... buckets"],
+    borders: Float[ArrayLike, " borders"],
+) -> Float[Array, "..."]:
+    """Mean of the bucket distribution with half-normal outer tails.
+
+    Matches upstream ``FullSupportBarDistribution.mean``: inner buckets
+    contribute their centres, and the two outer buckets are half-normals
+    anchored at ``borders[1]`` and ``borders[-2]`` with half their mass inside
+    the bucket. Logits are promoted to at least float32.
+    """
+    probs, borders, widths = _bar_distribution(logits, borders)
+    centres = borders[:-1] + widths / 2
+    tail_mean = math.sqrt(2 / math.pi) / _HALF_NORMAL_MEDIAN
+    centres = centres.at[0].set(borders[1] - widths[0] * tail_mean)
+    centres = centres.at[-1].set(borders[-2] + widths[-1] * tail_mean)
+    return probs @ centres
+
+
+def bar_distribution_quantile(
+    logits: Float[ArrayLike, "... buckets"],
+    q: float,
+    borders: Float[ArrayLike, " borders"],
+) -> Float[Array, "..."]:
+    """Value with probability mass ``q`` to its left; ``q=0.5`` is the median.
+
+    Matches upstream ``BarDistribution.icdf``: find the first bucket whose
+    cumulative probability reaches ``q`` and interpolate linearly inside it.
+    Logits are promoted to at least float32.
+    """
+    probs, borders, _ = _bar_distribution(logits, borders)
+    cdf = jnp.cumsum(probs, axis=-1)
+    # Counting buckets below q is torch.searchsorted(side="left") over any
+    # leading axes.
+    idx = jnp.clip(jnp.sum(cdf < q, axis=-1), 0, probs.shape[-1] - 1)
+    cdf = jnp.concatenate((jnp.zeros_like(cdf[..., :1]), cdf), axis=-1)
+    cdf_before = jnp.take_along_axis(cdf, idx[..., None], axis=-1)[..., 0]
+    bucket_prob = jnp.take_along_axis(probs, idx[..., None], axis=-1)[..., 0]
+    left, right = borders[idx], borders[idx + 1]
+    return left + (right - left) * (q - cdf_before) / bucket_prob
+
+
+def bar_distribution_mode(
+    logits: Float[ArrayLike, "... buckets"],
+    borders: Float[ArrayLike, " borders"],
+) -> Float[Array, "..."]:
+    """Centre of the bucket with the highest probability density.
+
+    Matches upstream ``BarDistribution.mode``. Logits are promoted to at least
+    float32.
+    """
+    probs, borders, widths = _bar_distribution(logits, borders)
+    centres = borders[:-1] + widths / 2
+    return centres[jnp.argmax(probs / widths, axis=-1)]

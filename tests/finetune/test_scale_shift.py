@@ -17,6 +17,7 @@ from meristax.core.layers.norm import (
     SimpleNorm,
     SimpleNorm2d,
 )
+from meristax.vision.models import VisionTransformer
 
 
 def test_scale_shift_identity(tiny_vision_transformer):
@@ -90,14 +91,99 @@ def test_merge_scale_shift_preserves_linear_outputs_and_removes_wrapper(
     assert jnp.allclose(tuned(x), merged(x), atol=1e-6)
 
 
-def test_merge_scale_shift_refuses_a_feature_axis_on_conv_outputs(tiny_convnext_like):
+# The 2-D norms are reached through the default config's "norm" tag. On a map
+# whose width equals its channel count, a "feature" axis would scale the width
+# without any forward error, so only the apply-time check can catch it.
+@pytest.mark.parametrize(
+    ("attr", "layer", "target"),
+    (
+        ("dwconv", None, mxft.TargetSpec(tags_any=("conv",))),
+        ("norm", eqx.nn.GroupNorm(2, 4), None),
+        ("norm", LayerNorm2d(4), None),
+        ("norm", RMSNorm2d(4), None),
+        ("norm", SimpleNorm2d(4), None),
+    ),
+    ids=("Conv2d", "GroupNorm", "LayerNorm2d", "RMSNorm2d", "SimpleNorm2d"),
+)
+def test_apply_scale_shift_rejects_an_axis_that_contradicts_the_layer_output(
+    tiny_convnext_like, attr, layer, target
+):
+    model = tiny_convnext_like
+    if layer is not None:
+        model = eqx.tree_at(
+            lambda m: getattr(m.stages[0].blocks[0], attr), model, layer
+        )
+    name = type(getattr(model.stages[0].blocks[0], attr)).__name__
+    options = {} if target is None else {"target": target}
+
+    with pytest.raises(
+        ValueError, match=f"{name} at stages.0.blocks.0.{attr}, .* 'channel' axis"
+    ):
+        mxft.apply_scale_shift(model, mxft.ScaleShiftConfig(**options))
+
     tuned = mxft.apply_scale_shift(
-        tiny_convnext_like,
-        mxft.ScaleShiftConfig(target=mxft.TargetSpec(tags_any=("conv",))),
+        model, mxft.ScaleShiftConfig(axis="channel", **options)
+    )
+    wrapped = getattr(tuned.stages[0].blocks[0], attr)
+    assert isinstance(wrapped, mxft.ScaleShiftWrapper)
+    assert wrapped.scale_shift.axis == "channel"
+
+
+def _ssf_vit(dim, img_size, patch_size):
+    return VisionTransformer(
+        img_size=img_size,
+        in_channels=3,
+        dim=dim,
+        patch_size=patch_size,
+        num_heads=[2],
+        depths=[1],
+        num_classes=2,
+        key=jr.PRNGKey(0),
     )
 
-    with pytest.raises(ValueError, match="lie on the 'channel' axis"):
-        mxft.merge_scale_shift(tuned)
+
+# (16, 16, 8): the 2x2 patch grid cannot broadcast against 16 channels.
+# (4, 16, 4): the grid width equals the width, where a last-axis scale would
+# silently scale grid columns instead of embedding channels.
+@pytest.mark.parametrize(
+    ("dim", "img_size", "patch_size"), ((16, 16, 8), (4, 16, 4)), ids=str
+)
+def test_ssf_paper_preset_scales_patch_embedding_channels(dim, img_size, patch_size):
+    model = _ssf_vit(dim, img_size, patch_size)
+    x = jr.normal(jr.PRNGKey(2), (3, img_size, img_size))
+
+    tuned = mxft.apply_scale_shift(
+        model, mxft.ScaleShiftConfig.paper_lian2022_vit(), key=jr.PRNGKey(1)
+    )
+    wrapper = tuned.patch_embed.proj
+    conv = model.patch_embed.proj
+    scale, shift = wrapper.scale_shift.scale, wrapper.scale_shift.shift
+
+    assert jnp.all(jnp.isfinite(tuned(x, inference=True)))
+    assert wrapper.scale_shift.axis == "channel"
+    # SSF's ssf_ada scales each embedding channel of the patch projection.
+    assert jnp.allclose(
+        wrapper(x), conv(x) * scale[:, None, None] + shift[:, None, None], atol=1e-6
+    )
+
+
+def test_ssf_paper_preset_merges_into_vit():
+    model = _ssf_vit(16, 16, 8)
+    x = jr.normal(jr.PRNGKey(2), (3, 16, 16))
+    tuned = mxft.apply_scale_shift(
+        model, mxft.ScaleShiftConfig.paper_lian2022_vit(), key=jr.PRNGKey(1)
+    )
+    plan = mxft.prepare_finetune(
+        tuned, trainable=mxft.TrainableSpec(mode="peft", train_head=False)
+    )
+    # Stand-in for training: move every scale and shift away from its init.
+    tuned = plan.combine(jax.tree.map(lambda leaf: leaf + 0.05, plan.trainable))
+
+    merged = mxft.merge_peft(tuned)
+
+    assert plan.report.mergeable is True
+    assert not mxft.iter_scale_shift_wrappers(merged)
+    assert jnp.allclose(merged(x, inference=True), tuned(x, inference=True), atol=1e-5)
 
 
 def _affine_cases():

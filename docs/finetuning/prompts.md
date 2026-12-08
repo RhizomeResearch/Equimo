@@ -37,12 +37,17 @@ print(prompted(image, inference=True).shape)  # (10,)
 shallow = mxft.apply_prompts(model, mxft.PromptConfig(num_tokens=4), key=jr.PRNGKey(3))
 ```
 
-The wrapper is called like the model, with `key=None, inference=True` keywords. Prompt tokens are excluded from
-mean-patch pooling by default (`exclude_prompt_tokens_from_pool=True`), so the readout sees only the image tokens.
-`PromptConfig` exposes `num_tokens` (10), `depth` (`shallow`, `deep`, or `all`), `init_std` (0.02), `prepend_to`
-(`after_cls`, `before_all`, or `input`), `prompt_dropout`, and `train_head`. `SoftPromptConfig` is the text-model preset
-(20 tokens prepended to the input embeddings), and `mxft.vpt_deep(model, key=..., num_tokens=10)` applies deep VPT in
-one call.
+The wrapper is called like the model, with `key=None, inference=True` keywords. As in VPT, the call applies the base's
+final norm and reads out the base's `global_pool` before the head: `"token"` reads the CLS token, which follows the
+prompts with `prepend_to="before_all"` or `"input"`, and `"avg"` (the `VisionTransformer` default) averages the patch
+tokens. `prompted.forward_features(image)` returns the normalized prompted tokens, which `extract_features` and
+`LinearProbe` pool, while `features()` stops before the norm. The default `pool="auto"` gives the same readout as the
+call. Prompt tokens are excluded from patch pooling by default (`exclude_prompt_tokens_from_pool=True`), so the readout
+sees only the image tokens. With `False`, average readouts and named `mean_patch`/`cls_patch_mean` average the prompt
+and patch tokens, never the registers. `PromptConfig` exposes `num_tokens` (10), `depth` (`shallow`, `deep`, or `all`),
+`init_std` (0.02), `prepend_to` (`after_cls`, `before_all`, or `input`), `prompt_dropout`, and `train_head`.
+`SoftPromptConfig` is the text-model preset (20 tokens prepended to the input embeddings), and
+`mxft.vpt_deep(model, key=..., num_tokens=10)` applies deep VPT in one call.
 
 ## Prefix tuning
 

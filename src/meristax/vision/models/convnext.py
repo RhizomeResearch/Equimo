@@ -160,7 +160,7 @@ class ConvNeXt(DenseStageFeatures, eqx.Module):
     swap in two overlapping stride-2 convolutions instead
     (``stem="convnextoverlapstem"``). Subsequent stages use stride-2
     ConvNeXtDownsamplers. ``block_norm_layer`` selects the norm used inside
-    each ConvNeXtBlock (LayerNorm2d by default, RMSNorm2d for zepto_rms).
+    each ConvNeXtBlock (LayerNorm2d by default, SimpleNorm2d for zepto_rms).
     ``use_grn=True`` builds the ConvNeXt V2 size family from this same class:
     Global Response Normalization inside each block, with LayerScale disabled
     via ``layer_scale_init_value=None``.
@@ -581,7 +581,7 @@ def convnext_n(**kwargs) -> ConvNeXt:
 
 
 def convnext_zepto_rms(**kwargs) -> ConvNeXt:
-    """ConvNeXt-Zepto (RMSNorm2d blocks) — dims [32,64,128,256], depths [2,2,4,2]."""
+    """ConvNeXt-Zepto (SimpleNorm2d norms, as in timm) — dims [32,64,128,256], depths [2,2,4,2]."""
     return _build_convnext("convnext_zepto_rms", **kwargs)
 
 
@@ -691,7 +691,7 @@ def convnext_n_ols(**kwargs) -> ConvNeXt:
 
 
 def convnext_zepto_rms_ols(**kwargs) -> ConvNeXt:
-    """ConvNeXt-Zepto (RMSNorm2d blocks) with an overlapping-conv+GELU stem."""
+    """ConvNeXt-Zepto (SimpleNorm2d norms) with an overlapping-conv+GELU stem."""
     return _build_convnext("convnext_zepto_rms_ols", **kwargs)
 
 

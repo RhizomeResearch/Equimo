@@ -145,18 +145,14 @@ print("VeRA", summarize(vera, "vera"))
 ### FourierFT
 
 FourierFT trains `num_coefficients` spectral coefficients per layer and reconstructs the weight delta with an inverse
-FFT. `FourierFTConfig` has no default target (its `TargetSpec()` selects every leaf, which fails on non-linear layers),
-so pass one. Set `seed` to fix the random frequency selection; `frequency_selection="low_frequency"` or `"explicit"`
-(with `frequency_indices`) choose them otherwise.
+FFT. Like LoRA, `FourierFTConfig` targets `attention.qkv` and `attention.proj` by default. Set `seed` to fix the random
+frequency selection; `frequency_selection="low_frequency"` or `"explicit"` (with `frequency_indices`) choose them
+otherwise.
 
 ```python
 fourierft = mxft.apply_fourierft(
     model,
-    mxft.FourierFTConfig(
-        num_coefficients=64,
-        seed=0,
-        target=mxft.TargetSpec(tags_any=("attention.qkv", "attention.proj")),
-    ),
+    mxft.FourierFTConfig(num_coefficients=64, seed=0),
 )
 print("FourierFT", summarize(fourierft, "fourierft"))
 ```
@@ -250,8 +246,10 @@ print("BOFT", summarize(boft, "orthogonal"))
 IA3 learns one scaling vector per selected output, initialized to 1. Its default target is the attention keys and values
 (`attention.k`, `attention.v`; on a fused `qkv` layer only those rows are scaled) and the MLP hidden layer. Scale/shift
 (SSF) learns a scale and a shift after each selected module (`attention`, `mlp`, and `norm` by default), initialized to
-the identity. `ScaleShiftConfig.convnet()` targets convolutional models. Neither takes a key with its default
-initialization.
+the identity. Its default `axis="feature"` fits per-token layers; convolutions and 2-D norms return channels-first maps
+and need `axis="channel"` (or `ScaleShiftConfig.convnet()`, which targets convolutional models), and `apply_scale_shift`
+raises `ValueError` otherwise. `ScaleShiftConfig.paper_lian2022_vit()` uses `axis="channel"` so its Conv patch embedding
+is scaled per embedding channel, as in SSF. Neither IA3 nor scale/shift takes a key with its default initialization.
 
 ```python
 ia3 = mxft.apply_ia3(model)

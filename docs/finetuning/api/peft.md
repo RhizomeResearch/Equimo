@@ -70,7 +70,6 @@ Public adapters, LoRA-family methods, prompts, prefixes, and related surgery.
 - [`LoRAFALinear`](#meristax-finetune-lorafalinear)
 - [`LoRALinear`](#meristax-finetune-loralinear)
 - [`LoRAMergedLinear`](#meristax-finetune-loramergedlinear)
-- [`LoRAPlusLabelConfig`](#meristax-finetune-lorapluslabelconfig)
 - [`merge_dora`](#meristax-finetune-merge-dora)
 - [`merge_fourierft`](#meristax-finetune-merge-fourierft)
 - [`merge_ia3`](#meristax-finetune-merge-ia3)
@@ -514,6 +513,10 @@ meristax.finetune.apply_scale_shift(model: 'PyTree', config: 'ScaleShiftConfig |
 Defined in `meristax.finetune.peft.scale_shift`.
 
 > Apply scale/shift wrappers to selected modules.
+>
+> Raises `ValueError` when `config.axis` contradicts the output axis a selected layer's type was registered with in
+> :func:`register_affine_output`, such as the `"feature"` axis on a convolution or a 2-D norm, whose output channels
+> come first.
 
 <!-- meristax.finetune:apply_vera -->
 
@@ -993,20 +996,6 @@ class meristax.finetune.LoRAMergedLinear(base: 'eqx.Module', *, rank: 'int', alp
 Defined in `meristax.finetune.peft.lora`.
 
 > LoRA wrapper for fused projections such as QKV linears.
-
-<!-- meristax.finetune:LoRAPlusLabelConfig -->
-
-<a id="meristax-finetune-lorapluslabelconfig"></a>
-
-## `LoRAPlusLabelConfig`
-
-```python
-class meristax.finetune.LoRAPlusLabelConfig(label_A: 'str' = 'lora_A', label_B: 'str' = 'lora_B', label_base: 'str' = 'frozen') -> None
-```
-
-Defined in `meristax.finetune.peft.lora`.
-
-> Label metadata for LoRA+ A/B learning-rate groups.
 
 <!-- meristax.finetune:merge_dora -->
 

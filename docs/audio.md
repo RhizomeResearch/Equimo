@@ -75,9 +75,11 @@ overrides. Defaults are a `(1024, 128)` input, `fstride=tstride=10`, and 527 Aud
 | `ast_base_patch16_audioset_10_10_0_4593`          | 768 / 12 / 12          | `(1024, 128)` |     527 | AudioSet, 10x10 strides, 0.4593 mAP   |
 | `ast_base_patch16_speechcommands_v2_10_10_0_9812` | 768 / 12 / 12          | `(128, 128)`  |      35 | SpeechCommands V2-35, 98.12% accuracy |
 
-`pretrained=True` is accepted only for the last two factories; the others raise `ValueError`. The pretrained AudioSet
-checkpoint is the weight-averaged release and the SpeechCommands checkpoint the non-averaged one; both use exact GELU, a
-LayerNorm head norm, and `eps=1e-12`. AST weights are under the BSD 3-Clause license; see the
+`pretrained=True` is accepted only for the last two factories; the others raise `ValueError`. The four randomly
+initialized factories follow the reference AST (a DeiT backbone plus a LayerNorm-and-linear head): exact GELU,
+`eps=1e-6` in the blocks and final norm, and a LayerNorm head norm with `eps=1e-5`. The pretrained AudioSet checkpoint
+is the weight-averaged release and the SpeechCommands checkpoint the non-averaged one; both use exact GELU, a LayerNorm
+head norm, and `eps=1e-12` throughout. AST weights are under the BSD 3-Clause license; see the
 [pretrained-model license index](../LICENSES/pretrained/README.md).
 
 Logit indices follow the upstream checkpoints' class order. Meristax does not ship class-name lists: read the `id2label`

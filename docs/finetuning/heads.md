@@ -109,8 +109,14 @@ names and their modules:
 | `"attention"`      | `AttentionPool(dim, key=...)`           | softmax-weighted mean with a single query vector              |
 | `"none"`           | `IdentityPool()`                        | features unchanged                                            |
 
-`"auto"` picks the first token of a `(tokens, dim)` array and leaves a vector unchanged. The named forms use the default
-arguments, so `"mean_patch"` assumes one prefix token. Pass a module when the model has register tokens:
+`"auto"` picks the first token of a `(tokens, dim)` array and leaves a vector unchanged. On raw arrays `pool_features`
+has no model, so the named forms use the default arguments and `"mean_patch"` assumes one prefix token. Pass a module
+when the tokens carry register tokens. `extract_features`, `FeatureExtractor`, `LinearProbe`, and `make_linear_probe`
+instead resolve `"cls"`, `"mean_patch"` and `"cls_patch_mean"` from the model's CLS, distillation, register, and prompt
+layout. On the feature dicts of Meristax ViT and AST, every pool reads the final-norm tokens: the names through the
+`x_norm_*` entries, and modules and the other names through the normalized sequence (CLS, distillation, register, then
+patch tokens), so `MeanPatchPool(num_prefix_tokens=model.num_prefix_tokens)` matches `"mean_patch"` there. On a raw
+array, pass the module yourself:
 
 ```python
 mean_patch = mxft.MeanPatchPool(num_prefix_tokens=model.num_prefix_tokens)

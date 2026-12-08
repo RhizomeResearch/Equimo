@@ -428,6 +428,7 @@ def _build_lowformer(
         pretrained=pretrained,
         inference_mode=inference_mode,
         key=key,
+        pretrained_label="LowFormer",
         deepcopy_cfg=True,
         **overrides,
     )

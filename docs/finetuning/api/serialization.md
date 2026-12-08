@@ -22,7 +22,7 @@ Fine-tuning bundle and delta persistence helpers.
 ## `load_calibration_artifacts`
 
 ```python
-meristax.finetune.load_calibration_artifacts(path: 'str | Path', *, limits: 'CheckpointLimits | None' = None) -> 'dict[str, CalibrationArtifact]'
+meristax.finetune.load_calibration_artifacts(path: 'str | os.PathLike[str]', *, limits: 'CheckpointLimits | None' = None) -> 'dict[str, CalibrationArtifact]'
 ```
 
 Defined in `meristax.finetune.serialization`.
@@ -36,7 +36,7 @@ Defined in `meristax.finetune.serialization`.
 ## `load_delta`
 
 ```python
-meristax.finetune.load_delta(base_model: 'PyTree', path_or_bundle: 'str | Path | FineTuneBundle', *, limits: 'CheckpointLimits | None' = None) -> 'PyTree'
+meristax.finetune.load_delta(base_model: 'PyTree', path_or_bundle: 'str | os.PathLike[str] | FineTuneBundle', *, limits: 'CheckpointLimits | None' = None) -> 'PyTree'
 ```
 
 Defined in `meristax.finetune.serialization`.
@@ -52,7 +52,7 @@ Defined in `meristax.finetune.serialization`.
 ## `load_finetune_bundle`
 
 ```python
-meristax.finetune.load_finetune_bundle(path: 'str | Path', base_model: 'PyTree | None' = None, *, limits: 'CheckpointLimits | None' = None) -> 'FineTuneBundle | PyTree'
+meristax.finetune.load_finetune_bundle(path: 'str | os.PathLike[str]', base_model: 'PyTree | None' = None, *, limits: 'CheckpointLimits | None' = None) -> 'FineTuneBundle | PyTree'
 ```
 
 Defined in `meristax.finetune.serialization`.
@@ -66,7 +66,7 @@ Defined in `meristax.finetune.serialization`.
 ## `save_calibration_artifacts`
 
 ```python
-meristax.finetune.save_calibration_artifacts(path: 'str | Path', artifacts: 'Mapping[str, CalibrationArtifact]') -> 'dict[str, CalibrationArtifact]'
+meristax.finetune.save_calibration_artifacts(path: 'str | os.PathLike[str]', artifacts: 'Mapping[str, CalibrationArtifact]') -> 'dict[str, CalibrationArtifact]'
 ```
 
 Defined in `meristax.finetune.serialization`.
@@ -80,16 +80,19 @@ Defined in `meristax.finetune.serialization`.
 ## `save_delta`
 
 ```python
-meristax.finetune.save_delta(model: 'PyTree', path: 'str | Path', *, base_model: 'PyTree | None' = None, spec: 'Any | None' = None, method: 'str' = 'lora', metadata: 'dict[str, Any] | None' = None, model_state: 'Any | None' = None, recalibration_required: 'bool | None' = None, feature_spec: 'FeatureSpec | None' = None, tagger: 'Tagger | None' = None) -> 'FineTuneBundle'
+meristax.finetune.save_delta(model: 'PyTree', path: 'str | os.PathLike[str]', *, base_model: 'PyTree | None' = None, spec: 'Any | None' = None, method: 'str' = 'lora', metadata: 'dict[str, Any] | None' = None, model_state: 'Any | None' = None, recalibration_required: 'bool | None' = None, feature_spec: 'FeatureSpec | None' = None, tagger: 'Tagger | None' = None) -> 'FineTuneBundle'
 ```
 
 Defined in `meristax.finetune.serialization`.
 
 > Save a method delta bundle and return the saved bundle.
 >
-> `base_model` and `spec` are metadata inputs; optimizers remain external. `model_state` must be a bundle-serializable
-> snapshot when supplied; otherwise use `recalibration_required=True` for exports whose state must be recalibrated
-> before evaluation. *spec* is resolved with *tagger*; pass the tagger the plan was prepared with.
+> The method's adapter parameters are always saved. *spec* selects which non-adapter leaves (head, norms, biases,
+> trained base weights) are also persisted as differences from *base_model*; without *spec*, only adapter parameters and
+> wrapper bases built with `train_base=True` are selected. With *base_model*, a leaf that differs from it but that
+> *spec* does not select raises `ValueError` instead of being dropped. Optimizers remain external. `model_state` must be
+> a bundle-serializable snapshot when supplied; otherwise use `recalibration_required=True` for exports whose state must
+> be recalibrated before evaluation. *spec* is resolved with *tagger*; pass the tagger the plan was prepared with.
 
 <!-- meristax.finetune:save_finetune_bundle -->
 
@@ -98,7 +101,7 @@ Defined in `meristax.finetune.serialization`.
 ## `save_finetune_bundle`
 
 ```python
-meristax.finetune.save_finetune_bundle(path: 'str | Path', bundle: 'FineTuneBundle') -> 'FineTuneBundle'
+meristax.finetune.save_finetune_bundle(path: 'str | os.PathLike[str]', bundle: 'FineTuneBundle') -> 'FineTuneBundle'
 ```
 
 Defined in `meristax.finetune.serialization`.

@@ -106,7 +106,7 @@ class Residual(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "..."],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         pass_args: bool = False,
         inference: Optional[bool] = None,
     ) -> Float[Array, "..."]:
@@ -382,7 +382,7 @@ class BlockChunk(eqx.Module):
         self,
         x: Float[Array, "..."],
         *,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
         checkpoint: bool = False,
         **kwargs,
@@ -415,7 +415,7 @@ class BlockChunk(eqx.Module):
         self,
         x: Float[Array, "..."],
         *,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: Optional[bool] = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,

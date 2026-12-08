@@ -130,9 +130,51 @@ def dense_fourier_encoding(
     return jnp.moveaxis(encoded, -1, 0).astype(dtype)
 
 
+def _resample_grid(
+    grid: Float[Array, "h w dim"],
+    new_size: Tuple[int, int],
+    *,
+    interpolation: str,
+    antialias: bool,
+    offset: float,
+) -> Float[Array, "new_h new_w dim"]:
+    """Resize a grid like ``torch.nn.functional.interpolate`` on ``(dim, h, w)``.
+
+    Matches PyTorch's CPU kernels with ``align_corners=False``. A nonzero
+    ``offset`` samples at ``scale_factor=(new + offset) / old``, as DINOv2
+    passes it. Plain bicubic is A=-0.75 with replicated borders (JAX's
+    ``cubic-pytorch``); antialiased bicubic (A=-0.5) and bilinear renormalize
+    the in-bounds taps (JAX's ``cubic`` and ``linear``) and copy an axis whose
+    size does not change, even with an offset.
+    """
+    if interpolation == "bicubic":
+        method = "cubic" if antialias else "cubic-pytorch"
+    else:
+        method = "linear"
+    skips_unchanged_axes = antialias or interpolation == "bilinear"
+    scale = [
+        new / old if new == old and skips_unchanged_axes else (new + offset) / old
+        for old, new in zip(grid.shape[:2], new_size)
+    ]
+    return jax.image.scale_and_translate(
+        grid,
+        (*new_size, grid.shape[-1]),
+        (0, 1),
+        jnp.asarray(scale, dtype=jnp.float32),
+        jnp.zeros(2, dtype=jnp.float32),
+        method=method,
+        antialias=antialias,
+    )
+
+
 @register_posemb()
 class LearnedPosEmbed(eqx.Module):
-    """Learned 2D positional embedding with optional prefix-token handling."""
+    """Learned 2D positional embedding with optional prefix-token handling.
+
+    At a grid size other than ``embed_size``, the patch table is resampled the
+    way the PyTorch ViT references do: ``F.interpolate`` in float32 with mode
+    ``interpolation``, ``antialias`` and DINOv2's ``interpolate_offset``.
+    """
 
     weight: jax.Array
 
@@ -144,31 +186,47 @@ class LearnedPosEmbed(eqx.Module):
     global_pos_embed_reg: bool = eqx.field(static=True)
 
     antialias: bool = eqx.field(static=True, default=True)
+    interpolation: Literal["bicubic", "bilinear"] = eqx.field(
+        static=True, default="bicubic"
+    )
+    interpolate_offset: float = eqx.field(static=True, default=0.0)
+
+    def __check_init__(self):
+        if self.interpolation not in ("bicubic", "bilinear"):
+            raise ValueError(
+                "LearnedPosEmbed interpolation must be 'bicubic' or 'bilinear', "
+                f"got {self.interpolation!r}."
+            )
+        # PyTorch derives the output size from floor(old * scale_factor), which
+        # only lands on the requested grid for an offset in [0, 1).
+        if not 0.0 <= self.interpolate_offset < 1.0:
+            raise ValueError(
+                "LearnedPosEmbed interpolate_offset must be in [0, 1), "
+                f"got {self.interpolate_offset}."
+            )
 
     def resample(
         self,
         *,
         new_size: Tuple[int, int],
-        dim: int | None = None,
         num_embedded_prefix_tokens: int | None = None,
         old_size: Optional[Tuple[int, int]] = None,
-        interpolation: str = "bicubic",
     ) -> jax.Array:
         """Resample positional embeddings for different input sizes.
 
+        Prefix rows are kept as they are; the patch grid is resized in float32
+        and returned in the table's dtype.
+
         Args:
             new_size: Target size (height, width)
-            dim: Dimensionality of the sequence
             num_embedded_prefix_tokens: To include cls and reg tokens
             old_size: Original size (height, width), computed if None
-            interpolation: Interpolation method
 
         Returns:
             Resampled positional embeddings
         """
         pe = self.weight
         H, W = new_size
-        dim = self.dim if dim is None else dim
         num_embedded_prefix_tokens = (
             self.num_embedded_prefix_tokens
             if num_embedded_prefix_tokens is None
@@ -189,12 +247,16 @@ class LearnedPosEmbed(eqx.Module):
             old_size = (hw, hw)
 
         prefix = pe[:num_embedded_prefix_tokens] if num_embedded_prefix_tokens else None
-        grid = pe[num_embedded_prefix_tokens:]
+        grid = pe[num_embedded_prefix_tokens:].astype(jnp.float32)
         grid = rearrange(grid, "(h w) d -> h w d", h=old_size[0], w=old_size[1])
-        grid = jax.image.resize(
-            grid, (H, W, dim), method=interpolation, antialias=self.antialias
+        grid = _resample_grid(
+            grid,
+            (H, W),
+            interpolation=self.interpolation,
+            antialias=self.antialias,
+            offset=self.interpolate_offset,
         )
-        grid = rearrange(grid, "h w d -> (h w) d")
+        grid = rearrange(grid, "h w d -> (h w) d").astype(pe.dtype)
         if prefix is not None:
             grid = jnp.concatenate([prefix, grid], axis=0)
         return grid
@@ -206,7 +268,6 @@ class LearnedPosEmbed(eqx.Module):
         cls_token: Optional[jax.Array],
         reg_tokens: Optional[jax.Array],
         dynamic_img_size: bool,
-        interpolation: str = "bicubic",
     ) -> jax.Array:
         """Compose tokens and add positional embeddings.
 
@@ -228,7 +289,6 @@ class LearnedPosEmbed(eqx.Module):
             pos_embed = self.resample(
                 new_size=(H, W),
                 old_size=(self.embed_size, self.embed_size),
-                interpolation=interpolation,
             )
             x = rearrange(x, "c h w -> (h w) c")
         else:
@@ -754,7 +814,7 @@ class DinoRoPE(eqx.Module):
         *,
         H: int,
         W: int,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: bool = False,
     ) -> RotaryFactors:
         """Compute split-half factors with shape [H*W, D_head].
@@ -1402,7 +1462,7 @@ class PosCNN2D(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "channels height width"],
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         inference: bool = False,
     ) -> Float[Array, "channels height width"]:
         x1 = self.proj(x, inference=inference, key=key)
