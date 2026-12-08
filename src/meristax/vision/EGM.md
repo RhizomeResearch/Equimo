@@ -154,6 +154,7 @@ holds only a docstring; import subpackages explicitly (`meristax.vision.models`,
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/test_io.py tests/test_vision_ops.py tests/test_eomt.py tests/test_pmt.py tests/test_query_training.py tests/test_query_training_models.py tests/test_models.py tests/test_attention.py tests/test_convolution.py tests/test_segmentation_masks.py tests/test_sam3.py::test_antialiased_resize_matches_torch tests/test_optional_dependencies.py::test_load_image_missing_pillow_names_extras_extra -q`
-- `tests/test_sam3.py::test_antialiased_resize_matches_torch` is the only test of `resize_bilinear_antialias`, and
-  `tests/test_optional_dependencies.py` covers the missing-Pillow `ImportError` of `load_image`.
+  `devenv shell -- uv run pytest tests/vision/test_io.py tests/vision/test_ops.py tests/vision/test_eomt.py tests/vision/test_pmt.py tests/vision/test_query_training.py tests/vision/test_models.py tests/vision/test_attention.py tests/vision/test_convolution.py tests/vision/test_segmentation.py tests/vision/test_sam3_tiny_reference.py::test_antialiased_resize_matches_torch tests/test_optional_dependencies.py::test_load_image_missing_pillow_names_extras_extra -q`
+- `tests/vision/test_sam3_tiny_reference.py::test_antialiased_resize_matches_torch` is the only test of
+  `resize_bilinear_antialias`, and `tests/test_optional_dependencies.py` covers the missing-Pillow `ImportError` of
+  `load_image`.

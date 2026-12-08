@@ -292,4 +292,4 @@ names that are not re-exported there.
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/test_core_attention.py tests/test_attention.py tests/test_activation.py tests/test_dropout.py tests/test_ffn.py tests/test_generic.py tests/test_norm.py tests/test_mamba.py tests/test_rotary.py tests/test_layer_registry_coverage.py -q`
+  `devenv shell -- uv run pytest tests/core/test_attention.py tests/vision/test_attention.py tests/core/test_activation.py tests/core/test_dropout.py tests/core/test_ffn.py tests/core/test_generic.py tests/core/test_norm.py tests/core/test_mamba.py tests/core/test_rotary.py tests/core/test_apply.py tests/core/test_registry.py tests/test_registry.py -q`

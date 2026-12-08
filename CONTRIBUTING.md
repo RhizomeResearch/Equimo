@@ -50,8 +50,9 @@ uv run pytest tests/path/to/test_file.py::test_name -q
 uv run pytest -q -p no:cacheprovider
 ```
 
-The full test suite took about eight minutes in the audited environment, so prefer targeted tests during iteration.
-Before submitting a change, also run all configured hooks:
+The full test suite runs in parallel with pytest-xdist and took about six minutes on an eight-core machine, so prefer
+targeted tests during iteration; add `-n 0` to run them in-process for debugging. Before submitting a change, also run
+all configured hooks:
 
 ```bash
 uv run pre-commit run --all-files

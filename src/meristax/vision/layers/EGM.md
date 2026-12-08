@@ -242,8 +242,8 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `ValueError` when a stored value differs from the computed one by more than rounding (for example after weight decay).
   `[posemb.py:VisionRoPE]`, `[posemb.py:PosEmbMLPSwinv2D]`
 - `[posemb.py:_static_table]` evaluates those tables even while tracing, so `jax.jit` programs and ONNX exports hold
-  them as constants; `tests/test_onnx_export.py::test_posemb_tables_export_as_constants` checks that each table exports
-  as a constant. Exporting `RoPE` and the Swin tables needs jax2onnx 0.19.0 or newer (enpasos/jax2onnx#291).
+  them as constants; `tests/interop/test_onnx_export.py::test_posemb_tables_export_as_constants` checks that each table
+  exports as a constant. Exporting `RoPE` and the Swin tables needs jax2onnx 0.19.0 or newer (enpasos/jax2onnx#291).
   `LinearAttention` applies its `RoPE` to queries and keys in one call, so programs hold one table per block.
   `[attention.py:LinearAttention]`
 - jax2onnx (0.19.0 to 0.19.2) lowers `nearest`, `linear` and `cubic` `jax.image.resize` calls to an ONNX `Resize`, and
@@ -256,8 +256,9 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `NotImplementedError`. `lanczos3` and `lanczos5` do not export. The layers here resize only with `nearest`
   (`[attention.py]`, `[convolution.py]`). `LearnedPosEmbed` resamples with `jax.image.scale_and_translate`, which
   jax2onnx exports as dense contractions. Do not reshape to NCHW to get past ONNX Runtime; the fix belongs in jax2onnx.
-  `tests/test_onnx_export.py::test_image_resize_exports_with_runtime_parity` holds a strict xfail for each failure, so a
-  jax2onnx fix turns them into failures that prompt removing this note and the matching docs/export.md limitation.
+  `tests/interop/test_onnx_export.py::test_image_resize_exports_with_runtime_parity` holds a strict xfail for each
+  failure, so a jax2onnx fix turns them into failures that prompt removing this note and the matching docs/export.md
+  limitation.
 - `LearnedPosEmbed` validates `cls_token` and `reg_tokens` shapes and resamples the grid part only, leaving prefix rows
   unchanged. `[posemb.py:LearnedPosEmbed]`
 
@@ -277,23 +278,25 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/test_attention.py tests/test_convolution.py tests/test_downsample.py tests/test_patch.py tests/test_posemb.py tests/test_squeeze_excite.py tests/test_wavelet.py tests/test_layer_registry_coverage.py tests/test_generic.py tests/test_eomt.py::test_scale_block_matches_its_transposed_convolution -q`
+  `devenv shell -- uv run pytest tests/vision/test_attention.py tests/vision/test_convolution.py tests/vision/test_downsample.py tests/vision/test_patch.py tests/vision/test_posemb.py tests/vision/test_squeeze_excite.py tests/vision/test_wavelet.py tests/test_registry.py tests/core/test_generic.py tests/vision/test_eomt.py::test_scale_block_matches_its_transposed_convolution -q`
 - `upsample_twofold` and `ConvNeXtOverlapStem` have no direct test. `MaskedKeyAttention` is covered by
-  `tests/test_attention.py::TestAttentionLayers::test_masked_key_attention_drops_only_the_key_bias`, and PEFT on its
-  `qkv` by the `masked_key` tests in `tests/finetune/test_real_model_strategy_coverage.py`. EoMT's `ScaleBlock` test
+  `tests/vision/test_attention.py::TestAttentionLayers::test_masked_key_attention_drops_only_the_key_bias`, and PEFT on
+  its `qkv` by the `masked_key` tests in `tests/finetune/test_real_model_strategy_coverage.py`. EoMT's `ScaleBlock` test
   checks `upsample_twofold` against the transposed convolution, but its `AssertionError` is untested;
-  `tests/test_conversion_optional.py` builds a `ConvNeXtOverlapStem` only when the `torch` extra is installed.
+  `tests/conversion/test_optional.py` builds a `ConvNeXtOverlapStem` only when the `torch` extra is installed.
 - The computed position-embedding tables are also covered by
-  `devenv shell -- uv run pytest tests/test_onnx_export.py::test_posemb_tables_export_as_constants tests/test_io.py tests/test_checkpoint_signature_stability.py -q`
+  `devenv shell -- uv run pytest tests/interop/test_onnx_export.py::test_posemb_tables_export_as_constants tests/test_serialization.py tests/test_checkpoint_signature_stability.py -q`
   (constant export, which needs jax2onnx 0.19.0 or newer, and loading pre-2.8 checkpoints).
-  `tests/test_posemb.py::TestLearnedPosEmbed::test_resample_matches_torch_interpolate` checks `LearnedPosEmbed.resample`
-  against a NumPy transcription of PyTorch's CPU `F.interpolate` kernels for every interpolation, antialias and offset
-  combination, and `tests/test_onnx_export.py::test_learned_pos_embed_vit_exports_at_non_native_size` guards Resize-free
-  ONNX export of a dynamic learned-APE ViT. `tests/test_onnx_export.py::test_image_resize_exports_with_runtime_parity`
-  exports `jax.image.resize` for the methods these layers use (`nearest`, and `linear` without antialias) and for
-  jax2onnx's exact-MatMul methods below their size cap (`cubic-pytorch`, `area`). It holds strict xfails for the cubic,
-  antialiased and above-cap lowerings that jax2onnx gets wrong.
+  `tests/vision/test_posemb.py::TestLearnedPosEmbed::test_resample_matches_torch_interpolate` checks
+  `LearnedPosEmbed.resample` against a NumPy transcription of PyTorch's CPU `F.interpolate` kernels for every
+  interpolation, antialias and offset combination, and
+  `tests/interop/test_onnx_export.py::test_learned_pos_embed_vit_exports_at_native_and_resampled_sizes` guards
+  Resize-free ONNX export of a dynamic learned-APE ViT.
+  `tests/interop/test_onnx_export.py::test_image_resize_exports_with_runtime_parity` exports `jax.image.resize` for the
+  methods these layers use (`nearest`, and `linear` without antialias) and for jax2onnx's exact-MatMul methods below
+  their size cap (`cubic-pytorch`, `area`). It holds strict xfails for the cubic, antialiased and above-cap lowerings
+  that jax2onnx gets wrong.
 - `ATConv` pooling is pinned against the torch window rule by
-  `tests/test_convolution.py::test_atconv_pool_matches_torch_adaptive_avg_pool1d`, and keyless `inference=True` calls of
-  the attention layers (with dropout configured) by
-  `tests/test_attention.py::test_layer_runs_without_a_key_under_inference`.
+  `tests/vision/test_convolution.py::test_atconv_pool_matches_torch_adaptive_avg_pool1d`, and keyless `inference=True`
+  calls of the attention layers (with dropout configured) by
+  `tests/vision/test_attention.py::test_layer_runs_without_a_key_under_inference`.

@@ -44,4 +44,4 @@ patch encoding, and register themselves in a time-series layer registry that fal
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_t0.py -q`
+- Run: `devenv shell -- uv run pytest tests/timeseries/test_layers.py -q`

@@ -5,6 +5,17 @@ API contracts. The suite is organized around shared inventories under `tests/cas
 inventories with the live model and layer registries so a newly registered family cannot silently miss cross-cutting
 coverage.
 
+## Layout
+
+`tests/` mirrors the package. Each subpackage has a directory (`core/`, `vision/`, `audio/`, `language/`, `tabular/`,
+`timeseries/`, `conversion/`, `finetune/`) holding one `test_<module>.py` file per source module, and tests of top-level
+modules (serialization, catalog, registry, utilities, pretrained metadata, documentation snippets, distribution, package
+metadata, upstream reference parity) sit directly in `tests/`. Cross-cutting export checks over every model family (ONNX
+export, PRNG-free inference) live in `interop/`. Shared helpers are imported from `support/` (`support.optional`,
+`support.pathlike`, `support.jaxpr`), the model, layer, and fine-tuning inventories from `cases/`, and checked-in
+fixtures are read from `data/`. Every test directory is a package, and fine-tuning fixtures import as
+`finetune.fixtures`.
+
 ## Test tiers
 
 - The ordinary offline suite covers every registered model family with a tiny production model, deterministic reference
@@ -38,17 +49,29 @@ uv run python tests/ci_shards.py validate
 uv run pytest
 ```
 
+The suite runs in parallel through pytest-xdist: `addopts` passes `-n auto --dist worksteal`, which starts one worker
+per physical core. Each worker is a multithreaded JAX process that peaks at about 4 GB, so cap the count on smaller
+machines with `-n 4` or `PYTEST_XDIST_AUTO_NUM_WORKERS=4`. Pass `-n 0` to run in-process when debugging with `print` or
+breakpoints; `--pdb` disables xdist by itself. `-p no:xdist` fails, because `addopts` still passes `-n`. Tests must stay
+safe to run in any order on any worker: write only under `tmp_path`, scope `chdir` and environment changes with
+`monkeypatch`, and leave global registries and JAX configuration unchanged.
+
+CI splits the suite into four shards, each run with the same xdist options through
+`uv run python tests/ci_shards.py <shard>`: `finetune` (`tests/finetune`), `sam3` (`tests/vision/test_sam3*.py`),
+`vision` (the rest of `tests/vision`), and `other` (every remaining test). The shards are directories and file patterns,
+so a new test file joins one without an edit, and `validate` checks that together they collect each test exactly once.
+
 Run strict upstream parity after prefetching its verified checkpoints:
 
 ```bash
 uv sync --locked --group dev --group reference --extra audio --extra clip
 uv run python models/prefetch_reference_checkpoints.py
 MERISTAX_REQUIRE_REFERENCE_CACHE=1 uv run pytest -m reference_parity \
-  tests/test_reference_parity.py tests/test_sam3_reference.py tests/audio/test_preprocessing_parity.py
+  tests/test_reference_parity.py tests/vision/test_sam3_reference.py tests/audio/test_preprocessing_parity.py
 ```
 
 SAM 3.1 full-weight parity, video included, runs in the scheduled job on CPU: the component case in
-`tests/test_reference_parity.py` and all of `tests/test_sam3_reference.py`. On a GPU, set
+`tests/test_reference_parity.py` and all of `tests/vision/test_sam3_reference.py`. On a GPU, set
 `JAX_DEFAULT_MATMUL_PRECISION=highest`. Its fixtures come from the reference run in its own environment, because the
 reference needs NumPy below 2 and a CUDA GPU; `tests/data/README.md` has the setup and commands. The video check reads a
 fixture hosted beside the converted archives and pinned by digest in `tests/cases/sam31_video_fixture.py`, because its
@@ -57,7 +80,7 @@ check requires float32's decisions and bounds each frame's median object rather 
 in `docs/designs/01-sam3.md`.
 
 The direct T0-vs-upstream API check is intentionally manual because the gated upstream snapshot is not redistributable.
-Set `T0_ALPHA_CHECKPOINT` and run `uv run pytest -m live_reference_parity tests/test_models.py`.
+Set `T0_ALPHA_CHECKPOINT` and run `uv run pytest -m live_reference_parity tests/timeseries/test_t0.py`.
 
 For a selected local ViT probe, the offline qualification runner checks admitted upstream reference tensors and attempts
 ONNX Runtime parity for pooled and spatial feature/head graphs. Supply a digest-bound reference directory containing
@@ -100,7 +123,7 @@ ONNX adapters are batched through `vmap`. The model inventory can mark a family 
 `onnx_batch_limitation` reason) so such an exception cannot become an unnoticed fallback; no family needs it. The
 exports of MLLA, batched PartialFormer, SAM 3.1 and the `RoPE` and Swin position-embedding tables need jax2onnx 0.19.0
 or newer, which the `dev` group requires; earlier releases fail inside jax2onnx (enpasos/jax2onnx#291).
-`test_image_resize_exports_with_runtime_parity` in `tests/test_onnx_export.py` holds strict xfails for the
+`test_image_resize_exports_with_runtime_parity` in `tests/interop/test_onnx_export.py` holds strict xfails for the
 `jax.image.resize` lowerings that jax2onnx 0.19 gets wrong (cubic, `antialias=True`, and `cubic-pytorch` above
 jax2onnx's exact-MatMul size cap), so a jax2onnx fix makes them fail until the limitation in [ONNX export](export.md) is
 removed.

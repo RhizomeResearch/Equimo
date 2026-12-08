@@ -84,6 +84,6 @@ All of the following are re-exported by `meristax.core.ops` ([`__init__.py`](./_
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/test_probability.py tests/test_scan.py tests/test_activation.py tests/test_mamba.py -q`
-- `tests/test_mamba.py` exercises `non_causal_linear_attn` only through `Mamba2Mixer`, and its `h % n_groups` error has
-  no direct test.
+  `devenv shell -- uv run pytest tests/core/test_probability.py tests/core/test_scan.py tests/core/test_activation.py tests/core/test_mamba.py -q`
+- `tests/core/test_mamba.py` exercises `non_causal_linear_attn` only through `Mamba2Mixer`, and its `h % n_groups` error
+  has no direct test.

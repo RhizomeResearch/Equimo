@@ -12,8 +12,6 @@ import pytest
 
 import meristax.finetune as mxft
 from meristax.audio.models import AudioSpectrogramTransformer
-from meristax.language.models import TextTransformerEncoder
-from meristax.tabular.models import TabPFN
 from meristax.vision.models import VisionTransformer, dinov2_vits14_reg
 
 
@@ -368,6 +366,27 @@ def test_spatial_metadata_rejects_a_grid_that_disagrees_with_tokens():
         )
 
 
+def test_feature_result_supports_jit_vmap_and_gradients():
+    model = SpatialTokenFeatures(prefix_tokens=("cls",))
+    spec = mxft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
+
+    def extract_one(image):
+        return mxft.extract_features(model, image, feature_spec=spec)
+
+    image = jnp.arange(24.0).reshape(1, 4, 6)
+    eager = extract_one(image)
+    compiled = jax.jit(extract_one)(image)
+    batched = jax.jit(jax.vmap(extract_one))(jnp.stack((image, image + 1)))
+    gradient = jax.grad(lambda value: jnp.sum(extract_one(value).features))(image)
+
+    assert jnp.array_equal(compiled.features, eager.features)
+    assert compiled.levels == eager.levels
+    assert batched.features.shape == (2, 6, 1)
+    assert batched.levels == eager.levels
+    assert gradient.shape == image.shape
+    assert jnp.all(jnp.isfinite(gradient))
+
+
 @pytest.mark.parametrize("normalization", ("l2", "standardize"))
 def test_normalization_applies_only_to_feature_axis(normalization):
     x = jnp.asarray([[3.0, 4.0], [1.0, 3.0]])
@@ -478,6 +497,30 @@ def test_explicit_vision_spec_matches_native_readout():
     assert jnp.allclose(explicit, fallback)
 
 
+def test_explicit_audio_spec_matches_native_readout():
+    key = jr.PRNGKey(12)
+    model = AudioSpectrogramTransformer(
+        input_fdim=16,
+        input_tdim=16,
+        dim=8,
+        patch_size=8,
+        fstride=8,
+        tstride=8,
+        num_heads=2,
+        depths=[1],
+        global_pool="token",
+        num_classes=0,
+        key=key,
+    )
+    x = jr.normal(jr.PRNGKey(13), (16, 16))
+    spec = mxft.FeatureSpec("forward_features", "BNC", "all", "native")
+
+    explicit = mxft.extract_features(model, x, feature_spec=spec, key=key)
+    fallback = mxft.extract_features(model, x, pool="auto", key=key)
+
+    assert jnp.allclose(explicit, fallback)
+
+
 def test_dinov2_explicit_specs_match_normalized_native_outputs(
     dinov2_vits14_reg_small,
 ):
@@ -568,25 +611,19 @@ def test_dinov2_explicit_specs_support_jit_and_vmap(dinov2_vits14_reg_small):
     assert jnp.all(jnp.isfinite(batched))
 
 
-def test_feature_result_supports_jit_vmap_and_gradients():
-    model = SpatialTokenFeatures(prefix_tokens=("cls",))
-    spec = mxft.FeatureSpec("features", "BNC", "patches", None, return_metadata=True)
+def test_dinov2_explicit_spec_does_not_fall_back_from_invalid_endpoint(
+    dinov2_vits14_reg_small,
+):
+    model, image, key = dinov2_vits14_reg_small
+    spec = mxft.FeatureSpec(
+        endpoint="missing_features",
+        output_layout="BNC",
+        token_selection="cls",
+        pooling=None,
+    )
 
-    def extract_one(image):
-        return mxft.extract_features(model, image, feature_spec=spec)
-
-    image = jnp.arange(24.0).reshape(1, 4, 6)
-    eager = extract_one(image)
-    compiled = jax.jit(extract_one)(image)
-    batched = jax.jit(jax.vmap(extract_one))(jnp.stack((image, image + 1)))
-    gradient = jax.grad(lambda value: jnp.sum(extract_one(value).features))(image)
-
-    assert jnp.array_equal(compiled.features, eager.features)
-    assert compiled.levels == eager.levels
-    assert batched.features.shape == (2, 6, 1)
-    assert batched.levels == eager.levels
-    assert gradient.shape == image.shape
-    assert jnp.all(jnp.isfinite(gradient))
+    with pytest.raises(ValueError, match="missing component"):
+        mxft.extract_features(model, image, feature_spec=spec, key=key)
 
 
 def test_vit_separate_intermediates_preserve_indices_prefixes_and_norm():
@@ -684,98 +721,3 @@ def test_feature_spec_endpoint_options_conflict_with_runtime_arguments():
             key=key,
             indices=(1,),
         )
-
-
-def test_dinov2_explicit_spec_does_not_fall_back_from_invalid_endpoint(
-    dinov2_vits14_reg_small,
-):
-    model, image, key = dinov2_vits14_reg_small
-    spec = mxft.FeatureSpec(
-        endpoint="missing_features",
-        output_layout="BNC",
-        token_selection="cls",
-        pooling=None,
-    )
-
-    with pytest.raises(ValueError, match="missing component"):
-        mxft.extract_features(model, image, feature_spec=spec, key=key)
-
-
-def test_explicit_audio_spec_matches_native_readout():
-    key = jr.PRNGKey(12)
-    model = AudioSpectrogramTransformer(
-        input_fdim=16,
-        input_tdim=16,
-        dim=8,
-        patch_size=8,
-        fstride=8,
-        tstride=8,
-        num_heads=2,
-        depths=[1],
-        global_pool="token",
-        num_classes=0,
-        key=key,
-    )
-    x = jr.normal(jr.PRNGKey(13), (16, 16))
-    spec = mxft.FeatureSpec("forward_features", "BNC", "all", "native")
-
-    explicit = mxft.extract_features(model, x, feature_spec=spec, key=key)
-    fallback = mxft.extract_features(model, x, pool="auto", key=key)
-
-    assert jnp.allclose(explicit, fallback)
-
-
-def test_explicit_language_spec_matches_native_readout():
-    key = jr.PRNGKey(14)
-    model = TextTransformerEncoder(
-        dim=8,
-        mlp_ratio=2.0,
-        depth=1,
-        num_heads=2,
-        vocab_size=32,
-        key=key,
-    )
-    ids = jnp.asarray([1, 2, 3, 4])
-    padding_mask = jnp.asarray([0, 0, 0, 1])
-    spec = mxft.FeatureSpec(
-        "features",
-        "BTC",
-        "all",
-        "mean_token",
-        mask_field="padding_mask",
-    )
-
-    explicit = mxft.extract_features(
-        model, ids, padding_mask, feature_spec=spec, key=key
-    )
-    native = model(ids, padding_mask, key=key, inference=True)
-
-    assert jnp.allclose(explicit, native, rtol=1e-6, atol=1e-6)
-
-
-def test_explicit_tabular_spec_preserves_native_prediction_rows():
-    key = jr.PRNGKey(15)
-    model = TabPFN(
-        num_classes=4,
-        dim=16,
-        depths=(1, 1, 1),
-        num_heads=(2, 2, 2),
-        num_inducing_points=4,
-        feature_group_size=3,
-        num_cls_tokens=2,
-        num_kv_heads_test=1,
-        decoder_head_dim=8,
-        decoder_num_heads=2,
-        mlp_ratio=2.0,
-        key=key,
-    )
-    x = jr.normal(jr.PRNGKey(16), (8, 4))
-    y = jr.randint(jr.PRNGKey(17), (8,), 0, 4)
-    n_train = 5
-    spec = mxft.FeatureSpec("__call__", "BC", "all", None)
-
-    explicit = mxft.extract_features(model, x, y, n_train, feature_spec=spec, key=key)
-    native = model(x, y, n_train, key=key, inference=True)
-
-    assert explicit.shape == (3, 4)
-    assert jnp.allclose(explicit, native)

@@ -11,34 +11,21 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL_TESTS = (
-    "tests/test_audio_ast.py",
-    "tests/test_checkpoint_signature_stability.py",
-    "tests/test_model_catalog.py",
-    "tests/test_model_contracts.py",
-    "tests/test_model_factory.py",
-    "tests/test_model_variant_inventory.py",
-    "tests/test_models.py",
-    "tests/test_pretrained_coverage.py",
-    "tests/test_reference_parity.py",
-    "tests/test_sam3.py",
-    "tests/test_sam3_reference.py",
-    "tests/test_sam3_video.py",
-    "tests/test_tabpfn.py",
-)
-INTEROP_TESTS = (
-    "tests/test_onnx_export.py",
-    "tests/test_prng_free_inference.py",
+# Shards are directories or file patterns, so new test files join a shard without edits;
+# "other" runs everything outside the named directories. SAM 3 is split from the rest of
+# vision because it alone takes about as long as the other shards. Every shard inherits
+# the xdist options from `addopts` in pyproject.toml.
+SAM3_TESTS = tuple(
+    sorted(
+        path.relative_to(ROOT).as_posix()
+        for path in ROOT.glob("tests/vision/test_sam3*.py")
+    )
 )
 SHARDS: dict[str, tuple[str, ...]] = {
     "finetune": ("tests/finetune",),
-    "models": MODEL_TESTS,
-    "interop": INTEROP_TESTS,
-    "core": (
-        "tests",
-        "--ignore=tests/finetune",
-        *(f"--ignore={path}" for path in (*MODEL_TESTS, *INTEROP_TESTS)),
-    ),
+    "sam3": SAM3_TESTS,
+    "vision": ("tests/vision", *(f"--ignore={path}" for path in SAM3_TESTS)),
+    "other": ("tests", "--ignore=tests/finetune", "--ignore=tests/vision"),
 }
 
 

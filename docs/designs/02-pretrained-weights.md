@@ -984,8 +984,8 @@ temporary migration script.
 - **`tests/cases/sam31_video_fixture.py` (Modify):** Load `sam31/sam31_video_reference.safetensors` from
   `RhizomeResearch/meristax-test-fixtures` (`repo_type="dataset"`) pinned by 40-char commit SHA and SHA-256; remove
   `lz4`.
-- **`tests/test_io.py` (Modify):** Replace `.tar.lz4` / `requests` tests with `safetensors` sharding, `CheckpointLimits`
-  header scanning, `from_pretrained` / `push_to_hub` (mocked `hf_hub_download` / `HfApi`), zero-alloc
+- **`tests/test_serialization.py` (Modify):** Replace `.tar.lz4` / `requests` tests with `safetensors` sharding,
+  `CheckpointLimits` header scanning, `from_pretrained` / `push_to_hub` (mocked `hf_hub_download` / `HfApi`), zero-alloc
   `filter_eval_shape` + `dtype`/`device` placement, `ignore_mismatched_head`, `strict=False`, and lazy import assertion
   (`"huggingface_hub" not in sys.modules` after `import meristax`).
 - **`tests/test_checkpoint_expectations.py` (Modify):** Test `verify="strict"` single-fd buffer TOCTOU defense,
@@ -994,12 +994,12 @@ temporary migration script.
 - **`tests/test_checkpoint_signature_stability.py` (Modify):** Update expected signature assertions for `safetensors`
   keypath signatures.
 - **Additional existing test updates (Modify):** `tests/test_pretrained_coverage.py`,
-  `tests/test_pretrained_licenses.py`, `tests/test_model_factory.py`, `tests/test_model_catalog.py`,
-  `tests/test_model_variant_inventory.py`, `tests/test_language_tokenizers.py`, `tests/test_pmt.py`,
-  `tests/test_query_training_models.py`, `tests/test_conversion_cli.py`, `tests/test_reference_parity.py`,
-  `tests/test_sam3_reference.py`, `tests/test_distribution.py`, `tests/test_package_metadata.py`,
-  `tests/finetune/test_finetune_bundle.py`, `tests/finetune/test_serialization_lora.py`,
-  `tests/finetune/test_serialization_codecs.py`, `tests/finetune/test_calibration_artifacts.py`, and
+  `tests/test_pretrained_licenses.py`, `tests/core/test_factory.py`, `tests/test_catalog.py`,
+  `tests/test_model_variant_inventory.py`, `tests/language/test_tokenizers.py`, `tests/vision/test_pmt.py`,
+  `tests/vision/test_query_training.py`, `tests/conversion/test_cli.py`, `tests/test_reference_parity.py`,
+  `tests/vision/test_sam3_reference.py`, `tests/test_distribution.py`, `tests/test_package_metadata.py`,
+  `tests/finetune/test_serialization_bundle.py`, `tests/finetune/test_serialization_deltas.py`,
+  `tests/finetune/test_serialization_codecs.py`, `tests/finetune/test_calibration.py`, and
   `tests/finetune/test_peft_compatibility_primitives.py`.
 - **`tests/ci_shards.py` (Modify):** Register `tests/test_stateful_serialization.py` and `tests/test_hub_manifest.py` so
   shard validation covers every test file with zero missing or duplicate entries.
@@ -1025,7 +1025,7 @@ temporary migration script.
   - `devenv shell -- uv run python tests/ci_shards.py validate`
   - `devenv shell -- uv run python docs/finetuning/generate_api_reference.py --check`
 - **Focused Unit & Contract Tests:**
-  - `devenv shell -- uv run pytest tests/test_io.py tests/test_checkpoint_expectations.py tests/test_checkpoint_signature_stability.py tests/test_stateful_serialization.py tests/test_hub_manifest.py tests/test_pretrained_coverage.py tests/test_pretrained_licenses.py tests/test_language_tokenizers.py tests/test_pmt.py tests/finetune/test_finetune_bundle.py tests/finetune/test_calibration_artifacts.py -q`
+  - `devenv shell -- uv run pytest tests/test_serialization.py tests/test_checkpoint_expectations.py tests/test_checkpoint_signature_stability.py tests/test_stateful_serialization.py tests/test_hub_manifest.py tests/test_pretrained_coverage.py tests/test_pretrained_licenses.py tests/language/test_tokenizers.py tests/vision/test_pmt.py tests/finetune/test_serialization_bundle.py tests/finetune/test_calibration.py -q`
 - **Full Offline Suite & Minimum-Dependency Matrix:**
   - `devenv shell -- uv run pytest -q` (Python 3.12, 3.13, 3.14)
   - `uv pip install --resolution lowest-direct -e .` check validating `safetensors==0.8.0` and `huggingface-hub==1.8.0`.
@@ -1036,7 +1036,7 @@ temporary migration script.
 - **Post-Migration End-to-End Parity & Cleanup Verification:**
   - Run `models/prefetch_reference_checkpoints.py` against a clean `HF_HOME` pointing at
     `https://huggingface.co/RhizomeResearch`, then run
-    `pytest -m reference_parity tests/test_reference_parity.py tests/test_sam3_reference.py tests/audio/test_preprocessing_parity.py`.
+    `pytest -m reference_parity tests/test_reference_parity.py tests/vision/test_sam3_reference.py tests/audio/test_preprocessing_parity.py`.
   - Confirm `models/migrate_equimo_to_meristax.py` and `artifact-staging/meristax-migration/` are deleted and absent
     from VCS status, and confirm `rg -n "lz4|_legacy_layouts|poiretclement/equimo" src/ tests/` returns zero hits
     outside historical design/doc references.

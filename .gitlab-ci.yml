@@ -49,51 +49,51 @@ test:finetune:
     reports:
       junit: report-finetune.xml
 
-test:models:
+test:vision:
   stage: test
   parallel:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
   script:
-    - uv run --python "$PYTHON_VERSION" python tests/ci_shards.py models --junitxml=report-models.xml
+    - uv run --python "$PYTHON_VERSION" python tests/ci_shards.py vision --junitxml=report-vision.xml
   artifacts:
     when: always
     reports:
-      junit: report-models.xml
+      junit: report-vision.xml
 
-test:interop:
+test:sam3:
   stage: test
   parallel:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
   script:
-    - uv run --python "$PYTHON_VERSION" python tests/ci_shards.py interop --junitxml=report-interop.xml
+    - uv run --python "$PYTHON_VERSION" python tests/ci_shards.py sam3 --junitxml=report-sam3.xml
   artifacts:
     when: always
     reports:
-      junit: report-interop.xml
+      junit: report-sam3.xml
 
-test:core:
+test:other:
   stage: test
   parallel:
     matrix:
       - PYTHON_VERSION: ["3.12", "3.13", "3.14"]
   script:
-    - uv run --python "$PYTHON_VERSION" python tests/ci_shards.py core --junitxml=report-core.xml
+    - uv run --python "$PYTHON_VERSION" python tests/ci_shards.py other --junitxml=report-other.xml
   artifacts:
     when: always
     reports:
-      junit: report-core.xml
+      junit: report-other.xml
 
 test:minimum-dependencies:
   stage: test
   before_script:
     - uv venv .venv-minimum --python "$PYTHON_VERSION"
     - uv pip install --python .venv-minimum/bin/python --resolution lowest-direct -e .
-    - uv pip install --python .venv-minimum/bin/python "pytest>=9.0.2"
+    - uv pip install --python .venv-minimum/bin/python "pytest>=9.0.2" "pytest-xdist>=3.8.0"
   script:
     - .venv-minimum/bin/python -c 'import importlib.metadata as m; assert m.version("jax") == "0.11.1"; assert m.version("jaxlib") == "0.11.1"; assert m.version("equinox") == "0.13.3"'
-    - .venv-minimum/bin/python -m pytest -q -p no:cacheprovider --ignore=tests/test_onnx_export.py
+    - .venv-minimum/bin/python -m pytest -q -p no:cacheprovider --ignore=tests/interop/test_onnx_export.py
 
 test:reference-parity:
   stage: test
@@ -109,7 +109,7 @@ test:reference-parity:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --group reference --extra audio --extra clip
   script:
     - uv run --python "$PYTHON_VERSION" python models/prefetch_reference_checkpoints.py
-    - uv run --python "$PYTHON_VERSION" pytest -q -p no:cacheprovider -m reference_parity tests/test_reference_parity.py tests/test_sam3_reference.py tests/audio/test_preprocessing_parity.py
+    - uv run --python "$PYTHON_VERSION" pytest -q -p no:cacheprovider -m reference_parity tests/test_reference_parity.py tests/vision/test_sam3_reference.py tests/audio/test_preprocessing_parity.py
 
 test:extra:extras:
   stage: test
@@ -121,7 +121,7 @@ test:extra:extras:
   before_script:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --extra extras
   script:
-    - uv run --python "$PYTHON_VERSION" pytest -q -p no:cacheprovider tests/test_io.py::test_optional_extras_smoke
+    - uv run --python "$PYTHON_VERSION" pytest -q -p no:cacheprovider tests/vision/test_io.py tests/test_utils.py
 
 test:extra:audio:
   stage: test
@@ -146,7 +146,7 @@ test:extra:language:
   before_script:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --extra language
   script:
-    - uv run --python "$PYTHON_VERSION" pytest -q -p no:cacheprovider tests/test_language_tokenizers.py
+    - uv run --python "$PYTHON_VERSION" pytest -q -p no:cacheprovider tests/language/test_tokenizers.py
 
 test:extra:clip:
   stage: test
@@ -158,7 +158,7 @@ test:extra:clip:
   before_script:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --extra clip
   script:
-    - uv run --python "$PYTHON_VERSION" pytest -q -p no:cacheprovider tests/test_language_tokenizers.py
+    - uv run --python "$PYTHON_VERSION" pytest -q -p no:cacheprovider tests/language/test_tokenizers.py
 
 test:extra:torch:
   stage: test
@@ -170,7 +170,7 @@ test:extra:torch:
   before_script:
     - uv sync --locked --python "$PYTHON_VERSION" --group dev --extra torch
   script:
-    - uv run --python "$PYTHON_VERSION" pytest -q -p no:cacheprovider tests/test_conversion_optional.py
+    - uv run --python "$PYTHON_VERSION" pytest -q -p no:cacheprovider tests/conversion/test_optional.py
 
 build:distribution:
   stage: build
@@ -188,9 +188,9 @@ publish:
   needs:
     - "docs:finetune"
     - "test:finetune"
-    - "test:models"
-    - "test:interop"
-    - "test:core"
+    - "test:vision"
+    - "test:sam3"
+    - "test:other"
     - "test:minimum-dependencies"
     - "test:extra:extras"
     - "test:extra:audio"

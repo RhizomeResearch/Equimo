@@ -15,7 +15,7 @@ from meristax.finetune import FineTuneBundleError
 from meristax.finetune.peft import adapters, lora
 from meristax.vision.layers.posemb import DinoRoPE
 
-from fixtures import TinyVisionTransformer
+from finetune.fixtures import TinyVisionTransformer
 
 
 def test_compatibility_hashes_are_stable():

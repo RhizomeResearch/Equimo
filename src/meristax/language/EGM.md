@@ -105,4 +105,4 @@ wrapper that fetches Meristax tokenizer files and a CLIP BPE tokenizer with a pa
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_language.py tests/test_language_tokenizers.py -q`
+- Run: `devenv shell -- uv run pytest tests/language/test_models.py tests/language/test_tokenizers.py -q`

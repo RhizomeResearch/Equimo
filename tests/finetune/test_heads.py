@@ -14,7 +14,7 @@ import pytest
 import meristax.finetune as mxft
 from meristax.finetune.peft._common import apply_last_axis
 from meristax.vision.models.vit import VisionTransformer
-from _jaxpr_utils import assert_prng_free_jaxpr
+from support.jaxpr import assert_prng_free_jaxpr
 
 
 def test_projection_head_signatures_use_feature_vocabulary():

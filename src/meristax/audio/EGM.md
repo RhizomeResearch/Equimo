@@ -58,4 +58,4 @@ package root exports only the preprocessing API; models and layers are imported 
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/audio/test_io.py tests/audio/test_preprocessing_parity.py tests/test_audio_ast.py tests/test_audio_patch.py -q`
+  `devenv shell -- uv run pytest tests/audio/test_io.py tests/audio/test_preprocessing_parity.py tests/audio/test_ast.py tests/audio/test_patch.py -q`

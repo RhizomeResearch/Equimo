@@ -19,7 +19,7 @@ from meristax.core.parameters import buffer_mask
 from meristax.finetune.peft.base import get_path
 
 from cases.finetune_cases import build_model_invocation
-from fixtures import FLAT_GRAPH_BUFFERS, flat_graph_tagger
+from finetune.fixtures import FLAT_GRAPH_BUFFERS, flat_graph_tagger
 
 
 @pytest.mark.parametrize(

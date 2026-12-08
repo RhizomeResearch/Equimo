@@ -63,4 +63,4 @@ exposed both as a raw backbone over flattened variates and through a `predict` r
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_t0.py -q`
+- Run: `devenv shell -- uv run pytest tests/timeseries/test_t0.py -q`

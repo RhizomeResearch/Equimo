@@ -1,11 +1,15 @@
-"""LoRA fine-tuning tests."""
+"""LoRA-family wrapper tests: application, scaling, merge lifecycle, and bundles."""
 
 from __future__ import annotations
+
+from dataclasses import replace
+import math
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import pytest
 
 import meristax.finetune as mxft
 from meristax.finetune.peft.lora import lora_config_to_dict
@@ -138,19 +142,6 @@ def test_lora_filter_value_and_grad(tiny_vision_transformer):
     assert grads.blocks[0].attn.qkv.base.weight is None
 
 
-def test_lora_jit_compatible(tiny_vision_transformer):
-    x = jnp.ones((2, 3))
-    lora = mxft.apply_lora(
-        tiny_vision_transformer,
-        mxft.LoRAConfig(rank=2, alpha=4.0),
-        key=jr.PRNGKey(0),
-    )
-
-    y = eqx.filter_jit(lora)(x)
-
-    assert y.shape == (2,)
-
-
 def test_lora_fused_qkv_shape(tiny_vision_transformer):
     lora = mxft.apply_lora(
         tiny_vision_transformer,
@@ -273,3 +264,118 @@ def test_lora_config_to_dict_keeps_every_target_field():
     assert data["target"]["include"] == ("blocks.*",)
     assert data["target"]["predicate"] == "is_linear"
     assert data["target"]["info_predicate"] is None
+
+
+_SQRT_RANK = {"rank": 3, "alpha": 6.0, "scaling": "alpha_over_sqrt_r"}
+
+
+@pytest.mark.parametrize(
+    "apply, config",
+    (
+        (mxft.apply_lora, mxft.RsLoRAConfig(rank=3, alpha=6.0)),
+        (mxft.apply_lora, mxft.PiSSAConfig(**_SQRT_RANK)),
+        (mxft.apply_lora_fa, mxft.LoRAFAConfig(**_SQRT_RANK)),
+        (mxft.apply_randlora, mxft.RandLoRAConfig(**_SQRT_RANK)),
+        (mxft.apply_dora, mxft.DoRAConfig(**_SQRT_RANK)),
+    ),
+    ids=("rslora", "pissa", "lora_fa", "randlora", "dora"),
+)
+def test_sqrt_rank_scaling_traces_under_jit_and_eval_shape(
+    tiny_vision_transformer, apply, config
+):
+    model = apply(tiny_vision_transformer, config, key=jr.PRNGKey(0))
+    wrapper = model.blocks[0].attn.proj
+    x = jnp.linspace(-1.0, 1.0, 4)
+
+    assert wrapper.scaling == pytest.approx(6.0 / math.sqrt(3))
+    eager = wrapper(x)
+    jitted = eqx.filter_jit(lambda module, value: module(value))(wrapper, x)
+    assert jnp.allclose(jitted, eager, atol=1e-6)
+
+    merged_shape = eqx.filter_eval_shape(mxft.merge_peft, model)
+    assert merged_shape.blocks[0].attn.proj.weight.shape == (4, 4)
+
+    peft_only = mxft.TrainableSpec(mode="peft")
+    assert mxft.inspect_trainables(model, peft_only).mergeable
+    assert mxft.prepare_finetune(model, trainable=peft_only).report.mergeable
+
+
+FAMILIES = (
+    ("LoRA", mxft.apply_lora, mxft.LoRAConfig(rank=2), "lora_B"),
+    ("LoRA-FA", mxft.apply_lora_fa, mxft.LoRAFAConfig(rank=2), "lora_fa_B"),
+    ("RandLoRA", mxft.apply_randlora, mxft.RandLoRAConfig(), "basis_scales"),
+    (
+        "FourierFT",
+        mxft.apply_fourierft,
+        mxft.FourierFTConfig(num_coefficients=2),
+        "coefficients_real",
+    ),
+    ("AdaLoRA", mxft.apply_adalora, mxft.AdaLoRAConfig(rank=2), "singular"),
+)
+
+
+def _adapt_linear(base, family):
+    _, apply, config, leaf_name = family
+    config = replace(config, target=mxft.TargetSpec(include=("linear.weight",)))
+    wrapper = apply({"linear": base}, config, key=jr.PRNGKey(1))["linear"]
+    return eqx.tree_at(
+        lambda module: getattr(module, leaf_name),
+        wrapper,
+        jnp.full_like(getattr(wrapper, leaf_name), 0.125),
+    )
+
+
+@pytest.mark.parametrize("family", FAMILIES, ids=lambda family: family[0])
+@pytest.mark.parametrize("dtype", (jnp.float32, jnp.bfloat16))
+def test_additive_lifecycle_preserves_output_dtype_and_errors(family, dtype):
+    base = eqx.nn.Linear(4, 4, key=jr.PRNGKey(0))
+    base = jax.tree.map(lambda value: value.astype(dtype), base)
+    wrapper = _adapt_linear(base, family)
+    x = jnp.asarray([0.5, -1.0, 1.5, -0.25], dtype=dtype)
+    expected = wrapper(x)
+    merged = wrapper.merge()
+    restored = merged.unmerge()
+    tolerance = 0.02 if dtype == jnp.bfloat16 else 1e-6
+
+    assert wrapper.unmerge() is wrapper
+    assert type(merged) is type(restored) is type(wrapper)
+    assert merged.base.weight.dtype == restored.base.weight.dtype == dtype
+    assert jnp.allclose(merged(x), expected, atol=tolerance, rtol=tolerance)
+    assert jnp.allclose(restored(x), expected, atol=tolerance, rtol=tolerance)
+    with pytest.raises(ValueError) as error:
+        merged.merge()
+    assert str(error.value) == f"{family[0]} module is already merged."
+
+
+def test_unmergeable_policy_is_checked_before_merged_state():
+    wrapper = mxft.LoRALinear(
+        eqx.nn.Linear(4, 4, key=jr.PRNGKey(0)),
+        rank=2,
+        alpha=4.0,
+        scaling="alpha_over_r",
+        dropout=0.0,
+        train_base=False,
+        mergeable=False,
+        merged=True,
+        key=jr.PRNGKey(1),
+    )
+    with pytest.raises(ValueError) as error:
+        wrapper.merge()
+    assert str(error.value) == "This LoRA module is not mergeable."
+
+
+@pytest.mark.parametrize("merged", (False, True))
+def test_heterogeneous_lora_bundle_restores_each_family(merged):
+    base = {name: eqx.nn.Linear(4, 4, key=jr.PRNGKey(0)) for name, *_ in FAMILIES}
+    adapted = {family[0]: _adapt_linear(base[family[0]], family) for family in FAMILIES}
+    if merged:
+        adapted = mxft.merge_lora(adapted)
+    bundle = mxft.extract_lora_delta(adapted)
+    loaded = mxft.load_lora_delta(base, bundle)
+    x = jnp.ones((4,))
+
+    assert len(bundle.adapter_config["entries"]) == len(FAMILIES)
+    for name, wrapper in adapted.items():
+        assert type(loaded[name]) is type(wrapper)
+        assert loaded[name].merged is merged
+        assert jnp.allclose(loaded[name](x), wrapper(x), atol=1e-6)

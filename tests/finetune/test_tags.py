@@ -12,7 +12,7 @@ from meristax.finetune.audio import selectors as audio_selectors
 from meristax.finetune.language import selectors as language_selectors
 from meristax.vision.models.vit import dinov2_vits14, dinov2_vits14_reg
 
-from fixtures import TinyVisionTransformer, flat_graph_tagger
+from finetune.fixtures import TinyVisionTransformer, flat_graph_tagger
 
 
 def _infos_by_path(model):

@@ -8,7 +8,7 @@ import pytest
 
 import meristax.audio.models as am
 from meristax.audio import get_ast_preprocessing_spec, preprocess_ast_waveform
-from _optional import require_extra
+from support.optional import require_extra
 
 require_extra("torchaudio", "audio")
 

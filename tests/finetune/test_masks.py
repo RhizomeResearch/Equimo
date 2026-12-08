@@ -9,7 +9,7 @@ import pytest
 
 import meristax.finetune as mxft
 
-from fixtures import (
+from finetune.fixtures import (
     FLAT_GRAPH_BUFFERS,
     assert_no_trainable_with_tag,
     assert_only_trainable_tags,

@@ -11,7 +11,7 @@ import meristax.finetune as mxft
 from meristax.core.layers import Attention, RotaryFactors
 from meristax.vision.layers.attention import MaskedKeyAttention
 from meristax.vision.models.pmd import PMDAttention
-from _jaxpr_utils import assert_prng_free_jaxpr
+from support.jaxpr import assert_prng_free_jaxpr
 
 
 def test_prefix_trainable_only_prefixes(tiny_vision_transformer):

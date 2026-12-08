@@ -14,7 +14,7 @@ from meristax.audio.models import AudioSpectrogramTransformer
 from meristax.language.models import TextTransformerEncoder
 from meristax.vision.models import VisionTransformer
 
-from fixtures import TinyVisionTransformer, assert_tree_allclose
+from finetune.fixtures import TinyVisionTransformer, assert_tree_allclose
 
 
 class NoKwargFeatureModel(eqx.Module):
@@ -154,6 +154,42 @@ def test_replace_head_preserves_backbone(tiny_vision_transformer):
     assert_tree_allclose(replaced.blocks, tiny_vision_transformer.blocks)
 
 
+def test_replace_head_validates_input_features(tiny_vision_transformer):
+    with pytest.raises(ValueError, match="input-feature mismatch"):
+        mxft.replace_head(
+            tiny_vision_transformer,
+            mxft.LinearHead(5, 3, key=jr.PRNGKey(0)),
+        )
+
+
+class _ConvHeadModel(eqx.Module):
+    head: eqx.nn.Conv2d
+
+
+@pytest.mark.parametrize(
+    ("in_channels", "sample", "match"),
+    (
+        (5, None, "input-feature mismatch"),
+        (4, jnp.ones((5, 2, 2)), "sample feature dimension mismatch"),
+    ),
+)
+def test_replace_head_checks_conv_channels(in_channels, sample, match):
+    model = _ConvHeadModel(eqx.nn.Conv2d(4, 3, 1, key=jr.PRNGKey(0)))
+    head = eqx.nn.Conv2d(in_channels, 6, 1, key=jr.PRNGKey(1))
+
+    with pytest.raises(ValueError, match=match):
+        mxft.replace_head(model, head, sample_features=sample)
+
+
+def test_replace_head_accepts_channels_first_samples_for_conv_heads():
+    model = _ConvHeadModel(eqx.nn.Conv2d(4, 3, 1, key=jr.PRNGKey(0)))
+    head = eqx.nn.Conv2d(4, 6, 1, key=jr.PRNGKey(1))
+
+    replaced = mxft.replace_head(model, head, sample_features=jnp.ones((4, 2, 2)))
+
+    assert jnp.array_equal(replaced.head.weight, head.weight)
+
+
 def test_optional_dispatch_preserves_supported_inference_argument():
     x = jnp.ones((2, 3))
 
@@ -177,50 +213,33 @@ def test_optional_dispatch_preserves_supported_inference_argument():
     )
 
 
-def test_replace_head_validates_input_features(tiny_vision_transformer):
-    with pytest.raises(ValueError, match="input-feature mismatch"):
-        mxft.replace_head(
-            tiny_vision_transformer,
-            mxft.LinearHead(5, 3, key=jr.PRNGKey(0)),
-        )
+@pytest.fixture(
+    scope="module",
+    params=[
+        # Four registers, so a readout that skipped only CLS and one register
+        # would fail.
+        pytest.param(
+            (lambda key: _tiny_vit(reg_tokens=4, key=key), (3, 16, 16), 5),
+            id="vit-4-reg",
+        ),
+        pytest.param(
+            (lambda key: _tiny_ast(key=key), (16, 16), 2),
+            id="ast",
+        ),
+    ],
+)
+def real_token_model(request):
+    """A model, its input, and the CLS, distillation and register tokens before
+    its patch tokens (ViT [cls, reg*n, patches], AST [cls, dist, patches])."""
+    build, input_shape, prefix = request.param
+    return build(jr.PRNGKey(10)), jr.normal(jr.PRNGKey(11), input_shape), prefix
 
 
-def test_extract_features_pool_cls_and_mean_patch(tiny_vision_transformer):
-    x = jnp.ones((2, 3))
-
-    cls = mxft.extract_features(tiny_vision_transformer, x, pool="cls")
-    mean_patch = mxft.extract_features(tiny_vision_transformer, x, pool="mean_patch")
-    cls_patch_mean = mxft.extract_features(
-        tiny_vision_transformer,
-        x,
-        pool="cls_patch_mean",
-    )
-
-    assert cls.shape == (4,)
-    assert mean_patch.shape == (4,)
-    assert cls_patch_mean.shape == (8,)
-
-
-# Builders take a key; input shape; CLS, distillation, and register tokens
-# before the patch tokens (ViT [cls, reg*n, patches], AST [cls, dist, patches]).
-_REAL_TOKEN_MODELS = [
-    pytest.param(
-        lambda key: _tiny_vit(reg_tokens=1, key=key), (3, 16, 16), 2, id="vit-1-reg"
-    ),
-    pytest.param(
-        lambda key: _tiny_vit(reg_tokens=4, key=key), (3, 16, 16), 5, id="vit-4-reg"
-    ),
-    pytest.param(lambda key: _tiny_ast(key=key), (16, 16), 2, id="ast"),
-]
-
-
-@pytest.mark.parametrize(("build", "input_shape", "prefix"), _REAL_TOKEN_MODELS)
 def test_extract_features_real_token_models_use_normalized_readouts(
-    build, input_shape, prefix
+    real_token_model,
 ):
+    model, x, prefix = real_token_model
     key = jr.PRNGKey(10)
-    model = build(key)
-    x = jr.normal(jr.PRNGKey(11), input_shape)
 
     raw = model.features(x, key=key, inference=True)
     normalized = jax.vmap(model.norm)(raw)
@@ -242,13 +261,11 @@ def test_extract_features_real_token_models_use_normalized_readouts(
     assert jnp.array_equal(unpooled, raw)
 
 
-@pytest.mark.parametrize(("build", "input_shape", "prefix"), _REAL_TOKEN_MODELS)
 def test_extract_features_pool_modules_read_normalized_token_sequence(
-    build, input_shape, prefix
+    real_token_model,
 ):
+    model, x, prefix = real_token_model
     key = jr.PRNGKey(12)
-    model = build(key)
-    x = jr.normal(jr.PRNGKey(13), input_shape)
 
     # A module (or a name without an x_norm entry) sees the whole final-norm
     # sequence, like the named readouts.
@@ -291,9 +308,8 @@ def test_extract_features_named_patch_pools_exclude_register_tokens(pool):
     ("prepend_to", "cls_index", "prompt_slice"),
     [("after_cls", 0, slice(1, 4)), ("before_all", 3, slice(0, 3))],
 )
-@pytest.mark.parametrize("pool", ["cls", "mean_patch", "cls_patch_mean"])
 def test_extract_features_named_pools_follow_prompt_layout_on_normalized_tokens(
-    pool, prepend_to, cls_index, prompt_slice, exclude_prompt_tokens
+    prepend_to, cls_index, prompt_slice, exclude_prompt_tokens
 ):
     key = jr.PRNGKey(20)
     base = _tiny_vit(reg_tokens=4, key=key)
@@ -308,21 +324,6 @@ def test_extract_features_named_pools_follow_prompt_layout_on_normalized_tokens(
     )
     x = jr.normal(jr.PRNGKey(22), (3, 16, 16))
 
-    pooled = mxft.extract_features(prompted, x, pool=pool, key=key)
-    from_spec = mxft.extract_features(
-        prompted,
-        x,
-        pool=pool,
-        feature_spec=mxft.FeatureSpec(
-            "forward_features",
-            "BNC",
-            "all",
-            pool,
-            exclude_prompt_tokens=exclude_prompt_tokens,
-        ),
-        key=key,
-    )
-
     # Probes read the base ViT's final-norm output, as for an unprompted ViT
     # (DINOv2 linear evaluation) and as VPT's classifier does. 1 CLS + 3 prompts
     # + 4 registers precede the 4 patch tokens.
@@ -335,9 +336,24 @@ def test_extract_features_named_pools_follow_prompt_layout_on_normalized_tokens(
         "cls": tokens[cls_index],
         "mean_patch": patch_mean,
         "cls_patch_mean": jnp.concatenate([tokens[cls_index], patch_mean], axis=0),
-    }[pool]
-    assert jnp.allclose(pooled, expected, atol=1e-6)
-    assert jnp.allclose(pooled, from_spec, atol=1e-6)
+    }
+    for pool, expected_pool in expected.items():
+        pooled = mxft.extract_features(prompted, x, pool=pool, key=key)
+        from_spec = mxft.extract_features(
+            prompted,
+            x,
+            pool=pool,
+            feature_spec=mxft.FeatureSpec(
+                "forward_features",
+                "BNC",
+                "all",
+                pool,
+                exclude_prompt_tokens=exclude_prompt_tokens,
+            ),
+            key=key,
+        )
+        assert jnp.allclose(pooled, expected_pool, atol=1e-6), pool
+        assert jnp.allclose(pooled, from_spec, atol=1e-6), pool
 
 
 @pytest.mark.parametrize("exclude_prompt_tokens", [True, False])
@@ -560,22 +576,6 @@ def test_linear_probe_trainable_only_head(tiny_vision_transformer):
     assert plan.report.trainable_params == 15
 
 
-def test_linear_probe_supports_cls_patch_mean(tiny_vision_transformer):
-    key = jr.PRNGKey(1)
-    probe = mxft.make_linear_probe(
-        tiny_vision_transformer,
-        in_features=8,
-        out_features=3,
-        key=key,
-        pool="cls_patch_mean",
-    )
-
-    y = probe(jnp.ones((2, 3)))
-
-    assert y.shape == (3,)
-    assert probe.head.linear.in_features == 8
-
-
 def test_linear_probe_cls_patch_mean_layer_norm_readout_is_trainable(
     tiny_vision_transformer,
 ):
@@ -605,17 +605,15 @@ def test_linear_probe_cls_patch_mean_layer_norm_readout_is_trainable(
 
 
 @pytest.mark.parametrize(
-    ("head", "message"),
-    (
-        (mxft.LinearHead(5, 3, key=jr.PRNGKey(20)), "input-feature mismatch"),
-        (mxft.LinearHead(4, 2, key=jr.PRNGKey(21)), "output-feature mismatch"),
-    ),
+    ("head_features", "message"),
+    (((5, 3), "input-feature mismatch"), ((4, 2), "output-feature mismatch")),
 )
 def test_make_linear_probe_rejects_inspectable_head_dimension_mismatch(
     tiny_vision_transformer,
-    head,
+    head_features,
     message,
 ):
+    head = mxft.LinearHead(*head_features, key=jr.PRNGKey(20))
     with pytest.raises(ValueError, match=message):
         mxft.make_linear_probe(
             tiny_vision_transformer,
@@ -690,34 +688,6 @@ def test_attention_pool_probe_uses_intermediate_features_and_trains_head_only():
     assert y.shape == (3,)
     assert plan.trainable.head.input_proj.weight is not None
     assert plan.trainable.backbone.cls_token is None
-
-
-class _ConvHeadModel(eqx.Module):
-    head: eqx.nn.Conv2d
-
-
-@pytest.mark.parametrize(
-    ("in_channels", "sample", "match"),
-    (
-        (5, None, "input-feature mismatch"),
-        (4, jnp.ones((5, 2, 2)), "sample feature dimension mismatch"),
-    ),
-)
-def test_replace_head_checks_conv_channels(in_channels, sample, match):
-    model = _ConvHeadModel(eqx.nn.Conv2d(4, 3, 1, key=jr.PRNGKey(0)))
-    head = eqx.nn.Conv2d(in_channels, 6, 1, key=jr.PRNGKey(1))
-
-    with pytest.raises(ValueError, match=match):
-        mxft.replace_head(model, head, sample_features=sample)
-
-
-def test_replace_head_accepts_channels_first_samples_for_conv_heads():
-    model = _ConvHeadModel(eqx.nn.Conv2d(4, 3, 1, key=jr.PRNGKey(0)))
-    head = eqx.nn.Conv2d(4, 6, 1, key=jr.PRNGKey(1))
-
-    replaced = mxft.replace_head(model, head, sample_features=jnp.ones((4, 2, 2)))
-
-    assert jnp.array_equal(replaced.head.weight, head.weight)
 
 
 class _EchoFeatures(eqx.Module):

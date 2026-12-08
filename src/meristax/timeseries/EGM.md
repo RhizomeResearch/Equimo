@@ -27,4 +27,4 @@ subpackages, which together implement the T0 patch-transformer quantile forecast
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_t0.py -q`
+- Run: `devenv shell -- uv run pytest tests/timeseries -q`

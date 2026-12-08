@@ -105,6 +105,7 @@ dev = [
     "onnxruntime>=1.28.0",
     "pre-commit>=4.5.1",
     "pytest>=9.0.2",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.15.7",
     "ty>=0.0.24",
 ]
@@ -139,7 +140,10 @@ allowed-unresolved-imports = [
 ]
 
 [tool.pytest.ini_options]
-addopts = "-m 'not reference_parity and not live_reference_parity'"
+# One xdist worker per physical core with work stealing measured fastest: every worker is a
+# multithreaded JAX process using up to ~4 GB, so logical-core counts oversubscribe CPU and
+# memory. Use `-n 0` to run in-process (e.g. for debugging).
+addopts = "-m 'not reference_parity and not live_reference_parity' -n auto --dist worksteal"
 markers = [
   "reference_parity: parity against checked-in outputs from pinned upstream implementations",
   "live_reference_parity: parity requiring a separately supplied upstream checkpoint",

@@ -271,4 +271,4 @@ function rejects variants outside its pretrained allow-list (by default, those w
 
 - Run: `devenv shell -- uv run pytest -q`
 - Focused root-module tests:
-  `devenv shell -- uv run pytest tests/test_io.py tests/test_checkpoint_expectations.py tests/test_checkpoint_signature_stability.py tests/test_model_catalog.py tests/test_pretrained_coverage.py -q`
+  `devenv shell -- uv run pytest tests/test_serialization.py tests/test_registry.py tests/test_checkpoint_expectations.py tests/test_checkpoint_signature_stability.py tests/test_catalog.py tests/test_pretrained_coverage.py -q`

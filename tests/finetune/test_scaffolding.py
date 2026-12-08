@@ -9,7 +9,7 @@ import jax.numpy as jnp
 
 import meristax.finetune as mxft
 
-from fixtures import (
+from finetune.fixtures import (
     EXPECTED_PARAM_COUNTS,
     TinyASTLikeEncoder,
     TinyConvNeXtLike,

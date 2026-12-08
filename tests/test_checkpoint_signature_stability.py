@@ -17,7 +17,10 @@ To regenerate goldens after an *intentional* structure change::
 import json
 from pathlib import Path
 
+import equinox as eqx
+import jax
 import jax.random as jr
+import numpy as np
 import pytest
 
 import meristax.audio.models as am
@@ -238,6 +241,23 @@ BUILDERS = {
 }
 
 
+def _build(name):
+    """Build ``name`` with zero-filled leaves: signatures depend only on paths and shapes.
+
+    Tracing the constructor runs all of its Python without executing the random
+    initialisers, which dominates eager construction time.
+    """
+    shapes = eqx.filter_eval_shape(BUILDERS[name])
+    return jax.tree.map(
+        lambda leaf: (
+            np.zeros(leaf.shape, leaf.dtype)
+            if isinstance(leaf, jax.ShapeDtypeStruct)
+            else leaf
+        ),
+        shapes,
+    )
+
+
 def _load_goldens() -> dict:
     with open(GOLDEN_PATH) as f:
         return json.load(f)
@@ -250,7 +270,7 @@ def test_structure_signature_is_stable(name):
         f"No golden for {name!r}. Regenerate with "
         "`uv run python tests/test_checkpoint_signature_stability.py`."
     )
-    model = BUILDERS[name]()
+    model = _build(name)
     expected = goldens[name]
     assert _model_class(model) == expected["model_class"], (
         f"{name}: model class changed — this breaks loading of every saved "
@@ -283,7 +303,7 @@ PRE_2_8_SIGNATURES = {
 
 @pytest.mark.parametrize("name", sorted(PRE_2_8_SIGNATURES))
 def test_pre_2_8_signature_is_still_accepted(name):
-    model = BUILDERS[name]()
+    model = _build(name)
     assert _layout_for_signature(model, PRE_2_8_SIGNATURES[name]) is not model
 
 
@@ -298,7 +318,7 @@ if __name__ == "__main__":
             "model_class": _model_class(model),
             "model_signature": _model_signature(model),
         }
-        for name, model in ((n, b()) for n, b in sorted(BUILDERS.items()))
+        for name, model in ((n, _build(n)) for n in sorted(BUILDERS))
     }
     GOLDEN_PATH.write_text(json.dumps(goldens, indent=2) + "\n")
     print(f"Wrote {len(goldens)} goldens to {GOLDEN_PATH}")

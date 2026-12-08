@@ -44,4 +44,4 @@ work is delegated to the parent package (`src/meristax/finetune/`) and its `peft
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/finetune/test_language_recipes.py tests/finetune/test_tags.py -q`
+- Run: `devenv shell -- uv run pytest tests/finetune/test_recipes.py tests/finetune/test_tags.py -q`

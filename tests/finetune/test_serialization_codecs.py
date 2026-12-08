@@ -13,7 +13,7 @@ import jax.random as jr
 import lz4.frame
 import pytest
 
-from _pathlike import FsPath
+from support.pathlike import FsPath
 import meristax.finetune as mxft
 from meristax.finetune._serialization_codecs import build_codec_registry
 from meristax.finetune.peft import PEFTConfig

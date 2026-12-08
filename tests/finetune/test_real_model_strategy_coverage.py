@@ -14,7 +14,7 @@ import meristax.finetune as mxft
 from cases.finetune_cases import (
     FINETUNE_MODE_CASES,
     PEFT_CASES,
-    build_model_invocation,
+    shared_model_invocation,
 )
 from cases.model_cases import MODEL_CASES, extract_features
 from meristax.finetune.peft.base import get_path
@@ -24,8 +24,11 @@ from meristax.vision.models.sam3 import (
     CommitPlan,
     ConceptPrompt,
     InteractivePrompt,
-    Sam3,
 )
+
+
+def _invocation(name):
+    return shared_model_invocation(name, 70)
 
 
 def test_every_stable_trainable_mode_has_a_real_model_case():
@@ -43,9 +46,8 @@ def test_every_stable_trainable_mode_has_a_real_model_case():
 
 @pytest.mark.parametrize("case", FINETUNE_MODE_CASES, ids=lambda case: case.mode)
 def test_trainable_mode_partitions_and_recombines_a_real_model(case):
-    key = jr.PRNGKey(70)
-    invocation = build_model_invocation(case.model_name, key)
-    model = case.adapt(invocation.model, key)
+    invocation = _invocation(case.model_name)
+    model = case.adapt(invocation.model, jr.PRNGKey(70))
     plan = mxft.prepare_finetune(model, trainable=case.spec)
     combined = plan.combine(plan.trainable)
 
@@ -58,12 +60,10 @@ def test_trainable_mode_partitions_and_recombines_a_real_model(case):
         assert plan.report.trainable_params > 0
 
 
-@pytest.mark.parametrize(
-    "model_name",
-    ("vit", "convnext", "ast", "text_transformer_encoder", "tabpfn", "t0"),
-)
-def test_real_model_full_finetune_combination_is_jittable(model_name):
-    invocation = build_model_invocation(model_name, jr.PRNGKey(71))
+def test_real_model_full_finetune_combination_is_jittable():
+    # Combining is model-agnostic, and the test above checks the recombined
+    # tree of every model, so one model shows that combining traces.
+    invocation = _invocation("vit")
     plan = mxft.prepare_finetune(
         invocation.model,
         trainable=mxft.TrainableSpec(mode="full"),
@@ -92,9 +92,7 @@ def test_every_public_peft_config_family_has_a_real_model_case():
     ids=lambda case: case.config_type.__name__,
 )
 def test_peft_config_applies_to_and_partitions_a_real_vit(case):
-    key = jr.PRNGKey(72)
-    invocation = build_model_invocation("vit", key)
-    adapted = case.apply(invocation.model, case.config, key)
+    adapted = case.apply(_invocation("vit").model, case.config, jr.PRNGKey(72))
     plan = mxft.prepare_finetune(
         adapted,
         trainable=mxft.TrainableSpec(
@@ -123,6 +121,19 @@ def _with_linear_head(model, invocation):
     return model
 
 
+def _with_nonzero_lora_updates(model):
+    # Nonzero updates, so dropout on the low-rank input changes outputs.
+    return jax.tree.map(
+        lambda node: (
+            eqx.tree_at(lambda m: m.lora_B, node, jnp.full_like(node.lora_B, 0.1))
+            if isinstance(node, mxft.LoRALinear)
+            else node
+        ),
+        model,
+        is_leaf=lambda node: isinstance(node, mxft.LoRALinear),
+    )
+
+
 def _with_lora_dropout_on_every_linear(model, key):
     def is_linear_weight(path, leaf):
         del leaf
@@ -137,29 +148,21 @@ def _with_lora_dropout_on_every_linear(model, key):
         ),
         key=key,
     )
-    # Nonzero updates, so dropout on the low-rank input changes outputs.
-    return jax.tree.map(
-        lambda node: (
-            eqx.tree_at(lambda m: m.lora_B, node, jnp.full_like(node.lora_B, 0.1))
-            if isinstance(node, mxft.LoRALinear)
-            else node
-        ),
-        adapted,
-        is_leaf=lambda node: isinstance(node, mxft.LoRALinear),
-    )
+    return _with_nonzero_lora_updates(adapted)
 
 
-@pytest.mark.parametrize("hat", [False, True], ids=["windowed", "hierarchical"])
-def test_lora_dropout_reaches_fastervit_position_bias_mlps(hat):
+def test_lora_dropout_reaches_fastervit_position_bias_mlps():
     # The FasterViT entry of MODEL_CASES is too small to build position-bias
-    # MLPs; these stages do, with carrier tokens when hat is set.
+    # MLPs. Here stages 0-1 are conv blocks, stage 2 is hierarchical with
+    # carrier tokens (sr_ratio 2), and stage 3 covers a single window, so it
+    # runs the window-only HAT path (sr_ratio 1) that hat=False would give.
     model = FasterViT(
         img_size=64,
         in_channels=3,
         dim=8,
         in_dim=4,
         num_heads=[1, 1, 1, 1],
-        hat=[False, False, hat, hat],
+        hat=[False, False, True, True],
         depths=[1, 1, 1, 1],
         window_size=[2, 2, 2, 2],
         ct_size=1,
@@ -180,15 +183,7 @@ def test_lora_dropout_reaches_fastervit_position_bias_mlps(hat):
         ),
         key=jr.PRNGKey(1),
     )
-    model = jax.tree.map(
-        lambda node: (
-            eqx.tree_at(lambda m: m.lora_B, node, jnp.full_like(node.lora_B, 0.1))
-            if isinstance(node, mxft.LoRALinear)
-            else node
-        ),
-        model,
-        is_leaf=lambda node: isinstance(node, mxft.LoRALinear),
-    )
+    model = _with_nonzero_lora_updates(model)
     x = jr.normal(jr.PRNGKey(2), (3, 64, 64))
     # Compiled, because FasterViT runs slowly op by op.
     call = eqx.filter_jit(
@@ -202,9 +197,9 @@ def test_lora_dropout_reaches_fastervit_position_bias_mlps(hat):
     assert jnp.isfinite(call(model, None, True)).all()
 
 
-def _sam3_endpoints(model, image, *, key, inference):
-    """Run every SAM 3 endpoint once, so that each of its layers is called."""
-    keys = [None] * 5 if key is None else list(jr.split(key, 5))
+def _sam3_image_endpoints(model, image, *, key, inference):
+    """Run the image endpoints, so that each of their layers is called."""
+    keys = [None] * 3 if key is None else list(jr.split(key, 3))
     features = model.encode_image(image, key=keys[0], inference=inference)
     dim = features.propagation[2].shape[0]
     concept = ConceptPrompt.create(
@@ -216,10 +211,25 @@ def _sam3_endpoints(model, image, *, key, inference):
         max_boxes=2,
         max_points=2,
     )
-    mask_size = 4 * features.propagation[2].shape[-1]
     interactive = InteractivePrompt.create(
-        points=jnp.asarray([[10.0, 20.0]]), mask_size=mask_size, max_points=2
+        points=jnp.asarray([[10.0, 20.0]]),
+        mask_size=4 * features.propagation[2].shape[-1],
+        max_points=2,
     )
+    return (
+        features,
+        model.detect(features, concept, key=keys[1], inference=inference),
+        model.predict_interactive(
+            features, interactive, key=keys[2], inference=inference
+        ),
+    )
+
+
+def _sam3_video_endpoints(model, image, *, key, inference):
+    """Run the tracking endpoints, so that each of their layers is called."""
+    keys = [None] * 3 if key is None else list(jr.split(key, 3))
+    features = model.encode_image(image, key=keys[0], inference=inference)
+    mask_size = 4 * features.propagation[2].shape[-1]
     state = model.tracker.empty_state(2)
     # Adding an object makes the commit decode its mask into a pointer.
     add = jnp.zeros_like(state.slot_status, dtype=bool).at[0, 0].set(True)
@@ -239,59 +249,61 @@ def _sam3_endpoints(model, image, *, key, inference):
     )
     return (
         features,
-        model.detect(features, concept, key=keys[2], inference=inference),
-        model.predict_interactive(
-            features, interactive, key=keys[3], inference=inference
-        ),
         tracks,
-        model.commit(state, features, tracks, plan, key=keys[4], inference=inference),
+        model.commit(state, features, tracks, plan, key=keys[2], inference=inference),
     )
 
 
-@pytest.mark.parametrize("case", MODEL_CASES, ids=lambda case: case.registry_name)
-def test_lora_dropout_reaches_every_linear_a_model_calls_in_training(case):
-    invocation = case.build(jr.PRNGKey(73))
+def _lora_dropout_cases():
+    for case in MODEL_CASES:
+        if case.registry_name == "sam3":
+            # SAM 3 has no forward pass, only endpoints. Its image and tracking
+            # endpoints run as separate cases, so they can run in parallel.
+            yield pytest.param(case, _sam3_image_endpoints, id="sam3-image")
+            yield pytest.param(case, _sam3_video_endpoints, id="sam3-video")
+        else:
+            yield pytest.param(case, None, id=case.registry_name)
+
+
+@pytest.mark.parametrize(("case", "endpoints"), _lora_dropout_cases())
+def test_lora_dropout_reaches_every_linear_a_model_calls_in_training(case, endpoints):
+    invocation = _invocation(case.registry_name)
     model = _with_lora_dropout_on_every_linear(
         _with_linear_head(invocation.model, invocation), jr.PRNGKey(74)
     )
 
-    def call(key, inference):
-        if isinstance(model, Sam3):
-            # SAM 3 has no forward pass, only endpoints.
-            return _sam3_endpoints(
-                model, *invocation.args, key=key, inference=inference
+    # Compiled, because one program compiles faster than the model's ops one
+    # by one, and replaying it with other keys is then cheap.
+    @eqx.filter_jit
+    def call(model, key, inference):
+        if endpoints is None:
+            output = model(
+                *invocation.args, key=key, inference=inference, **invocation.kwargs
             )
-        return model(
-            *invocation.args, key=key, inference=inference, **invocation.kwargs
-        )
-
-    def train(key):
-        # A wrapper its host calls without a key raises here.
-        output = call(key, inference=False)
+        else:
+            output = endpoints(model, *invocation.args, key=key, inference=inference)
         leaves = jax.tree.leaves(eqx.filter(output, eqx.is_inexact_array))
         return jnp.concatenate([jnp.ravel(leaf) for leaf in leaves])
 
-    first = train(jr.PRNGKey(1))
+    # A wrapper its host calls without a key raises here.
+    first = call(model, jr.PRNGKey(1), False)
 
-    assert not jnp.allclose(first, train(jr.PRNGKey(2)))
-    assert jnp.array_equal(first, train(jr.PRNGKey(1)))
+    assert not jnp.allclose(first, call(model, jr.PRNGKey(2), False))
+    assert jnp.array_equal(first, call(model, jr.PRNGKey(1), False))
     # A wrapper its host calls without the mode raises here. Masked PMD
     # attention needs a key even in inference, so evaluation gets one too.
-    evaluated = call(jr.PRNGKey(3), inference=True)
-    assert all(
-        jnp.isfinite(leaf).all()
-        for leaf in jax.tree.leaves(eqx.filter(evaluated, eqx.is_inexact_array))
-    )
+    assert jnp.isfinite(call(model, jr.PRNGKey(3), True)).all()
 
 
-def _lingbot_with_key_bias():
+@pytest.fixture(scope="module")
+def lingbot_with_key_bias():
     # Normalized keys make the key bias change attention weights, and a full
     # layer scale lets that reach the output, so a projection that kept the
     # bias would change it.
     model = lingbot_vits16(
         depths=[2], img_size=32, qk_norm=True, init_values=1.0, key=jr.PRNGKey(78)
     )
-    return jax.tree.map(
+    model = jax.tree.map(
         lambda node: (
             eqx.tree_at(
                 lambda linear: linear.bias,
@@ -304,6 +316,8 @@ def _lingbot_with_key_bias():
         model,
         is_leaf=lambda node: isinstance(node, eqx.nn.Linear),
     )
+    image = jr.normal(jr.PRNGKey(81), (3, 32, 32))
+    return model, image, model.features(image, inference=True)
 
 
 @pytest.mark.parametrize(
@@ -316,20 +330,18 @@ def _lingbot_with_key_bias():
     ),
     ids=("lora", "lora-dropout", "dora", "ia3"),
 )
-def test_peft_on_masked_key_qkv_starts_from_the_bare_model(apply):
-    model = _lingbot_with_key_bias()
+def test_peft_on_masked_key_qkv_starts_from_the_bare_model(
+    apply, lingbot_with_key_bias
+):
+    model, image, bare = lingbot_with_key_bias
     adapted = apply(model, key=jr.PRNGKey(80))
-    image = jr.normal(jr.PRNGKey(81), (3, 32, 32))
-
-    def evaluate(model):
-        return model.features(image, inference=True)
 
     assert any(
         not isinstance(block.attn.qkv, eqx.nn.Linear) for block in _vit_blocks(adapted)
     )
-    assert jnp.allclose(evaluate(adapted), evaluate(model), atol=1e-5)
+    assert jnp.allclose(adapted.features(image, inference=True), bare, atol=1e-5)
     trained = adapted.features(image, key=jr.PRNGKey(82), inference=False)
-    assert trained.shape == evaluate(model).shape
+    assert trained.shape == bare.shape
     assert jnp.isfinite(trained).all()
 
 
@@ -371,10 +383,9 @@ def _perturb_qkv_wrappers(model, key):
     ),
     ids=("lora", "dora", "ia3", "scale-shift"),
 )
-def test_merging_peft_on_masked_key_qkv_keeps_the_outputs(apply):
-    model = _lingbot_with_key_bias()
+def test_merging_peft_on_masked_key_qkv_keeps_the_outputs(apply, lingbot_with_key_bias):
+    model, image, _ = lingbot_with_key_bias
     adapted = _perturb_qkv_wrappers(apply(model, key=jr.PRNGKey(83)), jr.PRNGKey(84))
-    image = jr.normal(jr.PRNGKey(85), (3, 32, 32))
 
     assert all(hasattr(block.attn.qkv, "base") for block in _vit_blocks(adapted))
     merged = mxft.merge_peft(adapted)
@@ -405,7 +416,7 @@ def _vit_blocks(model):
     ids=("serial", "parallel", "adaptformer"),
 )
 def test_adapter_blocks_evaluate_a_real_vit_without_a_key(apply):
-    invocation = build_model_invocation("vit", jr.PRNGKey(76))
+    invocation = _invocation("vit")
     adapted = apply(invocation.model, key=jr.PRNGKey(77))
 
     def evaluate(model):

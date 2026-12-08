@@ -14,7 +14,7 @@ import pytest
 import meristax.finetune as mxft
 from meristax.serialization import inspect_checkpoint, load_weights, save_model
 
-from fixtures import TinyVisionTransformer
+from finetune.fixtures import TinyVisionTransformer
 
 
 class SpatialTinyVisionTransformer(TinyVisionTransformer):
@@ -255,13 +255,11 @@ def test_dense_probe_rejects_incompatible_feature_specs(spec, message):
 
 
 @pytest.mark.parametrize(
-    ("head", "message"),
-    (
-        (mxft.LinearHead(5, 3, key=jr.PRNGKey(5)), "input-feature mismatch"),
-        (mxft.LinearHead(4, 2, key=jr.PRNGKey(6)), "output-feature mismatch"),
-    ),
+    ("head_features", "message"),
+    (((5, 3), "input-feature mismatch"), ((4, 2), "output-feature mismatch")),
 )
-def test_make_dense_probe_rejects_head_dimension_mismatch(head, message):
+def test_make_dense_probe_rejects_head_dimension_mismatch(head_features, message):
+    head = mxft.LinearHead(*head_features, key=jr.PRNGKey(5))
     with pytest.raises(ValueError, match=message):
         mxft.vision.make_dense_probe(
             _backbone(jr.PRNGKey(7)),
@@ -379,11 +377,15 @@ def test_probe_explicit_two_block_update_changes_only_selected_subtrees(factory)
     )
 
 
+# Compression is a save_model option independent of the probe kind, so each kind
+# covers one archive format.
 @pytest.mark.parametrize(
-    ("kind", "factory"),
-    (("linear_probe", _classification_probe), ("dense_probe", _dense_probe)),
+    ("kind", "factory", "compression"),
+    (
+        ("linear_probe", _classification_probe, False),
+        ("dense_probe", _dense_probe, True),
+    ),
 )
-@pytest.mark.parametrize("compression", (False, True))
 @pytest.mark.parametrize("selection", ("head", "last_two_blocks"))
 def test_probe_checkpoint_roundtrip_before_and_after_update(
     tmp_path, kind, factory, compression, selection

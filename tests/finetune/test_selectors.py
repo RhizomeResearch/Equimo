@@ -9,7 +9,7 @@ import jax.random as jr
 
 import meristax.finetune as mxft
 
-from fixtures import flat_graph_tagger
+from finetune.fixtures import flat_graph_tagger
 
 
 def test_predicate_order_root_and_nested_prefixes():

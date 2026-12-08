@@ -186,32 +186,38 @@ def test_ssf_paper_preset_merges_into_vit():
     assert jnp.allclose(merged(x, inference=True), tuned(x, inference=True), atol=1e-5)
 
 
-def _affine_cases():
-    key = jr.PRNGKey(0)
-    vector = jnp.linspace(-1.0, 1.0, 4)
-    image = jnp.linspace(-1.0, 1.0, 4 * 3 * 3).reshape(4, 3, 3)
-    return (
-        (eqx.nn.Linear(4, 4, key=key), "feature", vector),
-        (eqx.nn.LayerNorm(4), "feature", vector),
-        (eqx.nn.RMSNorm(4), "channel", vector),
-        (DyT(4), "feature", vector),
-        (DyT(4), "channel", vector),
-        (SimpleNorm(4), "feature", vector),
-        (SimpleNorm(4), "channel", vector),
-        (eqx.nn.Conv2d(4, 4, 3, padding=1, key=key), "channel", image),
-        (eqx.nn.GroupNorm(2, 4), "channel", image),
-        (LayerNorm2d(4), "channel", image),
-        (RMSNorm2d(4), "channel", image),
-        (SimpleNorm2d(4), "channel", image),
-    )
+# Layers are built inside the test: building them at collection costs every
+# xdist worker eager compilations it may never use.
+_AFFINE_CASES = {
+    "Linear-feature": (lambda: eqx.nn.Linear(4, 4, key=jr.PRNGKey(0)), "feature"),
+    "LayerNorm-feature": (lambda: eqx.nn.LayerNorm(4), "feature"),
+    "RMSNorm-channel": (lambda: eqx.nn.RMSNorm(4), "channel"),
+    "DyT-feature": (lambda: DyT(4), "feature"),
+    "DyT-channel": (lambda: DyT(4), "channel"),
+    "SimpleNorm-feature": (lambda: SimpleNorm(4), "feature"),
+    "SimpleNorm-channel": (lambda: SimpleNorm(4), "channel"),
+    "Conv2d-channel": (
+        lambda: eqx.nn.Conv2d(4, 4, 3, padding=1, key=jr.PRNGKey(0)),
+        "channel",
+    ),
+    "GroupNorm-channel": (lambda: eqx.nn.GroupNorm(2, 4), "channel"),
+    "LayerNorm2d-channel": (lambda: LayerNorm2d(4), "channel"),
+    "RMSNorm2d-channel": (lambda: RMSNorm2d(4), "channel"),
+    "SimpleNorm2d-channel": (lambda: SimpleNorm2d(4), "channel"),
+}
+_SPATIAL = (eqx.nn.Conv2d, eqx.nn.GroupNorm, LayerNorm2d, RMSNorm2d, SimpleNorm2d)
 
 
 @pytest.mark.parametrize(
-    ("base", "axis", "x"),
-    _affine_cases(),
-    ids=lambda value: type(value).__name__ if isinstance(value, eqx.Module) else "",
+    ("make_base", "axis"), _AFFINE_CASES.values(), ids=_AFFINE_CASES.keys()
 )
-def test_merge_scale_shift_folds_affine_output_layers(base, axis, x):
+def test_merge_scale_shift_folds_affine_output_layers(make_base, axis):
+    base = make_base()
+    x = (
+        jnp.linspace(-1.0, 1.0, 4 * 3 * 3).reshape(4, 3, 3)
+        if isinstance(base, _SPATIAL)
+        else jnp.linspace(-1.0, 1.0, 4)
+    )
     has_bias = getattr(base, "bias", None) is not None
     wrapper = mxft.ScaleShiftWrapper(
         base,
@@ -238,17 +244,36 @@ class _Affine(eqx.Module):
 
 
 @pytest.mark.parametrize(
-    ("base", "axis", "shift", "match"),
+    ("make_base", "axis", "shift", "match"),
     (
-        (GRN(4), "channel", 0.0, "register its type"),
-        (_Affine(jnp.ones(4), jnp.zeros(4)), "feature", 0.0, "register its type"),
-        (eqx.nn.Conv2d(4, 4, 1, key=jr.PRNGKey(0)), "feature", 0.0, "'channel' axis"),
-        (RMSNorm2d(4), "channel", 1.0, "nonzero shift"),
-        (RMSNorm2d(4, affine=False), "channel", 0.0, "weightless"),
-        (eqx.nn.LayerNorm((2, 4)), "feature", 0.0, "multi-axis"),
+        (lambda: GRN(4), "channel", 0.0, "register its type"),
+        (
+            lambda: _Affine(jnp.ones(4), jnp.zeros(4)),
+            "feature",
+            0.0,
+            "register its type",
+        ),
+        (
+            lambda: eqx.nn.Conv2d(4, 4, 1, key=jr.PRNGKey(0)),
+            "feature",
+            0.0,
+            "'channel' axis",
+        ),
+        (lambda: RMSNorm2d(4), "channel", 1.0, "nonzero shift"),
+        (lambda: RMSNorm2d(4, affine=False), "channel", 0.0, "weightless"),
+        (lambda: eqx.nn.LayerNorm((2, 4)), "feature", 0.0, "multi-axis"),
+    ),
+    ids=(
+        "GRN",
+        "unregistered",
+        "conv-feature-axis",
+        "shift",
+        "weightless",
+        "multi-axis",
     ),
 )
-def test_merge_scale_shift_refuses_layers_it_cannot_fold(base, axis, shift, match):
+def test_merge_scale_shift_refuses_layers_it_cannot_fold(make_base, axis, shift, match):
+    base = make_base()
     wrapper = mxft.ScaleShiftWrapper(
         base,
         mxft.ScaleShift(4, axis=axis, shift=jnp.full((4,), shift)),

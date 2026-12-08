@@ -39,4 +39,4 @@ Transformer, plus name-keyed registries so model configs can refer to audio laye
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_audio_patch.py -q`
+- Run: `devenv shell -- uv run pytest tests/audio/test_patch.py -q`

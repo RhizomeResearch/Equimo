@@ -68,4 +68,4 @@ family today is the Audio Spectrogram Transformer (AST).
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_audio_ast.py -q`
+- Run: `devenv shell -- uv run pytest tests/audio/test_ast.py -q`

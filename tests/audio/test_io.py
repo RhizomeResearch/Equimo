@@ -11,7 +11,7 @@ from meristax.audio import (
     load_ast_wav,
     preprocess_ast_waveform,
 )
-from _optional import require_extra
+from support.optional import require_extra
 
 AUDIOSPEC = get_ast_preprocessing_spec("ast_base_patch16_audioset_10_10_0_4593")
 SPEECHSPEC = get_ast_preprocessing_spec(

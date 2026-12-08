@@ -9,7 +9,7 @@ import jax.random as jr
 import pytest
 
 import meristax.finetune as mxft
-from _jaxpr_utils import assert_prng_free_jaxpr
+from support.jaxpr import assert_prng_free_jaxpr
 
 
 class _KeyAwareIdentity(eqx.Module):

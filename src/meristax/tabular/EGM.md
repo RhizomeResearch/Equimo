@@ -33,4 +33,4 @@ into the TabPFN v3 classifier and regressor variants.
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_tabular_layers.py tests/test_tabpfn.py -q`
+- Run: `devenv shell -- uv run pytest tests/tabular/test_layers.py tests/tabular/test_tabpfn.py -q`

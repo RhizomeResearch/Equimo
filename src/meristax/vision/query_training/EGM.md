@@ -109,4 +109,4 @@ Public names are re-exported by `[__init__.py:__all__]`.
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_query_training.py tests/test_query_training_models.py -q`
+- Run: `devenv shell -- uv run pytest tests/vision/test_query_training.py -q`

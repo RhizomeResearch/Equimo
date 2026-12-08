@@ -120,7 +120,7 @@ See [Performance](performance.md) for when the cuDNN kernel helps.
 
 ## Model coverage
 
-The test suite (`tests/test_onnx_export.py`) exports a tiny instance of every registered model family through
+The test suite (`tests/interop/test_onnx_export.py`) exports a tiny instance of every registered model family through
 `mxft.extract_features`, batched with `jax.vmap`, and checks ONNX Runtime outputs against JAX with `rtol=1e-4` and
 `atol=1e-5`:
 

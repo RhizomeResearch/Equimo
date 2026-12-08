@@ -140,11 +140,11 @@ Subdirectories:
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/test_emamodel.py tests/test_core_parameters.py tests/finetune/test_tags.py tests/test_model_factory.py tests/test_prng_free_inference.py tests/test_models.py::test_vit_intermediate_features_last_block_matches_features -q`
-- `tests/test_emamodel.py` covers `emamodel.py`, `tests/test_core_parameters.py` covers `parameters.py`,
-  `tests/test_model_factory.py` covers `factory.py`, and `tests/test_prng_free_inference.py` covers `split_for_mode`,
-  `fold_in_for_mode` and `site_key` in `_prng.py`; `split_optional_key` and `default_key_for_mode` have no direct test.
-  `tags.py` is covered through `tests/finetune/test_tags.py`, and its `vector` rule through `weight_decay_mask` in
-  `tests/test_core_parameters.py`. `intermediates.py` has no direct test: the ViT
+  `devenv shell -- uv run pytest tests/core/test_emamodel.py tests/core/test_parameters.py tests/finetune/test_tags.py tests/core/test_factory.py tests/interop/test_prng_free_inference.py tests/vision/test_models.py::test_vit_intermediate_features_last_block_matches_features -q`
+- `tests/core/test_emamodel.py` covers `emamodel.py`, `tests/core/test_parameters.py` covers `parameters.py`,
+  `tests/core/test_factory.py` covers `factory.py`, and `tests/interop/test_prng_free_inference.py` covers
+  `split_for_mode`, `fold_in_for_mode` and `site_key` in `_prng.py`; `split_optional_key` and `default_key_for_mode`
+  have no direct test. `tags.py` is covered through `tests/finetune/test_tags.py`, and its `vector` rule through
+  `weight_decay_mask` in `tests/core/test_parameters.py`. `intermediates.py` has no direct test: the ViT
   `intermediate_features(..., n_last_blocks=2)` test exercises it indirectly, and its `ValueError` cases are untested.
 - The subdirectories each have their own Verification commands.

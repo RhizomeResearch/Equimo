@@ -9,7 +9,7 @@ import equinox as eqx
 
 import meristax.finetune as mxft
 from meristax.finetune.paths import key_path_to_path
-from _jaxpr_utils import assert_prng_free_jaxpr
+from support.jaxpr import assert_prng_free_jaxpr
 
 
 def test_l2_sp_zero_for_identical_models(tiny_vision_transformer):

@@ -98,4 +98,4 @@ followed by test rows) and returns predictions for the test rows.
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_tabpfn.py -q`
+- Run: `devenv shell -- uv run pytest tests/tabular/test_tabpfn.py -q`

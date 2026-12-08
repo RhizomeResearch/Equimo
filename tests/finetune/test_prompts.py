@@ -10,9 +10,9 @@ import pytest
 
 import meristax.finetune as mxft
 from meristax.vision.models.vit import VisionTransformer
-from _jaxpr_utils import assert_prng_free_jaxpr
+from support.jaxpr import assert_prng_free_jaxpr
 
-from fixtures import TinyVisionTransformer
+from finetune.fixtures import TinyVisionTransformer
 
 
 DROPOUT_PROMPT_CONFIGS = pytest.mark.parametrize(
@@ -184,33 +184,6 @@ def test_vpt_pooling_excludes_prompts(tiny_vision_transformer):
     assert jnp.allclose(pooled, manual, atol=1e-6)
 
 
-def test_vpt_real_vit_register_rope_shape():
-    model = VisionTransformer(
-        img_size=32,
-        in_channels=3,
-        patch_size=16,
-        dim=8,
-        num_heads=2,
-        depths=[1],
-        reg_tokens=4,
-        num_classes=3,
-        use_global_pos_embed=False,
-        use_local_pos_embed=True,
-        local_pos_embed_reg=True,
-        key=jr.PRNGKey(0),
-    )
-    prompted = mxft.apply_prompts(
-        model,
-        mxft.VPTDeepConfig(num_tokens=2),
-        key=jr.PRNGKey(1),
-    )
-    x = jnp.ones((3, 32, 32))
-
-    features = prompted.features(x, key=jr.PRNGKey(2), inference=True)
-
-    assert features.shape == (11, 8)
-
-
 @pytest.mark.parametrize(
     ("config", "inference"),
     [
@@ -221,17 +194,10 @@ def test_vpt_real_vit_register_rope_shape():
     ],
     ids=["shallow-inference", "shallow-training", "deep-inference", "deep-training"],
 )
-@pytest.mark.parametrize(
-    ("input_width", "expected_tokens"),
-    [(32, 11), (48, 13)],
-    ids=["square", "non-square"],
-)
-def test_vpt_dynamic_rope_uses_prepared_grid(
-    config,
-    inference,
-    input_width,
-    expected_tokens,
-):
+def test_vpt_dynamic_rope_uses_prepared_grid(config, inference):
+    # A non-square input gives a grid other than the configured 2x2 one, so a
+    # prompt path that reused the configured grid would fail here.
+    input_width, expected_tokens = 48, 13
     model = VisionTransformer(
         img_size=32,
         in_channels=3,

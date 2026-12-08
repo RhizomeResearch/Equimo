@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Any
 
 import equinox as eqx
@@ -42,8 +43,17 @@ class ModelInvocation:
     args: tuple[jax.Array, ...]
     kwargs: dict[str, Any]
     spec: mxft.FeatureSpec
-    expected: jax.Array
+    native_features: Callable[[], jax.Array]
     key: jax.Array
+
+    @cached_property
+    def expected(self) -> jax.Array:
+        """Features pooled from the model's native endpoint.
+
+        Computed on first use: an eager forward pass costs seconds, and most
+        contracts built on these cases never read it.
+        """
+        return self.native_features()
 
 
 @dataclass(frozen=True)
@@ -102,13 +112,14 @@ def _token_invocation(
     *,
     key: jax.Array,
 ) -> ModelInvocation:
-    tokens = model.features(sample, key=key, inference=True)
     return ModelInvocation(
         model=model,
         args=(sample,),
         kwargs={},
         spec=mxft.FeatureSpec("features", "BNC", "all", "global_avg"),
-        expected=jnp.mean(tokens, axis=0),
+        native_features=lambda: jnp.mean(
+            model.features(sample, key=key, inference=True), axis=0
+        ),
         key=key,
     )
 
@@ -119,13 +130,14 @@ def _spatial_invocation(
     *,
     key: jax.Array,
 ) -> ModelInvocation:
-    feature_map = model.features(sample, key=key, inference=True)
     return ModelInvocation(
         model=model,
         args=(sample,),
         kwargs={},
         spec=mxft.FeatureSpec("features", "BCHW", "all", "global_avg"),
-        expected=jnp.mean(feature_map, axis=(1, 2)),
+        native_features=lambda: jnp.mean(
+            model.features(sample, key=key, inference=True), axis=(1, 2)
+        ),
         key=key,
     )
 
@@ -144,7 +156,6 @@ def _build_vit(key: jax.Array) -> ModelInvocation:
         key=model_key,
     )
     sample = jr.normal(sample_key, (3, 16, 16))
-    native = model.forward_features(sample, key=model_key, inference=True)
     return ModelInvocation(
         model=model,
         args=(sample,),
@@ -155,7 +166,12 @@ def _build_vit(key: jax.Array) -> ModelInvocation:
             "patches",
             "mean_patch",
         ),
-        expected=jnp.mean(native["x_norm_patchtokens"], axis=0),
+        native_features=lambda: jnp.mean(
+            model.forward_features(sample, key=model_key, inference=True)[
+                "x_norm_patchtokens"
+            ],
+            axis=0,
+        ),
         key=model_key,
     )
 
@@ -178,13 +194,14 @@ def _build_eomt(key: jax.Array) -> ModelInvocation:
         backbone, 3, num_queries=2, num_blocks=1, key=model_key, masked_attention=False
     )
     sample = jr.normal(sample_key, (3, 16, 16))
-    tokens = model.features(sample, key=model_key, inference=True)
     return ModelInvocation(
         model=model,
         args=(sample,),
         kwargs={},
         spec=mxft.FeatureSpec("features", "BNC", "all", "global_avg"),
-        expected=jnp.mean(tokens, axis=0),
+        native_features=lambda: jnp.mean(
+            model.features(sample, key=model_key, inference=True), axis=0
+        ),
         key=model_key,
     )
 
@@ -219,13 +236,12 @@ def _build_pmt(key: jax.Array) -> ModelInvocation:
         ),
     )
     sample = jr.normal(sample_key, (3, 16, 16))
-    tokens = model.features(sample)
     return ModelInvocation(
         model=model,
         args=(sample,),
         kwargs={},
         spec=mxft.FeatureSpec("features", "BNC", "all", "global_avg"),
-        expected=jnp.mean(tokens, axis=0),
+        native_features=lambda: jnp.mean(model.features(sample), axis=0),
         key=model_key,
     )
 
@@ -245,7 +261,6 @@ def _build_ast(key: jax.Array) -> ModelInvocation:
         key=model_key,
     )
     sample = jr.normal(sample_key, (16, 16))
-    native = model.forward_features(sample, key=model_key, inference=True)
     return ModelInvocation(
         model=model,
         args=(sample,),
@@ -256,7 +271,12 @@ def _build_ast(key: jax.Array) -> ModelInvocation:
             "frames",
             "mean_frame",
         ),
-        expected=jnp.mean(native["x_norm_patchtokens"], axis=0),
+        native_features=lambda: jnp.mean(
+            model.forward_features(sample, key=model_key, inference=True)[
+                "x_norm_patchtokens"
+            ],
+            axis=0,
+        ),
         key=model_key,
     )
 
@@ -499,7 +519,7 @@ def _build_text_transformer(key: jax.Array) -> ModelInvocation:
             "mean_token",
             mask_field="padding_mask",
         ),
-        expected=model(ids, padding_mask, key=model_key, inference=True),
+        native_features=lambda: model(ids, padding_mask, key=model_key, inference=True),
         key=model_key,
     )
 
@@ -527,7 +547,7 @@ def _build_tabpfn(key: jax.Array) -> ModelInvocation:
         args=(x, y),
         kwargs={"n_train": 3},
         spec=mxft.FeatureSpec("__call__", "BC", "all", None),
-        expected=model(x, y, n_train=3, key=model_key, inference=True),
+        native_features=lambda: model(x, y, n_train=3, key=model_key, inference=True),
         key=model_key,
     )
 
@@ -551,20 +571,17 @@ def _build_t0(key: jax.Array) -> ModelInvocation:
         values.shape,
     )
     variate_type = jnp.zeros(values.shape, dtype=jnp.int32)
-    tokens = model.features(
-        values,
-        mask,
-        group_ids,
-        variate_type,
-        key=model_key,
-        inference=True,
-    )
     return ModelInvocation(
         model=model,
         args=(values, mask, group_ids, variate_type),
         kwargs={},
         spec=mxft.FeatureSpec("features", "BNC", "all", "mean_token"),
-        expected=jnp.mean(tokens, axis=0),
+        native_features=lambda: jnp.mean(
+            model.features(
+                values, mask, group_ids, variate_type, key=model_key, inference=True
+            ),
+            axis=0,
+        ),
         key=model_key,
     )
 
@@ -588,12 +605,6 @@ def _build_deq(key: jax.Array) -> ModelInvocation:
         key=model_key,
     )
     sample = jr.normal(sample_key, (3, 16, 16))
-    layers = model.intermediate_features(
-        sample,
-        key=model_key,
-        inference=True,
-        n_last_blocks=1,
-    )
     return ModelInvocation(
         model=model,
         args=(sample,),
@@ -605,7 +616,12 @@ def _build_deq(key: jax.Array) -> ModelInvocation:
             "global_avg",
             layer_aggregation={"method": "last"},
         ),
-        expected=jnp.mean(layers[-1], axis=(1, 2)),
+        native_features=lambda: jnp.mean(
+            model.intermediate_features(
+                sample, key=model_key, inference=True, n_last_blocks=1
+            )[-1],
+            axis=(1, 2),
+        ),
         key=model_key,
     )
 
@@ -625,7 +641,6 @@ def _build_causal_text_transformer(key: jax.Array) -> ModelInvocation:
     )
     ids = jnp.asarray([1, 2, 3, 0])
     padding_mask = jnp.asarray([False, False, False, True])
-    tokens = model.features(ids, padding_mask, key=model_key, inference=True)
     return ModelInvocation(
         model=model,
         args=(ids, padding_mask),
@@ -637,7 +652,10 @@ def _build_causal_text_transformer(key: jax.Array) -> ModelInvocation:
             "mean_token",
             mask_field="padding_mask",
         ),
-        expected=jnp.mean(tokens[:3], axis=0),
+        native_features=lambda: jnp.mean(
+            model.features(ids, padding_mask, key=model_key, inference=True)[:3],
+            axis=0,
+        ),
         key=model_key,
     )
 

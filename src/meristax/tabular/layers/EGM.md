@@ -129,4 +129,4 @@ tabular layer registry.
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_tabular_layers.py -q`
+- Run: `devenv shell -- uv run pytest tests/tabular/test_layers.py -q`

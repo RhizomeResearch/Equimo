@@ -7,7 +7,7 @@ import jax.random as jr
 
 import meristax.finetune as mxft
 
-from fixtures import extract_paths
+from finetune.fixtures import extract_paths
 
 
 def test_make_path_tree_uses_stable_dot_path_parts(tiny_vision_transformer):

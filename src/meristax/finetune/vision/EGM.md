@@ -61,6 +61,6 @@ adapter and distillation presets, and model-specific fine-tuning plans for the E
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/finetune/test_dense_probe.py tests/finetune/test_plan_identities.py tests/test_eomt.py tests/test_pmt.py tests/test_pmt_compositions.py tests/test_query_training_models.py -q`
+  `devenv shell -- uv run pytest tests/finetune/test_dense_probe.py tests/finetune/test_plan_identities.py tests/vision/test_eomt.py tests/vision/test_pmt.py tests/vision/test_pmt_reference.py tests/vision/test_query_training.py -q`
 - `DenseVisionConfig`, `dense_feature_adapter`, and `dense_distillation_config` have no behavioral tests; only
   `tests/finetune/test_scaffolding.py` checks that `dense_feature_adapter` is exported

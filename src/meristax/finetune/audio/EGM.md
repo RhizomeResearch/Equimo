@@ -51,4 +51,4 @@ AST-like audio encoders. Every function delegates to the generic machinery in th
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/finetune/test_audio_recipes.py tests/finetune/test_tags.py -q`
+- Run: `devenv shell -- uv run pytest tests/finetune/test_recipes.py tests/finetune/test_tags.py -q`

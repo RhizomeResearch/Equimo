@@ -53,4 +53,4 @@ on these helpers. The package `__init__.py` is empty.
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/test_conversion_utils.py tests/test_conversion_optional.py -q`
+- Run: `devenv shell -- uv run pytest tests/conversion/test_utils.py tests/conversion/test_optional.py -q`

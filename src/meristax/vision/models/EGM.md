@@ -240,11 +240,11 @@ auto-imports every module and merges each module's `__all__` into the package na
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/test_models.py tests/test_model_factory.py tests/test_model_catalog.py tests/test_eomt.py tests/test_pmt.py tests/test_pmt_compositions.py tests/test_pmt_reference.py tests/test_prng_free_inference.py tests/test_checkpoint_signature_stability.py -q`
-- `tests/test_pmt_reference.py` compares `ReferenceBatchNorm` and the decoder with the author's implementation through
-  the checked-in `tests/data/pmt_tiny_reference.npz` and `.json`, and needs no marker.
+  `devenv shell -- uv run pytest tests/vision/test_models.py tests/core/test_factory.py tests/test_catalog.py tests/vision/test_eomt.py tests/vision/test_pmt.py tests/vision/test_pmt_reference.py tests/interop/test_prng_free_inference.py tests/test_checkpoint_signature_stability.py -q`
+- `tests/vision/test_pmt_reference.py` compares `ReferenceBatchNorm` and the decoder with the author's implementation
+  through the checked-in `tests/data/pmt_tiny_reference.npz` and `.json`, and needs no marker.
   `tests/test_checkpoint_signature_stability.py` checks the structure signatures of tiny ViT, EoMT, ConvNeXt, DEQ,
   hybrid-backbone and `Sam3` builds, which guard the checkpoint-path invariants above.
-- `tests/test_models.py::test_learned_pos_embed_resampling_matches_family_reference` pins each ViT family's
+- `tests/vision/test_models.py::test_learned_pos_embed_resampling_matches_family_reference` pins each ViT family's
   interpolation settings to its upstream reference, and `test_dynamic_vit_at_native_size_matches_fixed_size_vit` guards
   that native-size outputs are unchanged by resampling.

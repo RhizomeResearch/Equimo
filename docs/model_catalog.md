@@ -30,8 +30,8 @@ Every pinned identifier in `meristax._pretrained.PRETRAINED_ARCHIVE_SHA256` is l
 normalization, and all of them except the TIPS text encoders (`tips_*_text`, loaded with `load_weights`) are keys of a
 private variant authority with a public factory of the same name. Only the four representative identifiers above are
 catalog-covered; the others remain intentionally outside this prototype. `docs/pretrained.md` lists every pinned
-identifier by family and holds the catalog-covered list between `model-catalog` markers, and
-`tests/test_model_catalog.py` checks both against the source.
+identifier by family and holds the catalog-covered list between `model-catalog` markers, and `tests/test_catalog.py`
+checks both against the source.
 
 ## API boundary and migration
 

@@ -59,22 +59,27 @@ constructor):
 Anything importing `jax` must run inside `devenv shell` (outside it, `jaxlib` misses `libstdc++.so.6`):
 
 ```bash
-devenv shell -- uv run pytest tests/path/to/test_file.py::test_name -q             # focused test
+devenv shell -- uv run pytest tests/path/to/test_file.py::test_name -n 0 -q        # focused test, in-process
 devenv shell -- uv run ruff check src tests examples models                        # lint
 devenv shell -- uv run ruff format --check src tests examples models               # Python format check
 devenv shell -- uv run mdformat --check --wrap 120 ./*.md LICENSES docs examples models src tests
 devenv shell -- uv run ty check src                                                # type check
 devenv shell -- uv run python tests/ci_shards.py validate                          # CI test-shard coverage
 devenv shell -- uv run python docs/finetuning/generate_api_reference.py --check    # finetune API docs sync
-devenv shell -- uv run pytest -q                                                   # offline suite (~8 min)
+devenv shell -- uv run pytest -q                                                   # offline suite, parallel (~6 min)
 ```
 
 - **Devenv venv & lockfile:** If `devenv shell` cannot start (e.g. read-only `/run/user`), run
   `.devenv/state/venv/bin/python` with `LD_LIBRARY_PATH` from `.devenv/shell-env.sh` (`.venv` is not the devenv
   environment). After editing `pyproject.toml`, relock with `.devenv/profile/bin/uv lock` so lockfile revision and
   platform markers match CI (`.gitlab-ci.yml`).
+- **Parallel tests (`pytest-xdist`):** `addopts` runs `-n auto --dist worksteal` (one worker per physical core, ~4 GB
+  RAM each); cap with `-n <N>` or `PYTEST_XDIST_AUTO_NUM_WORKERS`, and debug in-process with `-n 0` (`--pdb` disables
+  xdist itself; `-p no:xdist` errors on the `-n` in `addopts`). Keep tests order- and worker-independent: write under
+  `tmp_path`, undo global changes through `monkeypatch`. CI shards are test directories and file patterns
+  (`tests/ci_shards.py`), so new files need no shard edit.
 - **`jax` and `jax2onnx` coupling:** Do not work around `jax2onnx` bugs in Meristax; fix them upstream. Upgrade `jax` in
-  `uv.lock` only alongside a compatible `jax2onnx` release and verify `tests/test_onnx_export.py`.
+  `uv.lock` only alongside a compatible `jax2onnx` release and verify `tests/interop/test_onnx_export.py`.
 - **GPU runs & numerical tolerances:** `uv.lock` installs CPU `jaxlib`; overlay CUDA wheels without mutating the lock
   via
   `devenv shell -- bash -c 'export LD_LIBRARY_PATH=/run/opengl-driver/lib:$LD_LIBRARY_PATH; uv run --with "jax[cuda12]==0.11.2" pytest ...'`,

@@ -2,9 +2,11 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 from typing import Any
 
 import jax
+import jax.random as jr
 
 import meristax.finetune as mxft
 from cases.model_cases import MODEL_CASES, ModelInvocation
@@ -12,6 +14,16 @@ from cases.model_cases import MODEL_CASES, ModelInvocation
 
 def build_model_invocation(name: str, key: jax.Array) -> ModelInvocation:
     return next(case for case in MODEL_CASES if case.registry_name == name).build(key)
+
+
+@cache
+def shared_model_invocation(name: str, seed: int) -> ModelInvocation:
+    """Build a model case once per process.
+
+    Invocations hold immutable PyTrees, so tests can share them, and building
+    the larger cases costs more than most of the tests that use them.
+    """
+    return build_model_invocation(name, jr.PRNGKey(seed))
 
 
 def _identity(model: Any, key: jax.Array) -> Any:
