@@ -14,7 +14,6 @@ deq = import_module("equimo.vision.models.deq")
 iformer = import_module("equimo.vision.models.iformer")
 lowformer = import_module("equimo.vision.models.lowformer")
 mobilenet = import_module("equimo.vision.models.mobilenet")
-parcae = import_module("equimo.vision.models.parcae")
 reduceformer = import_module("equimo.vision.models.reduceformer")
 sam3 = import_module("equimo.vision.models.sam3.model")
 vit = import_module("equimo.vision.models.vit")
@@ -40,7 +39,6 @@ MODEL_VARIANT_REGISTRIES = (
     ModelVariantRegistryCase("iformer", iformer, iformer._IFORMER_REGISTRY),
     ModelVariantRegistryCase("lowformer", lowformer, lowformer._LOWFORMER_REGISTRY),
     ModelVariantRegistryCase("mobilenetv3", mobilenet, mobilenet._MOBILENET_REGISTRY),
-    ModelVariantRegistryCase("vision_parcae", parcae, parcae._VISION_PARCAE_REGISTRY),
     ModelVariantRegistryCase(
         "reduceformer", reduceformer, reduceformer._REDUCEFORMER_REGISTRY
     ),

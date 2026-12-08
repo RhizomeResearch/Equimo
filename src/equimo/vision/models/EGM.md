@@ -3,12 +3,12 @@
 ## Overview
 
 Vision model architectures built from [`../layers`](../layers/EGM.md) and `equimo.core.layers`: plain and hierarchical
-Vision Transformers, convolutional and hybrid backbones, a deep-equilibrium model, a recurrent-depth ViT, two
-query-based segmentation heads (EoMT and PMT), and SAM 3.1 promptable segmentation and tracking. Every architecture
-class registers itself with `equimo.registry.register_model(name, modality="vision")`. Named presets (for example
-`vit_small_patch16_224`, `dinov3_vitb16_pretrain_lvd1689m`, `convnext_tiny`) are thin factories over per-file config
-registries and delegate construction and optional pretrained loading to `equimo.core.factory.build_model_variant`. The
-package `__init__.py` auto-imports every module and merges each module's `__all__` into the package namespace.
+Vision Transformers, convolutional and hybrid backbones, a deep-equilibrium model, two query-based segmentation heads
+(EoMT and PMT), and SAM 3.1 promptable segmentation and tracking. Every architecture class registers itself with
+`equimo.registry.register_model(name, modality="vision")`. Named presets (for example `vit_small_patch16_224`,
+`dinov3_vitb16_pretrain_lvd1689m`, `convnext_tiny`) are thin factories over per-file config registries and delegate
+construction and optional pretrained loading to `equimo.core.factory.build_model_variant`. The package `__init__.py`
+auto-imports every module and merges each module's `__all__` into the package namespace.
 
 ## Interface
 
@@ -17,12 +17,12 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
 - `__init__.py` re-exports `get_model_cls` and `register_model` from `equimo.registry`, then imports every submodule
   found by `pkgutil.iter_modules` (skipping `registry`) and merges each module's `__all__`. Adding a module with a
   correct `__all__` is all that is needed to export it. `[__init__.py:__all__]`
-- Registered model names: `vit` `[vit.py:VisionTransformer]`, `vision_parcae` `[parcae.py:VisionParcae]`, `convnext`
-  `[convnext.py:ConvNeXt]`, `deq` `[deq.py:DEQ]`, `eomt` `[eomt.py:EoMT]`, `pmt` `[pmt.py:PMT]`, `fastervit`
-  `[fastervit.py:FasterViT]`, `iformer` `[iformer.py:IFormer]`, `lowformer` `[lowformer.py:LowFormer]`, `mlla`
-  `[mlla.py:Mlla]`, `vssd` `[vssd.py:Vssd]`, `attnet` `[attnet.py:AttNet]`, `mobilenetv3` `[mobilenet.py:MobileNetv3]`,
-  `partialformer` `[partialformer.py:PartialFormer]`, `reduceformer` `[reduceformer.py:ReduceFormer]`, `shvit`
-  `[shvit.py:SHViT]`, `sam3` `[sam3/model.py:Sam3]`.
+- Registered model names: `vit` `[vit.py:VisionTransformer]`, `convnext` `[convnext.py:ConvNeXt]`, `deq` `[deq.py:DEQ]`,
+  `eomt` `[eomt.py:EoMT]`, `pmt` `[pmt.py:PMT]`, `fastervit` `[fastervit.py:FasterViT]`, `iformer`
+  `[iformer.py:IFormer]`, `lowformer` `[lowformer.py:LowFormer]`, `mlla` `[mlla.py:Mlla]`, `vssd` `[vssd.py:Vssd]`,
+  `attnet` `[attnet.py:AttNet]`, `mobilenetv3` `[mobilenet.py:MobileNetv3]`, `partialformer`
+  `[partialformer.py:PartialFormer]`, `reduceformer` `[reduceformer.py:ReduceFormer]`, `shvit` `[shvit.py:SHViT]`,
+  `sam3` `[sam3/model.py:Sam3]`.
 
 ### Vision Transformer (`vit.py`)
 
@@ -53,37 +53,6 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
   `pretrained: bool = False, **kwargs`). `[vit.py:_build_vit]`, `[vit.py:_VIT_REGISTRY]`
 - Internal catalog hook `_catalog_model_variants()` describing `vision/dinov2_vits14_reg` from `_VIT_REGISTRY`, consumed
   by `equimo.catalog`. `[vit.py:_catalog_model_variants]`
-
-### Recurrent-depth ViT (`parcae.py`)
-
-- `VisionParcae(img_size, in_channels, dim, patch_size, num_heads, *, key, ...)`: prelude blocks, a weight-shared core
-  looped `h[t+1] = R(adapter(h[t], e))`, then readout `C` and coda. The loop runs two `lax.scan`s with static bounds
-  chosen per mode: a detached prefix of no-grad steps under `stop_gradient`, then the gradient steps, which keeps the
-  prefix out of the reverse-mode scan. `__call__`, `features`, `forward_features`, `intermediate_features` accept
-  `num_steps` / `num_steps_pair`. Besides the ViT keys, `forward_features` returns `num_steps`, `num_steps_no_grad`,
-  `num_steps_with_grad` and the diagnostics `recurrent_residual`, `x_recurrent_state`, `x_recurrent_state_prev` and
-  `x_projected_recurrent`, which are `stop_gradient`. `sample_num_steps`, `readout`, `weight_decay_mask`, and spectral
-  diagnostics are public. `recurrent_spectral_norm`, `recurrent_contraction_factor` and `C_spectral_norm` take the
-  largest singular value of the Jacobian of the layer's inference-mode forward pass at zero, so on a PEFT-wrapped
-  injection adapter or `C` they report the merged map, the wrapper's update included.
-  `[parcae.py:_spectral_norm_at_zero]`, `[parcae.py:VisionParcaeLinearInjection.spectral_norm]`,
-  `[parcae.py:VisionParcae.C_spectral_norm]` `weight_decay_mask()` is `equimo.core.parameters.weight_decay_mask(self)`:
-  the injection `A_log`, `dt_bias`, `B` and the readout `C` (weight and bias) carry the `ssm` tag, so they are not
-  decayed, nor are other leaves with a `DEFAULT_NO_DECAY_TAGS` tag (biases, norms, layer scales, vectors, position
-  embeddings, and class, register, and mask tokens). The patch embedding still decays. `[parcae.py:VisionParcae]`,
-  `[parcae.py:VisionParcae._iterate_recurrent]`, `[parcae.py:VisionParcae.forward_features]`
-- `VisionParcae.intermediate_features` indexes the fixed triple (recurrent state, `C` projection, coda output), not
-  blocks; the recurrent state and `C` projection are `stop_gradient`. `[parcae.py:VisionParcae.intermediate_features]`,
-  `[parcae.py:VisionParcae._features_with_aux]`
-- Injection adapters `VisionParcaeDiagonalInjection`, `VisionParcaeDiagonalExactZOHInjection`,
-  `VisionParcaeLinearInjection`, `VisionParcaeAdditiveInjection`, selected by `injection_type` (`diagonal`,
-  `diagonal_exact_zoh`, `linear`, `add`); `dynamics_from_alpha(...)` maps a decay `alpha` to `(A_init, B_init_scale)`;
-  `BInitMode` is the `Literal` type of `B_init_mode`. Each injection's `__call__` takes keyword-only `key=None` and
-  `inference=None`; `VisionParcae._recurrent_step` passes the step's key and mode, and `VisionParcaeLinearInjection`
-  applies its adapter through `_apply_linear` at site 0 of that key, so a PEFT wrapper with dropout there trains and
-  evaluates; the other injections ignore both. `[parcae.py:_get_vision_parcae_injection]`,
-  `[parcae.py:dynamics_from_alpha]`, `[parcae.py:BInitMode]`, `[parcae.py:VisionParcaeLinearInjection.__call__]`
-- Factories `vision_parcae_{tiny,small,base}_patch16_224`. `[parcae.py:_build_vision_parcae]`
 
 ### Query segmentation (`eomt.py`, `pmd.py`, `pmt.py`)
 
@@ -183,9 +152,8 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
   stochastic forwards without a key raise. `[vit.py:VisionTransformer.features]`, `[_features.py:DenseStageFeatures]`,
   `[deq.py:DEQ.features]`
 - Exceptions to keyless inference: EoMT and PMT require a key whenever `masked_attention` is on, even at inference
-  (`mask_free_eomt` / `mask_free_pmt` turn it off once all mask probabilities are zero); `VisionParcae` requires a key
-  unless `inference is True and state_init == "zero"`. `[eomt.py:EoMT]`, `[pmd.py:PlainMaskDecoder]`,
-  `[parcae.py:VisionParcae]`
+  (`mask_free_eomt` / `mask_free_pmt` turn it off once all mask probabilities are zero). `[eomt.py:EoMT]`,
+  `[pmd.py:PlainMaskDecoder]`
 - Heads are `eqx.nn.Linear` only when `num_classes` is positive, otherwise `eqx.nn.Identity`.
   `[vit.py:VisionTransformer]`, `[convnext.py:ConvNeXt]`, `[deq.py:DEQ]`
 - ViT token order is cls, registers, patches; query models prepend queries (query, prefix, patch order) and insert
@@ -221,12 +189,6 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
 - Mask states hold float32 per-block probabilities whose length must equal the decoder or query-block count. EoMT and
   PMT treat `mask_state=None` as all-ones probabilities, which keeps every mask while masked attention is on.
   `[eomt.py:EoMTMaskState]`, `[pmd.py:PMTMaskState]`, `[eomt.py:EoMT]`, `[pmd.py:PlainMaskDecoder]`
-- `VisionParcae` validates recurrence settings (`mean_recurrence >= 1`, `max_recurrence >= mean_recurrence`,
-  `max_recurrence >= mean_backprop_depth`, and others); its configuration fields are static, so changing
-  `max_recurrence` requires a new model. Python step counts above `max_recurrence` raise; traced step counts are
-  clamped. Diagonal injections are contractive by construction. Like `VisionTransformer.__init__`,
-  `VisionParcae.__init__` raises `TypeError` on unknown kwargs. `[parcae.py:VisionParcae]`,
-  `[parcae.py:VisionParcae._resolve_num_steps]`, `[parcae.py:VisionParcaeDiagonalInjection]`
 - `DEQ.readout` raises unless exactly one stage is `fpi`. `[deq.py:DEQ.readout]`
 - `LowFormer` and `ReduceFormer` pop the stem entry from the caller's `widths`, `depths`, and `block_types` lists, and
   `LowFormer` also from `att_strides`; their factories pass `deepcopy_cfg=True` to protect the registry configs.
@@ -256,16 +218,13 @@ package `__init__.py` auto-imports every module and merges each module's `__all_
   `[eomt.py:EoMT]`, `[pmd.py:PlainMaskDecoder]`
 - `PMT.__init__` hashes every backbone array on the host (`encoder_array_digest`); `mask_free_eomt` and `mask_free_pmt`
   read a concrete boolean and cannot run under `jit`. `[pmt.py:PMT]`, `[eomt.py:mask_free_eomt]`
-- `VisionParcae` consumes keys for state initialization (every `state_init` except `zero`) and, with
-  `sample_recurrence=True` and a `poisson-*` `sampling_scheme`, Poisson recurrence depths during training; the default
-  `sampling_scheme="fixed"` is deterministic. `[parcae.py:VisionParcae.sample_num_steps]`
 - Training forwards consume keys for dropout, drop-path, and RoPE augmentation. `[vit.py:VisionTransformer.features]`
 
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/test_models.py tests/test_model_factory.py tests/test_model_catalog.py tests/test_parcae.py tests/test_eomt.py tests/test_pmt.py tests/test_pmt_compositions.py tests/test_pmt_reference.py tests/test_prng_free_inference.py tests/test_checkpoint_signature_stability.py -q`
+  `devenv shell -- uv run pytest tests/test_models.py tests/test_model_factory.py tests/test_model_catalog.py tests/test_eomt.py tests/test_pmt.py tests/test_pmt_compositions.py tests/test_pmt_reference.py tests/test_prng_free_inference.py tests/test_checkpoint_signature_stability.py -q`
 - `tests/test_pmt_reference.py` compares `ReferenceBatchNorm` and the decoder with the author's implementation through
   the checked-in `tests/data/pmt_tiny_reference.npz` and `.json`, and needs no marker.
-  `tests/test_checkpoint_signature_stability.py` checks the structure signatures of tiny ViT, EoMT, `VisionParcae`,
-  ConvNeXt, DEQ, hybrid-backbone and `Sam3` builds, which guard the checkpoint-path invariants above.
+  `tests/test_checkpoint_signature_stability.py` checks the structure signatures of tiny ViT, EoMT, ConvNeXt, DEQ,
+  hybrid-backbone and `Sam3` builds, which guard the checkpoint-path invariants above.

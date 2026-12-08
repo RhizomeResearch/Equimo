@@ -75,7 +75,7 @@ Every built-in registered model family has a characterized explicit contract:
 
 | Registry family                                                                      | Endpoint                | Layout | Selection and pooling                                              |
 | ------------------------------------------------------------------------------------ | ----------------------- | ------ | ------------------------------------------------------------------ |
-| `vit`, `vision_parcae`                                                               | `forward_features`      | `BNC`  | `cls` with no pool, or `patches` with `mean_patch`                 |
+| `vit`                                                                                | `forward_features`      | `BNC`  | `cls` with no pool, or `patches` with `mean_patch`                 |
 | `ast`                                                                                | `forward_features`      | `BNC`  | `frames` with `mean_frame`, or `all` with `native`                 |
 | `fastervit`, `partialformer`, `mlla`, `vssd`                                         | `features`              | `BNC`  | `all` with `global_avg`                                            |
 | `attnet`, `convnext`, `iformer`, `lowformer`, `mobilenetv3`, `reduceformer`, `shvit` | `features`              | `BCHW` | `all` with `global_avg`                                            |

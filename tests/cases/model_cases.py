@@ -31,7 +31,6 @@ from equimo.vision.models import (
     ReduceFormer,
     Sam3,
     SHViT,
-    VisionParcae,
     VisionTransformer,
     Vssd,
 )
@@ -227,41 +226,6 @@ def _build_pmt(key: jax.Array) -> ModelInvocation:
         kwargs={},
         spec=eqft.FeatureSpec("features", "BNC", "all", "global_avg"),
         expected=jnp.mean(tokens, axis=0),
-        key=model_key,
-    )
-
-
-def _build_vision_parcae(key: jax.Array) -> ModelInvocation:
-    model_key, sample_key = _keys(key)
-    model = VisionParcae(
-        img_size=16,
-        in_channels=3,
-        dim=8,
-        patch_size=8,
-        num_heads=2,
-        n_layers_in_prelude=1,
-        n_layers_in_recurrent_block=1,
-        n_layers_in_coda=1,
-        mean_recurrence=1,
-        mean_backprop_depth=1,
-        max_recurrence=1,
-        state_init="zero",
-        num_classes=0,
-        key=model_key,
-    )
-    sample = jr.normal(sample_key, (3, 16, 16))
-    native = model.forward_features(sample, key=model_key, inference=True)
-    return ModelInvocation(
-        model=model,
-        args=(sample,),
-        kwargs={},
-        spec=eqft.FeatureSpec(
-            "forward_features",
-            "BNC",
-            "patches",
-            "mean_patch",
-        ),
-        expected=jnp.mean(native["x_norm_patchtokens"], axis=0),
         key=model_key,
     )
 
@@ -728,7 +692,6 @@ MODEL_CASES = (
     ModelCase("vision", "partialformer", _build_partialformer),
     ModelCase("vision", "reduceformer", _build_reduceformer),
     ModelCase("vision", "shvit", _build_shvit),
-    ModelCase("vision", "vision_parcae", _build_vision_parcae),
     ModelCase("vision", "vit", _build_vit),
     ModelCase("vision", "vssd", _build_vssd),
     ModelCase("vision", "eomt", _build_eomt),

@@ -133,9 +133,9 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
   for them (such as fine-tuning wrappers with dropout), FasterViT's position-bias MLPs included; models without such
   layers compute the same program as before. These take new keyword-only `key` and `inference` arguments: in
   `equimo.core`, `LinearStack`; in `equimo.tabular`, `Attention.cross`, `CrossAttention`, `InContextAttention`, and the
-  built-in label embeddings and decoders; in `equimo.vision`, EoMT's `MaskEmbedding`, the PMD laterals, the
-  `VisionParcae` injections, and `PosEmbMLPSwinv1D` and `PosEmbMLPSwinv2D`; in `equimo.finetune`, `LinearHead`,
-  `MultiLabelHead`, `CTCHead`, and `AdapterFusion.attention_weights`. The tabular blocks pass them to their attention.
+  built-in label embeddings and decoders; in `equimo.vision`, EoMT's `MaskEmbedding`, the PMD laterals, and
+  `PosEmbMLPSwinv1D` and `PosEmbMLPSwinv2D`; in `equimo.finetune`, `LinearHead`, `MultiLabelHead`, `CTCHead`, and
+  `AdapterFusion.attention_weights`. The tabular blocks pass them to their attention.
 - Leaves a tagger tags `buffer` are buffers: masks exclude them, `weight_decay_mask` never decays them, and PEFT methods
   do not wrap a layer whose rewritten weight (or bias, for IA3 and scale/shift) is one. A target selecting only such
   layers raises `ValueError`.
@@ -156,9 +156,9 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
 ### Fixed
 
 - LoRA and DoRA dropout applies in training wherever Equimo calls the wrapped layer with its key and mode: inside
-  built-in models (PartialFormer's query-attention projection and the linear injection of `VisionParcae` included), the
-  fine-tuning heads, bottleneck adapters, AdaptFormer and AdapterFusion, TabPFN, and under another PEFT wrapper on the
-  same layer (IA3, VeRA, scale/shift, LoRA-FA, RandLoRA, FourierFT, AdaLoRA, OFT). Before, it was silently skipped.
+  built-in models (PartialFormer's query-attention projection included), the fine-tuning heads, bottleneck adapters,
+  AdaptFormer and AdapterFusion, TabPFN, and under another PEFT wrapper on the same layer (IA3, VeRA, scale/shift,
+  LoRA-FA, RandLoRA, FourierFT, AdaLoRA, OFT). Before, it was silently skipped.
 - TabPFN's feature encoder and column aggregator draw drop-path decisions and dropout masks per column and per row
   instead of reusing one key across the table. Training outputs for a given key change; inference outputs do not.
 - `LinearProbe`, `extract_features(pool="attention")`, and `extract_features` with a `FeatureSpec` give the model or
@@ -184,8 +184,6 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
 - `Sam3Tracker.empty_state`, and so `propagate` and `commit`, work when LoRA wraps `pointer_time_proj`.
 - SAM 3 `detect` no longer fails with `AttributeError` when a PEFT method wraps the layers of `BoxRelativeBias.embed_x`
   or `embed_y`.
-- `VisionParcae.recurrent_spectral_norm`, `recurrent_contraction_factor`, and `C_spectral_norm` work when a PEFT method
-  wraps the injection adapter or `C`, and report the merged map, the wrapper's update included.
 - A PartialFormer `BlockChunk` hands a downsampler with dropout its own key instead of the chunk's, and
   `ReduceFormer.features` and `intermediates` give the stem block a key of its own instead of the stem conv's. Training
   outputs for a given key change where those layers draw randomness; inference outputs do not.
@@ -221,6 +219,12 @@ All notable changes to Equimo are documented here. Equimo follows Semantic Versi
 - `ewc_loss` leaves out buffers, as the other regularizers do, which changes its value (and its `mean` reduction) on
   models with buffers. It takes a `tagger`. `l2_sp_loss` and `adapter_norm_loss` also read the tags modules give leaves,
   such as `buffer`.
+
+### Removed
+
+- **Breaking:** Removed `equimo.vision.models.parcae` (`VisionParcae`, `VisionParcaeDiagonalInjection`,
+  `VisionParcaeDiagonalExactZOHInjection`, `VisionParcaeLinearInjection`, `VisionParcaeAdditiveInjection`, `BInitMode`,
+  `dynamics_from_alpha`, and `vision_parcae_{tiny,small,base}_patch16_224`) and the `"vision_parcae"` registry entry.
 
 ## [2.8.1] - 2026-11-11
 

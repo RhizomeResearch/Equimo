@@ -58,26 +58,6 @@ def _vit(**overrides):
     return em.VisionTransformer(**cfg)
 
 
-def _parcae(**overrides):
-    cfg = dict(
-        img_size=64,
-        in_channels=3,
-        dim=32,
-        patch_size=8,
-        num_heads=2,
-        num_classes=10,
-        n_layers_in_prelude=1,
-        n_layers_in_recurrent_block=1,
-        n_layers_in_coda=1,
-        mean_recurrence=2,
-        mean_backprop_depth=1,
-        max_recurrence=2,
-        key=KEY,
-    )
-    cfg.update(overrides)
-    return em.VisionParcae(**cfg)
-
-
 BUILDERS = {
     "vit_tiny": _vit,
     "eomt_tiny": lambda: em.EoMT(
@@ -102,10 +82,6 @@ BUILDERS = {
         use_local_pos_embed=True,
     ),
     "vit_tiny_untied_cls_norm": lambda: _vit(untie_global_and_local_cls_norm=True),
-    "parcae_tiny": _parcae,
-    "parcae_tiny_untied_cls_norm": lambda: _parcae(
-        untie_global_and_local_cls_norm=True
-    ),
     "mlla_tiny": lambda: Mlla(
         img_size=64,
         in_channels=3,

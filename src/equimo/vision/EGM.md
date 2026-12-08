@@ -14,9 +14,9 @@ holds only a docstring; import subpackages explicitly (`equimo.vision.models`, `
 
 - [`layers`](./layers/EGM.md): attention, convolution, patch, downsampling, positional-embedding,
   squeeze-and-excitation, and wavelet layers with name-keyed registries and the cross-registry resolver `get_layer`.
-- [`models`](./models/EGM.md): registered architectures (`vit`, `vision_parcae`, `convnext`, `deq`, `eomt`, `pmt`,
-  `fastervit`, `iformer`, `lowformer`, `mlla`, `vssd`, `attnet`, `mobilenetv3`, `partialformer`, `reduceformer`,
-  `shvit`, `sam3`) and named preset factories, auto-exported through each module's `__all__`.
+- [`models`](./models/EGM.md): registered architectures (`vit`, `convnext`, `deq`, `eomt`, `pmt`, `fastervit`,
+  `iformer`, `lowformer`, `mlla`, `vssd`, `attnet`, `mobilenetv3`, `partialformer`, `reduceformer`, `shvit`, `sam3`) and
+  named preset factories, auto-exported through each module's `__all__`.
 - [`query_training`](./query_training/EGM.md): JAX-native query matching, point sampling, and Mask2Former-style
   segmentation losses for EoMT and PMT outputs.
 
@@ -133,9 +133,8 @@ holds only a docstring; import subpackages explicitly (`equimo.vision.models`, `
 - `encoder_array_digest` pulls arrays to the host and must run outside traced functions.
   `[_encoder_identity.py:encoder_array_digest]`
 - Global conventions for the subtree: modules are unbatched, forward endpoints take `key: PRNGKeyArray | None = None`
-  and run keyless under `inference=True` (except masked-attention query models, and `VisionParcae` unless
-  `state_init="zero"`), and string layer names resolve through the registries in [`layers`](./layers/EGM.md).
-  `[models/parcae.py:VisionParcae._features_with_aux]`
+  and run keyless under `inference=True` (except masked-attention query models), and string layer names resolve through
+  the registries in [`layers`](./layers/EGM.md).
 
 ## Side Effects
 

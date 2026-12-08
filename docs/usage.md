@@ -66,19 +66,6 @@ or `None`) retain their existing key schedules exactly.
 The branch is intentionally Python-static: passing a traced boolean does not provide this export guarantee. Custom
 registered layers remain responsible for their own inference semantics.
 
-`VisionParcae` is the one built-in family whose default inference remains key-dependent. Its default
-`state_init="like-init"`, and the `"normal"`, `"embed"`, and `"unit"` alternatives, intentionally sample the recurrent
-initial state at inference. Set `state_init="zero"` when deterministic, PRNG-free inference is required:
-
-```python
-model = em.VisionParcae(
-    # architecture arguments ...
-    state_init="zero",
-    key=key,
-)
-logits = model(image, key=key, inference=True)
-```
-
 ## Text Encoders
 
 `TextTransformerEncoder` operates on token IDs and padding masks. Tokenizers are optional and require the `language`

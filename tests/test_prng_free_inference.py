@@ -10,7 +10,6 @@ import pytest
 import equimo.finetune as eqft
 from equimo.core._prng import fold_in_for_mode, site_key, split_for_mode
 from equimo.vision.models import (
-    VisionParcae,
     dinov3_convnext_tiny_pretrain_lvd1689m,
     dinov3_vits16_pretrain_lvd1689m,
     mobilenetv3_small,
@@ -189,32 +188,6 @@ def test_every_deterministic_builtin_model_family_has_prng_free_inference(case):
     keyed = extract_features(invocation, *invocation.args, key=invocation.key)
     keyless = extract_features(invocation, *invocation.args, key=None)
     assert jnp.array_equal(keyless, keyed)
-
-
-@pytest.mark.parametrize("state_init", ("normal", "embed", "unit", "like-init"))
-def test_vision_parcae_random_state_modes_remain_explicitly_stochastic(state_init):
-    model = VisionParcae(
-        img_size=16,
-        in_channels=3,
-        dim=8,
-        patch_size=8,
-        num_heads=2,
-        n_layers_in_prelude=0,
-        n_layers_in_recurrent_block=1,
-        n_layers_in_coda=0,
-        mean_recurrence=1,
-        mean_backprop_depth=1,
-        max_recurrence=1,
-        state_init=state_init,
-        num_classes=0,
-        key=jr.PRNGKey(6),
-    )
-    embedded = jnp.ones((5, 8), dtype=jnp.float32)
-    key1, key2 = jr.PRNGKey(7), jr.PRNGKey(8)
-
-    initialize = lambda runtime_key: model._initialize_state(embedded, key=runtime_key)
-    assert prng_primitive_names(jax.make_jaxpr(initialize)(key1))
-    assert not jnp.array_equal(initialize(key1), initialize(key2))
 
 
 def test_site_keys_differ_from_the_keys_a_method_splits_and_folds():
