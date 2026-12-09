@@ -172,6 +172,50 @@ def test_vit_intermediate_features_last_block_matches_features():
     assert jnp.allclose(intermediates[-1], features)
 
 
+def test_vit_pos_drop_drops_embedded_tokens_in_training_only():
+    p = 0.5
+    x = jr.normal(KEY, (3, 32, 32))
+    models = {
+        rate: mxvm.VisionTransformer(
+            img_size=32,
+            in_channels=3,
+            dim=32,
+            patch_size=8,
+            num_heads=2,
+            depths=[1],
+            num_classes=0,
+            reg_tokens=1,
+            pos_drop_rate=rate,
+            key=KEY,
+        )
+        for rate in (0.0, p)
+    }
+    model = models[p]
+    tokens, *_ = model._prepare_tokens(x, key=None, mask=None, inference=True)
+    dropped, *_ = model._prepare_tokens(
+        x, key=jr.PRNGKey(1), mask=None, inference=False
+    )
+
+    # Inverted dropout: kept entries are scaled by 1 / (1 - p), the rest are
+    # zero. 18 tokens x 32 channels give a keep-rate std of 0.02 around 1 - p.
+    kept = dropped != 0
+    np.testing.assert_allclose(dropped[kept], tokens[kept] / (1 - p), rtol=1e-6)
+    assert abs(float(kept.mean()) - (1 - p)) < 0.1
+    # timm drops after concatenating the class and register tokens.
+    assert not kept[: model.num_prefix_tokens].all()
+
+    # The same weights without pos_drop: inference is untouched and keyless,
+    # and only the dropout changes the training forward.
+    np.testing.assert_array_equal(
+        model.features(x, inference=True), models[0.0].features(x, inference=True)
+    )
+    key = jr.PRNGKey(2)
+    assert not jnp.allclose(
+        model.features(x, key=key, inference=False),
+        models[0.0].features(x, key=key, inference=False),
+    )
+
+
 def test_vit_forward_features_without_class_token_has_no_cls_token():
     key = jr.PRNGKey(3)
     model = mxvm.VisionTransformer(
@@ -194,6 +238,123 @@ def test_vit_forward_features_without_class_token_has_no_cls_token():
     assert fwd["x_norm_cls_token"] is None
     assert fwd["x_norm_reg_tokens"].shape == (0, 16)
     assert fwd["x_norm_patchtokens"].shape == (16, 16)
+
+
+@pytest.mark.parametrize("global_pool", ["token", "cls_patch_mean"])
+def test_vit_without_class_token_rejects_class_token_readouts(global_pool):
+    # timm asserts ``class_token or global_pool != 'token'``.
+    with pytest.raises(ValueError, match="class token"):
+        mxvm.VisionTransformer(
+            img_size=16,
+            in_channels=3,
+            dim=8,
+            patch_size=8,
+            num_heads=2,
+            depths=[1],
+            class_token=False,
+            global_pos_embed_cls=False,
+            global_pool=global_pool,
+            key=KEY,
+        )
+
+
+def _tiny_vit5(**overrides):
+    return mxvm.vit5_small(
+        img_size=32,
+        patch_size=8,
+        dim=16,
+        num_heads=2,
+        depths=[1],
+        num_classes=3,
+        key=jr.PRNGKey(50),
+        **overrides,
+    )
+
+
+def test_vit5_assembles_cls_patches_registers_like_upstream():
+    # models_vit5.py (wangf3014/ViT-5 at b7b0796) forward_features, lines 219-227:
+    # patches get the absolute embedding, then cat(cls, patches), then registers;
+    # Attention.forward rotates q[:, 1:N-R] with the patch RoPE and q[:, N-R:]
+    # with the register RoPE, leaving the class token unrotated (lines 53-58).
+    model = _tiny_vit5()
+    image = jr.normal(jr.PRNGKey(51), (3, 32, 32))
+
+    tokens, height, width, rotary = model.prepare_tokens(
+        image, key=None, inference=True
+    )
+
+    patches = model.patch_embed(image) + model.global_pos_embed.weight
+    np.testing.assert_array_equal(tokens[0], model.cls_token[0])
+    np.testing.assert_allclose(tokens[1:-4], patches, rtol=1e-6, atol=1e-6)
+    np.testing.assert_array_equal(tokens[-4:], model.reg_tokens)
+    assert (model.num_prefix_tokens, model.num_suffix_tokens) == (1, 4)
+
+    assert rotary is not None
+    rope = model.local_pos_embed
+    patch_rope = rope.patch_rope.get_factors(H=height, W=width)
+    reg_rope = rope.reg_rope.get_factors(H=2, W=2)
+    np.testing.assert_array_equal(rotary.sin[0], 0.0)
+    np.testing.assert_array_equal(rotary.cos[0], 1.0)
+    np.testing.assert_array_equal(rotary.sin[1:-4], patch_rope.sin)
+    np.testing.assert_array_equal(rotary.cos[1:-4], patch_rope.cos)
+    np.testing.assert_array_equal(rotary.sin[-4:], reg_rope.sin)
+    np.testing.assert_array_equal(rotary.cos[-4:], reg_rope.cos)
+
+
+@pytest.mark.parametrize("inference", [True, False])
+def test_vit5_tokens_are_the_upstream_permutation_of_prefix_registers(inference):
+    # Attention is permutation-equivariant once the rotary rows move with their
+    # tokens, so the upstream order only permutes the outputs of the
+    # register-first layout used by every other family.
+    model = _tiny_vit5()
+    prefix_order = _tiny_vit5(reg_tokens_after_patches=False)
+    image = jr.normal(jr.PRNGKey(52), (3, 32, 32))
+    key = None if inference else jr.PRNGKey(53)
+
+    tokens = model.features(image, key=key, inference=inference)
+    reference = prefix_order.features(image, key=key, inference=inference)
+
+    upstream = jnp.concatenate([reference[:1], reference[5:], reference[1:5]])
+    np.testing.assert_allclose(tokens, upstream, rtol=1e-5, atol=1e-5)
+
+
+def test_vit5_endpoints_split_the_upstream_token_order():
+    model = _tiny_vit5()
+    image = jr.normal(jr.PRNGKey(54), (3, 32, 32))
+
+    tokens = model.features(image, inference=True)
+    normalized = jax.vmap(model.norm)(tokens)
+    outputs = model.forward_features(image, inference=True)
+    last = model.intermediate_features(image, inference=True, n_last_blocks=1)[0]
+    metadata = model.feature_metadata(image, endpoint="features", endpoint_options={})
+
+    assert tokens.shape == (1 + 16 + 4, 16)
+    np.testing.assert_array_equal(outputs["x_norm_cls_token"], normalized[0])
+    np.testing.assert_array_equal(outputs["x_norm_patchtokens"], normalized[1:-4])
+    np.testing.assert_array_equal(outputs["x_norm_reg_tokens"], normalized[-4:])
+    np.testing.assert_allclose(last, tokens, rtol=1e-6, atol=1e-6)
+    assert metadata["prefix_tokens"] == ("cls",)
+    assert metadata["suffix_tokens"] == tuple(f"register_{i}" for i in range(4))
+    # The head reads the normed class token (models_vit5.py:233).
+    np.testing.assert_allclose(
+        model(image, inference=True), model.head(normalized[0]), rtol=1e-5, atol=1e-6
+    )
+
+
+def test_vit5_without_pooling_keeps_its_trailing_registers():
+    # timm's global_pool_nlc returns the sequence unchanged for an empty pool
+    # type (vision_transformer.py:404-405 at v1.0.15), registers included.
+    model = _tiny_vit5(global_pool="")
+    image = jr.normal(jr.PRNGKey(55), (3, 32, 32))
+
+    normalized = jax.vmap(model.norm)(model.features(image, inference=True))
+
+    np.testing.assert_allclose(
+        model(image, inference=True),
+        jax.vmap(model.head)(normalized),
+        rtol=1e-5,
+        atol=1e-6,
+    )
 
 
 # ReduceFormer
@@ -253,6 +414,38 @@ def test_fastervit_runs_window_stages(hat):
     )
     assert model(IMG_64, inference=True).shape == (NUM_CLASSES,)
     assert model(IMG_64, key=key, inference=False).shape == (NUM_CLASSES,)
+
+
+def test_fastervit_chunk_downsampler_key_is_independent_of_block_keys():
+    from meristax.vision.models.fastervit import BlockChunk as FasterViTChunk
+
+    seen = []
+
+    class RecordingDownsampler(eqx.Module):
+        def __init__(self, in_channels, use_norm, key):
+            del in_channels, use_norm, key
+
+        def __call__(self, x, inference=None, key=None):
+            seen.append(key)
+            return x
+
+    depth = 2
+    chunk = FasterViTChunk(
+        input_resolution=8,
+        window_size=8,
+        depth=depth,
+        block="doubleconvblock",
+        dim=4,
+        downsampler=RecordingDownsampler,
+        downsampler_contains_dropout=True,
+        key=KEY,
+    )
+    key = jr.PRNGKey(5)
+    chunk(jnp.zeros((4, 8, 8)), key=key, inference=False)
+
+    (down_key,) = seen
+    used = (key, *jr.split(key, depth))
+    assert not any(jnp.array_equal(down_key, k) for k in used)
 
 
 # SHViT
@@ -552,6 +745,57 @@ def test_convnext_global_pool_accumulates_in_float32():
     assert jnp.array_equal(out, expected)
 
 
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(
+            lambda **kwargs: mxvm.ConvNeXt(
+                in_channels=3, depths=[1], dims=[32], **kwargs
+            ),
+            id="convnext",
+        ),
+        pytest.param(
+            lambda **kwargs: mxvm.IFormer(
+                in_channels=3,
+                modules=["iformerblock"],
+                module_kwargs=[{"kernel_size": 3, "expand_ratio": 2}],
+                downsamplers=["iformerstem"],
+                downsampler_kwargs=[{}],
+                dims=[32],
+                depths=[1],
+                **kwargs,
+            ),
+            id="iformer",
+        ),
+    ],
+)
+def test_dense_stage_dropout_drops_the_pooled_normed_features_before_the_head(build):
+    # timm's ConvNeXt drop_rate is the head's pre-classifier dropout:
+    # pool -> norm -> drop -> fc (classifier.py:211-216 at 8d0f79e).
+    p = 0.5
+    model = build(dropout=p, num_classes=0, key=KEY)
+    x = jr.normal(jr.PRNGKey(1), (3, 32, 32))
+    key = jr.PRNGKey(2)
+
+    clean = model.features(x, inference=True)
+    # Without drop-path, the training feature map is the clean one.
+    assert jnp.allclose(
+        model.features(x, key=key, inference=False), clean, rtol=1e-6, atol=1e-6
+    )
+    normed = model.norm(jnp.mean(clean, axis=(1, 2)))
+    assert jnp.allclose(model(x, inference=True), normed, rtol=1e-6, atol=1e-6)
+
+    out = model(x, key=key, inference=False)
+    kept = out != 0
+    assert 0 < int(kept.sum()) < out.size
+    assert jnp.allclose(
+        jnp.where(kept, out, 0.0),
+        jnp.where(kept, normed / (1 - p), 0.0),
+        rtol=1e-5,
+        atol=1e-6,
+    )
+
+
 def test_convnext_multi_device_sharded_bfloat16_training():
     script = """
 import equinox as eqx
@@ -734,6 +978,186 @@ def test_learned_pos_embed_resampling_matches_family_reference(factory, expected
     assert positions["global.antialias"] == str(antialias)
     assert positions.get("global.interpolation", "bicubic") == interpolation
     assert float(positions.get("global.interpolate_offset", 0.0)) == offset
+
+
+def _assert_zero_mean_normal(leaf, std):
+    """Check a draw against N(0, std**2) within six standard errors."""
+    values = np.asarray(leaf, dtype=np.float64).ravel()
+    if std == 0:
+        np.testing.assert_array_equal(values, 0.0)
+        return
+    n = values.size
+    assert abs(values.mean()) < 6 * std / np.sqrt(n)
+    assert abs(values.std() / std - 1) < 6 / np.sqrt(2 * n)
+    # trunc_normal_'s absolute bounds a=-2, b=2.
+    assert np.abs(values).max() < 2
+
+
+@pytest.mark.parametrize(
+    ("factory", "expected"),
+    (
+        # timm v1.0.26 vision_transformer.py lines 931-936: pos_embed
+        # trunc_normal_(std=.02), cls_token and reg_token normal_(std=1e-6).
+        (mxvm.vit_tiny_patch16_224, (0.02, 1e-6, None)),
+        # dinov2 (e1277af) models/vision_transformer.py lines 172-177.
+        (mxvm.dinov2_vits14_reg, (0.02, 1e-6, 1e-6)),
+        # tips (bf10a73) scenic/models/vit.py lines 81-84: posemb
+        # normal(1/sqrt(width)); lines 110-116: both class tokens zeros. The
+        # posemb reaches only the patches (line 89), so the class row is zero.
+        (mxvm.tips_vits14_hr, (384**-0.5, 0.0, 0.0)),
+        # big_vision (7f662ce) models/vit.py line 49: normal(1/sqrt(width)).
+        (mxvm.siglip2_vitb16_224, (768**-0.5, None, None)),
+        # ViT-5 (b7b0796) models_vit5.py lines 185-189: all trunc_normal_(.02).
+        (mxvm.vit5_small, (0.02, 0.02, 0.02)),
+        # dinov3 (6876159) models/vision_transformer.py lines 182-188, EUPE
+        # (7319b8b) at the same lines, LingBot-Vision (151e463) vit.py lines
+        # 184-190: class and storage tokens normal_(std=0.02), RoPE only.
+        (dinov3_vits16_pretrain_lvd1689m, (None, 0.02, 0.02)),
+        (mxvm.eupe_vitt16, (None, 0.02, 0.02)),
+        (mxvm.lingbot_vits16, (None, 0.02, 0.02)),
+    ),
+    ids=("vit", "dinov2_reg", "tips", "siglip2", "vit5", "dinov3", "eupe", "lingbot"),
+)
+def test_vit_family_random_init_matches_reference(factory, expected):
+    model = factory(depths=[1], key=KEY)
+    pos_std, cls_std, reg_std = expected
+
+    for leaf, std in (
+        (model.global_pos_embed, pos_std),
+        (model.cls_token, cls_std),
+        (model.reg_tokens, reg_std),
+    ):
+        assert (leaf is None) == (std is None)
+        if std is not None:
+            weight = leaf.weight if isinstance(leaf, eqx.Module) else leaf
+            if leaf is model.global_pos_embed and factory is mxvm.tips_vits14_hr:
+                np.testing.assert_array_equal(weight[:1], 0.0)
+                weight = weight[1:]
+            _assert_zero_mean_normal(weight, std)
+    # Both DINO generations start the mask token at zero.
+    if model.mask_token is not None:
+        np.testing.assert_array_equal(model.mask_token, 0.0)
+
+
+def _assert_uniform(leaf, bound):
+    """Check a draw against uniform(-bound, bound) within six standard errors."""
+    values = np.asarray(leaf, dtype=np.float64).ravel()
+    assert np.abs(values).max() <= bound
+    assert np.abs(values).max() > 0.99 * bound
+    assert abs(values.std() / (bound / np.sqrt(3)) - 1) < 6 / np.sqrt(2 * values.size)
+
+
+def _assert_timm_linear(linear):
+    # trunc_normal_(std=.02) with absolute bounds: about 4.6% of the draws lie
+    # beyond two standard deviations, which a truncation there would remove.
+    _assert_zero_mean_normal(linear.weight, 0.02)
+    assert np.mean(np.abs(np.asarray(linear.weight)) > 0.04) > 0.03
+    if linear.bias is not None:
+        np.testing.assert_array_equal(linear.bias, 0.0)
+
+
+def _assert_jax_block(block, dim):
+    def xavier(weight, chunks=1):
+        fan_out, fan_in = weight.shape[0] // chunks, weight.shape[1]
+        for part in np.split(np.asarray(weight), chunks, axis=0):
+            _assert_uniform(part, np.sqrt(6 / (fan_in + fan_out)))
+
+    xavier(block.attn.qkv.weight, chunks=3)
+    xavier(block.attn.proj.weight)
+    np.testing.assert_array_equal(block.attn.qkv.bias, 0.0)
+    np.testing.assert_array_equal(block.attn.proj.bias, 0.0)
+    for linear in (block.mlp.fc1, block.mlp.fc2):
+        xavier(linear.weight)
+        bias = np.asarray(linear.bias, dtype=np.float64)
+        assert abs(bias.std() / 1e-6 - 1) < 6 / np.sqrt(2 * bias.size)
+    assert block.attn.qkv.weight.shape == (3 * dim, dim)
+
+
+@pytest.mark.parametrize(
+    ("factory", "weight_init"),
+    (
+        # timm v1.0.26 vision_transformer.py lines 1305-1316 (head included).
+        (mxvm.vit_tiny_patch16_224, "timm"),
+        # dinov2 (e1277af) models/vision_transformer.py lines 172-177, 332-337.
+        (mxvm.dinov2_vits14_reg, "timm"),
+        # ViT-5 (b7b0796) models_vit5.py lines 190-196 (head included).
+        (mxvm.vit5_small, "timm"),
+        # dinov3 (6876159) models/vision_transformer.py lines 40-56, EUPE
+        # (7319b8b) at the same lines, LingBot-Vision (151e463) vit.py lines
+        # 52-68: trunc_normal_ linears and PyTorch's default PatchEmbed.
+        (dinov3_vits16_pretrain_lvd1689m, "timm"),
+        (mxvm.eupe_vitt16, "timm"),
+        (mxvm.lingbot_vits16, "timm"),
+        # big_vision (7f662ce) models/vit.py lines 66-69, 93-96, 212-214 and
+        # 270-272; tips (bf10a73) scenic/models/vit.py lines 100-104, 207-235.
+        (mxvm.siglip2_vitb16_224, "jax"),
+        (mxvm.tips_vits14_hr, "jax"),
+    ),
+    ids=("vit", "dinov2_reg", "vit5", "dinov3", "eupe", "lingbot", "siglip2", "tips"),
+)
+def test_vit_family_weight_init_matches_reference(factory, weight_init):
+    model = factory(depths=[1], num_classes=10, key=KEY)
+    (block,) = model.blocks[0].blocks
+    conv = model.patch_embed.proj
+    fan_in = int(np.prod(conv.weight.shape[1:]))
+
+    if weight_init == "timm":
+        linears = [
+            leaf
+            for leaf in jax.tree.leaves(
+                block, is_leaf=lambda x: isinstance(x, eqx.nn.Linear)
+            )
+            if isinstance(leaf, eqx.nn.Linear)
+        ]
+        assert len(linears) >= 4
+        for linear in (*linears, model.head):
+            _assert_timm_linear(linear)
+        # PyTorch's Conv2d default, uniform(+-1/sqrt(fan_in)) for both leaves.
+        _assert_uniform(conv.weight, fan_in**-0.5)
+        assert np.abs(np.asarray(conv.bias)).max() <= fan_in**-0.5
+    else:
+        _assert_jax_block(block, model.dim)
+        np.testing.assert_array_equal(model.head.weight, 0.0)
+        np.testing.assert_array_equal(model.head.bias, 0.0)
+        # Flax's lecun_normal: std sqrt(1/fan_in), truncated at two standard
+        # deviations of the normal it rescales by 1/0.8796.
+        weight = np.asarray(conv.weight, dtype=np.float64)
+        std = fan_in**-0.5
+        assert abs(weight.std() / std - 1) < 6 / np.sqrt(2 * weight.size)
+        assert np.abs(weight).max() <= 2 * std / 0.87962566103423978 * (1 + 1e-6)
+        np.testing.assert_array_equal(conv.bias, 0.0)
+
+
+def test_tips_starts_without_layer_scale():
+    # TIPS Scenic blocks have no layer scale (scenic/models/vit.py lines
+    # 180-262); the PyTorch port builds them with init_values=1.0.
+    model = mxvm.tips_vits14_hr(depths=[1], key=KEY)
+    (block,) = model.blocks[0].blocks
+    np.testing.assert_array_equal(block.ls1.gamma, 1.0)
+    np.testing.assert_array_equal(block.ls2.gamma, 1.0)
+
+
+@pytest.mark.parametrize("weight_init", ("default", "jax"))
+def test_vit_weight_init_keeps_leaf_structure(weight_init):
+    config = {
+        "img_size": 32,
+        "in_channels": 3,
+        "dim": 16,
+        "patch_size": 8,
+        "num_heads": [2],
+        "depths": [2],
+        "num_classes": 3,
+        "key": KEY,
+    }
+    reference = eqx.filter(mxvm.VisionTransformer(**config), eqx.is_array)
+    model = eqx.filter(
+        mxvm.VisionTransformer(**config, weight_init=weight_init), eqx.is_array
+    )
+
+    assert jax.tree.structure(model) == jax.tree.structure(reference)
+    assert [(leaf.shape, leaf.dtype) for leaf in jax.tree.leaves(model)] == [
+        (leaf.shape, leaf.dtype) for leaf in jax.tree.leaves(reference)
+    ]
 
 
 def test_dynamic_vit_at_native_size_matches_fixed_size_vit():
@@ -931,11 +1355,75 @@ def test_deq_forward_training_mode():
     assert len(auxs) == 1
 
 
+def test_deq_runs_keyless_under_static_inference(deq_model, deq_output):
+    y, auxs = deq_model(IMG_64, inference=True)
+
+    np.testing.assert_array_equal(y, deq_output[0])
+    assert auxs[0]["key"] is None
+
+
+@pytest.mark.parametrize(
+    "call",
+    (
+        lambda m: m(IMG_64, inference=False),
+        lambda m: m(IMG_64),
+        lambda m: m.features(IMG_64, inference=False),
+        # The fixed-point stage itself, called directly in its default mode.
+        lambda m: m.blocks[m.fpi_index[0]](jnp.zeros((192, 8, 8))),
+    ),
+    ids=("call", "call_default_mode", "features", "fpi_stage"),
+)
+def test_deq_training_without_a_key_raises(deq_model, call):
+    with pytest.raises(ValueError, match="PRNG key is required"):
+        call(deq_model)
+
+
 def test_deq_features_return_the_feature_map_and_aux(deq_model):
     feats, auxs = deq_model.features(IMG_64, key=KEY, inference=True)
     assert feats.ndim == 3
     assert jnp.all(jnp.isfinite(feats))
     assert len(auxs) == 1
+
+
+@pytest.mark.parametrize("downsample_last", (False, True))
+def test_deq_readout_reproduces_the_forward_in_the_callers_mode(downsample_last):
+    # Dropout and drop-path after the fixed point make the readout depend on
+    # its mode and key; MDEQ runs these stages in the model's own mode.
+    model = mxvm.DEQ(
+        in_channels=3,
+        dims=[8, 16],
+        depths=[1, 1],
+        block_types=["fpi", "normal"],
+        modules=["convnextblock", "convnextblock"],
+        module_kwargs=[{}, {}],
+        downsamplers=["convnextdownsampler", "convnextdownsampler"],
+        downsampler_kwargs=[{}, {}],
+        downsample_last=downsample_last,
+        fpi_injector="prenorm_add",
+        fpi_stabilizer="projected",
+        drop_path_rate=0.5,
+        dropout=0.5,
+        num_classes=NUM_CLASSES,
+        key=KEY,
+    )
+    x = jr.normal(KEY, (3, 16, 16))
+    key = jr.PRNGKey(3)
+
+    logits, auxs = model(x, key=key, inference=False)
+    z_star = auxs[0]["z_star"]
+    readout = model.readout(z_star, key=key, inference=False)
+
+    np.testing.assert_allclose(readout, logits, rtol=1e-5, atol=1e-6)
+    eval_logits, eval_auxs = model(x, inference=True)
+    np.testing.assert_allclose(
+        model.readout(eval_auxs[0]["z_star"], inference=True),
+        eval_logits,
+        rtol=1e-5,
+        atol=1e-6,
+    )
+    assert not jnp.allclose(model.readout(z_star, inference=True), readout)
+    with pytest.raises(ValueError, match="PRNG key is required"):
+        model.readout(z_star, inference=False)
 
 
 def test_deq_solver_converges(deq_output):
@@ -1035,3 +1523,32 @@ def test_deq_injector_stabilizer_strategy_combos(injector, stabilizer, strategy)
     assert jnp.all(jnp.isfinite(y))
     # Every well-posed combo must converge within the solver's budget.
     assert int(auxs[0]["depth"]) < 50
+
+
+@pytest.mark.parametrize("fpi_z0_init", (None, "ones", "random", "mixed"), ids=str)
+def test_deq_and_preset_forward_fpi_z0_init_to_every_deq_block(fpi_z0_init):
+    overrides = {} if fpi_z0_init is None else {"fpi_z0_init": fpi_z0_init}
+    models = (
+        mxvm.DEQ(
+            in_channels=3,
+            depths=[1],
+            dims=[8],
+            block_types=["fpi"],
+            modules=["convnextblock"],
+            module_kwargs=[{}],
+            downsamplers=["convnextstem"],
+            downsampler_kwargs=[{}],
+            num_classes=0,
+            key=KEY,
+            **overrides,
+        ),
+        mxvm.deq_convnext_t(
+            dims=[8, 8, 8, 8], depths=[1, 1, 1, 1], num_classes=0, key=KEY, **overrides
+        ),
+    )
+
+    for model in models:
+        deq_blocks = [b.deq_block for b in model.blocks if b.deq_block is not None]
+        assert deq_blocks
+        # The reference DEQs start the solver from zeros (locuslab/deq).
+        assert {b.z0_init for b in deq_blocks} == {fpi_z0_init or "zeros"}

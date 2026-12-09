@@ -62,10 +62,19 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [heads.py:LinearHead] [heads.py:AttentionPoolingClassifierHead]. Every head but `IdentityHead` is called as
   `head(x, ..., *, key=None, inference=True)`; `LinearHead`, `MultiLabelHead`, and `CTCHead` take these keywords too,
   for the layers they wrap [heads.py:LinearHead.\_\_call\_\_] [heads.py:MultiLabelHead.\_\_call\_\_]
-  [heads.py:CTCHead.\_\_call\_\_]
+  [heads.py:CTCHead.\_\_call\_\_]. Heads initialized with `weight_init="trunc_normal_0.02"`, and
+  `AttentionPoolingClassifierHead.query_token`, draw `normal(0, 0.02)` with zero biases, following timm's
+  `init_weights_vit_timm` (whose absolute truncation bounds never bind). The heads' `weight_init` takes
+  `"trunc_normal_0.02"`, `"normal_0.01"` (DINOv2/v3 linear evaluation: facebookresearch/dinov2 @ 7764ea0
+  dinov2/eval/linear.py:195-197, dinov3 @ 6876159 dinov3/eval/linear.py:173-174) or `"zeros"`, not the
+  `meristax.core.layers.weight_init` scheme names. `make_linear_probe` without `head=` builds
+  `LinearHead(..., weight_init="normal_0.01")`; `vision.make_dense_probe` keeps `LinearHead`'s default
+  [heads.py:\_trunc_normal_002] [heads.py:\_init_linear] [feature_extraction.py:make_linear_probe]
 - Pooling: `PoolName`, `CLSPool`, `MeanTokenPool`, `MeanPatchPool`, `CLSPatchMeanPool`, `MeanFramePool`,
   `AttentionPool`, `GeMPool`, `LastTokenPool`, `GlobalAveragePool`, `IdentityPool`, `pool_features`
-  [pooling.py:pool_features] [pooling.py:AttentionPool]
+  [pooling.py:pool_features] [pooling.py:AttentionPool]. `MeanPatchPool` and `CLSPatchMeanPool` take static
+  `num_prefix_tokens`, `num_prompt_tokens` and `num_suffix_tokens` (tokens after the patches, ViT-5 registers)
+  [pooling.py:MeanPatchPool]
 - Recipes: `HeadPlusNormConfig` (`trainable_spec()`), `PartialUnfreezeConfig`, `StagePolicy`, `FineTuneStage`,
   `LPFTRecipe` (`prepare_stage1` and `prepare_stage2` return a `FineTuneStage`, `stage1_plan` and `stage2_plan` a
   `FineTunePlan`; the stage-2 methods raise `ValueError` when `preserve_trained_head=False`), `lpft`,
@@ -102,13 +111,21 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   the lineage check before any codec lookup, and otherwise for a `method` without a registered codec
   [merging.py:task_vector_bundle] [serialization.py:\_encode_value]
   [serialization.py:\_check_bundle_lineage_consistency] [serialization.py:\_codec_for_load]
-- Serialization: `save_delta(model, path, *, base_model=None, spec=None, method="lora", ...)`, `load_delta`,
-  `save_finetune_bundle`, `load_finetune_bundle`, `save_calibration_artifacts`, `load_calibration_artifacts`
-  [serialization.py:save_delta] [serialization.py:load_delta] [serialization.py:load_finetune_bundle]. The private
-  `_serialization_codecs.py` defines the `DeltaCodec` descriptor and the registry builder that `serialization.py` uses
-  for its built-in codecs, and `supported_methods_text` formats the method names for the save error
-  [\_serialization_codecs.py:DeltaCodec] [\_serialization_codecs.py:build_codec_registry]
-  [\_serialization_codecs.py:supported_methods_text]. Public path parameters take `str | os.PathLike[str]`.
+- Serialization: `save_delta(model, path, *, base_model=None, spec=None, method="lora", ...)` (without `base_model`,
+  `spec` must be a `TrainableSpec` or the `FineTunePlan` the model was trained with, every leaf it selects must be one
+  that the chosen `method`'s `strip_to_base` removes, which are the leaves its bundle stores, and no wrapper may have
+  `train_base=True`; a selected head, norm, or another method's adapter, such as prompts under `method="lora"`, raises
+  `ValueError`). A `FineTunePlan` spec must be the plan prepared for this model: its `trainable_mask` must have the
+  model's leaves, or `ValueError` is raised. It selects the mask's paths as resolved under the plan's tagger, records
+  `plan.report.to_dict()` as `metadata["spec"]` and stores `plan.labels` as `trainable_labels`. A `TrainableSpec` is
+  resolved with `tagger` [serialization.py:\_selected_trainable_paths]
+  [serialization.py:\_require_base_for_unrepresented_trainables]. `load_delta`, `save_finetune_bundle`,
+  `load_finetune_bundle`, `save_calibration_artifacts`, `load_calibration_artifacts` [serialization.py:save_delta]
+  [serialization.py:load_delta] [serialization.py:load_finetune_bundle]. The private `_serialization_codecs.py` defines
+  the `DeltaCodec` descriptor and the registry builder that `serialization.py` uses for its built-in codecs, and
+  `supported_methods_text` formats the method names for the save error [\_serialization_codecs.py:DeltaCodec]
+  [\_serialization_codecs.py:build_codec_registry] [\_serialization_codecs.py:supported_methods_text]. Public path
+  parameters take `str | os.PathLike[str]`.
 - Package surface: `__init__.py` eagerly re-exports the symbols above and the PEFT exports, except
   `make_trainable_report`, `resolve_trainable_paths`, `make_labeled_param_info_tree`, `key_path_to_path`,
   `is_path_prefix`, `Tagger`, `infer_role`, `make_param_info`, `merge_taggers`, `resolve_tagger`, `PoolName`,
@@ -130,6 +147,15 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 
 - Only inexact (floating) array leaves are parameters; trainable masks are `False` and labels `None` for every other
   leaf [masks.py:make_trainable_filter] [labels.py:make_labeled_param_info_tree]
+- `prepare_finetune` switches every `PromptedModel` whose `config.base_mode` is `"auto"` to `"caller"` (a static config
+  change, applied before partitioning) when its resolved trainable paths include a leaf under the prompted model's
+  `base` tagged neither `head` nor `bias`, so base layers trained without a wrapper (`norm`, `head_plus_norm`,
+  `scale_shift`, non-bias `surgical` targets, `partial`, `full`, `train_norm`) keep their dropout and drop-path.
+  Bias-only training (`bias` mode, `train_bias`, BitFit) leaves `"auto"` in place, so the base stays in inference as
+  VPT's `prompt+bias` keeps its encoder in eval mode (KMnP/vpt @ 4410440 src/models/vit_models.py:108-111,
+  vit_prompt/vit.py:89-100). VPT keeps every prompted encoder in eval mode (`cls+prompt` included, vit_models.py:132),
+  so the switch for other base leaves is Meristax's own. An explicit `base_mode` is kept
+  [surgery.py:\_run_trained_prompt_bases_in_call_mode]
 - Trainable paths are resolved from the mode, then `train_head`/`train_norm`/`train_bias`, then wrapper bases with
   `train_base=True` in `peft` mode, minus `freeze` targets and leaves tagged `peft.metadata` or `buffer` (fields
   declared with `meristax.core.parameters.buffer`, such as VeRA bases or a fixed AdaptFormer `scale`), in every mode. A
@@ -278,16 +304,40 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   otherwise, ConvNets (`stem` and `stages`, no `patch_embed`) global average, MAE-like models mean patches, features of
   at most one axis no pooling, and anything else `cls`. For array features of ViT-like or prefix-metadata models (for
   example `PMT`, which forwards its backbone's `num_prefix_tokens`), named `cls`, `mean_patch` and `cls_patch_mean`
-  resolve to the model's token layout, the same one `FeatureSpec` uses: the CLS, distillation, and register prefix from
-  `prefix_token_count`, and prompts placed by `prepend_to` (`after_cls` prompts follow the first token even without a
-  prefix token), pooled only when `exclude_prompt_tokens_from_pool=False`. `cls_patch_mean` raises `ValueError` without
-  a prefix token. For array features of a model with prompt tokens, `pool="auto"` resolves to the model's `global_pool`
-  readout at that layout (CLS for unsupported readouts), the readout `PromptedModel.__call__` uses. Dict outputs keep
-  the pool name, so ViT/AST read the normalized `x_norm_*` entries. Pool modules and names without such an entry pool
-  the final-norm sequence rebuilt as CLS, distillation, register, then patch tokens, and fall back to `x_prenorm` only
-  without `x_norm_patchtokens` [feature_extraction.py:extract_features] [feature_extraction.py:\_resolve_pool]
+  resolve to the model's token layout, the same one `FeatureSpec` uses: `num_leading_tokens` (EoMT queries), the CLS,
+  distillation and register prefix from `prefix_token_count`, `num_suffix_tokens` trailing tokens (ViT-5 registers), and
+  prompts placed by `prepend_to` (`after_cls` prompts follow the first token even without a prefix token), pooled only
+  when `exclude_prompt_tokens_from_pool=False`. A model has a class token per `has_cls_token`, else its `cls_token`,
+  else (for models declaring a layout) a nonzero prefix count; `_reads_cls_token` additionally reads token 0 of models
+  that declare no layout, while `AttentionPoolingProbe(prepend_cls_token=True)` requires a declared class token. Without
+  one, `cls`, `cls_patch_mean`, FeatureSpec CLS selection and token readouts raise `ValueError`. For array features of
+  layout-declaring models, `pool="auto"` uses a declared `global_pool`, else the CLS, or the patch mean without one
+  (timm's `global_pool='avg'`). `prefix_token_count` excludes leading tokens; only `_token_layout` adds
+  `num_leading_tokens`. For array features of a prompted model (any model declaring `num_prompt_tokens`, zero included),
+  `pool="auto"` resolves to the model's `global_pool` readout at that layout, the readout `PromptedModel.__call__` uses;
+  `token` averages CLS and the distillation token, found after any `after_cls` prompts, when the base has one. A pooled
+  feature is one vector, so for prompted models and for ViT-like models that declare prefix metadata, `pool="auto"`
+  reads the CLS token, or the patch mean without one, when `global_pool` is `""` or a readout the token layout cannot
+  apply, instead of the first token. Dict outputs keep the pool name, so ViT/AST read the normalized `x_norm_*` entries.
+  Pool modules and names without such an entry pool the final-norm sequence rebuilt as CLS, distillation, register, then
+  patch tokens. A pool module that declares `num_suffix_tokens` > 0 gets CLS, distillation, patches, then registers
+  instead, and the dict must hold that many register tokens or `ValueError` is raised. The sequence falls back to
+  `x_prenorm` only without `x_norm_patchtokens`. For a model with `num_suffix_tokens` (ViT-5), `extract_features`
+  rebuilds the dict in that model order and pools it through the layout-aware array path, so a pool sees the same
+  sequence as on the model's tokens [feature_extraction.py:extract_features] [feature_extraction.py:\_resolve_pool]
   [feature_extraction.py:\_layout_aware_pool] [feature_extraction.py:\_token_layout]
-  [feature_extraction.py:\_LayoutReadoutPool] [pooling.py:\_normalized_token_sequence]
+  [feature_extraction.py:\_LayoutReadoutPool] [feature_extraction.py:\_has_cls_token]
+  [feature_extraction.py:\_reads_cls_token] [feature_extraction.py:\_pooled_readout_type]
+  [feature_extraction.py:\_has_dist_token] [pooling.py:\_model_order_tokens] [pooling.py:\_normalized_token_sequence]
+- Without `n_last_blocks`, `AttentionPoolingProbe` reads `x_norm_patchtokens` (and `x_norm_cls_token` with
+  `prepend_cls_token=True`) from `forward_features()`. For a prompted backbone (declares `num_prompt_tokens`, zero
+  included) whose `forward_features()` returns an array (`PromptedModel`), it first splits that normalized sequence at
+  the token layout: CLS at the layout's index, and patches without prefix, suffix or prompt tokens, with the prompts
+  placed before the patches only when `exclude_prompt_tokens_from_pool=False`
+  [feature_extraction.py:AttentionPoolingProbe] [feature_extraction.py:\_prompted_feature_dict]
+  [feature_extraction.py:\_has_prompt_layout]. With `n_last_blocks` it calls `intermediate_features`. For a prompted
+  backbone whose base has a `norm`, it passes `apply_norm=True` and splits each output with `_prompted_feature_dict` at
+  the same layout before concatenating CLS and patch tokens across layers [feature_extraction.py:AttentionPoolingProbe]
 - Surgery and recipes return new trees through `eqx.tree_at`; `prepare_finetune` splits with `eqx.partition` and
   `FineTunePlan.combine` rejoins with `eqx.combine` [surgery.py:prepare_finetune] [config.py:FineTunePlan]
 - `extract_subtree` returns the `trainable` partition of a `peft`-mode plan with `train_head=False`: the leaves `target`
@@ -370,13 +420,18 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   artifacts [serialization.py:save_calibration_artifacts] [serialization.py:load_calibration_artifacts]
 - Delta method dispatch uses the codec registry (`lora`, `dora`, `adapter`, `prompt`, `prefix`, `scale_shift`, `ia3`,
   `vera`); the registered config types must equal `peft.PEFTConfig`. `save_delta` without `base_model` raises
-  `ValueError` when any wrapper has `train_base=True`, when `spec` is a `TrainableSpec` whose mode trains base leaves
-  (any mode but `peft` and `frozen`), or when `spec` has a truthy `train_head`, `train_norm`, or `train_bias`. With
-  `base_model`, `save_delta` rebuilds both the trained model and `reference = codec.load(base_model, bundle)` through
-  the same codec round trip (`codec.load(codec.strip_to_base(tree), bundle)`). The round trip refreshes call-time caches
-  such as `PrefixAttention.state`, and the unmerge/re-merge rounding of merged wrappers cancels, because `codec.load`
-  reproduces the recorded merged state. `save_delta` then raises `ValueError` naming the paths when an inexact leaf
-  outside the resolved trainable paths differs between the two in value, shape, or dtype, or is missing. With
+  `ValueError` when any wrapper has `train_base=True` (checked first, whatever the spec), when `spec` is neither a
+  `TrainableSpec` nor a `FineTunePlan` (None, a `TargetSpec`, or a config cannot show whether the head, norms, or biases
+  were trained), when a `TrainableSpec`'s mode trains base leaves (any mode but `peft` and `frozen`) or it has a truthy
+  `train_head`, `train_norm`, or `train_bias`, or when a selected trainable leaf is one the codec's `strip_to_base`
+  keeps, so the bundle would not store it (e.g. a peft `target` reaching the head, or prompts under `method="lora"`; the
+  message "spec selects leaves the '<method>' delta does not store: ..." lists up to 8 paths plus ", and N more"). The
+  check relies on every codec's strip keeping the leaves it does not own as the same array objects. With `base_model`,
+  `save_delta` rebuilds both the trained model and `reference = codec.load(base_model, bundle)` through the same codec
+  round trip (`codec.load(codec.strip_to_base(tree), bundle)`). The round trip refreshes call-time caches such as
+  `PrefixAttention.state`, and the unmerge/re-merge rounding of merged wrappers cancels, because `codec.load` reproduces
+  the recorded merged state. `save_delta` then raises `ValueError` naming the paths when an inexact leaf outside the
+  resolved trainable paths differs between the two in value, shape, or dtype, or is missing. With `base_model` and
   `spec=None` the resolved paths are the adapter parameters and `train_base=True` wrapper bases, so a trained head needs
   `spec=` [serialization.py:\_CODECS] [serialization.py:\_validate_codec_config_families]
   [serialization.py:\_require_base_for_unrepresented_trainables] [serialization.py:\_reject_unselected_changes]

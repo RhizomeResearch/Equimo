@@ -2,6 +2,7 @@ from collections.abc import Callable
 from typing import Literal
 
 import equinox as eqx
+import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
@@ -249,6 +250,13 @@ class PWSEDownsampler(eqx.Module):
             padding=0,
             norm_max_group=norm_max_group,
             key=key_conv4,
+        )
+        # The official FFNs end with Conv2d_BN(bn_weight_init=0), so they start
+        # at zero; the depthwise convolutions keep a unit norm weight.
+        self.conv2, self.conv4 = eqx.tree_at(
+            lambda ffns: (ffns[0].conv2.norm.weight, ffns[1].conv2.norm.weight),
+            (self.conv2, self.conv4),
+            replace_fn=jnp.zeros_like,
         )
 
     def __call__(

@@ -1089,6 +1089,23 @@ class DSConv(eqx.Module):
         return out
 
 
+def zero_last_norm[B: (MBConv, DSConv)](block: B) -> B:
+    """Return ``block`` with the weight of its last norm zeroed.
+
+    A residual branch built this way starts as the identity. EfficientViT's
+    ``zero_last_gamma`` (``efficientvit/apps/utils/init.py`` at 5375cf9, lines
+    48-66), which LowFormer and ReduceFormer train with (``last_gamma=0``),
+    zeroes the norm of ``point_conv`` in every residual MBConv and DSConv. A
+    block whose ``point_conv`` has no affine norm is returned unchanged.
+    """
+
+    if getattr(block.point_conv.norm, "weight", None) is None:
+        return block
+    return eqx.tree_at(
+        lambda b: b.point_conv.norm.weight, block, replace_fn=jnp.zeros_like
+    )
+
+
 @register_conv()
 class UIB(eqx.Module):
     """MobileNet v4's Universal Inverted Bottleneck with optional fusing from [1].

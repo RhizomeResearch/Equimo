@@ -513,11 +513,13 @@ def test_orthogonal_adapter_delta_round_trips_from_merged_model(
     unmerged_bundle = mxft.save_delta(
         trained,
         tmp_path / "unmerged.eqft",
+        base_model=tiny_vision_transformer,
         method="adapter",
     )
     merged_bundle = mxft.save_delta(
         merged,
         tmp_path / "merged.eqft",
+        base_model=tiny_vision_transformer,
         method="adapter",
     )
     loaded = mxft.load_delta(tiny_vision_transformer, tmp_path / "merged.eqft")

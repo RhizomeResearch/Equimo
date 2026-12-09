@@ -26,7 +26,7 @@ recipe as a baseline, then drop to `prepare_finetune` and the [selectors](select
 | `supervised_after_ssl(model)`                      | `ContinuedSSLPlan`    | LoRA and head                                                       | supervised stage after continued SSL                 |
 | `supervised_after_ssl_trainable_spec()`            | `TrainableSpec`       | the mask of `supervised_after_ssl`                                  | custom supervised plans                              |
 | `audio.lora_ast`, `audio.adapter_ast`              | model                 | LoRA or adapters on an AST-like encoder                             | audio PEFT                                           |
-| `audio.linear_probe_ast`                           | `LinearProbe`         | a linear head over mean-pooled frames                               | audio linear probe                                   |
+| `audio.linear_probe_ast`                           | `LinearProbe`         | a linear head (normal(0.01), zero bias) over mean-pooled frames     | audio linear probe                                   |
 | `audio.multilabel_tagging_head`, `audio.ctc_head`  | head                  | the new head                                                        | audio tagging, CTC                                   |
 | `language.lora_encoder`, `language.prefix_encoder` | model                 | LoRA on attention, or prefixes                                      | text-encoder PEFT                                    |
 | `language.projection_head`                         | `ProjectionHead`      | the new head                                                        | text embeddings                                      |

@@ -9,7 +9,7 @@ wrapper that fetches Meristax tokenizer files and a CLIP BPE tokenizer with a pa
 
 ## Interface
 
-- `TextTransformerEncoder(dim, mlp_ratio, depth, num_heads, vocab_size, *, key, scale_sqrt_depth=True, act_layer=jax.nn.gelu, temperature=-1.0)`
+- `TextTransformerEncoder(dim, mlp_ratio, depth, num_heads, vocab_size, *, key, scale_sqrt_depth=True, act_layer=jax.nn.gelu, temperature=-1.0, weight_init="jax")`
   \[models.py:TextTransformerEncoder\]: registered as model `"text_transformer_encoder"` with `modality="language"`.
   - `__call__(ids, padding_mask, key=None, inference=None)` returns a pooled `(dim,)` embedding
     [models.py:TextTransformerEncoder.\_\_call\_\_].
@@ -18,10 +18,10 @@ wrapper that fetches Meristax tokenizer files and a CLIP BPE tokenizer with a pa
     [models.py:TextTransformerEncoder.intermediate_features].
   - `posemb(min_timescale=1, max_timescale=10000, seq_len=None, position=None)` returns sinusoidal embeddings
     `(seq_len, dim)` [models.py:TextTransformerEncoder.posemb].
-- `TransformerEncoderStack(dim, depth, num_heads, mlp_ratio, *, key, act_layer=jax.nn.gelu)` called as
-  `(x, key=None, inference=None, mask=None, *, attn_mask=None, ffn_mask=None)`, plus `intermediate_features`; a tuple of
-  core `AttentionBlock`s [models.py:TransformerEncoderStack].
-- `CausalTextTransformer(dim, mlp_ratio, depth, num_heads, vocab_size, context_length, *, key, out_dim=None, act_layer=jax.nn.gelu)`
+- `TransformerEncoderStack(dim, depth, num_heads, mlp_ratio, *, key, act_layer=jax.nn.gelu, weight_init="default")`
+  called as `(x, key=None, inference=None, mask=None, *, attn_mask=None, ffn_mask=None)`, plus `intermediate_features`;
+  a tuple of core `AttentionBlock`s [models.py:TransformerEncoderStack].
+- `CausalTextTransformer(dim, mlp_ratio, depth, num_heads, vocab_size, context_length, *, key, out_dim=None, act_layer=jax.nn.gelu, weight_init="torch_mha")`
   \[models.py:CausalTextTransformer\]: registered as model `"causal_text_transformer"` with `modality="language"`. Both
   `__call__` and `features` take `(token_ids, padding_mask, key=None, inference=True)` of length `context_length` and
   return per-token features `(context_length, out_dim)`, or `(context_length, dim)` without a projection
@@ -59,6 +59,12 @@ wrapper that fetches Meristax tokenizer files and a CLIP BPE tokenizer with a pa
   [models.py:TextTransformerEncoder.posemb].
 - `TextTransformerEncoder` stores `temperature` but never reads it, so the value has no effect
   [models.py:TextTransformerEncoder.\_\_init\_\_].
+- Random initialization follows the references (`meristax.core.layers.weight_init` schemes). `TextTransformerEncoder`
+  uses the TIPS Scenic init: token embeddings from `normal(dim ** -0.5)` (google-deepmind/tips `scenic/models/text.py`
+  line 79 at bf10a73) and `weight_init="jax"` blocks (lines 286-306). `CausalTextTransformer` uses the PyTorch defaults
+  of the SAM 3 text encoder (`weight_init="torch_mha"`); its position table starts from `normal(0.01)` as in CLIP,
+  because SAM 3 leaves it uninitialized \[models.py:TextTransformerEncoder.\_\_init\_\_,
+  models.py:CausalTextTransformer.\_\_init\_\_\].
 - `global_avg_pooling` accumulates in float32 for `bfloat16` and `float16` inputs and returns the input dtype
   [models.py:global_avg_pooling].
 - Block keys are split with `split_for_mode`, so a missing key is allowed only under `inference=True`

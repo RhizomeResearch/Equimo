@@ -115,9 +115,9 @@ data.
 
 ## Explicit reference gaps
 
-Trusted upstream fixtures are not yet committed for the EUPE ConvNeXt converter, the TabPFN regressor converter, or the
-TIPS vision and text converters. Their pretrained identifiers and conversion paths remain mandatory inventory entries,
-so adding a fixture updates an explicit gap instead of relying on an unnoticed skip.
+Trusted upstream fixtures are not yet committed for the EUPE ConvNeXt converter or the TIPS vision and text converters.
+Their pretrained identifiers and conversion paths remain mandatory inventory entries, so adding a fixture updates an
+explicit gap instead of relying on an unnoticed skip.
 
 ONNX adapters are batched through `vmap`. The model inventory can mark a family unbatched (`onnx_batched=False` with an
 `onnx_batch_limitation` reason) so such an exception cannot become an unnoticed fallback; no family needs it. The

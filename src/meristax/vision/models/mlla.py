@@ -10,6 +10,7 @@ from meristax.core.layers.activation import get_act
 from meristax.core.layers.ffn import get_ffn
 from meristax.core.layers.generic import BlockChunk
 from meristax.core.layers.norm import get_norm
+from meristax.core.layers.weight_init import init_weights
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule, to_list
 from meristax.vision.layers import get_layer
@@ -49,7 +50,7 @@ def build_mlla_stack(
     ffn_layer = get_ffn(ffn_layer)
     norm_layer = get_norm(norm_layer)
 
-    key_stem, key_head, *block_subkeys = jr.split(key, 2 + len(depths))
+    key_stem, key_head, key_init, *block_subkeys = jr.split(key, 3 + len(depths))
 
     n_chunks = len(depths)
     num_features = int(dim * 2 ** (n_chunks - 1))
@@ -103,6 +104,12 @@ def build_mlla_stack(
         eqx.nn.Linear(num_features, num_classes, key=key_head)
         if num_classes is not None and num_classes > 0
         else eqx.nn.Identity()
+    )
+    # The official MLLA and VSSD _init_weights draw every linear weight from
+    # trunc_normal_(std=0.02) with a zero bias and keep PyTorch's default
+    # convolutions.
+    patch_embed, blocks, head = init_weights(
+        (patch_embed, blocks, head), "timm", key=key_init
     )
     return num_features, patch_embed, pos_drop, blocks, norm, head
 

@@ -15,10 +15,11 @@ import jax.tree_util as jtu
 import numpy as np
 import pytest
 
+from meristax.finetune import FeatureSpec, extract_features
 from meristax.finetune.vision import eomt_full_finetune
 from meristax.serialization import load_weights, save_model
 from meristax.vision import segmentation
-from meristax.vision.models import EoMT, VisionTransformer
+from meristax.vision.models import EoMT, VisionTransformer, vit5_small
 from meristax.vision.models.eomt import (
     EoMTMaskState,
     ScaleBlock,
@@ -238,6 +239,68 @@ def test_scale_block_matches_its_transposed_convolution():
         )
 
 
+def _assert_uniform(leaf, bound):
+    """Check a draw against uniform(-bound, bound) within six standard errors."""
+    values = np.asarray(leaf, dtype=np.float64).ravel()
+    assert np.abs(values).max() <= bound
+    assert np.abs(values).max() > 0.95 * bound
+    assert abs(values.std() / (bound / np.sqrt(3)) - 1) < 6 / np.sqrt(2 * values.size)
+
+
+def test_random_heads_draw_the_reference_pytorch_defaults():
+    # The reference builds its queries as nn.Embedding, normal(0, 1), and the
+    # class head, mask MLP and ScaleBlocks with PyTorch defaults, never
+    # reinitializing them (tue-mps/eomt models/eomt.py:35-53 and
+    # models/scale_block.py:15-30 at 7bd19dd): weight and bias draw
+    # uniform(+-1/sqrt(fan_in)), with a transposed convolution's fan_in taken
+    # from weight.size(1) * kernel area.
+    dim = 256
+    backbone = VisionTransformer(
+        img_size=32,
+        in_channels=3,
+        dim=dim,
+        patch_size=16,
+        num_heads=4,
+        depths=[1],
+        num_classes=0,
+        dynamic_img_size=True,
+        key=jr.PRNGKey(0),
+    )
+    model = EoMT(backbone, 3, num_blocks=1, key=jr.PRNGKey(1))
+    # log2(16) - 2 ScaleBlocks (models/eomt.py:47-53).
+    assert len(model.upscale) == 2
+    uniform = {
+        dim: (
+            model.class_head.weight,
+            *(
+                leaf
+                for layer in model.mask_head.layers
+                for leaf in (layer.weight, layer.bias)
+            ),
+        ),
+        dim * 2 * 2: tuple(
+            leaf
+            for block in model.upscale
+            for leaf in (block.conv1.weight, block.conv1.bias)
+        ),
+        3 * 3: tuple(block.conv2.weight for block in model.upscale),
+    }
+    for fan_in, leaves in uniform.items():
+        for leaf in leaves:
+            _assert_uniform(leaf, fan_in**-0.5)
+    # Four class biases are too few for a spread check.
+    assert 0 < np.abs(model.class_head.bias).max() <= dim**-0.5
+    assert all(block.conv2.bias is None for block in model.upscale)
+
+    queries = np.asarray(model.queries, dtype=np.float64)
+    assert queries.shape == (100, dim)
+    assert abs(queries.mean()) < 6 / np.sqrt(queries.size)
+    assert abs(queries.std() - 1) < 6 / np.sqrt(2 * queries.size)
+    for block in model.upscale:
+        np.testing.assert_array_equal(block.norm.weight, 1.0)
+        np.testing.assert_array_equal(block.norm.bias, 0.0)
+
+
 def test_default_query_insertion_and_rectangular_geometry():
     model = _tiny_model()
     image = jr.normal(jr.PRNGKey(3), (3, 16, 24))
@@ -331,6 +394,145 @@ def test_rejects_unsupported_query_configuration():
         )
     with pytest.raises(ValueError, match="explicit PRNG key"):
         _tiny_model()(jnp.zeros((3, 16, 16)))
+
+
+@pytest.mark.parametrize("inference", [True, False])
+def test_registers_after_the_patches_only_permute_the_reference_layout(inference):
+    # The reference reads patches from ``num_q + num_prefix_tokens`` to the end
+    # (tue-mps/eomt models/eomt.py:60, :138 at 7bd19dd). Attention is
+    # permutation-equivariant once rotary rows move with their tokens, so ViT-5
+    # registers after the patches must give the predictions of the same weights
+    # with the registers first, which is the reference layout.
+    def model(after_patches: bool) -> EoMT:
+        # ViT-5's 1e-4 layer scale and std-0.02 weights hide any mask (outputs
+        # move by ~1e-7), so unit layer scales and fan-in weights let a wrong
+        # query mask change the predictions.
+        backbone = vit5_small(
+            img_size=16,
+            patch_size=8,
+            dim=8,
+            num_heads=2,
+            depths=[2],
+            num_classes=0,
+            dynamic_img_size=True,
+            reg_tokens_after_patches=after_patches,
+            init_values=1.0,
+            weight_init="jax",
+            key=jr.PRNGKey(60),
+        )
+        return EoMT(backbone, 3, num_queries=3, num_blocks=2, key=jr.PRNGKey(61))
+
+    suffix, prefix = model(True), model(False)
+    assert (suffix.num_prefix_tokens, suffix.num_suffix_tokens) == (1, 4)
+    assert (prefix.num_prefix_tokens, prefix.num_suffix_tokens) == (5, 0)
+    image = jr.normal(jr.PRNGKey(62), (3, 16, 24))
+    # Block one keeps every mask; block two takes the annealing path.
+    call = {
+        "key": jr.PRNGKey(63),
+        "inference": inference,
+        "mask_state": EoMTMaskState(jnp.array([1.0, 0.5])),
+    }
+
+    output = suffix(image, **call)
+    expected = prefix(image, **call)
+    unmasked = suffix(image, **{**call, "mask_state": EoMTMaskState(jnp.zeros(2))})
+    assert jnp.abs(output.final.mask_logits - unmasked.final.mask_logits).max() > 1e-2
+    assert len(output.auxiliary) == 2
+    for actual, reference in zip(
+        (*output.auxiliary, output.final),
+        (*expected.auxiliary, expected.final),
+        strict=True,
+    ):
+        assert actual.mask_logits.shape == (3, 4, 6)
+        np.testing.assert_allclose(
+            actual.mask_logits, reference.mask_logits, rtol=1e-5, atol=1e-5
+        )
+        np.testing.assert_allclose(
+            actual.class_logits, reference.class_logits, rtol=1e-5, atol=1e-5
+        )
+
+    # Queries, class token, 2 x 3 patches, registers.
+    tokens = suffix.features(image, **call)
+    joint = prefix.features(image, **call)
+    upstream = jnp.concatenate([joint[:4], joint[8:], joint[4:8]])
+    np.testing.assert_allclose(tokens, upstream, rtol=1e-5, atol=1e-5)
+    # Fine-tuning readouts run keyless, so they read the mask-free model.
+    mask_free = mask_free_eomt(suffix, EoMTMaskState(jnp.zeros(2)))
+    patches = extract_features(
+        mask_free,
+        image,
+        pool=None,
+        feature_spec=FeatureSpec("features", "BNC", "patches", None),
+    )
+    np.testing.assert_array_equal(patches, mask_free.features(image)[4:-4])
+
+
+@pytest.mark.parametrize(
+    ("class_token", "auto"),
+    [(True, "cls"), (False, "mean_patch")],
+    ids=("cls", "no-cls"),
+)
+def test_feature_pools_read_backbone_tokens_after_the_queries(class_token, auto):
+    backbone = VisionTransformer(
+        img_size=16,
+        in_channels=3,
+        dim=8,
+        patch_size=8,
+        num_heads=2,
+        depths=[2],
+        class_token=class_token,
+        global_pos_embed_cls=class_token,
+        reg_tokens=1,
+        num_classes=0,
+        dynamic_img_size=True,
+        key=jr.PRNGKey(40),
+    )
+    model = EoMT(
+        backbone,
+        3,
+        num_queries=2,
+        num_blocks=1,
+        key=jr.PRNGKey(41),
+        masked_attention=False,
+    )
+    image = jr.normal(jr.PRNGKey(42), (3, 16, 24))
+
+    # The reference concatenates the queries before the backbone tokens and
+    # reads the patches after ``num_q + num_prefix_tokens`` (tue-mps/eomt
+    # models/eomt.py:60, :167 at 7bd19dd); EoMT has no image-level readout.
+    tokens = model.features(image)
+    prefix = 2 if class_token else 1
+    assert tokens.shape == (2 + prefix + 6, 8)
+    patch_mean = tokens[2 + prefix :].mean(axis=0)
+    expected = {"mean_patch": patch_mean}
+    if class_token:
+        expected["cls"] = tokens[2]
+        expected["cls_patch_mean"] = jnp.concatenate([tokens[2], patch_mean])
+
+    for pool, value in expected.items():
+        pooled = extract_features(model, image, pool=pool)
+        from_spec = extract_features(
+            model,
+            image,
+            pool=pool,
+            feature_spec=FeatureSpec("features", "BNC", "all", pool),
+        )
+        np.testing.assert_allclose(pooled, value, rtol=1e-6, atol=1e-6)
+        np.testing.assert_allclose(from_spec, value, rtol=1e-6, atol=1e-6)
+    np.testing.assert_allclose(
+        extract_features(model, image), expected[auto], rtol=1e-6, atol=1e-6
+    )
+    patches = extract_features(
+        model,
+        image,
+        pool=None,
+        feature_spec=FeatureSpec("features", "BNC", "patches", None),
+    )
+    np.testing.assert_array_equal(patches, tokens[2 + prefix :])
+    if not class_token:
+        for pool in ("cls", "cls_patch_mean"):
+            with pytest.raises(ValueError, match="CLS prefix token"):
+                extract_features(model, image, pool=pool)
 
 
 def test_mask_schedule_and_terminal_transition():

@@ -11,13 +11,19 @@ from meristax.core.layers import (
     with_attention_implementation,
 )
 from meristax.core.layers.attention import AttentionBlock, _fused_attention
+from meristax.core.layers.norm import LayerScale
 from meristax.core.layers.rotary import RotaryFactors
 from meristax.serialization import _model_signature
 from meristax.tabular.layers.attention import InContextAttention
 from meristax.tabular.models import TabPFN
 from meristax.vision.models import VisionTransformer
+from support.jaxpr import assert_prng_free_jaxpr
+from support.tabpfn import with_signal
 
 KEY = jr.PRNGKey(0)
+DIM = 32
+NUM_HEADS = 4
+SEQLEN = 16
 GPU = pytest.mark.skipif(
     jax.default_backend() != "gpu", reason="cuDNN attention requires a CUDA GPU"
 )
@@ -38,6 +44,146 @@ def _attention(tree):
         for node in jax.tree.leaves(tree, is_leaf=is_attention)
         if is_attention(node)
     ]
+
+
+@pytest.mark.parametrize(
+    "make_layer",
+    [
+        lambda: Attention(DIM, NUM_HEADS, qk_norm=False, key=KEY),
+        lambda: Attention(DIM, NUM_HEADS, qk_norm=True, key=KEY),
+        lambda: AttentionBlock(DIM, NUM_HEADS, key=KEY),
+    ],
+    ids=("attention", "attention_qk_norm", "attention_block"),
+)
+def test_attention_inference_is_prng_free_and_keeps_token_shape(make_layer):
+    layer = make_layer()
+    x = jr.normal(KEY, (SEQLEN, DIM))
+
+    assert_prng_free_jaxpr(lambda value: layer(value, key=KEY, inference=True), x)
+    out = layer(x, key=KEY, inference=True)
+    assert out.shape == x.shape
+    assert jnp.all(jnp.isfinite(out))
+
+
+_KEYED_ATTENTION = pytest.mark.parametrize(
+    "make_layer",
+    [
+        lambda: Attention(DIM, NUM_HEADS, attn_drop=0.1, proj_drop=0.1, key=KEY),
+        lambda: AttentionBlock(DIM, NUM_HEADS, attn_drop=0.1, proj_drop=0.1, key=KEY),
+    ],
+    ids=("attention", "attention_block"),
+)
+
+
+@_KEYED_ATTENTION
+def test_attention_runs_without_a_key_under_inference(make_layer):
+    layer = make_layer()
+    x = jr.normal(jr.PRNGKey(1), (SEQLEN, DIM))
+
+    keyless = layer(x, inference=True)
+    keyed = layer(x, key=jr.PRNGKey(2), inference=True)
+
+    assert jnp.array_equal(keyless, keyed)
+
+
+@_KEYED_ATTENTION
+def test_attention_requires_a_key_outside_inference(make_layer):
+    layer = make_layer()
+    x = jr.normal(jr.PRNGKey(1), (SEQLEN, DIM))
+
+    with pytest.raises(ValueError, match="PRNG key is required"):
+        layer(x, inference=False)
+
+
+def test_attention_block_zero_init_values_retains_zero_layer_scale():
+    block = AttentionBlock(DIM, NUM_HEADS, init_values=0.0, key=KEY)
+
+    assert isinstance(block.ls1, LayerScale)
+    assert isinstance(block.ls2, LayerScale)
+    assert jnp.array_equal(block.ls1.gamma, jnp.zeros((DIM,)))
+    assert jnp.array_equal(block.ls2.gamma, jnp.zeros((DIM,)))
+
+
+@pytest.mark.parametrize("qk_norm", [False, True])
+def test_attention_mask_rope_and_dropout(qk_norm):
+    model = Attention(
+        DIM,
+        NUM_HEADS,
+        qk_norm=qk_norm,
+        attn_drop=0.2,
+        proj_drop=0.2,
+        key=KEY,
+    )
+    x = jr.normal(KEY, (SEQLEN, DIM))
+    angles = jr.normal(KEY, (SEQLEN, DIM // NUM_HEADS))
+    rotary = RotaryFactors(
+        sin=jnp.sin(angles), cos=jnp.cos(angles), layout="split_half"
+    )
+    mask = jnp.tril(jnp.ones((1, SEQLEN, SEQLEN), dtype=bool))
+
+    inference_output = model(x, mask=mask, rotary=rotary, key=KEY, inference=True)
+    training_output = model(x, mask=mask, rotary=rotary, key=KEY, inference=False)
+
+    assert inference_output.shape == training_output.shape == x.shape
+    assert jnp.all(jnp.isfinite(inference_output))
+    assert jnp.all(jnp.isfinite(training_output))
+    assert not jnp.array_equal(inference_output, training_output)
+
+
+def test_attention_batched_input_matches_vmap():
+    model = Attention(DIM, NUM_HEADS, qk_norm=True, key=KEY)
+    x = jr.normal(jr.PRNGKey(1), (3, SEQLEN, DIM))
+    mask = jnp.broadcast_to(
+        jnp.tril(jnp.ones((SEQLEN, SEQLEN), dtype=bool)),
+        (x.shape[0], SEQLEN, SEQLEN),
+    )
+
+    batched = model(x, mask=mask, key=KEY, inference=True)
+    vmapped = jax.vmap(
+        lambda sample, sample_mask: model(
+            sample, mask=sample_mask, key=KEY, inference=True
+        )
+    )(x, mask)
+
+    assert batched.shape == x.shape
+    assert jnp.allclose(batched, vmapped, rtol=1e-5, atol=1e-6)
+
+
+def test_attention_fully_masked_rows_have_zero_contribution():
+    model = Attention(DIM, NUM_HEADS, proj_bias=False, key=KEY)
+    x = jr.normal(jr.PRNGKey(1), (2, SEQLEN, DIM))
+    mask = jnp.ones((2, SEQLEN, SEQLEN), dtype=bool)
+    mask = mask.at[0, 3].set(False)
+
+    batch_mask_output = model(x, mask=mask, key=KEY, inference=True)
+    head_mask_output = model(x, mask=mask[..., None, :, :], key=KEY, inference=True)
+
+    assert jnp.all(jnp.isfinite(batch_mask_output))
+    assert jnp.array_equal(batch_mask_output[0, 3], jnp.zeros((DIM,)))
+    assert jnp.array_equal(batch_mask_output, head_mask_output)
+
+
+def test_attention_validates_rotary_sequence_length():
+    model = Attention(DIM, NUM_HEADS, key=KEY)
+    x = jr.normal(jr.PRNGKey(1), (2, SEQLEN, DIM))
+    rotary = RotaryFactors(
+        sin=jnp.zeros((SEQLEN - 1, DIM // NUM_HEADS)),
+        cos=jnp.ones((SEQLEN - 1, DIM // NUM_HEADS)),
+        layout="split_half",
+    )
+
+    with pytest.raises(ValueError, match="sequence length"):
+        model(x, rotary=rotary, key=KEY, inference=True)
+
+
+def test_attention_keeps_low_precision():
+    model = _cast(Attention(DIM, NUM_HEADS, key=KEY), jnp.bfloat16)
+    x = jr.normal(KEY, (SEQLEN, DIM)).astype(jnp.bfloat16)
+
+    out = model(x, key=KEY, inference=True)
+
+    assert out.dtype == jnp.bfloat16
+    assert jnp.all(jnp.isfinite(out))
 
 
 def test_attention_block_split_masks_preserve_common_mask_behavior():
@@ -170,7 +316,9 @@ def test_fused_attention_key_lengths_follow_vmap_and_reject_masks():
         )
     )(q, k, v, lengths)
 
-    np.testing.assert_array_equal(mapped, batched)
+    # Batching rules may lower the mapped call to a different program, so the
+    # two agree only up to rounding.
+    np.testing.assert_allclose(mapped, batched, rtol=1e-6, atol=1e-6)
     np.testing.assert_array_equal(batched[1], 0)
     with pytest.raises(ValueError, match="not both"):
         _fused_attention(
@@ -520,7 +668,8 @@ def test_cudnn_cross_attention_with_bias_matches_xla_under_vmap():
 @GPU
 def test_cudnn_in_context_attention_matches_xla_attention():
     module = _cast(
-        InContextAttention(128, 2, num_kv_heads_test=1, key=KEY), jnp.bfloat16
+        with_signal(InContextAttention(128, 2, num_kv_heads_test=1, key=KEY)),
+        jnp.bfloat16,
     )
     fused = with_attention_implementation(module, "cudnn")
     x = jr.normal(jr.PRNGKey(1), (30, 128), jnp.bfloat16)

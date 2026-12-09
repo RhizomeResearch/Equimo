@@ -59,22 +59,28 @@ def _query_attention_mask(
     key: jax.Array,
     *,
     num_prefix_tokens: int,
+    num_suffix_tokens: int,
 ) -> jax.Array:
-    """Restrict each query to its predicted patches in query/prefix/patch order.
+    """Restrict each query to its predicted patches in query/prefix/patch/suffix order.
 
     Each query keeps its mask with ``probability``; otherwise, like every
-    non-query row, it attends to all tokens.
+    non-query row, it attends to all tokens. Queries always attend to prefix and
+    suffix tokens: the references mask only the patch span (tue-mps/eomt
+    models/eomt.py:135-141 at 7bd19dd), and ViT-5 registers after the patches
+    take the role of their prefix registers.
     """
     num_queries = mask_logits.shape[0]
+    num_patches = grid[0] * grid[1]
     allowed = resize_mask_logits(mask_logits, grid) > 0
     # Strict: uniform draws include exactly zero, which must not keep a mask at probability zero.
     keep = jr.uniform(key, (num_queries,)) < probability
     allowed = jnp.where(keep[:, None, None], allowed, True)
     patch_start = num_queries + num_prefix_tokens
-    length = patch_start + grid[0] * grid[1]
+    patch_end = patch_start + num_patches
+    length = patch_end + num_suffix_tokens
     mask = jnp.ones((length, length), dtype=jnp.bool_)
-    return mask.at[:num_queries, patch_start:].set(
-        allowed.reshape(num_queries, grid[0] * grid[1])
+    return mask.at[:num_queries, patch_start:patch_end].set(
+        allowed.reshape(num_queries, num_patches)
     )
 
 

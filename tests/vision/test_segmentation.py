@@ -1,10 +1,13 @@
 """Tests for meristax.vision.segmentation."""
 
+from types import SimpleNamespace
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from meristax.vision import segmentation
 from meristax.vision.segmentation import (
     boxes_from_masks,
     greedy_iom_nms,
@@ -168,3 +171,40 @@ def test_semantic_crop_origins_cover_evenly():
     np.testing.assert_array_equal(merged, np.ones((1, 5, 7)))
     with pytest.raises(ValueError, match="smaller"):
         semantic_crop_origins((2, 7), (3, 4))
+
+
+@pytest.mark.parametrize(
+    ("probability", "query_patches"),
+    [
+        (1.0, [[True, False], [False, True]]),
+        # The first query draws 0.25 and keeps its mask; the second draws 0.75
+        # and, like the reference's dropped queries, attends to every patch.
+        (0.5, [[True, False], [True, True]]),
+    ],
+    ids=("kept", "annealed"),
+)
+def test_query_attention_mask_restricts_queries_to_the_patch_span(
+    monkeypatch, probability, query_patches
+):
+    monkeypatch.setattr(
+        segmentation,
+        "jr",
+        SimpleNamespace(uniform=lambda key, shape: jnp.array([0.25, 0.75])),
+    )
+    logits = jnp.array([[[2.0, -2.0]], [[-2.0, 2.0]]])
+
+    mask = segmentation._query_attention_mask(
+        logits,
+        (1, 2),
+        jnp.asarray(probability),
+        jax.random.PRNGKey(0),
+        num_prefix_tokens=1,
+        num_suffix_tokens=2,
+    )
+
+    # Order: 2 queries, 1 prefix token, 2 patches, 2 suffix registers. Only the
+    # query-to-patch block is masked (tue-mps/eomt models/eomt.py:135-141 at
+    # 7bd19dd); prefix and suffix tokens stay visible to every query.
+    expected = np.ones((7, 7), dtype=bool)
+    expected[:2, 3:5] = query_patches
+    np.testing.assert_array_equal(mask, expected)

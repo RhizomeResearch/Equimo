@@ -48,18 +48,18 @@ Every head takes one example and returns raw logits or features for it. All head
 `head(x, *, key=None, inference=True)`, so evaluation needs no key; heads with dropout need a key when called with
 `inference=False`.
 
-| Head                             | Input                     | Output                              | Notes                                                    |
-| -------------------------------- | ------------------------- | ----------------------------------- | -------------------------------------------------------- |
-| `IdentityHead()`                 | any                       | its input                           | removes a backbone's head                                |
-| `LinearHead(in, out)`            | `(..., in)`               | logits `(..., out)`                 | truncated-normal 0.02 weights, zero bias                 |
-| `MLPHead(in, out)`               | `(..., in)`               | logits `(..., out)`                 | 2 layers, GELU, `hidden_dim` defaults to `in`, `dropout` |
-| `MultiLabelHead(in, out)`        | `(..., in)`               | logits `(..., out)`, one per label  | `bias_prior=p` sets the bias to `logit(p)`               |
-| `CTCHead(in, vocab_size)`        | frames `(T, in)`          | per-frame logits `(T, vocab_size)`  | `blank_id` (default 0) records the CTC blank             |
-| `ProjectionHead(in, out)`        | `(..., in)`               | features `(..., out)`               | MLP for embedding tasks                                  |
-| `ContrastiveProjectionHead(...)` | `(..., in)`               | L2-normalized features `(..., out)` | `l2_normalize=False` keeps the raw projection            |
-| `AttentionPoolingClassifierHead` | tokens `(N, in)`, `mask=` | logits `(out,)`                     | learned multi-head query over tokens (`embed_dim=512`)   |
-| `LayerNormReadoutHead(in, head)` | `(..., in)`               | the wrapped head's output           | LayerNorm, then `head`                                   |
-| `DenseFeatureAdapter(in, out)`   | `(..., in)`               | features `(..., out)`               | last-axis projection for dense features                  |
+| Head                             | Input                     | Output                              | Notes                                                                                                    |
+| -------------------------------- | ------------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `IdentityHead()`                 | any                       | its input                           | removes a backbone's head                                                                                |
+| `LinearHead(in, out)`            | `(..., in)`               | logits `(..., out)`                 | normal(0.02) weights (timm), zero bias; `weight_init="normal_0.01"` (DINOv2/v3 linear eval) or `"zeros"` |
+| `MLPHead(in, out)`               | `(..., in)`               | logits `(..., out)`                 | 2 layers, GELU, `hidden_dim` defaults to `in`, `dropout`                                                 |
+| `MultiLabelHead(in, out)`        | `(..., in)`               | logits `(..., out)`, one per label  | `bias_prior=p` sets the bias to `logit(p)`                                                               |
+| `CTCHead(in, vocab_size)`        | frames `(T, in)`          | per-frame logits `(T, vocab_size)`  | `blank_id` (default 0) records the CTC blank                                                             |
+| `ProjectionHead(in, out)`        | `(..., in)`               | features `(..., out)`               | MLP for embedding tasks                                                                                  |
+| `ContrastiveProjectionHead(...)` | `(..., in)`               | L2-normalized features `(..., out)` | `l2_normalize=False` keeps the raw projection                                                            |
+| `AttentionPoolingClassifierHead` | tokens `(N, in)`, `mask=` | logits `(out,)`                     | learned multi-head query over tokens (`embed_dim=512`)                                                   |
+| `LayerNormReadoutHead(in, head)` | `(..., in)`               | the wrapped head's output           | LayerNorm, then `head`                                                                                   |
+| `DenseFeatureAdapter(in, out)`   | `(..., in)`               | features `(..., out)`               | last-axis projection for dense features                                                                  |
 
 ```python
 linear = mxft.LinearHead(32, 10, key=keys[0])
@@ -115,8 +115,13 @@ when the tokens carry register tokens. `extract_features`, `FeatureExtractor`, `
 instead resolve `"cls"`, `"mean_patch"` and `"cls_patch_mean"` from the model's CLS, distillation, register, and prompt
 layout. On the feature dicts of Meristax ViT and AST, every pool reads the final-norm tokens: the names through the
 `x_norm_*` entries, and modules and the other names through the normalized sequence (CLS, distillation, register, then
-patch tokens), so `MeanPatchPool(num_prefix_tokens=model.num_prefix_tokens)` matches `"mean_patch"` there. On a raw
-array, pass the module yourself:
+patch tokens, or the model's own order for ViT-5, whose registers follow the patches). So
+`MeanPatchPool(num_prefix_tokens=model.num_prefix_tokens, num_suffix_tokens=model.num_suffix_tokens)` matches
+`"mean_patch"` on both feature dicts and raw tokens (`num_suffix_tokens` is 0 except on ViT-5). `pool_features` alone
+has no model, so it takes the order from the pool: a module that declares `num_suffix_tokens` reads the dict as class,
+patch, then register tokens, and anything else reads class, register, then patch tokens. Pool a ViT-5 dict with such a
+module or through `extract_features`. Models without a class token raise for `"cls"` and `"cls_patch_mean"`, and their
+`"auto"` readout is the patch mean. On a raw array, pass the module yourself:
 
 ```python
 mean_patch = mxft.MeanPatchPool(num_prefix_tokens=model.num_prefix_tokens)

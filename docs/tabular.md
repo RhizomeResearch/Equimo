@@ -47,7 +47,9 @@ clamped to the largest or smallest finite value of the dtype.
 
 `TabPFN(*, num_classes=160, num_buckets=5000, task_type="classification", dim=128, depths=(3, 3, 24), num_heads=(8, 8, 8), ..., key)`
 accepts the same overrides through every factory. This small classifier runs in well under a second on CPU. Labels must
-be integers in `[0, num_classes)`.
+be integers in `[0, num_classes)`. Random weights follow TabPFN v3's init, which zeroes every attention out-projection
+and feed-forward output layer, so a freshly built model's blocks start as the identity and its predictions do not yet
+depend on the features.
 
 ```python
 import jax
@@ -110,9 +112,10 @@ Regressor factories switch to a linear target embedding and an MLP decoder that 
 buckets for each test row, a discretized predictive distribution. Bucket `i` covers `[borders[i], borders[i + 1]]`.
 `regressor.regression_borders` gives the `num_buckets + 1` fixed TabPFN-3 borders;
 `meristax.tabular.layers.regression_borders(num_buckets)` gives the same array. Upstream builds them from the same
-spline and never learns them, so they are not stored in the archives. The borders live in standardized target space.
-Pass the training targets as `(y - y_mean) / y_std`, using the population standard deviation plus `1e-20` as upstream
-`TabPFNRegressor` does. Then map the borders back with `borders * y_std + y_mean` and decode with
+spline and never learns them. Its checkpoints still store the spline as a buffer, and all four TabPFN-3 regressor
+checkpoints match it bit for bit, so Meristax archives leave it out and recompute it. The borders live in standardized
+target space. Pass the training targets as `(y - y_mean) / y_std`, using the population standard deviation plus `1e-20`
+as upstream `TabPFNRegressor` does. Then map the borders back with `borders * y_std + y_mean` and decode with
 `bar_distribution_mean`, `bar_distribution_quantile` (`q=0.5` is the median), or `bar_distribution_mode`.
 
 ```python

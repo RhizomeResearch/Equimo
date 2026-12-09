@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 
 import equinox as eqx
 import jax
+import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 from einops import reduce
@@ -16,11 +17,35 @@ from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.generic import BlockChunk, Residual
 from meristax.core.layers.norm import get_norm
+from meristax.core.layers.weight_init import init_linear
 from meristax.registry import register_model
 from meristax.utils import nearest_power_of_2_divisor, to_list
 from meristax.vision.layers import get_layer
 from meristax.vision.layers.attention import SHSA
 from meristax.vision.layers.convolution import DoubleConvBlock, SingleConvBlock
+from meristax.vision.layers.squeeze_excite import SEModule
+
+
+def _zero_conv_biases[T](tree: T) -> T:
+    """Zero the bias of every convolution in ``tree`` except the SE ones.
+
+    Each official convolution is a ``Conv2d_BN`` built with ``bias=False``
+    (ysj9909/SHViT ``model/shvit.py`` at 6a729cc, lines 17-25); the leaves stay
+    so the block layout is unchanged. The SE convolutions come from timm's
+    ``SqueezeExcite``, which keeps PyTorch's default biases.
+    """
+
+    def is_leaf(module) -> bool:
+        return isinstance(module, (eqx.nn.Conv, SEModule))
+
+    def zero(module):
+        if isinstance(module, eqx.nn.Conv) and module.bias is not None:
+            return eqx.tree_at(
+                lambda conv: conv.bias, module, replace_fn=jnp.zeros_like
+            )
+        return module
+
+    return jax.tree.map(zero, tree, is_leaf=is_leaf)
 
 
 class BasicBlock(eqx.Module):
@@ -98,6 +123,17 @@ class BasicBlock(eqx.Module):
             padding=0,
             norm_max_group=norm_max_group,
             key=key_conv2,
+        )
+        # The official BasicBlock builds the depthwise convolution and the
+        # FFN's last convolution with Conv2d_BN(bn_weight_init=0), so both
+        # residual branches start at zero.
+        self.conv = eqx.tree_at(
+            lambda block: block.module.layers[1].weight,
+            self.conv,
+            replace_fn=jnp.zeros_like,
+        )
+        self.ffn = eqx.tree_at(
+            lambda block: block.conv2.norm.weight, self.ffn, replace_fn=jnp.zeros_like
         )
 
     def __call__(
@@ -253,10 +289,20 @@ class SHViT(eqx.Module):
             )
             for i, depth in enumerate(depths)
         )
+        self.patch_embed, self.blocks = _zero_conv_biases(
+            (self.patch_embed, self.blocks)
+        )
 
         self.norm = norm_layer(dims[-1])
+        # The official BN_Linear head draws its weight from
+        # trunc_normal_(std=0.02) with a zero bias.
         self.head = (
-            eqx.nn.Linear(dims[-1], num_classes, key=key_head)
+            init_linear(
+                eqx.nn.Linear(dims[-1], num_classes, key=key_head),
+                "timm",
+                "head",
+                key=key_head,
+            )
             if num_classes is not None and num_classes > 0
             else eqx.nn.Identity()
         )

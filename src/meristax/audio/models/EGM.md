@@ -15,10 +15,20 @@ family today is the Audio Spectrogram Transformer (AST).
     [ast.py:AudioSpectrogramTransformer.features].
   - `intermediate_features(x, key=None, inference=None, indices=None, n_last_blocks=None)` returns a tuple of selected
     block outputs [ast.py:AudioSpectrogramTransformer.intermediate_features].
+  - `embed_tokens(x, *, key=None, inference=None)` returns the embedded sequence `(2 + num_patches, dim)`: CLS,
+    distillation, then patch tokens, plus `pos_embed` and its dropout (YuanGongND/ast @ 31088be ast_models.py:175-180).
+    `features` and `intermediate_features` run their blocks on it, and prompt tuning inserts prompts into it
+    [ast.py:AudioSpectrogramTransformer.embed_tokens].
   - `forward_features(...)` returns a dict with `x_norm_cls_token`, `x_norm_dist_token`, `x_norm_patchtokens`,
     `x_prenorm` [ast.py:AudioSpectrogramTransformer.forward_features].
   - `__call__(...)` returns classification logits `(num_classes,)` (or pooled features when the head is `Identity`)
     [ast.py:AudioSpectrogramTransformer.\_\_call\_\_].
+  - Random initialization draws `cls_token`, `dist_token` and `pos_embed` from N(0, 0.02²), as the AST reference
+    (YuanGongND/ast `ast_models.py` line 113) and its timm 0.4.5 distilled DeiT backbone do
+    [ast.py:AudioSpectrogramTransformer].
+  - `weight_init="timm"` (default) redraws the block linears only, with `normal(0.02)` weights and zero biases (timm
+    0.4.5 `_init_weights`); the head and `patch_embed.proj` keep the PyTorch default draw, as AST replaces both after
+    the DeiT init (`ast_models.py` lines 73 and 84) [ast.py:AudioSpectrogramTransformer].
 - Variant factories, each `(**kwargs) -> AudioSpectrogramTransformer` accepting `pretrained`, `inference_mode`, `key`,
   and config overrides \[ast.py:ast_tiny_patch16_224, ast.py:ast_small_patch16_224, ast.py:ast_base_patch16_224,
   ast.py:ast_base_patch16_384, ast.py:ast_base_patch16_audioset_10_10_0_4593,
@@ -32,7 +42,7 @@ family today is the Audio Spectrogram Transformer (AST).
 - Two prefix tokens (CLS then distillation) precede the patch tokens: `num_prefix_tokens = 2`, and `pos_embed` has shape
   `(num_patches + 2, dim)` [ast.py:AudioSpectrogramTransformer.\_\_init\_\_]. Prefix tokens are cast to the patch
   embedding's output dtype before concatenation, and positional embeddings are cast to that dtype and added afterwards
-  [ast.py:AudioSpectrogramTransformer.\_prepare_tokens].
+  [ast.py:AudioSpectrogramTransformer.embed_tokens].
 - `global_pool="token"` averages the normalized CLS and distillation tokens; other modes go through
   `meristax.utils.pool_sd`. `"avg"`, `"avgmax"` and `"max"` exclude prefix tokens, while `"cls_patch_mean"` concatenates
   the CLS token with the patch-token mean and doubles the head input width to `2 * dim`

@@ -51,6 +51,7 @@ from .config import (
     FeatureSpec,
     FineTuneBundle,
     FineTuneBundleError,
+    FineTunePlan,
     ModelLineage,
     TargetSpec,
     TrainableSpec,
@@ -184,14 +185,24 @@ def save_delta(
 
     The method's adapter parameters are always saved. *spec* selects which
     non-adapter leaves (head, norms, biases, trained base weights) are also
-    persisted as differences from *base_model*; without *spec*, only adapter
-    parameters and wrapper bases built with ``train_base=True`` are selected.
+    persisted as differences from *base_model*: a ``FineTunePlan`` selects
+    the leaves of its ``trainable_mask``, as resolved when it was prepared
+    (custom tagger included), and a ``TrainableSpec`` is resolved with
+    *tagger*, which must then be the tagger the model was trained with. With
+    *base_model* but without *spec*, only adapter parameters and wrapper bases
+    built with ``train_base=True`` are selected.
     With *base_model*, a leaf that differs from it but that *spec* does not
-    select raises ``ValueError`` instead of being dropped. Optimizers remain
-    external. ``model_state`` must be a bundle-serializable snapshot when
-    supplied; otherwise use ``recalibration_required=True`` for exports whose
-    state must be recalibrated before evaluation. *spec* is resolved with
-    *tagger*; pass the tagger the plan was prepared with.
+    select raises ``ValueError`` instead of being dropped. Without
+    *base_model*, a trained head, norm, or bias cannot be told apart from an
+    untouched one, so *spec* must be the ``FineTunePlan`` or
+    ``TrainableSpec`` the model was trained with and must select only adapter
+    parameters; otherwise ``ValueError`` is raised instead of silently
+    storing adapters only. Pass
+    ``TrainableSpec(mode="peft", method_name=method, train_head=False)`` to
+    store adapters only deliberately. Optimizers remain external.
+    ``model_state`` must be a bundle-serializable snapshot when supplied;
+    otherwise use ``recalibration_required=True`` for exports whose
+    state must be recalibrated before evaluation.
     """
 
     if not isinstance(path, (str, os.PathLike)):
@@ -211,7 +222,9 @@ def save_delta(
             tagger=tagger,
         )
     else:
-        _require_base_for_unrepresented_trainables(model, resolved_spec)
+        _require_base_for_unrepresented_trainables(
+            model, resolved_spec, codec, tagger=tagger
+        )
 
     bundle = _enrich_bundle(
         bundle,
@@ -1241,7 +1254,10 @@ def _enrich_bundle(
         else _metadata_base_model(model, bundle.method)
     )
     stats = _bundle_stats(model, metadata_model, bundle, tagger=tagger)
-    if spec is not None:
+    if isinstance(spec, FineTunePlan):
+        # The plan's own trees are not metadata; its report describes them.
+        stats["spec"] = spec.report.to_dict()
+    elif spec is not None:
         stats["spec"] = _metadata_repr(spec)
     if user_metadata:
         stats["user_metadata"] = user_metadata
@@ -1611,6 +1627,8 @@ def _prefix_config_from_dict(config: dict[str, Any]) -> PrefixConfig:
 def _trainable_labels(
     model: PyTree, method: str, spec: Any | None, *, tagger: Tagger | None
 ):
+    if isinstance(spec, FineTunePlan):
+        return spec.labels
     from .surgery import prepare_finetune
 
     plan = prepare_finetune(
@@ -1619,6 +1637,33 @@ def _trainable_labels(
         tagger=tagger,
     )
     return plan.labels
+
+
+def _selected_trainable_paths(
+    model: PyTree, spec: Any | None, method: str, *, tagger: Tagger | None
+) -> frozenset[TreePath]:
+    if isinstance(spec, FineTunePlan):
+        # The plan's mask already holds what its tagger selected, which
+        # resolving again under another tagger could miss. It mirrors the
+        # leaves of the model it was prepared for, so its paths only mean
+        # something for a model with the same leaves.
+        if _leaf_paths(spec.trainable_mask) != _leaf_paths(model):
+            raise ValueError(
+                "save_delta(spec=FineTunePlan) requires the plan prepared for "
+                "this model; its trainable_mask does not have the model's leaves."
+            )
+        return frozenset(
+            key_path_to_path(key_path)
+            for key_path, trainable in jtu.tree_leaves_with_path(spec.trainable_mask)
+            if trainable is True
+        )
+    return resolve_trainable_paths(model, _trainable_spec(spec, method), tagger=tagger)
+
+
+def _leaf_paths(tree: PyTree) -> frozenset[TreePath]:
+    return frozenset(
+        key_path_to_path(key_path) for key_path, _ in jtu.tree_leaves_with_path(tree)
+    )
 
 
 def _trainable_spec(spec: Any | None, method: str) -> TrainableSpec:
@@ -1643,8 +1688,8 @@ def _capture_trainable_delta(
     tagger: Tagger | None,
 ) -> FineTuneBundle:
     reference = codec.load(base_model, bundle)
-    trainable_paths = resolve_trainable_paths(
-        model, _trainable_spec(spec, bundle.method), tagger=tagger
+    trainable_paths = _selected_trainable_paths(
+        model, spec, bundle.method, tagger=tagger
     )
     # Both sides go through the same strip-and-load round trip: it refreshes
     # leaves derived from adapter parameters (PrefixAttention.state is synced
@@ -1766,7 +1811,16 @@ def _apply_trainable_delta(model: PyTree, bundle: FineTuneBundle) -> PyTree:
     return updated
 
 
-def _require_base_for_unrepresented_trainables(model: PyTree, spec: Any | None) -> None:
+def _require_base_for_unrepresented_trainables(
+    model: PyTree, spec: Any | None, codec: DeltaCodec, *, tagger: Tagger | None
+) -> None:
+    method = codec.method
+    requires_base = (
+        "save_delta requires base_model when trainable base, head, norm, or "
+        "bias leaves must be persisted"
+    )
+    # A wrapper built with train_base=True needs a base checkpoint whatever the
+    # spec, so report that before suggesting an adapters-only spec.
     trainable_base = any(
         bool(getattr(leaf, "train_base", False))
         for leaf in jtu.tree_leaves(
@@ -1775,20 +1829,50 @@ def _require_base_for_unrepresented_trainables(model: PyTree, spec: Any | None) 
         )
         if hasattr(leaf, "train_base")
     )
-    # Only wrapper (adapter) leaves are representable without a base checkpoint, so
-    # any mode that trains base leaves, or an explicit head/norm/bias flag, needs one.
-    trains_base_leaves = isinstance(spec, TrainableSpec) and spec.mode not in (
-        "peft",
-        "frozen",
-    )
-    explicit_non_adapter = trains_base_leaves or any(
-        bool(getattr(spec, name, False))
-        for name in ("train_head", "train_norm", "train_bias")
-    )
-    if trainable_base or explicit_non_adapter:
+    if trainable_base:
+        raise ValueError(f"{requires_base}; a wrapper has train_base=True.")
+    # Other spec types (a TargetSpec or method config) do not record which
+    # head, norm, or bias leaves were trained, so they cannot vouch that the
+    # codec's adapter parameters hold every trained leaf.
+    if not isinstance(spec, (FineTunePlan, TrainableSpec)):
+        spec_kind = "no spec" if spec is None else type(spec).__name__
         raise ValueError(
-            "save_delta requires base_model when trainable base, head, norm, or "
-            "bias leaves must be persisted."
+            "save_delta without base_model needs spec= to be the FineTunePlan "
+            f"or TrainableSpec the model was trained with, got {spec_kind}: "
+            "otherwise it cannot tell whether the head, norms, or biases were "
+            "trained, and would silently drop them. Pass the pretrained model "
+            "as base_model= (changed leaves that spec does not select then "
+            f"raise), or pass spec=TrainableSpec(mode='peft', method_name={method!r}, "
+            "train_head=False) to store only the adapter parameters."
+        )
+    # Only wrapper (adapter) leaves are representable without a base checkpoint, so
+    # any mode that trains base leaves, an explicit head/norm/bias flag, or a
+    # target that reaches past the adapter parameters needs one.
+    if isinstance(spec, TrainableSpec) and (
+        spec.mode not in ("peft", "frozen")
+        or any((spec.train_head, spec.train_norm, spec.train_bias))
+    ):
+        raise ValueError(f"{requires_base}.")
+    selected = _selected_trainable_paths(model, spec, method, tagger=tagger)
+    if not selected:
+        return
+    # The bundle holds only what the codec strips off the model: a selected
+    # leaf that its strip keeps (a head, a norm, or another method's adapter
+    # such as prompts under method="lora") would be dropped. Stripping keeps
+    # those leaves as the same array objects.
+    kept = {id(leaf) for _, leaf in iter_param_leaves(codec.strip_to_base(model))}
+    unrepresented = sorted(
+        path_to_str(path)
+        for path, leaf in iter_param_leaves(model)
+        if path in selected and id(leaf) in kept
+    )
+    if unrepresented:
+        shown = ", ".join(unrepresented[:8])
+        if len(unrepresented) > 8:
+            shown += f", and {len(unrepresented) - 8} more"
+        raise ValueError(
+            f"{requires_base}; spec selects leaves the {method!r} delta does not "
+            f"store: {shown}."
         )
 
 

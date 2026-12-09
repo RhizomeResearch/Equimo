@@ -1333,12 +1333,32 @@ Defined in `meristax.finetune.peft.prefix`.
 ## `PromptConfig`
 
 ```python
-class meristax.finetune.PromptConfig(num_tokens: 'int' = 10, depth: "Literal['shallow', 'deep', 'all']" = 'shallow', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
+class meristax.finetune.PromptConfig(num_tokens: 'int' = 10, depth: "Literal['shallow', 'deep', 'all']" = 'shallow', init: 'str' = 'auto', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True, base_mode: "Literal['auto', 'inference', 'caller']" = 'auto') -> None
 ```
 
 Defined in `meristax.finetune.peft.prompts`.
 
 > Configuration for visual/soft prompt tuning.
+>
+> `init` draws the prompts. `"vpt_xavier_uniform"` is VPT's `U(-v, v)` with `v = sqrt(6 / (fan_in + dim))`, where
+> `fan_in` is the patch projection's input channels times its patch area; `"normal"` draws `N(0, init_std**2)`;
+> `"from_embedding_if_available"` copies token-embedding rows. `"auto"` resolves to `"vpt_xavier_uniform"` for bases
+> whose `patch_embed` has a `patch_size` and a `proj` with `in_channels` (ViT, AST), and to `"normal"` otherwise.
+>
+> `base_mode` sets the mode the wrapped base's embedding and blocks run in; prompt dropout and the head, which runs
+> outside the base, always follow the call. `"inference"` runs the base with `inference=True` whatever the call passes,
+> as VPT keeps its frozen encoder in eval mode. `"caller"` hands the base the call's `inference` flag, so the dropout
+> and drop-path of base layers that train with the prompts run as the call asks. `"auto"` picks `"inference"` for a
+> patch base (one with a `patch_embed`, such as ViT or AST) holding no other PEFT wrappers. It picks `"caller"` for a
+> base holding PEFT wrappers, whose leaves train under `TrainableSpec(mode="peft")`, and for token-embedding (text)
+> bases, whose soft-prompt and P-Tuning v2 references keep the frozen encoder's dropout. In inference mode the base
+> skips its dropout, drop-path and train-time coordinate augmentation (RoPE shift, jitter and rescale). Base leaves
+> trained without a wrapper are chosen outside the model: `prepare_finetune` switches `"auto"` to `"caller"` when its
+> `TrainableSpec` trains base leaves other than the head and biases (`norm`, `head_plus_norm`, `partial`, `full`, ...);
+> pass `"caller"` when partitioning without it. Bias-only training (`bias` mode, `train_bias`, BitFit) keeps the base in
+> inference, as VPT's `prompt+bias` transfer keeps its encoder in eval mode. VPT keeps every prompted encoder in eval
+> mode, including when it trains the class token (`cls+prompt`); the switch for other base leaves is Meristax's own, so
+> their dropout and drop-path run. Pass `base_mode="inference"` to keep VPT's eval-mode encoder for them too.
 
 <!-- meristax.finetune:PromptedModel -->
 
@@ -1361,7 +1381,7 @@ Defined in `meristax.finetune.peft.prompts`.
 ## `PTuningV2Config`
 
 ```python
-class meristax.finetune.PTuningV2Config(num_tokens: 'int' = 10, depth: "Literal['shallow', 'deep', 'all']" = 'all', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True, share_across_layers: 'bool' = False, reparameterizer: "Literal['none', 'mlp']" = 'none') -> None
+class meristax.finetune.PTuningV2Config(num_tokens: 'int' = 10, depth: "Literal['shallow', 'deep', 'all']" = 'all', init: 'str' = 'auto', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True, base_mode: "Literal['auto', 'inference', 'caller']" = 'auto', share_across_layers: 'bool' = False, reparameterizer: "Literal['none', 'mlp']" = 'none') -> None
 ```
 
 Defined in `meristax.finetune.peft.prompts`.
@@ -1508,12 +1528,15 @@ Defined in `meristax.finetune.peft.adapters`.
 ## `SoftPromptConfig`
 
 ```python
-class meristax.finetune.SoftPromptConfig(num_tokens: 'int' = 20, depth: "Literal['shallow', 'deep', 'all']" = 'shallow', init: 'str' = 'from_embedding_if_available', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'input', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
+class meristax.finetune.SoftPromptConfig(num_tokens: 'int' = 20, depth: "Literal['shallow', 'deep', 'all']" = 'shallow', init: 'str' = 'from_embedding_if_available', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'input', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True, base_mode: "Literal['auto', 'inference', 'caller']" = 'auto') -> None
 ```
 
 Defined in `meristax.finetune.peft.prompts`.
 
-> Soft prompt tuning defaults for text encoders.
+> Soft prompt tuning defaults: prompts prepended to the input embeddings.
+>
+> It applies to token models with `blocks` and a `token_embed`; the Meristax `TextTransformerEncoder` and
+> `CausalTextTransformer` have neither, so `apply_prompts` rejects them.
 
 <!-- meristax.finetune:StaticRankMaskedLoRAConfig -->
 
@@ -1676,7 +1699,7 @@ Defined in `meristax.finetune.peft.vera`.
 ## `VPTDeepConfig`
 
 ```python
-class meristax.finetune.VPTDeepConfig(num_tokens: 'int' = 10, depth: "Literal['deep']" = 'deep', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
+class meristax.finetune.VPTDeepConfig(num_tokens: 'int' = 10, depth: "Literal['deep']" = 'deep', init: 'str' = 'auto', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True, base_mode: "Literal['auto', 'inference', 'caller']" = 'auto') -> None
 ```
 
 Defined in `meristax.finetune.peft.prompts`.
@@ -1690,7 +1713,7 @@ Defined in `meristax.finetune.peft.prompts`.
 ## `VPTShallowConfig`
 
 ```python
-class meristax.finetune.VPTShallowConfig(num_tokens: 'int' = 50, depth: "Literal['shallow']" = 'shallow', init: 'str' = 'normal', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True) -> None
+class meristax.finetune.VPTShallowConfig(num_tokens: 'int' = 50, depth: "Literal['shallow']" = 'shallow', init: 'str' = 'auto', init_std: 'float' = 0.02, prepend_to: "Literal['after_cls', 'before_all', 'input']" = 'after_cls', prompt_dropout: 'float' = 0.0, exclude_prompt_tokens_from_pool: 'bool' = True, train_head: 'bool' = True, base_mode: "Literal['auto', 'inference', 'caller']" = 'auto') -> None
 ```
 
 Defined in `meristax.finetune.peft.prompts`.

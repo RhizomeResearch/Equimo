@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
@@ -197,6 +199,41 @@ def test_reuses_meristax_blocks_and_t0_pattern(model):
         "time",
         "group",
     ]
+
+
+def test_random_init_keeps_the_pytorch_defaults_of_tfc_t0():
+    # tfc-t0 0.2.1 initializes nothing itself (t0/model/), so its layers keep
+    # PyTorch v2.5.1 defaults: Linear weights and biases from
+    # uniform(1 / sqrt(in_features)) (torch/nn/modules/linear.py lines 114-122),
+    # embeddings from N(0, 1) (sparse.py lines 180-181) and RMSNorm scales at
+    # one (t0/model/layers/norm.py line 19).
+    model = _tiny(embed_dim=64, mlp_hidden_dim=128, patch_size=8)
+    linears = [
+        leaf
+        for leaf in jax.tree.leaves(
+            model, is_leaf=lambda x: isinstance(x, eqx.nn.Linear)
+        )
+        if isinstance(leaf, eqx.nn.Linear)
+    ]
+    assert len(linears) == 18
+    for linear in linears:
+        bound = 1 / np.sqrt(linear.in_features)
+        weight = np.abs(linear.weight)
+        assert weight.max() <= bound
+        # 1536 or more uniform draws all stay below 0.9 of the bound with
+        # probability 0.9**1536.
+        assert weight.max() >= 0.9 * bound
+        assert np.abs(linear.bias).max() <= bound
+
+    embeddings = np.asarray(model.patch_encoder.type_embeddings.weight)
+    np.testing.assert_allclose(embeddings.std(), 1.0, rtol=0.2)
+    scales = [
+        leaf
+        for path, leaf in jax.tree_util.tree_leaves_with_path(model)
+        if jax.tree_util.keystr(path).endswith("norm.w")
+    ]
+    assert len(scales) == 13
+    assert all(np.all(scale == 1.0) for scale in scales)
 
 
 def test_factory_and_registry():

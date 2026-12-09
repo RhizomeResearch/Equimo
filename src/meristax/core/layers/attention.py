@@ -16,6 +16,11 @@ from meristax.core.layers.dropout import DropPathAdd, split_drop_path
 from meristax.core.layers.ffn import get_ffn
 from meristax.core.layers.norm import LayerScale, get_norm, maybe_layer_scale
 from meristax.core.layers.rotary import RotaryFactors, apply_rotary, apply_rotary_qk
+from meristax.core.layers.weight_init import (
+    WeightInit,
+    init_linear,
+    weight_init_kwargs,
+)
 
 _ATTN_REGISTRY: dict[str, type[eqx.Module]] = {}
 _ATTN_BLOCK_REGISTRY: dict[str, type[eqx.Module]] = {}
@@ -215,6 +220,10 @@ class Attention(eqx.Module):
 
     ``implementation="cudnn"`` selects the fused kernel described in
     :func:`with_attention_implementation`.
+
+    ``weight_init`` redraws ``qkv`` and ``proj`` at construction under one of
+    the schemes of :mod:`meristax.core.layers.weight_init`, with ``qkv`` drawn
+    as three projections.
     """
 
     dim: int = eqx.field(static=True)
@@ -243,6 +252,7 @@ class Attention(eqx.Module):
         norm_layer: str | type[eqx.Module] = "layernorm",
         eps: float = 1e-5,
         implementation: AttentionImplementation = "xla",
+        weight_init: WeightInit = "default",
         **kwargs,
     ):
         self.num_heads = num_heads
@@ -254,8 +264,19 @@ class Attention(eqx.Module):
 
         key_qkv, key_proj = jr.split(key, 2)
         norm_layer = get_norm(norm_layer)
-        self.qkv = eqx.nn.Linear(dim, dim * 3, use_bias=qkv_bias, key=key_qkv)
-        self.proj = eqx.nn.Linear(dim, dim, use_bias=proj_bias, key=key_proj)
+        self.qkv = init_linear(
+            eqx.nn.Linear(dim, dim * 3, use_bias=qkv_bias, key=key_qkv),
+            weight_init,
+            "qkv",
+            key=key_qkv,
+            chunks=3,
+        )
+        self.proj = init_linear(
+            eqx.nn.Linear(dim, dim, use_bias=proj_bias, key=key_proj),
+            weight_init,
+            "proj",
+            key=key_proj,
+        )
         self.q_norm = (
             norm_layer(self.head_dim, eps=eps) if qk_norm else eqx.nn.Identity()
         )
@@ -465,6 +486,11 @@ class AttentionBlock(eqx.Module):
     ``mask`` applies to both attention and the feed-forward layer by default.
     ``attn_mask`` and ``ffn_mask`` override it when those layers need masks with
     different axis layouts.
+
+    ``weight_init`` is passed to the attention and feed-forward layers that take
+    it; a layer without that parameter keeps its own initialization. A
+    ``weight_init`` entry in ``ffn_kwargs`` overrides it for the feed-forward
+    layer.
     """
 
     prenorm: eqx.Module
@@ -500,6 +526,7 @@ class AttentionBlock(eqx.Module):
         post_attention_norm: bool = False,
         init_values: float | None = None,
         eps: float = 1e-5,
+        weight_init: WeightInit = "default",
         **kwargs,
     ):
         ffn_kwargs = {} if ffn_kwargs is None else ffn_kwargs
@@ -527,6 +554,7 @@ class AttentionBlock(eqx.Module):
             norm_layer=norm_layer,
             eps=eps,
             key=key_attn,
+            **weight_init_kwargs(attn_layer, weight_init),
         )
         self.mlp = ffn_layer(
             in_dim=dim,
@@ -537,7 +565,7 @@ class AttentionBlock(eqx.Module):
             bias=ffn_bias,
             eps=eps,
             key=key_mlp,
-            **ffn_kwargs,
+            **(weight_init_kwargs(ffn_layer, weight_init) | ffn_kwargs),
         )
         self.drop_path1 = DropPathAdd(dr1)
         self.drop_path2 = DropPathAdd(dr2)

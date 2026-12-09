@@ -22,6 +22,7 @@ from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.generic import BlockChunk
 from meristax.core.layers.norm import get_norm
+from meristax.core.layers.weight_init import init_weights
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule
 from meristax.vision.layers import get_layer
@@ -59,7 +60,7 @@ class AttNet(eqx.Module):
         key: PRNGKeyArray,
         **kwargs,
     ):
-        key_blk, key_head = jr.split(key, 2)
+        key_blk, key_head, key_init = jr.split(key, 3)
 
         depth = sum(depths)
 
@@ -104,6 +105,11 @@ class AttNet(eqx.Module):
             eqx.nn.Linear(dims[-1], num_classes, key=key_head)
             if num_classes is not None and num_classes > 0
             else eqx.nn.Identity()
+        )
+        # The official _init_weights draws every convolution and linear weight
+        # from trunc_normal_(std=0.02) with zero biases.
+        self.blocks, self.head = init_weights(
+            (self.blocks, self.head), "trunc_normal", key=key_init
         )
 
     def features(

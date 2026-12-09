@@ -67,16 +67,24 @@ CHECKPOINTS = {
     },
 }
 
-REFERENCE_IDENTIFIER = "tabpfn_v3_classifier_default"
-REFERENCE_PATH = OUTPUT_DIR / "tabpfn_v3_classifier_default_reference.npz"
 UPSTREAM_REVISION = "e923ba9be85784206c9e2f43b0035c84d5fd5747"
-REFERENCE_CHECKPOINT_SHA256 = (
-    "d0d865d54dfbc524f5703104be90620182dca7e5fb2c16de72e9959ea18f3988"
-)
+# Identifiers with a committed forward-pass reference, mapped to the SHA-256 of
+# the checkpoint at UPSTREAM_REVISION that generated it.
+REFERENCE_CHECKPOINT_SHA256 = {
+    "tabpfn_v3_classifier_default": (
+        "d0d865d54dfbc524f5703104be90620182dca7e5fb2c16de72e9959ea18f3988"
+    ),
+    "tabpfn_v3_regressor_default": (
+        "311ce18d97e9533d8585eaadafe040fbdd8070533209ed8696641dadc97a7301"
+    ),
+}
 # Meristax recomputes both from the config instead of storing them; the
 # regression borders are checked against that recomputation during conversion.
 IGNORED_TORCH_KEYS = {"regression_borders", "column_aggregator.rope.freqs"}
-TOLERANCES = {"classification": 1e-4, "regression": 2e-3}
+# Conversion MAE on the seed-42 fixture is at most 2e-8 (classifiers) and 7e-6
+# (regressors, mediumdata) across all eight checkpoints; the RMSNorm eps
+# mismatch these bounds catch gave 2e-5 and 2.3e-4 on the default checkpoints.
+TOLERANCES = {"classification": 1e-6, "regression": 5e-5}
 
 
 def _to_numpy(tensor):
@@ -290,9 +298,15 @@ def torch_forward(torch_model, x, y, n_train: int, task_type: str):
     return _to_numpy(out.squeeze(1))
 
 
-def generate_reference(torch_model, path: Path, *, seed: int = 42) -> None:
-    x, y, n_train = make_fixture("classification", seed)
-    logits = torch_forward(torch_model, x, y, n_train, "classification")
+def reference_path(output_dir: Path, identifier: str) -> Path:
+    return output_dir / f"{identifier}_reference.npz"
+
+
+def generate_reference(
+    torch_model, path: Path, *, task_type: str, seed: int = 42
+) -> None:
+    x, y, n_train = make_fixture(task_type, seed)
+    logits = torch_forward(torch_model, x, y, n_train, task_type)
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(path, x=x, y=y, n_train=np.asarray(n_train), logits=logits)
     print(f"Saved TabPFN reference to {path}")
@@ -339,11 +353,6 @@ def parse_args(argv=None):
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--upstream-revision", default=UPSTREAM_REVISION)
     parser.add_argument(
-        "--checkpoint-sha256",
-        default=REFERENCE_CHECKPOINT_SHA256,
-        help="Expected checksum for the committed reference checkpoint.",
-    )
-    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Print resolved work without importing TabPFN.",
@@ -386,7 +395,7 @@ def main(argv=None):
         print(
             f"{identifier}: checkpoint={args.checkpoint_paths[identifier]} "
             f"upstream_revision={args.upstream_revision} seed={args.seed} "
-            f"output={args.output_dir / REFERENCE_PATH.name}"
+            f"output={reference_path(args.output_dir, identifier)}"
         )
     if args.dry_run:
         return
@@ -400,20 +409,22 @@ def main(argv=None):
         info = CHECKPOINTS[identifier]
         checkpoint = args.checkpoint_paths[identifier]
         print(f"Loading {checkpoint}...")
-        if identifier == REFERENCE_IDENTIFIER:
+        expected_sha256 = REFERENCE_CHECKPOINT_SHA256.get(identifier)
+        if expected_sha256 is not None:
             actual_sha256 = _sha256(checkpoint)
-            if actual_sha256 != args.checkpoint_sha256:
+            if actual_sha256 != expected_sha256:
                 raise ValueError(
                     f"{checkpoint} SHA-256 is {actual_sha256}, expected "
-                    f"{args.checkpoint_sha256}"
+                    f"{expected_sha256}"
                 )
         torch_model, _, _, _ = load_tabpfn_model(path=checkpoint)
         torch_model.eval()
 
-        if identifier == REFERENCE_IDENTIFIER:
+        if expected_sha256 is not None:
             generate_reference(
                 torch_model,
-                args.output_dir / REFERENCE_PATH.name,
+                reference_path(args.output_dir, identifier),
+                task_type=info["task_type"],
                 seed=args.seed,
             )
         if args.references_only:

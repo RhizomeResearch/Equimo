@@ -16,7 +16,9 @@ AST-like audio encoders. Every function delegates to the generic machinery in th
   `resolve_target_paths(...) -> tuple[str, ...]`: `TargetSpec` resolution using audio tags [selectors.py:resolve_target]
   [selectors.py:resolve_target_paths]
 - `linear_probe_ast(model, *, in_features, out_features, key, pool="mean_frame") -> LinearProbe`: wraps
-  `make_linear_probe` [recipes.py:linear_probe_ast]
+  `make_linear_probe`, so its head draws DINOv2/v3 linear evaluation's `normal(0.01)` with a zero bias. AST itself
+  defines no linear probe (YuanGongND/ast @ 31088be ast_models.py:73 fine-tunes `LayerNorm` plus `nn.Linear`)
+  [recipes.py:linear_probe_ast]
 - `multilabel_tagging_head(in_features, out_features, *, key) -> MultiLabelHead` [recipes.py:multilabel_tagging_head]
 - `mean_frame_pool() -> MeanFramePool` [recipes.py:mean_frame_pool]
 - `ctc_head(in_features, vocab_size, *, key, blank_id=0) -> CTCHead` [recipes.py:ctc_head]

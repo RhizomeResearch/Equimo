@@ -1,10 +1,12 @@
-"""SAM 3.1 endpoints, prompts, decoding and PEFT on a tiny random-weight model.
+"""SAM 3.1 endpoints, prompts, decoding, PEFT and init on a tiny random-weight model.
 
 The tracker modules and steps are in ``test_sam3_tracker.py``, the video driver in
 ``test_sam3_video.py``, and parity with the upstream tiny checkpoint in
 ``test_sam3_tiny_reference.py``. Compilation dominates these tests, so the heavy ones
 run compiled: a first eager pass compiles every operation of the model separately.
 """
+
+import math
 
 import equinox as eqx
 import jax
@@ -48,9 +50,15 @@ from meristax.vision.models.sam3 import (
     decode_concepts,
     encode_concept,
 )
-from meristax.vision.models.sam3.detector import joint_logit
+from meristax.vision.models.sam3.detector import (
+    ConceptDecoder,
+    FusionEncoder,
+    GeometryEncoder,
+    joint_logit,
+)
 from meristax.vision.models.sam3.encoder import ViTDetBlock
-from meristax.vision.models.sam3.interactive import _select_mask
+from meristax.vision.models.sam3.interactive import MaskUpsampler, _select_mask
+from meristax.vision.models.sam3.tracker import MemoryAttention, MemoryEncoder
 
 GPU = pytest.mark.skipif(
     jax.default_backend() != "gpu", reason="cuDNN attention requires a CUDA GPU"
@@ -518,6 +526,341 @@ def test_fourier_matrices_are_never_trained(model):
     assert mask.interactive.prompt_encoder.fourier_matrix is False
     assert mask.tracker.image_position.fourier_matrix is False
     assert mask.interactive.prompt_encoder.point_embeddings is True
+
+
+# Bounds of the reference's draws for an Equinox (out, in, ...) weight
+# (facebookresearch/sam3 at f1647e8, PyTorch v2.5.1 torch/nn/init.py):
+# PyTorch's default uniform(1 / sqrt(fan_in)), xavier_uniform's
+# sqrt(6 / (fan_in + fan_out)), and xavier_uniform over q, k and v fused into
+# one (3 * out, in) matrix. A transposed convolution's PyTorch fan_in is its
+# output channels times its kernel size.
+def _default_bound(shape):
+    return 1 / math.sqrt(shape[1])
+
+
+def _xavier_bound(shape):
+    return math.sqrt(6 / (shape[0] + shape[1]))
+
+
+def _fused_xavier_bound(shape):
+    return math.sqrt(6 / (3 * shape[0] + shape[1]))
+
+
+def _transposed_conv_bound(shape):
+    return 1 / math.sqrt(shape[0] * math.prod(shape[2:]))
+
+
+def _assert_fills_uniform_bound(values, bound):
+    values = np.abs(np.ravel(values))
+    assert values.max() <= bound
+    # n uniform draws all stay below q times the bound with probability q**n,
+    # here 1e-6.
+    assert values.max() >= 1e-6 ** (1 / values.size) * bound
+
+
+def _qkv(attention):
+    return [attention.q, attention.k, attention.v]
+
+
+def _attention_biases(attention):
+    return [layer.bias for layer in (*_qkv(attention), attention.proj)]
+
+
+def _memory_projections(block):
+    return [
+        *_qkv(block.attn),
+        block.attn.proj,
+        *_qkv(block.cross_attn),
+        block.cross_attn.proj,
+        block.image_q,
+        block.image_k,
+    ]
+
+
+_WIDE_DIM = 256
+
+
+@pytest.fixture(scope="module")
+def wide():
+    """Modules wide enough that their draws tell the reference bound apart."""
+
+    return {
+        "decoder": ConceptDecoder(
+            _WIDE_DIM, 2, 2 * _WIDE_DIM, 1, num_queries=4, key=KEY
+        ),
+        "upsampler": MaskUpsampler(_WIDE_DIM, key=KEY),
+    }
+
+
+@pytest.mark.parametrize(
+    ("select", "leaf", "bound"),
+    [
+        pytest.param(
+            lambda m, w: _qkv(m.detector.geometry.blocks[0].attn),
+            "weight",
+            _fused_xavier_bound,
+            id="geometry-self-attention-qkv",
+        ),
+        pytest.param(
+            lambda m, w: _qkv(m.detector.geometry.blocks[0].cross_attn),
+            "weight",
+            _fused_xavier_bound,
+            id="geometry-cross-attention-qkv",
+        ),
+        pytest.param(
+            lambda m, w: [m.detector.geometry.blocks[0].cross_attn.proj],
+            "weight",
+            _default_bound,
+            id="geometry-attention-out-projection",
+        ),
+        pytest.param(
+            lambda m, w: _qkv(m.detector.head.segmentation.cross_attn),
+            "weight",
+            _fused_xavier_bound,
+            id="segmentation-attention-qkv",
+        ),
+        pytest.param(
+            lambda m, w: _qkv(m.detector.head.fusion.blocks[0].cross_attn),
+            "weight",
+            _fused_xavier_bound,
+            id="fusion-attention-qkv",
+        ),
+        pytest.param(
+            lambda m, w: [m.detector.head.fusion.blocks[0].attn.proj],
+            "weight",
+            _xavier_bound,
+            id="fusion-attention-out-projection",
+        ),
+        pytest.param(
+            lambda m, w: [block.mlp.fc1 for block in m.detector.head.fusion.blocks],
+            "weight",
+            _xavier_bound,
+            id="fusion-feed-forward",
+        ),
+        pytest.param(
+            lambda m, w: [
+                layer
+                for block in m.detector.head.decoder.blocks
+                for attention in (block.attn, *block.cross_attn)
+                for layer in _qkv(attention)
+            ],
+            "weight",
+            _fused_xavier_bound,
+            id="decoder-attention-qkv",
+        ),
+        pytest.param(
+            lambda m, w: [
+                attention.proj
+                for block in m.detector.head.decoder.blocks
+                for attention in (block.attn, *block.cross_attn)
+            ],
+            "weight",
+            _xavier_bound,
+            id="decoder-attention-out-projections",
+        ),
+        pytest.param(
+            lambda m, w: [block.mlp.fc2 for block in m.detector.head.decoder.blocks],
+            "weight",
+            _xavier_bound,
+            id="decoder-feed-forward",
+        ),
+        pytest.param(
+            lambda m, w: [w["decoder"].blocks[0].mlp.fc1],
+            "bias",
+            _default_bound,
+            id="decoder-feed-forward-bias-keeps-default",
+        ),
+        pytest.param(
+            lambda m, w: [m.detector.head.decoder.presence_head.layers[0]],
+            "weight",
+            _xavier_bound,
+            id="presence-head",
+        ),
+        pytest.param(
+            lambda m, w: [w["decoder"].presence_head.layers[-1]],
+            "weight",
+            _xavier_bound,
+            id="presence-head-output",
+        ),
+        pytest.param(
+            lambda m, w: [m.detector.head.decoder.position_proj.layers[0]],
+            "weight",
+            _xavier_bound,
+            id="reference-point-head",
+        ),
+        pytest.param(
+            lambda m, w: [
+                w["decoder"].relative_bias.embed_x.layers[0],
+                w["decoder"].relative_bias.embed_y.layers[0],
+            ],
+            "weight",
+            _xavier_bound,
+            id="box-relative-bias-hidden",
+        ),
+        pytest.param(
+            lambda m, w: [
+                w["decoder"].relative_bias.embed_x.layers[1],
+                w["decoder"].relative_bias.embed_y.layers[1],
+            ],
+            "weight",
+            _xavier_bound,
+            id="box-relative-bias-output",
+        ),
+        pytest.param(
+            lambda m, w: [m.detector.head.decoder.box_head.layers[0]],
+            "weight",
+            _default_bound,
+            id="box-head-hidden-layer-keeps-default",
+        ),
+        pytest.param(
+            lambda m, w: _memory_projections(m.tracker.memory_attention.blocks[0]),
+            "weight",
+            _xavier_bound,
+            id="memory-attention-projections",
+        ),
+        pytest.param(
+            lambda m, w: _memory_projections(m.tracker.memory_attention.blocks[0]),
+            "bias",
+            _default_bound,
+            id="memory-attention-biases-keep-default",
+        ),
+        pytest.param(
+            lambda m, w: [m.tracker.memory_attention.blocks[0].mlp.fc1],
+            "weight",
+            _xavier_bound,
+            id="memory-attention-feed-forward-in",
+        ),
+        pytest.param(
+            lambda m, w: [m.tracker.memory_attention.blocks[0].mlp.fc2],
+            "weight",
+            _xavier_bound,
+            id="memory-attention-feed-forward-out",
+        ),
+        pytest.param(
+            lambda m, w: [m.neck.detector.levels[0].upsample[0]],
+            "weight",
+            _transposed_conv_bound,
+            id="neck-transposed-convolution",
+        ),
+        pytest.param(
+            lambda m, w: [m.tracker.mask_decoder.upsampler.deconvs[0]],
+            "weight",
+            _transposed_conv_bound,
+            id="multiplex-mask-upsampler-transposed-convolution",
+        ),
+        pytest.param(
+            lambda m, w: [m.interactive.mask_decoder.upsampler.deconvs[0]],
+            "weight",
+            _transposed_conv_bound,
+            id="interactive-mask-upsampler-transposed-convolution",
+        ),
+        pytest.param(
+            lambda m, w: [w["upsampler"].deconvs[1]],
+            "weight",
+            _transposed_conv_bound,
+            id="mask-upsampler-second-transposed-convolution",
+        ),
+        pytest.param(
+            lambda m, w: [w["upsampler"].deconvs[0]],
+            "bias",
+            _transposed_conv_bound,
+            id="mask-upsampler-transposed-convolution-bias",
+        ),
+    ],
+)
+def test_random_init_draws_within_the_reference_bounds(
+    model, wide, select, leaf, bound
+):
+    layers = select(model, wide)
+    values = np.concatenate([np.ravel(getattr(layer, leaf)) for layer in layers])
+    _assert_fills_uniform_bound(values, bound(layers[0].weight.shape))
+
+
+def test_random_init_draws_the_presence_token_as_one_xavier_row(wide):
+    # The reference's presence token is an nn.Embedding(1, dim) weight.
+    _assert_fills_uniform_bound(
+        wide["decoder"].presence_token, _xavier_bound((1, _WIDE_DIM))
+    )
+
+
+def _array_leaves(module):
+    return jax.tree.leaves(eqx.filter(module, eqx.is_array))
+
+
+def test_random_init_clones_the_reference_layer_stacks(model):
+    # get_clones deep-copies one layer (model_misc.py lines 893-894), and the
+    # tri-neck deep-copies its detector pyramid (necks.py lines 215-216).
+    # Nothing redraws the geometry encoder, the memory fuser or the neck
+    # afterwards, while TransformerWrapper redraws only the matrices of the
+    # fusion encoder, decoder and memory attention (lines 844-852).
+    untouched = (
+        GeometryEncoder(DIM, 2, 2 * DIM, 2, key=KEY).blocks,
+        MemoryEncoder(DIM, 4, 1, 2, key=KEY).fuser,
+        (model.neck.detector, model.neck.interactive),
+        (model.neck.detector, model.neck.propagation),
+    )
+    for first, second in untouched:
+        assert all(
+            np.array_equal(a, b)
+            for a, b in zip(_array_leaves(first), _array_leaves(second), strict=True)
+        )
+    redrawn = (
+        FusionEncoder(DIM, 2, 2 * DIM, 2, key=KEY).blocks,
+        model.detector.head.decoder.blocks,
+        MemoryAttention(DIM, 2, 2 * DIM, 2, GRID, key=KEY).blocks,
+    )
+    for first, second in redrawn:
+        pairs = list(zip(_array_leaves(first), _array_leaves(second), strict=True))
+        assert all(np.array_equal(a, b) for a, b in pairs if a.ndim == 1)
+        assert not any(np.array_equal(a, b) for a, b in pairs if a.ndim > 1)
+    memory_block = redrawn[2][1]
+    assert np.any(memory_block.attn.q.bias) and np.any(memory_block.mlp.fc1.bias)
+
+
+def test_random_init_zeroes_the_reference_biases_and_box_refinement(model):
+    head = model.detector.head
+    zeroed = [
+        *_attention_biases(model.detector.geometry.blocks[0].attn),
+        *_attention_biases(head.fusion.blocks[0].cross_attn),
+        *_attention_biases(head.decoder.blocks[0].attn),
+        *_attention_biases(head.decoder.blocks[0].cross_attn[1]),
+        *_attention_biases(head.segmentation.cross_attn),
+        head.decoder.box_head.layers[-1].weight,
+        head.decoder.box_head.layers[-1].bias,
+        *_attention_biases(model.trunk.blocks[0].attn),
+        model.trunk.blocks[1].mlp.fc1.bias,
+    ]
+    assert all(not np.any(leaf) for leaf in zeroed)
+
+
+def test_random_init_draws_trunc_normal_trunk_and_tracker_embeddings(model):
+    trunk = np.concatenate(
+        [
+            np.ravel(layer.weight)
+            for block in model.trunk.blocks
+            for layer in (
+                *_qkv(block.attn),
+                block.attn.proj,
+                block.mlp.fc1,
+                block.mlp.fc2,
+            )
+        ]
+    )
+    embeddings = np.concatenate(
+        [
+            np.ravel(leaf)
+            for leaf in (
+                model.tracker.memory_time_embed,
+                model.tracker.no_object_memory,
+                model.tracker.mask_decoder.valid_embed,
+                model.tracker.mask_decoder.invalid_embed,
+                model.interactive.no_memory_embed,
+            )
+        ]
+    )
+    for values in (trunk, embeddings):
+        np.testing.assert_allclose(values.std(), 0.02, rtol=0.2)
+        np.testing.assert_allclose(values.mean(), 0.0, atol=0.005)
 
 
 def test_adapters_after_attention_run_forward(model):

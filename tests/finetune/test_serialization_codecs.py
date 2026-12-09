@@ -161,7 +161,10 @@ def test_codec_schema1_roundtrip_behavior_matrix(
         assert codec.is_mergeable(changed) is (method == "dora")
 
     path = tmp_path / f"{method}.eqft"
-    saved = mxft.save_delta(model, path, method=method)
+    adapters_only = mxft.TrainableSpec(
+        mode="peft", method_name=method, train_head=False
+    )
+    saved = mxft.save_delta(model, path, spec=adapters_only, method=method)
     loaded_bundle = mxft.load_finetune_bundle(path)
     loaded_model = mxft.load_delta(tiny_vision_transformer, path)
 
@@ -225,7 +228,7 @@ def test_save_delta_accepts_os_pathlike(tmp_path, tiny_vision_transformer):
     model = _apply_method("lora", tiny_vision_transformer)
     path = tmp_path / "lora.eqft"
 
-    mxft.save_delta(model, FsPath(path))
+    mxft.save_delta(model, FsPath(path), base_model=tiny_vision_transformer)
     loaded = mxft.load_finetune_bundle(FsPath(path))
 
     assert path.is_file()
@@ -273,7 +276,11 @@ def test_lora_codec_preserves_inexact_base_checkpoint_rule(
     codec = serialization._CODECS["lora"]
 
     assert codec.can_infer_exact_base_checkpoint(model) is False
-    bundle = mxft.save_delta(model, tmp_path / "pissa.eqft")
+    bundle = mxft.save_delta(
+        model,
+        tmp_path / "pissa.eqft",
+        spec=mxft.TrainableSpec(mode="peft", train_head=False),
+    )
     assert bundle.base_checkpoint_id is None
 
 
@@ -407,6 +414,7 @@ def test_save_delta_carries_feature_spec_and_preprocessing_lineage(
     saved = mxft.save_delta(
         model,
         tmp_path / "with-feature-spec.eqft",
+        base_model=tiny_vision_transformer,
         feature_spec=feature_spec,
     )
     loaded = mxft.load_finetune_bundle(tmp_path / "with-feature-spec.eqft")

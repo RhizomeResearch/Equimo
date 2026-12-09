@@ -31,6 +31,7 @@ from meristax.core.layers.generic import (
     make_transformer_block_chunk,
 )
 from meristax.core.layers.norm import get_norm
+from meristax.core.layers.weight_init import WeightInit
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule, pool_sd, to_list
 
@@ -42,6 +43,14 @@ class AudioSpectrogramTransformer(eqx.Module):
     Native Equinox implementation of the AST architecture for single
     spectrograms shaped ``(time, frequency)``. Batch inputs can be handled with
     ``jax.vmap``.
+
+    ``weight_init`` redraws the linear layers of the blocks (see
+    :mod:`meristax.core.layers.weight_init`). Its default ``"timm"`` is timm
+    0.4.5's ``VisionTransformer._init_weights`` (``vision_transformer.py``
+    lines 335-341), which builds AST's DeiT blocks. AST replaces the patch
+    convolution and the head with new PyTorch layers (YuanGongND/ast at
+    31088be, ``src/models/ast_models.py`` lines 84 and 73), so both keep the
+    PyTorch default draw that Equinox shares.
     """
 
     patch_embed: SpectrogramPatchEmbedding
@@ -101,6 +110,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         ] = "token",
         num_classes: int | None = 527,
         eps: float = 1e-5,
+        weight_init: WeightInit = "timm",
         **kwargs,
     ):
         ffn_kwargs = {} if ffn_kwargs is None else ffn_kwargs
@@ -136,9 +146,14 @@ class AudioSpectrogramTransformer(eqx.Module):
         self.grid_size = self.patch_embed.grid_size
         self.num_patches = self.patch_embed.num_patches
 
-        self.cls_token = jr.normal(key_cls, (1, dim))
-        self.dist_token = jr.normal(key_dist, (1, dim))
-        self.pos_embed = jr.normal(key_pos, (self.num_patches + 2, dim))
+        # AST builds on timm 0.4.5's distilled DeiT, which draws the class and
+        # distillation tokens from trunc_normal_(std=.02) (vision_transformer.py
+        # lines 334 and 394), and draws its own position table the same way
+        # (YuanGongND/ast src/models/ast_models.py line 113). The absolute
+        # bounds a=-2, b=2 lie beyond any float32 normal draw at this std.
+        self.cls_token = 0.02 * jr.normal(key_cls, (1, dim))
+        self.dist_token = 0.02 * jr.normal(key_dist, (1, dim))
+        self.pos_embed = 0.02 * jr.normal(key_pos, (self.num_patches + 2, dim))
         self.pos_drop = eqx.nn.Dropout(pos_drop_rate)
 
         dpr = make_drop_path_schedule(
@@ -172,6 +187,7 @@ class AudioSpectrogramTransformer(eqx.Module):
                     eps=eps,
                     drop_path=dpr[sum(depths[:i]) : sum(depths[: i + 1])],
                     init_values=init_values,
+                    weight_init=weight_init,
                     key=block_subkeys[i],
                 )
             )
@@ -203,7 +219,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         key_pos, *block_subkeys = split_for_mode(
             key, len(self.blocks) + 1, inference=inference
         )
-        x = self._prepare_tokens(x, key=key_pos, inference=inference)
+        x = self.embed_tokens(x, key=key_pos, inference=inference)
 
         for blk, key_block in zip(self.blocks, block_subkeys):
             x = blk(x, inference=inference, key=key_block, **kwargs)
@@ -228,7 +244,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         key_pos, *block_subkeys = split_for_mode(
             key, len(self.blocks) + 1, inference=inference
         )
-        x = self._prepare_tokens(x, key=key_pos, inference=inference)
+        x = self.embed_tokens(x, key=key_pos, inference=inference)
 
         outputs = []
         offset = 0
@@ -253,13 +269,21 @@ class AudioSpectrogramTransformer(eqx.Module):
 
         return tuple(outputs)
 
-    def _prepare_tokens(
+    def embed_tokens(
         self,
         x: Float[Array, "time frequency"],
         *,
-        key: PRNGKeyArray | None,
-        inference: bool | None,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen dim"]:
+        """Embed a spectrogram into the token sequence the blocks consume.
+
+        The sequence is class, distillation, then patch tokens, plus the
+        position table and its dropout. ``features`` and
+        ``intermediate_features`` run their blocks on this output, and prompt
+        tuning inserts its prompts into it, so both see the same embedding.
+        """
+
         x = self.patch_embed(x)
         prefix = [
             self.cls_token.astype(x.dtype),

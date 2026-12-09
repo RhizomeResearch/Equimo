@@ -36,6 +36,7 @@ from meristax.vision.models import (
     VisionTransformer,
     Vssd,
 )
+from support.tabpfn import with_signal
 
 
 @dataclass(frozen=True)
@@ -527,19 +528,21 @@ def _build_text_transformer(key: jax.Array) -> ModelInvocation:
 
 def _build_tabpfn(key: jax.Array) -> ModelInvocation:
     model_key, x_key, y_key = _keys(key, 3)
-    model = TabPFN(
-        num_classes=4,
-        dim=8,
-        depths=(1, 1, 1),
-        num_heads=(1, 1, 1),
-        num_inducing_points=2,
-        feature_group_size=2,
-        num_cls_tokens=1,
-        num_kv_heads_test=1,
-        decoder_head_dim=4,
-        decoder_num_heads=1,
-        mlp_ratio=2.0,
-        key=model_key,
+    model = with_signal(
+        TabPFN(
+            num_classes=4,
+            dim=8,
+            depths=(1, 1, 1),
+            num_heads=(1, 1, 1),
+            num_inducing_points=2,
+            feature_group_size=2,
+            num_cls_tokens=1,
+            num_kv_heads_test=1,
+            decoder_head_dim=4,
+            decoder_num_heads=1,
+            mlp_ratio=2.0,
+            key=model_key,
+        )
     )
     x = jr.normal(x_key, (5, 4))
     y = jr.randint(y_key, (5,), 0, 4)
@@ -733,37 +736,6 @@ def extract_features(
         inference=True,
         **invocation.kwargs,
     )
-
-
-def assert_jit_and_vmap(invocation: ModelInvocation) -> None:
-    def extract_one(*call_args):
-        return extract_features(invocation, *call_args[:-1], key=call_args[-1])
-
-    eager = extract_one(*invocation.args, invocation.key)
-    compiled = jax.jit(extract_one)(*invocation.args, invocation.key)
-    batched_args = tuple(jnp.stack((arg, arg)) for arg in invocation.args)
-    batched = jax.jit(jax.vmap(extract_one))(
-        *batched_args,
-        jr.split(invocation.key, 2),
-    )
-
-    assert jnp.allclose(compiled, eager, rtol=1e-6, atol=1e-6)
-    assert batched.shape == (2, *eager.shape)
-    assert jnp.all(jnp.isfinite(batched))
-
-
-def assert_gradients(invocation: ModelInvocation) -> None:
-    def loss(model):
-        updated = replace(invocation, model=model)
-        output = extract_features(updated, *updated.args, key=updated.key)
-        return jnp.sum(output.astype(jnp.float32))
-
-    gradients = eqx.filter_grad(loss)(invocation.model)
-    array_gradients = [
-        leaf for leaf in jax.tree.leaves(gradients) if eqx.is_inexact_array(leaf)
-    ]
-    assert array_gradients
-    assert all(jnp.all(jnp.isfinite(leaf)) for leaf in array_gradients)
 
 
 def assert_low_precision_matches_float32(invocation: ModelInvocation) -> None:

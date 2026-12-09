@@ -92,7 +92,7 @@ class EntryInjection(AbstractStackStrategy):
         injector: AbstractInjector,
         *,
         inference: bool | None = False,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
     ) -> jax.Array:
         k_inj, *k_blocks = split_for_mode(key, len(blocks) + 1, inference=inference)
         h = injector(z, x_ctx, inference=inference, key=k_inj)
@@ -133,7 +133,7 @@ class PerBlockInjection(AbstractStackStrategy):
         injector: AbstractInjector,
         *,
         inference: bool | None = False,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
     ) -> jax.Array:
         keys = split_for_mode(key, 2 * len(blocks), inference=inference)
         h = z
@@ -177,7 +177,7 @@ class ScheduledInjection(AbstractStackStrategy):
         injector: AbstractInjector,
         *,
         inference: bool | None = False,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
     ) -> jax.Array:
         n = len(blocks)
         valid_idx = tuple(i for i in self.indices if 0 <= i <= n)

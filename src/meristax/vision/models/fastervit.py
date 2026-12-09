@@ -9,12 +9,13 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core._prng import split_for_mode
+from meristax.core._prng import site_key, split_for_mode
 from meristax.core.intermediates import intermediate_indices
 from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.ffn import get_ffn
 from meristax.core.layers.norm import get_norm
+from meristax.core.layers.weight_init import init_weights
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule, pool_sd, to_list
 from meristax.vision.layers import get_layer
@@ -265,7 +266,11 @@ class BlockChunk(eqx.Module):
                 x = blk(x, inference=inference, key=key_block)
 
         if self.downsampler_contains_dropout:
-            x = self.downsample(x, inference=inference, key=key)
+            # ``key`` is already split for the blocks; a site key keeps the
+            # downsampler's draws independent of theirs.
+            x = self.downsample(
+                x, inference=inference, key=site_key(key, 0, inference=inference)
+            )
         else:
             x = self.downsample(x)
 
@@ -330,8 +335,8 @@ class FasterViT(eqx.Module):
         norm_layer = get_norm(norm_layer)
 
         depth = sum(depths)
-        key_patchemb, _key_posemb, _key_cls, _key_reg, key_head, *block_subkeys = (
-            jr.split(key, 5 + len(depths))
+        key_patchemb, key_init, _key_cls, _key_reg, key_head, *block_subkeys = jr.split(
+            key, 5 + len(depths)
         )
         self.dim = dim
         self.global_pool = global_pool
@@ -390,6 +395,12 @@ class FasterViT(eqx.Module):
             eqx.nn.Linear(num_features, num_classes, key=key_head)
             if num_classes is not None and num_classes > 0
             else eqx.nn.Identity()
+        )
+        # The official _init_weights draws every linear weight from
+        # trunc_normal_(std=0.02) with a zero bias and keeps PyTorch's default
+        # convolutions.
+        self.patch_embed, self.blocks, self.head = init_weights(
+            (self.patch_embed, self.blocks, self.head), "timm", key=key_init
         )
 
     def features(

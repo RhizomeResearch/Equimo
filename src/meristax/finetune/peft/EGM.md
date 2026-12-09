@@ -113,7 +113,9 @@ VPT, P-Tuning v2), and BitFit.
 - Prefix tuning: `PrefixConfig`, `PrefixTunedModel`, `PrefixAttention`, `PrefixProjection`, `apply_prefixes`,
   `strip_prefixes`, `iter_prefix_attentions` [prefix.py:PrefixTunedModel] [prefix.py:apply_prefixes]
 - Prompt tuning: `PromptConfig`, `SoftPromptConfig`, `VPTShallowConfig`, `VPTDeepConfig`, `PTuningV2Config`,
-  `PromptedModel` (`features`, `forward_features`, `global_pool`, `__call__`), `apply_prompts` [prompts.py:PromptConfig]
+  `PromptedModel` (`features`, `intermediate_features`, `forward_features`, `global_pool`, `__call__`), `apply_prompts`;
+  `PromptConfig.base_mode` (`"auto"` default, `"inference"`, `"caller"`) and `init` (`"auto"` default,
+  `"vpt_xavier_uniform"`, `"normal"`, `"from_embedding_if_available"`) [prompts.py:PromptConfig]
   [prompts.py:PromptedModel] [prompts.py:apply_prompts]
 - BitFit: `BitFitConfig`, `bitfit_trainable_spec(config=None) -> TrainableSpec` (no wrapper; trainability only)
   [bitfit.py:bitfit_trainable_spec]
@@ -265,8 +267,9 @@ VPT, P-Tuning v2), and BitFit.
   only: `LinearProbe` and `LayerNormReadoutHead` pass `inference=None` on to their head
   (`call_with_mode(..., keep_none=True)`), which reads it as training, as in 2.8.1 [../heads.py:\_call_head]. For an
   Meristax ViT-like base, `PromptedModel` calls the private hooks `_prepare_tokens` and `_run_blocks` directly with
-  `key` and `inference`, and `__call__` calls `base.head` directly [prompts.py:\_meristax_vit_features]
-  [prompts.py:PromptedModel]
+  `key` and `inference`, and `__call__` applies `base.head` through `_apply_linear` with `key` and `inference`; an AST
+  base is embedded through its public `embed_tokens` at site 1 of the key [prompts.py:\_meristax_vit_features]
+  [prompts.py:\_simple_token_features] [prompts.py:PromptedModel]
 - Precision: AdapterFusion and prefix-attention logits are computed in at least float32 and the probabilities cast back
   to the activation dtype; LoRA-FA correction matrices, AdaLoRA orthogonality loss, and OFT orthogonality error are
   computed in float32 [adapters.py:AdapterFusion] [prefix.py:PrefixAttention] [lora.py:LoRAFALinear]
@@ -320,20 +323,70 @@ VPT, P-Tuning v2), and BitFit.
   `PrefixAttention.state` is a float array leaf not declared as a buffer; `PrefixTunedModel` overwrites it from
   `prefixes` and `prefix_projections` on every `__call__` and `features()` [prefix.py:PrefixTunedModel]
   [prefix.py:\_sync_prefixes]
-- Prompt tuning supports Meristax ViT-like models and simple token models only (`ValueError` otherwise). Prompts are
-  cast to the token dtype at use. `init="normal"` draws float32 prompts; `init="from_embedding_if_available"` (the
-  `SoftPromptConfig` default) copies `token_embed.weight` rows in the embedding dtype, with the same rows for every
-  layer, and falls back to float32 normal prompts when there is no token embedding [prompts.py:PromptedModel]
-  [prompts.py:\_init_prompts] [prompts.py:\_prompt_from_embedding]
-- `PromptedModel.features()` returns the prompted tokens as the base's `features()` would, so before the final norm on
-  Meristax ViT-like bases. `forward_features()` returns them after `base.norm`; simple token bases already end in their
-  norm, and for them it returns `features()`. `global_pool` is the base ViT's `global_pool`, or `"token"` for simple
-  token bases. `__call__` applies that readout to `forward_features()` at the prompt layout shared with
-  `meristax.finetune.feature_extraction` (`_token_layout`, `_layout_readout_pool`), as VPT does (encoder norm, then
-  CLS): `token` reads the CLS token, which follows the prompts under `before_all`/`input`; patch readouts never include
-  registers, and include prompts only when `exclude_prompt_tokens_from_pool=False`. It then calls `base.head`, and
-  raises `ValueError` when the base has none; use `features()` or `forward_features()` for headless bases
-  [prompts.py:PromptedModel] [../feature_extraction.py:\_layout_readout_pool]
+- Prompt tuning supports Meristax ViT-like models (`_prepare_tokens` and `_run_blocks`) and token models with `blocks`
+  and either `token_embed` or `patch_embed` with `cls_token` (AST); `apply_prompts` and `features()` raise `ValueError`
+  otherwise, so hierarchical backbones (FasterViT, MLLA, Vssd, PartialFormer, SHViT) and the Meristax
+  `TextTransformerEncoder`/`CausalTextTransformer` (no `blocks`/`token_embed`) are rejected up front
+  [prompts.py:\_check_supported_base]. Prompts are cast to the token dtype at use. `init="auto"` (the `PromptConfig`
+  default, inherited by the VPT and P-Tuning v2 configs) resolves to `"vpt_xavier_uniform"` when the base's
+  `patch_embed` has a `patch_size` and a `proj` (unwrapped through PEFT wrappers' `base`) with `in_channels` (ViT, AST),
+  and to `"normal"` otherwise. `"vpt_xavier_uniform"` draws float32 `U(-v, v)`,
+  `v = sqrt(6 / (in_channels * prod(patch_size) + dim))`, independently per layer (KMnP/vpt vit_prompt/vit.py:56-70 at
+  4410440; VPT's 3 is its RGB patch conv's `in_channels`, so AST uses 1), and raises `ValueError` without a patch
+  projection. `"normal"` draws float32 `N(0, init_std**2)`. `"from_embedding_if_available"` (the `SoftPromptConfig`
+  default) copies `token_embed.weight` rows in the embedding dtype, with the same rows for every layer, and falls back
+  to `normal` when there is no token embedding [prompts.py:PromptedModel] [prompts.py:\_init_prompts]
+  [prompts.py:\_patch_fan_in] [prompts.py:\_prompt_from_embedding]
+- `PromptedModel.__check_init__` raises `ValueError` unless a shallow or `share_across_layers` model holds one prompt
+  and a deep one holds one prompt per transformer layer (counted as `_prompt_count`, chunks unrolled), as VPT-deep's
+  `num_layers - 1` extra arrays plus the first (vit_prompt/vit.py:66-68). `load_delta` therefore rejects a stale prompt
+  bundle, and `_prompt_for_layer` indexes prompts without clamping. `eqx.tree_at`, partitioning and unflattening do not
+  rerun the check [prompts.py:PromptedModel.\_\_check_init\_\_] [prompts.py:\_uses_one_prompt]
+- `PromptedModel.features()` returns the prompted tokens as the base's `features()` would: before the final norm on
+  ViT-like bases (`_prepare_tokens` and `_run_blocks`) and on AST-like bases with `forward_features`, after it on other
+  token bases. An AST-like base, one with a callable `embed_tokens` plus `patch_embed` and `cls_token`, embeds through
+  `embed_tokens(x, key=site_key(key, 1), inference=...)`; a text model's `embed_tokens` table is not taken for this
+  stage [prompts.py:\_has_patch_embedding_stage]. The embedding runs in the base's mode, so prompts follow the embedding
+  as in VPT; site 0 of the call key stays reserved for the head that `__call__` applies with the same key. Block chunks
+  unroll into their blocks, so deep prompts are counted and replaced per transformer layer; a chunk with a positional
+  embedding or downsampler raises `ValueError` (shared check: [prompts.py:\_check_chunk_runs_layer_by_layer]).
+  `forward_features()` returns the whole normalized sequence, prompts included (VPT's encoder output), as an array for
+  every base. `global_pool` is the base's `global_pool`, or `"token"` without one. `__call__` resolves it with
+  `_prompted_readout_type` (`"mean"`/`"mean_patch"` → `"avg"`, `""` keeps every non-prompt token, any other readout
+  outside `token`/`cls_patch_mean`/`avg`/`avgmax`/`max` raises `ValueError` rather than classify a readout the base
+  never applies) and applies it to `forward_features()` at the prompt layout shared with
+  `meristax.finetune.feature_extraction` (`_token_layout`, `_layout_readout_pool`): `token` reads the CLS token (which
+  follows the prompts under `before_all`/`input`) and averages it with the distillation token when the base has one
+  (AST); patch readouts never include registers or the distillation token, and include prompts only when
+  `exclude_prompt_tokens_from_pool=False`. It then applies `base.head_norm` when present and `base.head` through
+  `_apply_linear` with the call's `key` and `inference`, and raises `ValueError` when the base has no head; use
+  `features()` or `forward_features()` for headless bases. Prompt dropout (also inside the ViT `token_transform`, which
+  ignores the mode `_run_blocks` passes it) and the head, which runs outside the base, follow the call's `inference`.
+  The base's embedding (`_prepare_tokens` or `embed_tokens`), `_run_blocks` and token-model blocks run in the mode
+  `_base_inference` resolves from `config.base_mode`. `"inference"` forces `inference=True`, which turns off the base's
+  dropout, drop-path, AST positional dropout and train-time RoPE coordinate shift, jitter and rescale. This follows
+  VPT's `train()`, which keeps the frozen embeddings and encoder of its prompt transfer types (including prompt+bias) in
+  eval mode (KMnP/vpt vit_prompt/vit.py:89-100, vit_models.py:108-111 at 4410440); VPT's end2end baseline builds no
+  prompted encoder and trains it in train mode (vit_models.py:28-38,173-174). `"caller"` passes the call's flag.
+  `"auto"` (default) picks `"inference"` only for a base with a `patch_embed` that holds no wrapper from merge.py's
+  mergeable or unmergeable PEFT wrapper lists, and `"caller"` otherwise. Text bases follow the call because P-Tuning v2
+  (THUDM/P-tuning-v2 model/sequence_classification.py:110-111,226-227 at b1520c9) and Lester et al.'s prompt tuning (T5
+  dropout 0.1) train against the frozen encoder in train mode. The mode is resolved at every call, so wrappers added
+  after `apply_prompts` count. Base leaves that a `TrainableSpec` trains without a wrapper are invisible to the model,
+  so `prepare_finetune` sets `"caller"` on an `"auto"` prompted model whose plan trains base leaves other than the head
+  and biases (bias-only training keeps inference, as VPT's prompt+bias does; VPT keeps eval mode for every prompted
+  type, so the other switches are Meristax's own) [../surgery.py:\_run_trained_prompt_bases_in_call_mode]. Keys are
+  split in the call's mode, so prompt-dropout masks do not depend on `base_mode`. A frozen base needs no key, and
+  inference hands `_run_blocks` no prompt key, so prompted-ViT inference stages no PRNG primitives
+  [prompts.py:PromptedModel] [prompts.py:\_base_inference]
+- `PromptedModel.intermediate_features(..., indices=None, n_last_blocks=None, apply_norm=False)` returns the outputs of
+  the selected transformer layers (chunks unrolled, counted by `_num_layers`) with prompts in place. They are before any
+  norm unless `apply_norm=True`, which maps `base.norm` over each output and raises `ValueError` if the base has none.
+  On ViT each output is the tokens the next layer's `token_transform` receives, plus the final output, so a chunk with a
+  non-identity `posemb` or a `downsample` raises `ValueError` [prompts.py:PromptedModel.intermediate_features]
+  [prompts.py:\_meristax_vit_features] [prompts.py:\_check_chunk_runs_layer_by_layer] [prompts.py:\_holds_peft_wrappers]
+  [prompts.py:\_meristax_vit_features] [prompts.py:\_simple_token_features] [prompts.py:\_token_layers]
+  [../feature_extraction.py:\_layout_readout_pool] [../feature_extraction.py:\_prompted_readout_type]
 - `PEFTConfig` must equal the set of config types registered by the parent package's serialization codecs, which is
   checked at import time [\_\_init\_\_.py:PEFTConfig] [../serialization.py:\_validate_codec_config_families]
 - Accepted but currently unused: `VeRAConfig.seed_required`, `DoRAConfig.magnitude_axis`, `LoRAConfig.weight_layout`,
@@ -341,10 +394,11 @@ VPT, P-Tuning v2), and BitFit.
   `ParallelAdapterConfig.branch` and `fusion`, `AdaptFormerConfig.placement`, and `OrthogonalAdapterConfig.eps`.
   `PiSSAConfig.svd` and `niter` are only validated and recorded in metadata, and PiSSA always runs a full SVD. No
   `apply_*` reads `train_head` on `IA3Config`, `ScaleShiftConfig`, `PrefixConfig`, `PromptConfig`, or
-  `AdaptFormerConfig`; `save_delta` reads it only when such a config is passed as `spec` [lora.py:AdaLoRAConfig]
-  [vera.py:VeRAConfig] [dora.py:DoRAConfig] [ia3.py:IA3Config] [scale_shift.py:ScaleShiftConfig]
-  [prefix.py:PrefixConfig] [prompts.py:PromptConfig] [adapters.py:AdaptFormerConfig]
-  [../serialization.py:\_trainable_spec] [../serialization.py:\_require_base_for_unrepresented_trainables]
+  `AdaptFormerConfig`; `save_delta` reads it only when such a config is passed as `spec` with `base_model` (without
+  `base_model` it rejects any `spec` that is not a `TrainableSpec`) [lora.py:AdaLoRAConfig] [vera.py:VeRAConfig]
+  [dora.py:DoRAConfig] [ia3.py:IA3Config] [scale_shift.py:ScaleShiftConfig] [prefix.py:PrefixConfig]
+  [prompts.py:PromptConfig] [adapters.py:AdaptFormerConfig] [../serialization.py:\_trainable_spec]
+  [../serialization.py:\_require_base_for_unrepresented_trainables]
 
 ## Side Effects
 

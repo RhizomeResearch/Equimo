@@ -532,13 +532,45 @@
       },
       "seed": 42,
       "input_shape": [12, 5],
-      "tolerance": 0.0001,
+      "tolerance": 1e-06,
+      "measured": {
+        "mean_absolute_error_cpu": {"logits": 8.24e-09}
+      },
       "sha256": "7a6a0586226093bc0b5aa739ddff825283883f66c7cf17f7462327adf78142c1",
       "arrays": {
         "x": {"dtype": "float32", "shape": [12, 5]},
         "y": {"dtype": "int32", "shape": [12]},
         "n_train": {"dtype": "int64", "shape": []},
         "logits": {"dtype": "float32", "shape": [4, 160]}
+      }
+    },
+    "tabpfn_v3_regressor_default_reference.npz": {
+      "generator": "uv run python models/tabpfn3.py tabpfn_v3_regressor_default --references-only --checkpoint /path/to/tabpfn-v3-regressor-v3_default.ckpt --output-dir /tmp/meristax-references",
+      "identifier": "tabpfn_v3_regressor_default",
+      "upstream": {
+        "repository": "Prior-Labs/tabpfn_3",
+        "revision": "e923ba9be85784206c9e2f43b0035c84d5fd5747",
+        "checkpoint": "tabpfn-v3-regressor-v3_default.ckpt",
+        "checkpoint_sha256": "311ce18d97e9533d8585eaadafe040fbdd8070533209ed8696641dadc97a7301"
+      },
+      "environment": {
+        "numpy": "2.4.4",
+        "python": "3.12.12",
+        "tabpfn": "8.1.0",
+        "torch": "2.11.0+cpu"
+      },
+      "seed": 42,
+      "input_shape": [12, 5],
+      "tolerance": 1e-05,
+      "measured": {
+        "mean_absolute_error_cpu": {"logits": 1.544e-06}
+      },
+      "sha256": "a16a5c2698d7bdb626e696004685af92ce5839366eabd8d2381ac6c86ac6facc",
+      "arrays": {
+        "x": {"dtype": "float32", "shape": [12, 5]},
+        "y": {"dtype": "float32", "shape": [12]},
+        "n_train": {"dtype": "int64", "shape": []},
+        "logits": {"dtype": "float32", "shape": [4, 5000]}
       }
     },
     "vit5_rope_reference.npz": {

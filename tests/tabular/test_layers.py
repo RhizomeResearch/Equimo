@@ -1,7 +1,10 @@
+import hashlib
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import pytest
 
 from meristax.core.layers import ffn
@@ -10,6 +13,7 @@ from meristax.tabular import layers
 from meristax.tabular.layers import attention, blocks, decoder, preprocessing, registry
 from meristax.tabular.layers.mlp import _call_mlp
 from support.jaxpr import assert_prng_free_jaxpr
+from support.tabpfn import with_signal
 
 
 def _incontext_reference(model, x, n_train):
@@ -61,12 +65,14 @@ def test_incontext_attention_projection_parity(dtype, n_train, kv_heads, scaled)
         if scaled
         else None
     )
-    model = attention.InContextAttention(
-        8,
-        2,
-        key=jr.PRNGKey(0),
-        num_kv_heads_test=kv_heads,
-        softmax_scaling=scaling,
+    model = with_signal(
+        attention.InContextAttention(
+            8,
+            2,
+            key=jr.PRNGKey(0),
+            num_kv_heads_test=kv_heads,
+            softmax_scaling=scaling,
+        )
     )
     model = jax.tree.map(
         lambda leaf: leaf.astype(dtype) if eqx.is_inexact_array(leaf) else leaf, model
@@ -220,8 +226,122 @@ def test_old_tabular_layer_names_are_not_exported():
     assert not hasattr(layers, "ClassAttentionDecoder")
 
 
+@pytest.mark.parametrize(
+    "tokens",
+    (
+        lambda key: (
+            blocks.InducedAttentionBlock(
+                64, 4, num_inducing_points=256, key=key
+            ).inducing_vectors
+        ),
+        lambda key: (
+            blocks.ColumnAggregator(64, 4, 1, num_cls_tokens=256, key=key).cls_tokens
+        ),
+    ),
+    ids=("inducing_vectors", "cls_tokens"),
+)
+def test_learned_tokens_follow_tabpfn_trunc_normal(tokens):
+    # tabpfn 10.3.0 architectures/tabpfn_v3.py lines 1400 and 1607:
+    # nn.init.trunc_normal_(std=0.02), whose bounds -2 and 2 are absolute, so
+    # the draw is a normal with std 0.02, about 4.6% of it beyond two stds.
+    values = np.asarray(tokens(jr.PRNGKey(0)), dtype=np.float64).ravel()
+    assert abs(values.std() / 0.02 - 1) < 6 / np.sqrt(2 * values.size)
+    assert np.mean(np.abs(values) > 0.04) > 0.03
+    assert np.abs(values).max() < 2
+
+
+def _assert_uniform(weight, bound):
+    values = np.asarray(weight, dtype=np.float64).ravel()
+    assert np.abs(values).max() <= bound
+    # The largest of n draws falls below (1 - 20 / n) * b with probability e^-20.
+    assert np.abs(values).max() > (1 - 20 / values.size) * bound
+    # Sample std of U(-b, b) is b / sqrt(3) with relative error
+    # sqrt((kurtosis - 1) / (4 n)), kurtosis 9 / 5.
+    assert abs(values.std() * np.sqrt(3) / bound - 1) < 6 * np.sqrt(0.2 / values.size)
+
+
+@pytest.mark.parametrize(
+    "build",
+    (
+        lambda key: attention.Attention(64, 4, key=key),
+        lambda key: attention.CrossAttention(64, 4, key=key),
+        lambda key: attention.InContextAttention(64, 4, key=key),
+    ),
+    ids=("attention", "cross_attention", "in_context_attention"),
+)
+def test_attention_projections_follow_tabpfn_xavier_and_zero_init(build):
+    # tabpfn 10.3.0 architectures/tabpfn_v3.py lines 855-858, 904-907, 964-976:
+    # xavier_uniform q, k and v, bound sqrt(6 / (fan_in + fan_out)), and a zero
+    # bias-free out-projection.
+    model = build(jr.PRNGKey(0))
+    for projection in (model.q_proj, model.k_proj, model.v_proj):
+        assert projection.bias is None
+        _assert_uniform(projection.weight, np.sqrt(6 / (64 + 64)))
+    assert model.proj.bias is None
+    assert not np.any(np.asarray(model.proj.weight))
+
+
+@pytest.mark.parametrize(
+    "build, call",
+    (
+        (
+            lambda key: layers.CrossAttentionBlock(64, 4, key=key),
+            lambda block, x: block(x, x[:3], inference=True),
+        ),
+        (
+            lambda key: layers.AttentionBlock(64, 4, key=key),
+            lambda block, x: block(x, inference=True),
+        ),
+        (
+            lambda key: layers.InContextAttentionBlock(64, 4, key=key),
+            lambda block, x: block(x, n_train=3, inference=True),
+        ),
+    ),
+    ids=("cross_attention", "attention", "in_context_attention"),
+)
+def test_blocks_start_as_identity_with_tabpfn_mlp_init(build, call):
+    # tabpfn_v3.py lines 719-736: linear2 starts at zero and linear1 keeps
+    # PyTorch's default U(-1/sqrt(fan_in), 1/sqrt(fan_in)), both bias-free.
+    # With the zero out-projections, every residual branch adds nothing.
+    block = build(jr.PRNGKey(0))
+    assert block.mlp.fc1.bias is None and block.mlp.fc2.bias is None
+    _assert_uniform(block.mlp.fc1.weight, 1 / np.sqrt(64))
+    assert not np.any(np.asarray(block.mlp.fc2.weight))
+    x = jr.normal(jr.PRNGKey(1), (5, 64))
+    assert jnp.array_equal(call(block, x), x)
+
+
+def test_softmax_scaling_starts_without_query_modulation():
+    # tabpfn_v3.py lines 776-778 zero query_mlp's output layer, so the scale is
+    # base_mlp(log n) * (1 + tanh(0)); base_mlp keeps PyTorch's default draw.
+    scaling = attention.SoftmaxScaling(4, 16, hidden_dim=64, key=jr.PRNGKey(0))
+    assert not np.any(np.asarray(scaling.query_mlp.fc2.weight))
+    assert not np.any(np.asarray(scaling.query_mlp.fc2.bias))
+    _assert_uniform(scaling.base_mlp.fc2.weight, 1 / np.sqrt(64))
+    _assert_uniform(scaling.base_mlp.fc2.bias, 1 / np.sqrt(64))
+    q = jr.normal(jr.PRNGKey(1), (4, 5, 16))
+    fc1, fc2 = scaling.base_mlp.fc1, scaling.base_mlp.fc2
+    hidden = jax.nn.gelu(fc1.weight[:, 0] * jnp.log(7.0) + fc1.bias, approximate=False)
+    base = fc2.weight @ hidden + fc2.bias
+    assert jnp.allclose(scaling(q, 7), q * base.reshape(4, 1, 16), atol=1e-6)
+
+
+@pytest.mark.parametrize("num_classes, dim", ((160, 128), (160, 512), (4, 16)))
+def test_label_embedding_rows_follow_tabpfn_orthogonal_init(num_classes, dim):
+    # tabpfn_v3.py lines 686-716 (TrainableOrthogonalEmbedding): the first
+    # min(num_classes, dim) rows are orthonormal and the rest have unit norm.
+    weight = np.asarray(
+        layers.LabelEmbedding(num_classes, dim, key=jr.PRNGKey(0)).embedding.weight,
+        dtype=np.float64,
+    )
+    rank = min(num_classes, dim)
+    assert weight.shape == (num_classes, dim)
+    np.testing.assert_allclose(weight[:rank] @ weight[:rank].T, np.eye(rank), atol=1e-5)
+    np.testing.assert_allclose(np.linalg.norm(weight, axis=-1), 1.0, atol=1e-5)
+
+
 def test_drop_path_zero_block_is_deterministic_without_key():
-    block = layers.AttentionBlock(8, 2, drop_path=0.0, key=jr.PRNGKey(0))
+    block = with_signal(layers.AttentionBlock(8, 2, drop_path=0.0, key=jr.PRNGKey(0)))
     x = jr.normal(jr.PRNGKey(1), (4, 8))
 
     out_inference = block(x, inference=True)
@@ -321,6 +441,28 @@ def test_regression_borders_interpolate_upstream_reference_points(num_buckets):
         assert borders[index * scale] == jnp.float32(value), index
     assert bool(jnp.all(jnp.diff(borders) > 0))
     assert jnp.array_equal(borders, -borders[::-1])
+
+
+# SHA-256 of the little-endian float32 `regression_borders` buffer stored in all
+# four TabPFN v3 regressor checkpoints (default, 20260417_mediumdata,
+# 20260506_ood, 20260506_timeseries) of Prior-Labs/tabpfn_3 at revision
+# 24a16a89d245878b846555110985634aa2e656d7. Upstream loads this stored buffer
+# over the recomputed spline, so it is what the regressors decode with.
+_UPSTREAM_CHECKPOINT_BORDERS_SHA256 = (
+    "b699df036849579631ee637b3206b17c14d47a545122deabd55749766fc49e8d"
+)
+
+
+def test_regression_borders_match_upstream_checkpoint_buffer():
+    borders = layers.regression_borders(5000)
+
+    # Interior points are linear between the anchors that bracket them.
+    assert borders[1] == jnp.float32(-128.0 + (-16.9 + 128.0) / 5)
+    assert borders[150] == jnp.float32((-9.9 - 8.47) / 2)
+    assert borders[1750] == jnp.float32(-4.40 / 2)
+    assert borders[2501] == jnp.float32(4.40 / 1500)
+    digest = hashlib.sha256(borders.astype("<f4").tobytes()).hexdigest()
+    assert digest == _UPSTREAM_CHECKPOINT_BORDERS_SHA256
 
 
 def test_regression_borders_scale_to_small_bucket_counts():
@@ -464,7 +606,7 @@ def _with_keyed_noise(module):
     ids=("columns", "rows"),
 )
 def test_vmapped_tabular_layers_draw_a_key_per_slice(build, varied_axis):
-    module = build(jr.PRNGKey(0))
+    module = with_signal(build(jr.PRNGKey(0)))
     call = eqx.filter_jit(
         (lambda m, x, **mode: m(x, 3, **mode))
         if isinstance(module, layers.FeatureDistributionEncoder)
@@ -483,6 +625,8 @@ def test_vmapped_tabular_layers_draw_a_key_per_slice(build, varied_axis):
 
     assert not jnp.allclose(trained[0], trained[1])
     assert not jnp.allclose(trained[1], trained[2])
-    assert jnp.array_equal(evaluated, call(module, x, key=None, inference=True))
+    # A key=None call compiles a separate program, so compare within tolerance.
+    keyless = call(module, x, key=None, inference=True)
+    assert jnp.allclose(evaluated, keyless, rtol=1e-5, atol=1e-5)
     evaluated = jnp.moveaxis(evaluated, varied_axis, 0)
     assert jnp.allclose(evaluated[0], evaluated[1])

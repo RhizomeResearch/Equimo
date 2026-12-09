@@ -126,16 +126,18 @@ def _predict_query_masks(
     upscale: tuple[ScaleBlock, ...],
     num_queries: int,
     num_prefix_tokens: int,
+    num_suffix_tokens: int,
     key: jax.Array | None = None,
     inference: bool | None = None,
 ) -> MaskPrediction:
-    """Predict query class and mask logits from query/prefix/patch tokens.
+    """Predict query class and mask logits from query/prefix/patch/suffix tokens.
 
     *key* reaches only head layers replaced by layers that need it.
     """
     normalized = jax.vmap(norm)(tokens)
     queries = normalized[:num_queries]
-    patches = normalized[num_queries + num_prefix_tokens :]
+    patch_start = num_queries + num_prefix_tokens
+    patches = normalized[patch_start : tokens.shape[0] - num_suffix_tokens]
     features = patches.T.reshape(tokens.shape[-1], *grid)
     for layer in upscale:
         features = layer(features)
@@ -216,6 +218,26 @@ class EoMT(eqx.Module):
         self.num_blocks = num_blocks
         self.masked_attention = masked_attention
 
+    @property
+    def num_leading_tokens(self) -> int:
+        """Query tokens before the backbone's class and register tokens."""
+        return self.num_queries
+
+    @property
+    def num_prefix_tokens(self) -> int:
+        """Backbone class and register tokens between the queries and patches."""
+        return self.backbone.num_prefix_tokens
+
+    @property
+    def num_suffix_tokens(self) -> int:
+        """Backbone register tokens after the patches, as in ViT-5."""
+        return self.backbone.num_suffix_tokens
+
+    @property
+    def has_cls_token(self) -> bool:
+        """Whether the backbone puts a class token first in its prefix tokens."""
+        return self.backbone.cls_token is not None
+
     def _predict(
         self,
         tokens: jax.Array,
@@ -236,6 +258,7 @@ class EoMT(eqx.Module):
             upscale=self.upscale,
             num_queries=self.num_queries,
             num_prefix_tokens=self.backbone.num_prefix_tokens,
+            num_suffix_tokens=self.backbone.num_suffix_tokens,
         )
 
     def _attention_mask(
@@ -253,6 +276,7 @@ class EoMT(eqx.Module):
             probability,
             key,
             num_prefix_tokens=self.backbone.num_prefix_tokens,
+            num_suffix_tokens=self.backbone.num_suffix_tokens,
         )
 
     def _forward(
@@ -366,7 +390,7 @@ class EoMT(eqx.Module):
         inference: bool = True,
         mask_state: EoMTMaskState | None = None,
     ) -> jax.Array:
-        """Return final normalized joint tokens in query/prefix/patch order."""
+        """Return final normalized joint tokens in query/prefix/patch/suffix order."""
         return self._forward(
             x,
             key=key,

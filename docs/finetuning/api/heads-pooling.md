@@ -66,7 +66,7 @@ class meristax.finetune.AttentionPoolingClassifierHead(in_features: 'int', out_f
 
 Defined in `meristax.finetune.heads`.
 
-> FINO/DINOv3-style attention-pooling classifier head.
+> FINO-style attention-pooling classifier head.
 >
 > The head consumes one example's token matrix `[tokens, in_features]` and returns raw logits `[out_features]`. It
 > projects tokens to `embed_dim`, layer-normalizes them, pools them with one learned multi-head query over K/V-projected
@@ -93,7 +93,7 @@ Defined in `meristax.finetune.feature_extraction`.
 ## `CLSPatchMeanPool`
 
 ```python
-class meristax.finetune.CLSPatchMeanPool(num_prefix_tokens: 'int' = 1, *, num_prompt_tokens: 'int' = 0)
+class meristax.finetune.CLSPatchMeanPool(num_prefix_tokens: 'int' = 1, *, num_prompt_tokens: 'int' = 0, num_suffix_tokens: 'int' = 0)
 ```
 
 Defined in `meristax.finetune.pooling`.
@@ -194,7 +194,7 @@ Defined in `meristax.finetune.feature_extraction`.
 ## `FeatureLevelMetadata`
 
 ```python
-class meristax.finetune.FeatureLevelMetadata(layer_index: 'int | None', feature_width: 'int', source_layout: 'str', endpoint_normalization: 'str', post_normalization: 'str', prefix_tokens: 'tuple[str, ...]' = (), positional_configuration: 'tuple[tuple[str, str], ...]' = (), input_size: 'tuple[int, int] | None' = None, patch_size: 'tuple[int, int] | None' = None, patch_padding: 'tuple[int, int] | None' = None, grid_size: 'tuple[int, int] | None' = None, flatten_order: "Literal['row-major'] | None" = None) -> None
+class meristax.finetune.FeatureLevelMetadata(layer_index: 'int | None', feature_width: 'int', source_layout: 'str', endpoint_normalization: 'str', post_normalization: 'str', prefix_tokens: 'tuple[str, ...]' = (), positional_configuration: 'tuple[tuple[str, str], ...]' = (), input_size: 'tuple[int, int] | None' = None, patch_size: 'tuple[int, int] | None' = None, patch_padding: 'tuple[int, int] | None' = None, grid_size: 'tuple[int, int] | None' = None, flatten_order: "Literal['row-major'] | None" = None, suffix_tokens: 'tuple[str, ...]' = ()) -> None
 ```
 
 Defined in `meristax.finetune.feature_extraction`.
@@ -312,6 +312,9 @@ class meristax.finetune.LinearHead(in_features: 'int', out_features: 'int', *, k
 Defined in `meristax.finetune.heads`.
 
 > Linear task head with Meristax's fine-tuning defaults.
+>
+> `weight_init` takes `"trunc_normal_0.02"` (timm's head init, the default), `"normal_0.01"` (DINOv2/v3 linear
+> evaluation) or `"zeros"`; the bias is filled with `bias_init`.
 
 <!-- meristax.finetune:LinearProbe -->
 
@@ -348,12 +351,15 @@ Defined in `meristax.finetune.feature_extraction`.
 ## `make_attention_pool_input_from_intermediates`
 
 ```python
-meristax.finetune.make_attention_pool_input_from_intermediates(intermediates, n_last_blocks: 'int', *, norm: 'eqx.Module | None' = None, num_prefix_tokens: 'int' = 0, has_cls_token: 'bool' = False, prepend_cls_token: 'bool' = False, l2_normalize_cls: 'bool' = False, eps: 'float' = 1e-12) -> 'jax.Array'
+meristax.finetune.make_attention_pool_input_from_intermediates(intermediates, n_last_blocks: 'int', *, norm: 'eqx.Module | None' = None, num_prefix_tokens: 'int' = 0, num_suffix_tokens: 'int' = 0, has_cls_token: 'bool' = False, prepend_cls_token: 'bool' = False, l2_normalize_cls: 'bool' = False, eps: 'float' = 1e-12) -> 'jax.Array'
 ```
 
 Defined in `meristax.finetune.feature_extraction`.
 
 > Concatenate final intermediate token features along the feature axis.
+>
+> Token arrays hold `num_prefix_tokens` tokens (the class token first when `has_cls_token`), the patches, then
+> `num_suffix_tokens` tokens.
 
 <!-- meristax.finetune:make_attention_pool_probe -->
 
@@ -382,6 +388,9 @@ meristax.finetune.make_linear_probe(backbone: 'PyTree', *, in_features: 'int', o
 Defined in `meristax.finetune.feature_extraction`.
 
 > Build a linear-probe wrapper with an identity backbone head.
+>
+> Without *head*, the probe trains a `LinearHead` drawn as DINOv2 and DINOv3 linear evaluation draw their classifier
+> (`weight_init="normal_0.01"`): weights from `normal(0.01)` and a zero bias, not `LinearHead`'s default `normal(0.02)`.
 
 <!-- meristax.finetune:MeanFramePool -->
 
@@ -404,12 +413,12 @@ Defined in `meristax.finetune.pooling`.
 ## `MeanPatchPool`
 
 ```python
-class meristax.finetune.MeanPatchPool(num_prefix_tokens: 'int' = 1, *, num_prompt_tokens: 'int' = 0)
+class meristax.finetune.MeanPatchPool(num_prefix_tokens: 'int' = 1, *, num_prompt_tokens: 'int' = 0, num_suffix_tokens: 'int' = 0)
 ```
 
 Defined in `meristax.finetune.pooling`.
 
-> Mean-pool patch tokens while excluding prefix/prompt tokens.
+> Mean-pool patch tokens while excluding prefix, prompt and suffix tokens.
 
 <!-- meristax.finetune:MeanTokenPool -->
 

@@ -37,14 +37,40 @@ auto-imports every module and merges each module's `__all__` into the package na
   (bilinear, antialias); `vit5_*` ViT-5 `main.py` checkpoint resize (plain bicubic). These only affect
   `dynamic_img_size=True` inputs off `img_size`, and RoPE-only models (no learned embedding) neither use nor validate
   them. `[vit.py:_VIT_REGISTRY]`, `[vit.py:_DINOV2_REG_BASE_CFG]`
+- Random initialization: `global_pos_embed.weight`, `cls_token` and `reg_tokens` are zero-mean normals with std
+  `pos_embed_init_std` (`None` for `dim ** -0.5`), `cls_token_init_std` and `reg_tokens_init_std`; `mask_token` starts
+  at zero. The constructor defaults (0.02, 1e-6, 1e-6) are timm's `VisionTransformer.init_weights`, which DINOv2 shares.
+  `_VIT_REGISTRY` overrides them per family: `dinov3_*`, `lingbot_*` and `eupe_*` set class and register tokens to 0.02
+  (they have no position table); `siglip2_*` sets `pos_embed_init_std=None` (big_vision `normal(1/sqrt(width))`);
+  `vit5_*` sets all three to 0.02; `tips_*` follows the Scenic training code rather than the PyTorch port, with
+  `pos_embed_init_std=None`, zero class/register tokens, and `pos_embed_prefix_init_std=0.0`, which zeroes the table's
+  class row (Scenic has two zero class tokens and adds its table to the patches only, scenic/models/vit.py lines 81-89
+  and 110-118 at bf10a73). `pos_embed_prefix_init_std` (default `None`, the table's std) sets the std of the table's
+  rows for prefix tokens. The references' `trunc_normal_(a=-2, b=2)` bounds are absolute and lie beyond any float32
+  normal draw at these stds, so plain normals match. `[vit.py:VisionTransformer]`, `[vit.py:_VIT_REGISTRY]`,
+  `[_embedding.py:build_token_embeddings]`
+- Random linear and patch-convolution weights follow `weight_init` (default `"timm"`, schemes in
+  `meristax.core.layers.weight_init`): block linears and the head draw `normal(0.02)` with zero biases, as timm's
+  `init_weights_vit_timm`, DINOv2 (e1277af), DINOv3 (6876159), EUPE (7319b8b), LingBot-Vision (151e463) and ViT-5
+  (b7b0796) do, and the patch convolution keeps the PyTorch default draw. `siglip2_*` and `tips_*` set `"jax"`
+  (big_vision 7f662ce and TIPS Scenic bf10a73): xavier-uniform kernels with q, k and v drawn as separate projections,
+  zero attention biases, `normal(1e-6)` MLP biases, a zero head and a `lecun_normal` patch convolution with a zero bias.
+  `tips_*` also sets `init_values=1.0` (Scenic has no layer scale; the port uses 1.0). EoMT and PMT built on a random
+  ViT inherit its scheme. `[vit.py:VisionTransformer]`, `[vit.py:_VIT_REGISTRY]`
 - Endpoints, all on one unbatched `[C, H, W]` image: `__call__(x, key=None, inference=None) -> [num_classes]`;
-  `features(x, key=None, mask=None, inference=None) -> [seqlen, dim]` (pre-norm tokens, order cls, registers, patches);
+  `features(x, key=None, mask=None, inference=None) -> [seqlen, dim]` (pre-norm tokens, order cls, registers, patches,
+  or cls, patches, registers when `num_suffix_tokens > 0`);
   `intermediate_features(x, ..., indices=None, n_last_blocks=None, apply_norm=False)`; `forward_features(x) -> dict`
   (`x_norm_cls_token`, `x_norm_reg_tokens`, `x_norm_patchtokens`, `x_prenorm`);
   `feature_metadata(x, *, endpoint, endpoint_options)`; `prepare_tokens(x, *, key, inference)`; `num_blocks`;
   `block_at(index)`. `[vit.py:VisionTransformer.features]`, `[vit.py:VisionTransformer.intermediate_features]`,
   `[vit.py:VisionTransformer.forward_features]`, `[vit.py:VisionTransformer.feature_metadata]`,
   `[vit.py:VisionTransformer.prepare_tokens]`, `[vit.py:VisionTransformer.block_at]`
+- `reg_tokens_after_patches=True` (static `num_suffix_tokens`) appends the registers after the patches;
+  `num_prefix_tokens` counts only the tokens before the patches. `_to_token_order` permutes tokens and rotary rows
+  (`_rotary_factors`) from the class/register/patch build order, so RoPE and learned position embeddings are unchanged.
+  `feature_metadata` lists the trailing registers under `suffix_tokens`, and `__call__` drops them only for reducing
+  `global_pool` values. `[vit.py:VisionTransformer._to_token_order]`, `[vit.py:VisionTransformer._rotary_factors]`
 - `_feature_position_configuration()` describes the position-embedding setup; PMT checkpoints and features record it as
   identity metadata. It lists `global.interpolation` and `global.interpolate_offset` only when they differ from bicubic
   without an offset, the setting implied before those options existed, so a record whose antialias, interpolation and
@@ -52,17 +78,21 @@ auto-imports every module and merges each module's `__all__` into the package na
   antialias=False records written before 3.0 meant JAX Keys bicubic but now mean PyTorch A=-0.75 bicubic, and still
   match. `[vit.py:VisionTransformer._feature_position_configuration]`
 - `features` is built on two private hooks. `_prepare_tokens(x, *, key, mask, inference) -> (tokens, H, W, rotary)`
-  embeds patches, applies the mask token and prepends prefix tokens; it returns `rotary` only at inference, and `None`
-  otherwise. `_run_blocks(prepared, *, key, inference, token_transform=None, token_transform_key=None)` runs the blocks
-  and, when given, calls `token_transform(tokens, rotary, layer_index, H, W, key, inference) -> (tokens, rotary)` before
-  every logical block layer, with one key per layer split from `token_transform_key`. `meristax.finetune.peft.prompts`
-  calls both to insert prompt tokens and treats a model as ViT-like when it has both attributes.
-  `[vit.py:VisionTransformer._prepare_tokens]`, `[vit.py:VisionTransformer._run_blocks]`,
+  embeds patches, applies the mask token, prepends prefix tokens and applies `pos_drop` with `site_key(key, 0)` (timm
+  v1.0.26 `vision_transformer.py:1075`; also without a global embedding, like timm's Eva-based DINOv3 `eva.py:894`),
+  which leaves `key` to the rotary jitter that `_run_blocks` splits from it; it returns `rotary` only at inference, and
+  `None` otherwise. `_run_blocks(prepared, *, key, inference, token_transform=None, token_transform_key=None)` runs the
+  blocks and, when given, calls `token_transform(tokens, rotary, layer_index, H, W, key, inference) -> (tokens, rotary)`
+  before every logical block layer, with one key per layer split from `token_transform_key`.
+  `meristax.finetune.peft.prompts` calls both to insert prompt tokens and treats a model as ViT-like when it has both
+  attributes. `[vit.py:VisionTransformer._prepare_tokens]`, `[vit.py:VisionTransformer._run_blocks]`,
   `[../../finetune/peft/prompts.py:_meristax_vit_features]`, `[../../finetune/peft/prompts.py:_is_meristax_vit_like]`
 - Factories over `_VIT_REGISTRY` via
   `_build_vit(variant, pretrained=False, inference_mode=True, key=None, **overrides)`: `vit_*` (take `**kwargs`), and
   `dinov2_*`, `dinov3_*`, `lingbot_*`, `eupe_*`, `siglip2_*`, `tips_*`, `vit5_*` (take
-  `pretrained: bool = False, **kwargs`). `[vit.py:_build_vit]`, `[vit.py:_VIT_REGISTRY]`
+  `pretrained: bool = False, **kwargs`). `[vit.py:_build_vit]`, `[vit.py:_VIT_REGISTRY]`. `vit5_*` follow ViT-5
+  `models_vit5.py` (b7b0796): tokens are [cls, patches, 4 registers] and `global_pool='token'`.
+  `[vit.py:_VIT5_BASE_CFG]`
 - Internal catalog hook `_catalog_model_variants()` describing `vision/dinov2_vits14_reg` from `_VIT_REGISTRY`, consumed
   by `meristax.catalog`. `[vit.py:_catalog_model_variants]`
 
@@ -72,24 +102,35 @@ auto-imports every module and merges each module's `__all__` into the package na
   learned queries injected into the last `num_blocks` ViT blocks.
   `__call__(x, *, key=None, inference=True, mask_state=None) -> EoMTOutput(final, auxiliary)` of
   `MaskPrediction(class_logits (Q, K+1), mask_logits (Q, h, w))`; `auxiliary` is empty when masked attention is off.
-  `joint_features` / `features`, `token_trace`. `[eomt.py:EoMT]`, `[eomt.py:MaskPrediction]`, `[eomt.py:EoMTOutput]`
+  `joint_features` / `features`, `token_trace`; read-only `num_prefix_tokens` (the backbone's), `num_suffix_tokens` (the
+  backbone's trailing registers), `num_leading_tokens` (= `num_queries`) and `has_cls_token` describe the joint-token
+  layout to fine-tuning pooling. `[eomt.py:EoMT]`, `[eomt.py:MaskPrediction]`, `[eomt.py:EoMTOutput]`
 - `EoMTMaskState`, `anneal_mask_state(step, start_steps, end_steps, *, power=0.9)`, `mask_free_eomt(model, state)`, and
   `ScaleBlock(channels, *, key)` (twofold upscaling in the mask head). `[eomt.py:EoMTMaskState]`,
   `[eomt.py:anneal_mask_state]`, `[eomt.py:mask_free_eomt]`, `[eomt.py:ScaleBlock]`
 - `PMT(backbone: VisionTransformer, num_classes, *, key, config=None, backbone_id="unbound", input_view="native", class_ontology=None)`:
   frozen ViT encoder plus a trainable `PlainMaskDecoder`. `encode(image) -> PMTFeatures`,
   `decode(features, state=..., *, inference, key, mask_state, example_valid)`, `__call__`, `is_stateful()`,
-  `encoder_features` / `features` (class/register/patch order), and the read-only `num_prefix_tokens` property (the
-  backbone's, so fine-tuning's `prefix_token_count` skips class and register tokens when pooling `features`);
-  `mask_free_pmt(model, mask_state)`. `[pmt.py:PMT]`, `[pmt.py:mask_free_pmt]`
+  `encoder_features` / `features` (the encoder's order: class/register/patch, or class/patch/register for `vit5_*`), and
+  the read-only `num_prefix_tokens`, `num_suffix_tokens` and `has_cls_token` properties (the backbone's, so fine-tuning
+  pooling skips class and register tokens on either side of the patches); `mask_free_pmt(model, mask_state)`.
+  `[pmt.py:PMT]`, `[pmt.py:mask_free_pmt]`
 - `PMTConfig` (frozen dataclass with `small()`, `base()`, `large()` presets), `PMTFeatures` (`levels`, `rotary`, and the
-  static `grid_size`, `patch_size`, `prefix_tokens`, `taps`, `positional_configuration`, `backbone_id`,
-  `backbone_digest`, `input_view`), `PMTOutput(final, auxiliary)` (`auxiliary` is empty when masked attention is off),
-  `PMTMaskState`, `anneal_pmt_mask_state`, `ReferenceBatchNorm` (stateful, cross-device BatchNorm), `PlainMaskDecoder`.
-  `PMDAttention` and `Lateral` are decoder internals outside `pmd.__all__`; import them from `pmd`. `Lateral.scale` is
-  tagged `block.layer_scale`, so the default no-decay policy and layer-scale selectors treat it as a layer scale.
-  `[pmd.py:PMTConfig]`, `[pmd.py:PMTFeatures]`, `[pmd.py:PMTOutput]`, `[pmd.py:ReferenceBatchNorm]`,
-  `[pmd.py:PlainMaskDecoder]`, `[pmd.py:PMDAttention]`, `[pmd.py:Lateral]`
+  static `grid_size`, `patch_size`, `prefix_tokens`, `suffix_tokens` (default `()`), `taps`, `positional_configuration`,
+  `backbone_id`, `backbone_digest`, `input_view`), `PMTOutput(final, auxiliary)` (`auxiliary` is empty when masked
+  attention is off), `PMTMaskState`, `anneal_pmt_mask_state`, `ReferenceBatchNorm` (stateful, cross-device BatchNorm),
+  `PlainMaskDecoder`.
+  `PlainMaskDecoder(config, *, num_classes, num_prefix_tokens, num_suffix_tokens=0, patch_size, key)` checks both counts
+  and the `prefix + grid + suffix` length of every level and of `rotary`. `PMDAttention` and `Lateral` are decoder
+  internals outside `pmd.__all__`; import them from `pmd`. `Lateral.scale` is tagged `block.layer_scale`, so the default
+  no-decay policy and layer-scale selectors treat it as a layer scale. `[pmd.py:PMTConfig]`, `[pmd.py:PMTFeatures]`,
+  `[pmd.py:PMTOutput]`, `[pmd.py:ReferenceBatchNorm]`, `[pmd.py:PlainMaskDecoder]`, `[pmd.py:PMDAttention]`,
+  `[pmd.py:Lateral]`
+- Random initialization of the query heads follows the references' PyTorch defaults (tue-mps/eomt 7bd19dd, tue-mps/pmt
+  0e80372; neither re-initializes): queries `normal(0, 1)`; class head, mask MLP, PMD laterals, attention and MLP
+  linears, and `ScaleBlock` convolutions keep the Equinox draw `uniform(±1/sqrt(fan_in))`; `PMDAttention.query_bias` and
+  `value_bias` draw `uniform(±1/sqrt(dim))`; layer scales and `Lateral.scale` start at one, norms at one and zero.
+  `[eomt.py:EoMT]`, `[pmd.py:PMDAttention]`, `[pmd.py:PlainMaskDecoder]`
 
 ### Concept segmentation and tracking (`sam3/`)
 
@@ -103,12 +144,21 @@ auto-imports every module and merges each module's `__all__` into the package na
 - `ConvNeXt` (V1/V2, `_ols` stems, tagged in12k/in22k/fcmae, DINOv3, and EUPE checkpoints) with `convnext_sizes`,
   `convnext_v2_sizes`, and factories `convnext_*`, `convnextv2_*`, `dinov3_convnext_*_pretrain_lvd1689m`,
   `eupe_convnext_*`. `[convnext.py:ConvNeXt]`, `[convnext.py:_build_convnext]`
-- `DEQ` with fixed-point (`fpi`) stages, `readout(z_star)`, `get_fpi_cells()`, and `deq_convnext_t`; `features` returns
-  `(features, auxs)` and `__call__` returns `(logits, auxs)`. `[deq.py:DEQ]`, `[deq.py:DEQ.features]`,
-  `[deq.py:deq_convnext_t]`
+- `DEQ` with fixed-point (`fpi`) stages, `readout(z_star, key=None, inference=None)`, `get_fpi_cells()`, and
+  `deq_convnext_t`; `features` returns `(features, auxs)` and `__call__` returns `(logits, auxs)`.
+  `DEQ(fpi_z0_init="zeros")` is passed via `BlockChunk(z0_init=...)` to every `DEQBlock.z0_init`; presets accept it as
+  an override. `readout` runs the stages after the single fpi stage (plus that stage's downsampler when
+  `downsample_last`), `dropout`, norm and head in the caller's mode, splitting `key` like `features`, so it reproduces
+  `__call__` logits for the same key (MDEQ runs its head in the module's mode: locuslab/deq `mdeq.py:137-157` at
+  1fb7059); it runs without a key only under static `inference=True`. `DEQ.dropout` (elementwise, after the post-fpi
+  stages) is a Meristax extension with no MDEQ counterpart: MDEQ's only post-solve dropout, `iodrop`, is fixed at p=0,
+  is channel-variational and acts on the fixed point (`mdeq_core.py:351,462`). `[deq.py:DEQ]`, `[deq.py:DEQ.features]`,
+  `[deq.py:DEQ.readout]`, `[deq.py:deq_convnext_t]`
 - `FasterViT` (HAT carrier tokens), `IFormer` (`iformer_*`), `LowFormer` (`lowformer_backbone_b0`, `b1`, `b15`, `b2`,
   `b3`), `Mlla`, `Vssd` (both built by `build_mlla_stack`). `[fastervit.py:FasterViT]`, `[iformer.py:IFormer]`,
-  `[lowformer.py:LowFormer]`, `[mlla.py:build_mlla_stack]`, `[vssd.py:Vssd]`
+  `[lowformer.py:LowFormer]`, `[mlla.py:build_mlla_stack]`, `[vssd.py:Vssd]`. `fastervit.BlockChunk` passes a
+  dropout-bearing downsampler (`downsampler_contains_dropout=True`) `site_key(key, 0)`, independent of the block keys.
+  `[fastervit.py:BlockChunk.__call__]`
 - `AttNet` (`attnet_*`), `MobileNetv3` (`mobilenetv3_small`, `mobilenetv3_large`), `PartialFormer`, `ReduceFormer`
   (`reduceformer_backbone_b1..b3`), `SHViT`. `PartialFormer.features(..., return_qa=True)` also returns the final query
   attention token. `[attnet.py:AttNet]`, `[mobilenet.py:MobileNetv3]`, `[partialformer.py:PartialFormer]`,
@@ -140,10 +190,33 @@ auto-imports every module and merges each module's `__all__` into the package na
 - Most backbones expose `features`, `intermediate_features(x, key, inference, indices, n_last_blocks)`, and `__call__`.
   `ConvNeXt` and `IFormer` inherit them from `DenseStageFeatures` (which also accepts keyword-only `checkpoint=False` to
   rematerialize stage blocks via `BlockChunk` and accumulates global spatial mean pooling in at least float32 before
-  `norm`); `Mlla` and `Vssd` inherit them from `TokenStemFeatures`. `[_features.py:DenseStageFeatures]`,
-  `[_features.py:TokenStemFeatures]`
+  `norm`); `Mlla` and `Vssd` inherit them from `TokenStemFeatures`. `DenseStageFeatures.features` returns the last stage
+  map without dropout, and `__call__` applies `dropout` to the pooled, normed vector at `site_key(key, 1)` before the
+  head, as timm's ConvNeXt head (pool, norm, drop, fc) does. `[_features.py:DenseStageFeatures]`,
+  `[_features.py:DenseStageFeatures.__call__]`, `[_features.py:TokenStemFeatures]`
 - `ReduceFormer.intermediates` returns a list of the stem output followed by every stage output, and
-  `intermediate_features` is built on it. `[reduceformer.py:ReduceFormer.intermediates]`
+  `intermediate_features` is built on it. `ReduceFormer(residual=True)` (the default) adds identity shortcuts to the
+  stem blocks and every stride-1, width-keeping convolutional-stage block, as the official backbone's `ResidualBlock`s
+  (NVIDIA/DL4AGX `Models/ReduceFormer/reduceformer/backbone.py` lines 221 and 240 at 9f7b2910); `RFAttentionBlock`
+  stages are residual either way. `[reduceformer.py:ReduceFormer.intermediates]`, `[reduceformer.py:ReduceFormer]`
+- Random initialization follows each reference (all redraws keep leaf structure):
+  - `ConvNeXt` (timm v1.0.26, official ConvNeXt 048efce / V2 2553895), `IFormer` (2a87540), `AttNet` (ffbc46d),
+    `LowFormer` (661dd34) and `ReduceFormer` (EfficientViT 5375cf9 training, per the DL4AGX README) use
+    `weight_init.init_weights(..., "trunc_normal")`.
+  - `LowFormer` and `ReduceFormer` then zero the last norm weight of every residual MBConv/DSConv, including
+    `LowFormerBlock.local` and the `local_module` of `RFAttentionBlock`s (EfficientViT `zero_last_gamma`,
+    `last_gamma=0`). Their init key is the trailing spare of the constructor split.
+  - `FasterViT` (22154cc), `Mlla` (66b6d29) and `Vssd` (c10de2f) redraw every linear with `"timm"`; convolutions keep
+    the PyTorch default. For Mlla/Vssd the redraw happens inside `build_mlla_stack`.
+  - `MobileNetv3` uses `"torchvision_mobilenet"` (torchvision v0.20.1 init recipe; the layer tables are not
+    torchvision's).
+  - `SHViT` (6a729cc) draws its head with `"timm"`, zeroes every convolution bias except the SE ones
+    (`Conv2d_BN(bias=False)`), and zeroes the norm weight after each block's depthwise conv and FFN
+    (`Conv2d_BN(bn_weight_init=0)`).
+  - `PartialFormer` has no official code and keeps the Equinox default.
+  - These redraws also reach user-supplied stems, modules and attention layers, as the reference `self.apply` does.
+    `[convnext.py:ConvNeXt]`, `[lowformer.py:_zero_residual_norms]`, `[reduceformer.py:_zero_residual_norms]`,
+    `[mlla.py:build_mlla_stack]`, `[shvit.py:_zero_conv_biases]`, `[shvit.py:BasicBlock]`
 - Building blocks not in their module's `__all__`: `MaskEmbedding` (EoMT's three-layer mask head), `TokenInitializer`
   (FasterViT's carrier tokens) and `BasicBlock` (SHViT's block). `[eomt.py:MaskEmbedding]`,
   `[fastervit.py:TokenInitializer]`, `[shvit.py:BasicBlock]`
@@ -151,7 +224,10 @@ auto-imports every module and merges each module's `__all__` into the package na
 ### Shared private helpers
 
 - `build_token_embeddings(...) -> TokenEmbeddings` and `build_local_rope(...)` build ViT-style patch embedding, prefix
-  tokens, absolute position embedding, and composite RoPE. `[_embedding.py:build_token_embeddings]`,
+  tokens, absolute position embedding, and composite RoPE. `build_token_embeddings` draws the class, register and
+  position tables from zero-mean normals with the caller's `pos_embed_init_std` / `cls_token_init_std` /
+  `reg_tokens_init_std` (a std of 0 gives zeros; `pos_embed_prefix_init_std` overrides the table's prefix rows), zeros
+  the mask token, and passes `weight_init` to the `PatchEmbedding`. `[_embedding.py:build_token_embeddings]`,
   `[_embedding.py:build_local_rope]`
 - `_run_stages(blocks, x, keys, *, inference, indices=(), checkpoint=False)` runs stages, forwarding `checkpoint=True`
   when enabled, and keeps selected outputs. `[_features.py:_run_stages]`
@@ -170,8 +246,16 @@ auto-imports every module and merges each module's `__all__` into the package na
   `[pmd.py:PlainMaskDecoder]`
 - Heads are `eqx.nn.Linear` only when `num_classes` is positive, otherwise `eqx.nn.Identity`.
   `[vit.py:VisionTransformer]`, `[convnext.py:ConvNeXt]`, `[deq.py:DEQ]`
-- ViT token order is cls, registers, patches; query models prepend queries (query, prefix, patch order) and insert
-  identity rotary rows for them. `[vit.py:VisionTransformer.forward_features]`, `[eomt.py:EoMT]`
+- ViT token order is cls, registers, patches, except `vit5_*` (cls, patches, registers).
+  `VisionTransformer(class_token=False)` rejects `global_pool` 'token' and 'cls_patch_mean'.
+  `[vit.py:VisionTransformer.forward_features]`
+- Query models prepend queries (query, prefix, patch, suffix order). Their attention masks restrict queries over the
+  patch span only; prefix and suffix tokens stay visible, so the masks equal the references' when
+  `num_suffix_tokens == 0`, and patch reads slice `[queries + prefix, len - suffix)`. EoMT inserts identity rotary rows
+  for its queries and otherwise keeps the backbone's rotary. PMD keeps only the patch rows of the encoder rotary and
+  uses identity rows for queries, class and register tokens, as the reference decoder does (tue-mps/pmt
+  `image/models/utils.py:107-121`). `[../segmentation.py:_query_attention_mask]`, `[eomt.py:_predict_query_masks]`,
+  `[pmd.py:PlainMaskDecoder.__call__]`
 - `VisionTransformer` masking requires `use_mask_token=True` (assert) and keeps tokens where the mask is true. RoPE
   requires a static integer `num_heads`. `block_at` raises `IndexError` outside `[0, num_blocks)`.
   `[vit.py:VisionTransformer]`, `[_embedding.py:build_local_rope]`, `[vit.py:VisionTransformer.block_at]`
@@ -208,7 +292,8 @@ auto-imports every module and merges each module's `__all__` into the package na
   `LowFormer` also from `att_strides`; their factories pass `deepcopy_cfg=True` to protect the registry configs.
   `[lowformer.py:LowFormer]`, `[reduceformer.py:ReduceFormer]`
 - Every window of a `FasterViT` HAT stage shares the block's key, because the carrier tokens leave the block once per
-  image. `[fastervit.py:BlockChunk.__call__]`
+  image. The reference draws drop-path and dropout per window (NVlabs/FasterViT `faster_vit.py` lines 14, 83-87 and
+  690-691 at 22154cc), so training draws differ from it. `[fastervit.py:BlockChunk.__call__]`
 - Only ConvNeXt variants listed in `PRETRAINED_ARCHIVE_SHA256` accept `pretrained=True`; `_build_convnext` passes them
   as `pretrained_variants`. The tagged in12k, in22k and fcmae variants, `dinov3_convnext_*_pretrain_lvd1689m`, and
   `eupe_convnext_*` store `act_layer="exactgelu"` in their registry entries (the DINOv3 and EUPE backbones share
@@ -245,6 +330,12 @@ auto-imports every module and merges each module's `__all__` into the package na
   through the checked-in `tests/data/pmt_tiny_reference.npz` and `.json`, and needs no marker.
   `tests/test_checkpoint_signature_stability.py` checks the structure signatures of tiny ViT, EoMT, ConvNeXt, DEQ,
   hybrid-backbone and `Sam3` builds, which guard the checkpoint-path invariants above.
+- `tests/vision/test_weight_init.py` checks every convolutional and hybrid family's random init statistically against
+  its reference, and `tests/vision/test_models.py::test_deq_readout_reproduces_the_forward_in_the_callers_mode` and
+  `::test_dense_stage_dropout_drops_the_pooled_normed_features_before_the_head` pin the DEQ readout and the ConvNeXt and
+  IFormer head dropout.
+- A mask-equivalence test on `vit5_*` needs `init_values=1.0` and a fan-in `weight_init`: with ViT-5's 1e-4 layer scale
+  and std-0.02 weights, the masks move outputs by only about 1e-7.
 - `tests/vision/test_models.py::test_learned_pos_embed_resampling_matches_family_reference` pins each ViT family's
   interpolation settings to its upstream reference, and `test_dynamic_vit_at_native_size_matches_fixed_size_vit` guards
   that native-size outputs are unchanged by resampling.

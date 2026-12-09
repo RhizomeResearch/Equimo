@@ -12,12 +12,13 @@ size is fixed at construction (`input_tdim`, `input_fdim`); any other shape rais
 `jax.vmap`. Every endpoint takes `key=None` and `inference=None`; pass `inference=True` (a Python bool) to disable
 dropout and drop-path and run without a key.
 
-| Endpoint                                                           | Returns                                                                              |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `model(x)`                                                         | `(num_classes,)` logits, or pooled features when `num_classes` is `None` or `<= 0`   |
-| `model.features(x)`                                                | `(2 + num_patches, dim)` pre-norm tokens: CLS, distillation, then patches            |
-| `model.forward_features(x)`                                        | dict with `x_norm_cls_token`, `x_norm_dist_token`, `x_norm_patchtokens`, `x_prenorm` |
-| `model.intermediate_features(x, indices=None, n_last_blocks=None)` | tuple of selected block outputs `(2 + num_patches, dim)`                             |
+| Endpoint                                                           | Returns                                                                                                            |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `model(x)`                                                         | `(num_classes,)` logits, or pooled features when `num_classes` is `None` or `<= 0`                                 |
+| `model.features(x)`                                                | `(2 + num_patches, dim)` pre-norm tokens: CLS, distillation, then patches                                          |
+| `model.embed_tokens(x, *, key=None, inference=None)`               | `(2 + num_patches, dim)` embedded tokens: CLS, distillation, then patches, plus the position table and its dropout |
+| `model.forward_features(x)`                                        | dict with `x_norm_cls_token`, `x_norm_dist_token`, `x_norm_patchtokens`, `x_prenorm`                               |
+| `model.intermediate_features(x, indices=None, n_last_blocks=None)` | tuple of selected block outputs `(2 + num_patches, dim)`                                                           |
 
 With the default `global_pool="token"`, the classifier averages the normalized CLS and distillation tokens. Patches are
 `16 x 16` with a stride of `fstride` along frequency and `tstride` along time; `model.grid_size` gives the
@@ -77,10 +78,12 @@ overrides. Defaults are a `(1024, 128)` input, `fstride=tstride=10`, and 527 Aud
 
 `pretrained=True` is accepted only for the last two factories; the others raise `ValueError`. The four randomly
 initialized factories follow the reference AST (a DeiT backbone plus a LayerNorm-and-linear head): exact GELU,
-`eps=1e-6` in the blocks and final norm, and a LayerNorm head norm with `eps=1e-5`. The pretrained AudioSet checkpoint
-is the weight-averaged release and the SpeechCommands checkpoint the non-averaged one; both use exact GELU, a LayerNorm
-head norm, and `eps=1e-12` throughout. AST weights are under the BSD 3-Clause license; see the
-[pretrained-model license index](../LICENSES/pretrained/README.md).
+`eps=1e-6` in the blocks and final norm, and a LayerNorm head norm with `eps=1e-5`. Their class, distillation and
+position tokens start from a normal with standard deviation 0.02, as in the reference, and their block linear layers use
+timm's `trunc_normal_(std=0.02)` weights with zero biases; the head and patch convolution keep the PyTorch default. The
+pretrained AudioSet checkpoint is the weight-averaged release and the SpeechCommands checkpoint the non-averaged one;
+both use exact GELU, a LayerNorm head norm, and `eps=1e-12` throughout. AST weights are under the BSD 3-Clause license;
+see the [pretrained-model license index](../LICENSES/pretrained/README.md).
 
 Logit indices follow the upstream checkpoints' class order. Meristax does not ship class-name lists: read the `id2label`
 mapping from the upstream model configuration

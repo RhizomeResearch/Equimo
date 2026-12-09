@@ -16,8 +16,14 @@ from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.attention import CrossAttention
 from meristax.core.layers.ffn import LinearStack, Mlp
 from meristax.core.layers.norm import layer_norm
+from meristax.core.layers.weight_init import xavier_uniform
 from meristax.core.ops import inverse_sigmoid
 from meristax.vision.layers.posemb import sine_coordinates, sine_position_encoding
+from meristax.vision.models.sam3._reference_init import (
+    multihead_attention,
+    share_vectors,
+    xavier_weights,
+)
 from meristax.vision.models.sam3.encoder import ImageFeatures
 from meristax.vision.ops import grid_sample, roi_align
 
@@ -225,9 +231,13 @@ class GeometryBlock(eqx.Module):
     ):
         key_attn, key_cross, key_mlp = jr.split(key, 3)
         self.norm1 = eqx.nn.LayerNorm(dim)
-        self.attn = CrossAttention(dim, num_heads, key=key_attn)
+        self.attn = multihead_attention(
+            CrossAttention(dim, num_heads, key=key_attn), key=key_attn
+        )
         self.norm2 = eqx.nn.LayerNorm(dim)
-        self.cross_attn = CrossAttention(dim, num_heads, key=key_cross)
+        self.cross_attn = multihead_attention(
+            CrossAttention(dim, num_heads, key=key_cross), key=key_cross
+        )
         self.norm3 = eqx.nn.LayerNorm(dim)
         self.mlp = Mlp(dim, hidden_dim=ffn_features, act_layer="relu", key=key_mlp)
 
@@ -300,8 +310,8 @@ class GeometryEncoder(eqx.Module):
             key_label,
             key_cls,
             key_final,
-            *key_blocks,
-        ) = jr.split(key, depth + 9)
+            key_block,
+        ) = jr.split(key, 10)
         self.position_features = dim // 2
         self.point_direct = eqx.nn.Linear(2, dim, key=key_point_direct)
         self.point_pool = eqx.nn.Linear(dim, dim, key=key_point_pool)
@@ -314,9 +324,11 @@ class GeometryEncoder(eqx.Module):
         self.image_norm = eqx.nn.LayerNorm(dim)
         self.final_proj = eqx.nn.Linear(dim, dim, key=key_final)
         self.final_norm = eqx.nn.LayerNorm(dim)
+        # The reference clones one layer (geometry_encoders.py line 577) and
+        # redraws none, so every block starts identical.
         self.blocks = tuple(
-            GeometryBlock(dim, num_heads, ffn_features, key=block_key)
-            for block_key in key_blocks
+            GeometryBlock(dim, num_heads, ffn_features, key=key_block)
+            for _ in range(depth)
         )
         self.norm = eqx.nn.LayerNorm(dim)
 
@@ -412,7 +424,11 @@ class GeometryEncoder(eqx.Module):
 
 
 class FusionBlock(eqx.Module):
-    """Pre-norm block conditioning image tokens on the prompt tokens."""
+    """Pre-norm block conditioning image tokens on the prompt tokens.
+
+    Like the decoder, it sits in the reference's ``TransformerWrapper``, which
+    redraws every matrix from ``xavier_uniform``.
+    """
 
     norm1: eqx.nn.LayerNorm
     attn: CrossAttention
@@ -426,11 +442,22 @@ class FusionBlock(eqx.Module):
     ):
         key_attn, key_cross, key_mlp = jr.split(key, 3)
         self.norm1 = eqx.nn.LayerNorm(dim)
-        self.attn = CrossAttention(dim, num_heads, key=key_attn)
+        self.attn = multihead_attention(
+            CrossAttention(dim, num_heads, key=key_attn),
+            key=key_attn,
+            xavier_proj=True,
+        )
         self.norm2 = eqx.nn.LayerNorm(dim)
-        self.cross_attn = CrossAttention(dim, num_heads, key=key_cross)
+        self.cross_attn = multihead_attention(
+            CrossAttention(dim, num_heads, key=key_cross),
+            key=key_cross,
+            xavier_proj=True,
+        )
         self.norm3 = eqx.nn.LayerNorm(dim)
-        self.mlp = Mlp(dim, hidden_dim=ffn_features, act_layer="relu", key=key_mlp)
+        self.mlp = xavier_weights(
+            Mlp(dim, hidden_dim=ffn_features, act_layer="relu", key=key_mlp),
+            key=key_mlp,
+        )
 
     def __call__(
         self,
@@ -472,9 +499,11 @@ class FusionEncoder(eqx.Module):
         *,
         key: PRNGKeyArray,
     ):
-        self.blocks = tuple(
-            FusionBlock(dim, num_heads, ffn_features, key=block_key)
-            for block_key in jr.split(key, depth)
+        self.blocks = share_vectors(
+            [
+                FusionBlock(dim, num_heads, ffn_features, key=block_key)
+                for block_key in jr.split(key, depth)
+            ]
         )
 
     def __call__(
@@ -574,15 +603,23 @@ class DecoderBlock(eqx.Module):
         self, dim: int, num_heads: int, ffn_features: int, *, key: PRNGKeyArray
     ):
         key_attn, key_prompt, key_image, key_mlp = jr.split(key, 4)
-        self.attn = CrossAttention(dim, num_heads, key=key_attn)
-        self.norm1 = eqx.nn.LayerNorm(dim)
-        self.cross_attn = (
-            CrossAttention(dim, num_heads, key=key_prompt),
-            CrossAttention(dim, num_heads, key=key_image),
+        attn, prompt_attn, image_attn = (
+            multihead_attention(
+                CrossAttention(dim, num_heads, key=subkey),
+                key=subkey,
+                xavier_proj=True,
+            )
+            for subkey in (key_attn, key_prompt, key_image)
         )
+        self.attn = attn
+        self.norm1 = eqx.nn.LayerNorm(dim)
+        self.cross_attn = (prompt_attn, image_attn)
         self.norm2 = eqx.nn.LayerNorm(dim)
         self.norm3 = eqx.nn.LayerNorm(dim)
-        self.mlp = Mlp(dim, hidden_dim=ffn_features, act_layer="relu", key=key_mlp)
+        self.mlp = xavier_weights(
+            Mlp(dim, hidden_dim=ffn_features, act_layer="relu", key=key_mlp),
+            key=key_mlp,
+        )
         self.norm4 = eqx.nn.LayerNorm(dim)
 
     def __call__(
@@ -678,20 +715,38 @@ class ConceptDecoder(eqx.Module):
             key_presence_head,
             *key_blocks,
         ) = jr.split(key, depth + 7)
+        # TransformerWrapper redraws every matrix of the decoder except the
+        # queries, reference boxes and box head (model_misc.py lines 844-852),
+        # so the presence token is an xavier_uniform draw of shape (1, dim).
         self.queries = jr.normal(key_queries, (num_queries, dim))
         self.reference_boxes = jr.normal(key_boxes, (num_queries, 4))
-        self.presence_token = jr.normal(key_presence, (dim,))
+        self.presence_token = xavier_uniform(key_presence, (1, dim))[0]
         self.position_features = dim // 2
-        self.position_proj = LinearStack(2 * dim, dim, dim, 2, key=key_position)
-        self.relative_bias = BoxRelativeBias(dim, num_heads, key=key_bias)
-        self.blocks = tuple(
-            DecoderBlock(dim, num_heads, ffn_features, key=block_key)
-            for block_key in key_blocks
+        self.position_proj = xavier_weights(
+            LinearStack(2 * dim, dim, dim, 2, key=key_position), key=key_position
+        )
+        self.relative_bias = xavier_weights(
+            BoxRelativeBias(dim, num_heads, key=key_bias), key=key_bias
+        )
+        self.blocks = share_vectors(
+            [
+                DecoderBlock(dim, num_heads, ffn_features, key=block_key)
+                for block_key in key_blocks
+            ]
         )
         self.norm = eqx.nn.LayerNorm(dim)
         self.presence_norm = eqx.nn.LayerNorm(dim)
-        self.box_head = LinearStack(dim, dim, 4, 3, key=key_box_head)
-        self.presence_head = LinearStack(dim, dim, 1, 3, key=key_presence_head)
+        # Box refinement starts from the reference boxes (decoder.py lines
+        # 274-279).
+        self.box_head = eqx.tree_at(
+            lambda head: (head.layers[-1].weight, head.layers[-1].bias),
+            LinearStack(dim, dim, 4, 3, key=key_box_head),
+            replace_fn=jnp.zeros_like,
+        )
+        self.presence_head = xavier_weights(
+            LinearStack(dim, dim, 1, 3, key=key_presence_head),
+            key=key_presence_head,
+        )
 
     def _box_position(
         self,
@@ -871,7 +926,9 @@ class SegmentationHead(eqx.Module):
     def __init__(self, dim: int, num_heads: int, *, key: PRNGKeyArray):
         key_cross, key_mask, key_middle, key_high, key_instance = jr.split(key, 5)
         self.norm = eqx.nn.LayerNorm(dim)
-        self.cross_attn = CrossAttention(dim, num_heads, key=key_cross)
+        self.cross_attn = multihead_attention(
+            CrossAttention(dim, num_heads, key=key_cross), key=key_cross
+        )
         self.stages = (
             PixelStage(dim, key=key_middle),
             PixelStage(dim, key=key_high),

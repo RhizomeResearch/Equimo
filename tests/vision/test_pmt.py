@@ -42,7 +42,18 @@ def _model(
     norm: str = "groupnorm",
     norm_kwargs: dict | None = None,
     rope: dict | None = None,
+    class_token: bool = True,
+    reg_tokens: int = 1,
+    reg_tokens_after_patches: bool = False,
+    register_rope: dict | None = None,
 ) -> tuple[PMT, eqx.nn.State]:
+    patch_rope = {
+        "strategy": "period",
+        "base": 100.0,
+        "normalize_coords": "separate",
+        "dtype": jnp.float32,
+        **(rope or {}),
+    }
     backbone = VisionTransformer(
         img_size=16,
         in_channels=3,
@@ -50,17 +61,18 @@ def _model(
         patch_size=8,
         num_heads=2,
         depths=[2],
-        reg_tokens=1,
+        class_token=class_token,
+        global_pos_embed_cls=class_token,
+        reg_tokens=reg_tokens,
+        reg_tokens_after_patches=reg_tokens_after_patches,
+        local_pos_embed_reg=register_rope is not None,
+        local_pos_embed_config_reg=(
+            None if register_rope is None else {**patch_rope, **register_rope}
+        ),
         num_classes=0,
         dynamic_img_size=True,
         use_local_pos_embed=True,
-        local_pos_embed_config_patch={
-            "strategy": "period",
-            "base": 100.0,
-            "normalize_coords": "separate",
-            "dtype": jnp.float32,
-            **(rope or {}),
-        },
+        local_pos_embed_config_patch=patch_rope,
         global_pos_embed_reg=True,
         key=jr.PRNGKey(seed),
     )
@@ -115,6 +127,82 @@ def test_presets_and_group_count():
         PMTConfig(norm_kwargs={"momentum": 0.1})
 
 
+def _assert_uniform(leaf, bound):
+    """Check a draw against uniform(-bound, bound) within six standard errors."""
+    values = np.asarray(leaf, dtype=np.float64).ravel()
+    assert np.abs(values).max() <= bound
+    assert np.abs(values).max() > 0.95 * bound
+    assert abs(values.std() / (bound / np.sqrt(3)) - 1) < 6 / np.sqrt(2 * values.size)
+
+
+def test_random_decoder_draws_the_reference_pytorch_defaults():
+    # The reference builds every decoder layer with PyTorch defaults and never
+    # reinitializes them (tue-mps/pmt image/models/pmd.py:52-98 and
+    # image/models/layers.py:22-41, 163-248 at 0e80372): nn.Linear and nn.Conv
+    # draw weight and bias from uniform(+-1/sqrt(fan_in)), with fan_in of a
+    # transposed convolution taken from weight.size(1) * kernel area, the query
+    # nn.Embedding draws normal(0, 1), and scales and norms start at one and zero.
+    dim, hidden = 512, 1024
+    decoder = PlainMaskDecoder(
+        PMTConfig.small(
+            dim=dim, num_heads=8, hidden_dim=hidden, taps=(0,), num_blocks=1
+        ),
+        num_classes=3,
+        num_prefix_tokens=1,
+        patch_size=(8, 8),
+        key=jr.PRNGKey(0),
+    )
+    lateral, block = decoder.lateral[0], decoder.blocks[0]
+    attention, upscale = block.attn, decoder.upscale[0]
+    uniform = {
+        dim: (
+            lateral.fc1.weight,
+            lateral.fc1.bias,
+            # The separate q, k and v projections share fan_in, so the fused
+            # weight has their bound; k has no bias, q and v have default ones.
+            attention.qkv.weight,
+            attention.query_bias,
+            attention.value_bias,
+            attention.proj.weight,
+            attention.proj.bias,
+            block.mlp.fc1.weight,
+            block.mlp.fc1.bias,
+            decoder.class_head.weight,
+            *(
+                leaf
+                for layer in decoder.mask_head.layers
+                for leaf in (layer.weight, layer.bias)
+            ),
+        ),
+        dim // 2: (lateral.fc2.weight, lateral.fc2.bias),
+        hidden: (block.mlp.fc2.weight, block.mlp.fc2.bias),
+        dim * 2 * 2: (upscale.conv1.weight, upscale.conv1.bias),
+        3 * 3: (upscale.conv2.weight,),
+    }
+    for fan_in, leaves in uniform.items():
+        for leaf in leaves:
+            _assert_uniform(leaf, fan_in**-0.5)
+    # Four class biases are too few for a spread check.
+    assert 0 < np.abs(decoder.class_head.bias).max() <= dim**-0.5
+    assert attention.qkv.bias is None
+
+    queries = np.asarray(decoder.queries, dtype=np.float64)
+    assert queries.shape == (100, dim)
+    assert abs(queries.mean()) < 6 / np.sqrt(queries.size)
+    assert abs(queries.std() - 1) < 6 / np.sqrt(2 * queries.size)
+    for ones in (lateral.scale, block.ls1.gamma, block.ls2.gamma):
+        np.testing.assert_array_equal(ones, 1.0)
+    for norm in (
+        lateral.norm,
+        block.prenorm,
+        block.norm,
+        decoder.decoder_norm,
+        upscale.norm,
+    ):
+        np.testing.assert_array_equal(norm.weight, 1.0)
+        np.testing.assert_array_equal(norm.bias, 0.0)
+
+
 def test_groupnorm_no_state_batch_independence_and_geometry():
     model, state = _model()
     assert not model.is_stateful()
@@ -150,6 +238,19 @@ def test_groupnorm_no_state_batch_independence_and_geometry():
     )
 
 
+def test_encoder_digest_tells_the_register_order_apart():
+    suffix, _ = _model(reg_tokens_after_patches=True)
+    prefix, _ = _model()
+
+    # The same arrays, read in another token order.
+    arrays = [
+        jtu.tree_leaves(eqx.filter(pmt.backbone, eqx.is_array))
+        for pmt in (suffix, prefix)
+    ]
+    assert all(jnp.array_equal(a, b) for a, b in zip(*arrays, strict=True))
+    assert suffix.backbone_digest != prefix.backbone_digest
+
+
 def test_cached_features_reject_a_different_encoder_with_the_same_name():
     original, _ = _model(seed=0)
     different, _ = _model(seed=99)
@@ -179,6 +280,138 @@ def test_named_patch_pools_skip_class_and_register_tokens(pool: str):
     pooled = extract_features(model, image, pool=pool)
 
     np.testing.assert_allclose(pooled, expected, rtol=1e-6, atol=1e-6)
+
+
+def test_pools_of_a_class_token_free_encoder_skip_its_register():
+    model, _ = _model(class_token=False)
+    image = jr.normal(jr.PRNGKey(5), (3, 16, 24))
+    tokens = model.encoder_features(image)
+    # One register, no class token, then six patches; timm pools such encoders
+    # with global_pool='avg'.
+    assert tokens.shape == (7, 8)
+    patch_mean = tokens[1:].mean(axis=0)
+
+    for pool in ("mean_patch", "auto"):
+        pooled = extract_features(model, image, pool=pool)
+        np.testing.assert_allclose(pooled, patch_mean, rtol=1e-6, atol=1e-6)
+    for pool in ("cls", "cls_patch_mean"):
+        with pytest.raises(ValueError, match="CLS prefix token"):
+            extract_features(model, image, pool=pool)
+
+
+@pytest.mark.parametrize("masked_attention", [True, False])
+def test_registers_after_the_patches_only_permute_the_reference_layout(
+    masked_attention: bool,
+):
+    # The reference decoder reads patches from ``num_q + num_prefix_tokens`` to
+    # the end (tue-mps/pmt image/models/pmd.py:105, :156-162 at 0e80372). Lateral
+    # GroupNorm pools every token and attention is permutation-equivariant once
+    # rotary rows move with their tokens, so a register after the patches must
+    # give the predictions of the same weights with the register first.
+    suffix, _ = _model(reg_tokens_after_patches=True)
+    prefix, _ = _model()
+    if not masked_attention:
+        suffix, prefix = (
+            mask_free_pmt(model, PMTMaskState(jnp.zeros(2)))
+            for model in (suffix, prefix)
+        )
+    # Same weights; only the static token order differs.
+    arrays = [
+        jtu.tree_leaves(eqx.filter(pmt.backbone, eqx.is_array))
+        for pmt in (suffix, prefix)
+    ]
+    assert all(jnp.array_equal(a, b) for a, b in zip(*arrays, strict=True))
+    image = jr.normal(jr.PRNGKey(5), (3, 16, 24))
+    # Block one keeps every mask; block two takes the annealing path.
+    call = {"key": jr.PRNGKey(6), "mask_state": PMTMaskState(jnp.array([1.0, 0.5]))}
+
+    features = suffix.encode(image)
+    assert features.prefix_tokens == ("cls",)
+    assert features.suffix_tokens == ("register_0",)
+    output = suffix(image, **call)
+    expected = prefix(image, **call)
+    assert len(output.auxiliary) == (2 if masked_attention else 0)
+    if masked_attention:
+        # Zero retention probabilities lift every mask, so the layout
+        # comparison below only exercises the masks if they move the output.
+        unmasked = suffix(image, key=call["key"], mask_state=PMTMaskState(jnp.zeros(2)))
+        assert (
+            jnp.abs(output.final.mask_logits - unmasked.final.mask_logits).max() > 1e-2
+        )
+    for actual, reference in zip(
+        (*output.auxiliary, output.final),
+        (*expected.auxiliary, expected.final),
+        strict=True,
+    ):
+        assert actual.mask_logits.shape == (2, 4, 6)
+        np.testing.assert_allclose(
+            actual.mask_logits, reference.mask_logits, rtol=1e-5, atol=1e-5
+        )
+        np.testing.assert_allclose(
+            actual.class_logits, reference.class_logits, rtol=1e-5, atol=1e-5
+        )
+
+    # Class token, 2 x 3 patches, register.
+    tokens = suffix.encoder_features(image)
+    reference_tokens = prefix.encoder_features(image)
+    upstream = jnp.concatenate(
+        [reference_tokens[:1], reference_tokens[2:], reference_tokens[1:2]]
+    )
+    np.testing.assert_allclose(tokens, upstream, rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(
+        extract_features(suffix, image, pool="mean_patch"),
+        tokens[1:-1].mean(axis=0),
+        rtol=1e-6,
+        atol=1e-6,
+    )
+    with pytest.raises(ValueError, match="decoder geometry"):
+        prefix.head(features, key=jr.PRNGKey(6))
+    # Same prefix count as the features, but no trailing register.
+    no_suffix = PlainMaskDecoder(
+        suffix.head.config,
+        num_classes=3,
+        num_prefix_tokens=1,
+        patch_size=(8, 8),
+        key=jr.PRNGKey(1),
+    )
+    with pytest.raises(ValueError, match="decoder geometry"):
+        no_suffix(features, key=jr.PRNGKey(6))
+
+
+@pytest.mark.parametrize("reg_tokens_after_patches", [True, False])
+def test_decoder_rotates_only_the_patch_rows(reg_tokens_after_patches: bool):
+    # The reference decoder rotates only the last grid-many rows and leaves the
+    # queries, class and register tokens unrotated (tue-mps/pmt
+    # image/models/utils.py:107-121, applied by layers.py:189-191 at 0e80372),
+    # even when the encoder rotates its registers as ViT-5 does.
+    # With one frequency per axis, a unit period puts the 2 x 2 register grid's
+    # normalized +-0.5 coordinates at angle pi, where sine vanishes.
+    model, _ = _model(
+        reg_tokens=4,
+        reg_tokens_after_patches=reg_tokens_after_patches,
+        register_rope={"base": None, "min_period": 0.3, "max_period": 0.3},
+    )
+    image = jr.normal(jr.PRNGKey(5), (3, 16, 24))
+    call = {"key": jr.PRNGKey(6), "mask_state": PMTMaskState(jnp.array([1.0, 0.5]))}
+    features = model.encode(image)
+    # Class token, 2 x 3 patches and a 2 x 2 register grid, first or last.
+    patches = np.arange(1, 7) if reg_tokens_after_patches else np.arange(5, 11)
+    non_patch = np.setdiff1d(np.arange(11), patches)
+    # The encoder rotates its registers, as ViT-5 does.
+    assert jnp.abs(features.rotary.sin[non_patch]).max() > 1e-2
+
+    def decode_with_angles(rows, angle):
+        sin = features.rotary.sin.at[rows].set(jnp.sin(angle))
+        cos = features.rotary.cos.at[rows].set(jnp.cos(angle))
+        changed = eqx.tree_at(
+            lambda f: (f.rotary.sin, f.rotary.cos), features, (sin, cos)
+        )
+        return model.decode(changed, **call).final.mask_logits
+
+    output = model.decode(features, **call).final.mask_logits
+    np.testing.assert_array_equal(decode_with_angles(non_patch, 1.0), output)
+    # The patch rows do reach the decoder.
+    assert jnp.abs(decode_with_angles(patches, 1.0) - output).max() > 1e-3
 
 
 def test_encoders_differing_only_in_rope_periods_are_distinct(tmp_path: Path):

@@ -293,16 +293,25 @@ def _sam31_image(reference):
     return parts
 
 
-def _tabpfn(reference):
-    model = tabular_models.tabpfn_v3_classifier_default(pretrained=True)
-    output = model(
-        jnp.asarray(reference["x"]),
-        jnp.asarray(reference["y"]),
-        int(reference["n_train"]),
-        key=jr.PRNGKey(42),
-        inference=True,
+def _tabpfn(conversion_path, identifier, factory):
+    def evaluate(reference):
+        model = factory(pretrained=True)
+        output = model(
+            jnp.asarray(reference["x"]),
+            jnp.asarray(reference["y"]),
+            int(reference["n_train"]),
+            key=jr.PRNGKey(42),
+            inference=True,
+        )
+        return {"logits": np.asarray(output)}
+
+    return ReferenceCase(
+        "tabpfn",
+        conversion_path,
+        identifier,
+        f"{identifier}_reference.npz",
+        evaluate,
     )
-    return {"logits": np.asarray(output)}
 
 
 REFERENCE_CASES = (
@@ -360,11 +369,14 @@ REFERENCE_CASES = (
         _sam31_image,
     ),
     ReferenceCase("t0", "tfc-t0", "t0_alpha", "t0_alpha_reference.npz", _t0),
-    ReferenceCase(
-        "tabpfn",
+    _tabpfn(
         "classifier",
         "tabpfn_v3_classifier_default",
-        "tabpfn_v3_classifier_default_reference.npz",
-        _tabpfn,
+        tabular_models.tabpfn_v3_classifier_default,
+    ),
+    _tabpfn(
+        "regressor",
+        "tabpfn_v3_regressor_default",
+        tabular_models.tabpfn_v3_regressor_default,
     ),
 )

@@ -27,7 +27,12 @@ class IdentityHead(eqx.Module):
 
 
 class LinearHead(eqx.Module):
-    """Linear task head with Meristax's fine-tuning defaults."""
+    """Linear task head with Meristax's fine-tuning defaults.
+
+    ``weight_init`` takes ``"trunc_normal_0.02"`` (timm's head init, the
+    default), ``"normal_0.01"`` (DINOv2/v3 linear evaluation) or ``"zeros"``;
+    the bias is filled with ``bias_init``.
+    """
 
     linear: eqx.nn.Linear
 
@@ -207,7 +212,7 @@ class MLPHead(eqx.Module):
 
 
 class AttentionPoolingClassifierHead(eqx.Module):
-    """FINO/DINOv3-style attention-pooling classifier head.
+    """FINO-style attention-pooling classifier head.
 
     The head consumes one example's token matrix ``[tokens, in_features]`` and
     returns raw logits ``[out_features]``. It projects tokens to ``embed_dim``,
@@ -250,13 +255,7 @@ class AttentionPoolingClassifierHead(eqx.Module):
             bias_init=0.0,
         )
         self.norm = eqx.nn.LayerNorm(embed_dim)
-        self.query_token = jr.truncated_normal(
-            key_query,
-            lower=-2.0,
-            upper=2.0,
-            shape=(embed_dim,),
-            dtype=jnp.float32,
-        ) * jnp.asarray(0.02, dtype=jnp.float32)
+        self.query_token = _trunc_normal_002(key_query, (embed_dim,), jnp.float32)
         self.kv = _init_linear(
             eqx.nn.Linear(embed_dim, 2 * embed_dim, use_bias=bias, key=key_kv),
             key_kv,
@@ -517,6 +516,17 @@ class DenseFeatureAdapter(eqx.Module):
         return y
 
 
+def _trunc_normal_002(key: jax.Array, shape: tuple[int, ...], dtype) -> jax.Array:
+    # These heads follow timm's linear init (init_weights_vit_timm,
+    # pytorch-image-models v1.0.26 vision_transformer.py lines 1305-1316), not
+    # DINOv2/v3 linear evaluation, which draws normal(std=0.01). timm's
+    # trunc_normal_(std=0.02) truncates at the absolute bounds -2 and 2
+    # (layers/weight_init.py line 54): 100 standard deviations, beyond any
+    # float32 normal draw, so a plain normal is the same distribution.
+    # Truncating at two standard deviations would shrink the std to 0.88 * 0.02.
+    return jnp.asarray(0.02, dtype=dtype) * jr.normal(key, shape, dtype)
+
+
 def _init_linear(
     linear: eqx.nn.Linear,
     key: jax.Array,
@@ -525,18 +535,20 @@ def _init_linear(
     bias_init: float = 0.0,
 ) -> eqx.nn.Linear:
     if weight_init == "trunc_normal_0.02":
-        weight = jr.truncated_normal(
-            key,
-            lower=-2.0,
-            upper=2.0,
-            shape=linear.weight.shape,
-            dtype=linear.weight.dtype,
-        ) * jnp.asarray(0.02, dtype=linear.weight.dtype)
+        weight = _trunc_normal_002(key, linear.weight.shape, linear.weight.dtype)
+    elif weight_init == "normal_0.01":
+        # DINOv2/v3 linear evaluation (facebookresearch/dinov2 @ 7764ea0
+        # dinov2/eval/linear.py:195-197, facebookresearch/dinov3 @ 6876159
+        # dinov3/eval/linear.py:173-174).
+        weight = jnp.asarray(0.01, linear.weight.dtype) * jr.normal(
+            key, linear.weight.shape, linear.weight.dtype
+        )
     elif weight_init == "zeros":
         weight = jnp.zeros_like(linear.weight)
     else:
         raise ValueError(
-            f"Unsupported weight_init {weight_init!r}; expected trunc_normal_0.02 or zeros."
+            f"Unsupported weight_init {weight_init!r}; expected trunc_normal_0.02, "
+            "normal_0.01 or zeros."
         )
 
     linear = eqx.tree_at(lambda m: m.weight, linear, weight)

@@ -160,6 +160,23 @@ for the published configuration in bfloat16 (`G = 72`, `S = 16`, `dim = 256`, ab
 - RoPE tables are computed while tracing and rotate width before height, by exchanging `VisionRoPE`'s grid axes.
   `[../../layers/posemb.py:VisionRoPE.width_first_factors]`
 - The two random Fourier matrices are `buffer()` fields read through `stop_gradient`. `[interactive.py:PromptEncoder]`
+- Random initialization follows `facebookresearch/sam3` at `f1647e8`. Each layer is redrawn once at construction from
+  the key that built it, and leaf shapes and dtypes are unchanged. Trunk linears draw `trunc_normal_(std=0.02)` with
+  zero biases. Geometry-encoder and segmentation-head attention draw q, k and v as one fused `xavier_uniform` matrix
+  with zero biases and keep the default out-projection weight. Fusion-encoder and decoder attention do the same and also
+  redraw the out-projection from `xavier_uniform`. Their feed-forward layers, `position_proj`, `relative_bias` and
+  `presence_head` draw their matrices from `xavier_uniform` and keep default biases. The presence token is one
+  `xavier_uniform` row, and the last `box_head` layer starts at zero. Memory-attention blocks draw every linear weight
+  from `xavier_uniform` with its own fans. `memory_time_embed`, `no_object_memory`, `valid_embed`, `invalid_embed` and
+  `no_memory_embed` draw `trunc_normal_(std=0.02)`. Transposed convolutions draw from PyTorch's bound
+  `1/sqrt(out_channels / groups * kernel)`. Layer stacks copy the reference's `get_clones` and `deepcopy`: the three
+  `TriNeck` pyramids, the geometry-encoder blocks and the memory-fuser blocks are each built from one key and start
+  identical. Fusion-encoder, decoder and memory-attention blocks draw their own matrices but share the first block's 1-D
+  leaves (`share_vectors`), because `TransformerWrapper` redraws only parameters with more than one dimension. Every
+  other layer keeps the Equinox default, which equals PyTorch's. `xavier_uniform` comes from
+  `meristax.core.layers.weight_init`. `[_reference_init.py]`, `[encoder.py:ViTDetBlock]`, `[encoder.py:TriNeck]`,
+  `[detector.py:GeometryEncoder]`, `[detector.py:FusionEncoder]`, `[detector.py:ConceptDecoder]`,
+  `[tracker.py:MemoryEncoder]`, `[tracker.py:MemoryAttention]`, `[tracker.py:Sam3Tracker]`
 - Prompt tokens out of use are masked from attention, so their contents have no effect on the output: padded exemplars,
   padded points and the box corners when there is no box. The appended padding point takes part, and an empty prompt
   also encodes one padding point in the first slot. `[interactive.py:PromptEncoder]`, `[detector.py:GeometryEncoder]`
@@ -277,4 +294,7 @@ for the published configuration in bfloat16 (`G = 72`, `S = 16`, `dim = 256`, ab
 - Full-weight parity: `devenv shell -- uv run pytest -m reference_parity tests/vision/test_sam3_reference.py -q`. It
   needs the converted archives in `~/.cache/meristax/sam31`, and skips without them unless
   `MERISTAX_REQUIRE_REFERENCE_CACHE=1` makes a missing archive fail; the video tests also need the hosted video fixture.
+  Locally, the placeholder-token test also needs the `clip` extra (`uv sync --extra clip`) or it skips. On CPU the file
+  peaks at about 14 GiB RSS, and the two 48-frame video tests dominate the run time (each took 50 to 70 minutes on a
+  loaded 8-core machine).
 - cuDNN attention needs a CUDA machine; see "Environment and Commands" in `AGENTS.md` for running the GPU-only tests.

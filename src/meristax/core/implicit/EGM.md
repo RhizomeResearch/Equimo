@@ -18,26 +18,28 @@ Re-exported by `meristax.core.implicit` ([`__init__.py`](./__init__.py)): `DEQBl
 `get_stabilizer`, `get_strategy`. Everything else must be imported from its submodule.
 
 - `[deq.py:DEQBlock]`: the fixed-point layer.
-  - Construction: all arguments are keyword-only and required: `channels`, `depth`, `module`, `module_kwargs`,
-    `injector`, `stabilizer`, `strategy`, `tol`, `max_steps`, `key`.
+  - Construction: all arguments are keyword-only: `channels`, `depth`, `module`, `module_kwargs`, `injector`,
+    `stabilizer`, `strategy`, `tol`, `max_steps`, `z0_init="zeros"` (one of `zeros`, `ones`, `random`, `mixed`; anything
+    else raises `ValueError`) and `key`. All but `z0_init` are required.
   - Solvers: `solver = banax.solver.Picard(atol=0.0, rtol=tol, max_steps=max_steps)` and
     `adjoint = banax.adjoint.NeumannPhantom(solver, b_solver=banax.solver.Relaxed(damp=0.5, max_steps=5))`.
-  - Call: `__call__(x, z0=None, *, inference=False, key)` returns `(z_star, aux)`. `aux` has the keys `key`,
+  - Call: `__call__(x, z0=None, *, inference=False, key=None)` returns `(z_star, aux)`. `aux` has the keys `key`,
     `x_context`, `z0`, `z_star`, `trajectory`, `depth` (solver steps) and `error` (relative error). `aux["z0"]` is the
     caller's `z0` argument, possibly `None`, not the value the solver started from.
 - `[deq.py:DEQCell]`: one application of the map. It holds `blocks`, `injector`, `stabilizer` and `strategy`.
   - Construction:
     `__init__(*, channels, depth, module, module_kwargs, injector, stabilizer, strategy=EntryInjection(), key)` builds
     `depth` blocks as `module(**module_kwargs, key=k)`. `channels` is accepted but not used.
-  - Precomputation: `prepare(x, key, *, inference=False)` returns `(injector.prepare(...), stabilizer.prepare(...))`.
-  - Call: `__call__(z, x, *, inference=False, key)`.
+  - Precomputation: `prepare(x, key=None, *, inference=False)` returns
+    `(injector.prepare(...), stabilizer.prepare(...))`.
+  - Call: `__call__(z, x, *, inference=False, key=None)`.
 - `[_base.py:AbstractInjector]`: base class for injectors.
-  - `prepare(x, key)` returns an `InputContext`, which is `x` by default.
-  - The abstract `__call__(z, x_ctx, *, inference=False, key)` must return an array with the same shape as `z`.
-- `[_base.py:AbstractStabilizer]`: base class for stabilizers. It has `prepare(x, key)` and an abstract
-  `__call__(z_in, z_out, x_ctx, *, inference=False, key)`.
+  - `prepare(x, key=None)` returns an `InputContext`, which is `x` by default.
+  - The abstract `__call__(z, x_ctx, *, inference=False, key=None)` must return an array with the same shape as `z`.
+- `[_base.py:AbstractStabilizer]`: base class for stabilizers. It has `prepare(x, key=None)` and an abstract
+  `__call__(z_in, z_out, x_ctx, *, inference=False, key=None)`.
 - `[_base.py:AbstractStackStrategy]`: base class for stack strategies. Its abstract method is
-  `__call__(blocks, z, x_ctx, injector, *, inference=False, key)`.
+  `__call__(blocks, z, x_ctx, injector, *, inference=False, key=None)`.
 - `[_base.py:InputContext]`: alias of `Any`. It is the PyTree that `prepare` returns.
 - `[injectors.py:get_injector]` / `[injectors.py:register_injector]`: lookup and registration for injectors. Every
   constructor also accepts and ignores extra keywords. The registered names are:
@@ -73,18 +75,28 @@ Re-exported by `meristax.core.implicit` ([`__init__.py`](./__init__.py)): `DEQBl
 - `[deq.py:DEQBlock.__call__]`: the same `key_solve` is reused for every fixed-point iteration (through
   `eqx.Partial(self.cell, ..., key=key_solve)`). This freezes dropout and drop-path so that `f` is deterministic, which
   convergence requires. Do not split keys per iteration.
-- `[deq.py:DEQBlock.__call__]`: `z0` is always initialised with `_init_z0(..., mode="mixed")`, wrapped in
-  `jax.lax.stop_gradient` before the solve. `cell.prepare` runs once per forward pass, outside the solver loop.
-- `[deq.py:DEQBlock]`: `tol` and `max_steps` are static fields. Gradients come from the `banax` `NeumannPhantom`
-  adjoint. This package defines no `custom_vjp`.
+- `[deq.py:DEQBlock.__call__]`: `z0` is initialised with `_init_z0(..., mode=self.z0_init)` and wrapped in
+  `jax.lax.stop_gradient` before the solve. The default `zeros` starts the solver from zeros (or the caller's `z0`) in
+  training and inference, like locuslab/deq (`MDEQ-Vision/lib/models/mdeq_core.py:414`,
+  `DEQ-Sequence/models/deq_transformer.py:338` at 1fb7059). `random` and `mixed` have no reference counterpart; they
+  draw noise only in training and start like `zeros` under static inference. `cell.prepare` runs once per forward pass,
+  outside the solver loop.
+- `[deq.py:DEQBlock]`: `tol`, `max_steps` and `z0_init` are static fields, so `z0_init` adds no leaf and leaves
+  checkpoint signatures unchanged. The key split stays 3-way (prep, solve, init) whatever `z0_init` is, so `aux["key"]`
+  does not depend on it. Gradients come from the `banax` `NeumannPhantom` adjoint. This package defines no `custom_vjp`.
 - `[deq.py:_init_z0]`: when `z0` is given, it must match `x.shape`. A 1-D `z0` is accepted only for CHW inputs with
   `z0.shape[0] == C` and is broadcast over `h w`. These checks are `assert` statements. An unknown `mode` raises
   `ValueError` before anything else; with `z0` given, every mode other than `mixed` returns `z0`.
 - `[deq.py:_init_z0]`: in `mixed` mode with inference enabled, it returns the base init (`z0` or zeros)
   deterministically. In training, it uses a single Bernoulli(0.5) draw to choose between that base and `N(0, 1) * 0.1`
-  noise.
-- `[deq.py:DEQBlock.__call__]`, `[strategies.py:EntryInjection]`: keys are split with
-  `meristax.core._prng.split_for_mode`. A `key` of `None` is allowed only under static `inference=True`.
+  noise. Its `key` defaults to `None`. The training draw splits it with `split_for_mode`, so a missing key raises
+  `ValueError`. `random` mode needs a key only in training; under truthy `inference` it returns zeros (or the given
+  `z0`) without a key, so every mode is keyless and PRNG-free under static inference.
+- `[deq.py:DEQBlock.__call__]`, `[deq.py:DEQCell]`, `[strategies.py]`: every `key` defaults to `None` and is split with
+  `meristax.core._prng.split_for_mode`. Under static `inference=True` a missing key passes through as `None`; otherwise
+  a missing key raises `ValueError`. No component substitutes a fixed key. A training call of `DEQBlock` therefore needs
+  a key whatever `z0_init` is (the cell may hold dropout or drop-path); `z0_init` only decides whether the start state
+  itself consumes randomness.
 - `[deq.py:DEQCell.__call__]`: `x` must be the `(injector_ctx, stabilizer_ctx)` pair that `DEQCell.prepare` returns.
 - `[_base.py:AbstractStackStrategy]`: strategies must apply the blocks as they are, without bypassing them, rewrapping
   them or re-adding residuals around them.
@@ -115,9 +127,9 @@ Re-exported by `meristax.core.implicit` ([`__init__.py`](./__init__.py)): `DEQBl
 - `[injectors.py:_INJECTOR_REGISTRY]`, `[stabilizers.py:_STABILIZER_REGISTRY]`, `[strategies.py:_STRATEGY_REGISTRY]`:
   importing the module fills these module-global registries. The `register_*` functions mutate them at runtime, and
   `force=True` overwrites an existing entry.
-- `[deq.py:_init_z0]`: `mixed` mode draws random numbers from the supplied key in training only. `random` mode with
-  `z0=None` draws them even under inference. `[deq.py:DEQBlock.__call__]` only ever uses `mixed`. The default
-  `key=jr.PRNGKey(42)` is created once, at import time.
+- `[deq.py:_init_z0]`: `mixed` mode, and `random` mode with `z0=None`, draw random numbers from the supplied key in
+  training only. `[deq.py:DEQBlock.__call__]` reaches them only when `z0_init` is `mixed` or `random`. `_init_z0` has no
+  fixed fallback key.
 - `[deq.py:DEQCell.__init__]`: the default `strategy=EntryInjection()` is a single instance created at import and shared
   by every caller that uses the default.
 - `[deq.py:DEQBlock]`: depends on the external `banax` package, at least 0.1.5, whose solvers keep their convergence
@@ -126,6 +138,7 @@ Re-exported by `meristax.core.implicit` ([`__init__.py`](./__init__.py)): `DEQBl
 
 ## Verification
 
-- Run: `devenv shell -- uv run pytest tests/core/test_implicit.py -q`
+- Run: `devenv shell -- uv run pytest tests/core/test_implicit.py -q`. It checks that every injector, stabilizer,
+  strategy, `DEQCell` and `DEQBlock` runs keyless under `inference=True` and that stochastic calls without a key raise.
 - `tests/core/test_implicit.py` has no low-precision case. The `deq` model case runs `DEQ` in bfloat16 against float32:
   `devenv shell -- uv run pytest tests/finetune/test_feature_spec_model_coverage.py -k deq -q`.

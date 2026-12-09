@@ -69,8 +69,8 @@ holds only a docstring; import subpackages explicitly (`meristax.vision.models`,
     mask covering it, for masks sorted by decreasing priority). `[segmentation.py:boxes_from_masks]`,
     `[segmentation.py:remove_overlaps]`
 - Internal helpers used by the query models: `_query_attention_mask` (per-query stochastic attention mask in
-  query/prefix/patch order) and `_anneal_mask_probabilities` (polynomial per-block mask retention).
-  `[segmentation.py:_query_attention_mask]`, `[segmentation.py:_anneal_mask_probabilities]`
+  query/prefix/patch/suffix order; only the query-to-patch block is masked) and `_anneal_mask_probabilities` (polynomial
+  per-block mask retention). `[segmentation.py:_query_attention_mask]`, `[segmentation.py:_anneal_mask_probabilities]`
 
 ### PMT checkpoints (`pmt_checkpoint.py`)
 
@@ -86,10 +86,11 @@ holds only a docstring; import subpackages explicitly (`meristax.vision.models`,
 
 - `encoder_array_digest(encoder, *, legacy_layout=False) -> str`: SHA-256 over every array leaf's path, shape, dtype,
   and bytes, plus the static fields of modules that compute values from their configuration (RoPE and Swin position
-  embeddings), so encoders that differ only in RoPE settings get different digests; used for PMT `backbone_digest` and
-  checkpoint binding. `legacy_layout=True` instead hashes the values `meristax._legacy_layouts` re-inserts, as encoders
-  before Equimo 2.8 stored them. `[_encoder_identity.py:encoder_array_digest]`,
-  `[../_legacy_layouts.py:computed_value_settings]`
+  embeddings), so encoders that differ only in RoPE settings get different digests, and a nonzero `num_suffix_tokens`
+  (ViT-5's trailing registers), so the same arrays in another token order get another digest while encoders without
+  suffix tokens keep their digests; used for PMT `backbone_digest` and checkpoint binding. `legacy_layout=True` instead
+  hashes the values `meristax._legacy_layouts` re-inserts, as encoders before Equimo 2.8 stored them.
+  `[_encoder_identity.py:encoder_array_digest]`, `[../_legacy_layouts.py:computed_value_settings]`
 
 ## Invariants
 

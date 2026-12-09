@@ -51,10 +51,10 @@ assert batched_logits.shape == (4, 10)
 | Endpoint                                                                                                 | Returns                                                                                                                                                                                                                        |
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `__call__(x, key=None, inference=None)`                                                                  | `(num_classes,)` logits; with `num_classes=0` or `None` the head is an identity and the call returns the pooled, normalized `(dim,)` feature                                                                                   |
-| `features(x, key=None, mask=None, inference=None)`                                                       | `(tokens, dim)` tokens before the final norm, in class, register, patch order                                                                                                                                                  |
+| `features(x, key=None, mask=None, inference=None)`                                                       | `(tokens, dim)` tokens before the final norm, in class, register, patch order (class, patch, register for ViT-5)                                                                                                               |
 | `forward_features(x, key=None, inference=None)`                                                          | dict with `x_norm_cls_token` (`(dim,)`, or `None` without a class token), `x_norm_reg_tokens` (`(registers, dim)`), `x_norm_patchtokens` (`(patches, dim)`), all after the final norm, and `x_prenorm` (the `features` output) |
 | `intermediate_features(x, key=None, inference=None, indices=None, n_last_blocks=None, apply_norm=False)` | tuple of `(tokens, dim)` block outputs, selected by block index or as the last `n` blocks                                                                                                                                      |
-| `feature_metadata(x, *, endpoint, endpoint_options)`                                                     | dict describing the token geometry of an endpoint: input size, patch size and padding, grid size, prefix tokens, layer indices, normalization and positional configuration                                                     |
+| `feature_metadata(x, *, endpoint, endpoint_options)`                                                     | dict describing the token geometry of an endpoint: input size, patch size and padding, grid size, prefix and suffix tokens, layer indices, normalization and positional configuration                                          |
 
 ```python
 tokens = model.features(image, inference=True)
@@ -92,8 +92,11 @@ follow the architecture: ConvNeXt and the other convolutional backbones return a
 Each family is a set of factories over `VisionTransformer`. Factories with weights take `pretrained=False` by default;
 `pretrained=True` downloads the checkpoint from Meristax's Hugging Face repository into `~/.cache/meristax/` (see
 [Checkpoints](checkpoints.md)). Any constructor argument can be overridden through keyword arguments, and `key=` sets
-the initialization key (default `PRNGKey(42)`). Weights keep their upstream licenses; check the
-[pretrained-model license index](../LICENSES/pretrained/README.md) before using them.
+the initialization key (default `PRNGKey(42)`). Random weights follow each family's reference: timm
+`trunc_normal_(std=0.02)` linears with zero biases for ViT, DINOv2, DINOv3, EUPE, LingBot-Vision and ViT-5, and the Flax
+recipe (`weight_init="jax"`: xavier-uniform kernels, a zero head and a `lecun_normal` patch convolution) for SigLIP2 and
+TIPS. Weights keep their upstream licenses; check the [pretrained-model license index](../LICENSES/pretrained/README.md)
+before using them.
 
 | Family                           | Factories                                                                                                                                                                                         | Native input                    | Prefix tokens      | Weights                        |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------ | ------------------------------ |
@@ -103,7 +106,7 @@ the initialization key (default `PRNGKey(42)`). Weights keep their upstream lice
 | TIPS (vision tower)              | `tips_vit{s,b,l}14_hr`, `tips_vitso400m14_hr`, `tips_vitg14_{lr,hr}`                                                                                                                              | 448 (`hr`) or 224 (`lr`), fixed | class, 1 reg       | CC BY 4.0                      |
 | EUPE                             | `eupe_vit{t,s,b}16`                                                                                                                                                                               | 224, any multiple of 16 (RoPE)  | class, 4 regs      | FAIR Noncommercial Research v1 |
 | LingBot-Vision                   | `lingbot_vit{s,b,l,g}16`                                                                                                                                                                          | 512, any multiple of 16 (RoPE)  | class, 4 regs      | Apache 2.0                     |
-| ViT-5                            | `vit5_{small,base,large,xlarge}`                                                                                                                                                                  | 224, fixed                      | class, 4 regs      | no weights                     |
+| ViT-5                            | `vit5_{small,base,large,xlarge}`                                                                                                                                                                  | 224, fixed                      | class, 4 end regs  | no weights                     |
 | ViT (Dosovitskiy et al.)         | `vit_{tiny,small,base,large}_patch{16,32}_224`, `vit_huge_patch{14,16}_224`                                                                                                                       | 224, fixed                      | class              | no weights                     |
 
 "Fixed" models have `dynamic_img_size=False` and raise when the input size differs from `img_size`. Passing
@@ -115,6 +118,9 @@ and antialiased bilinear for TIPS. Override `interpolate_mode` (`"bicubic"` or `
 `interpolate_offset` (in `[0, 1)`) to change it; a model with a learned position embedding raises `ValueError` for other
 values. All pretrained backbones are headless (`num_classes=0`); ViT-5 and the plain `vit_*` factories build a
 1000-class head.
+
+ViT-5 orders its tokens as upstream (class token, patches, then registers), and its head reads the normalized class
+token.
 
 SigLIP2 ships only the vision towers; there is no SigLIP2 text tower in Meristax. The TIPS text towers (`tips_*_text`)
 are text encoders, covered in [Language](language.md).
@@ -187,7 +193,9 @@ patch_tokens = jax.vmap(model.norm)(model.features(image, inference=True))  # (2
 
 `ConvNeXt` implements ConvNeXt V1 and, with `use_grn=True`, ConvNeXt V2. Its `features` returns the dense last-stage map
 `(dims[-1], H / 32, W / 32)`; `__call__` averages it in at least float32, applies the final norm and the head.
-`intermediate_features` returns the selected stage outputs.
+`intermediate_features` returns the selected stage outputs. Random weights follow timm and the official ConvNeXt:
+`trunc_normal_(std=0.02)` convolutions and linears with zero biases, the V2 GRN starting as the identity, and the V1
+layer scale at `1e-6`.
 
 | Factories                                                                                                | Source and weights                                                                                          | License                        |
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------ |
@@ -281,6 +289,14 @@ These architectures have no pretrained weights; `pretrained=True` on their facto
 The factories build the published sizes; the classes without factories take explicit stage configurations (widths,
 depths, heads), documented in their docstrings.
 
+Random weights follow each reference's `_init_weights`: `trunc_normal_(std=0.02)` convolutions and linears with zero
+biases for IFormer, AttNet, LowFormer and ReduceFormer, which also start every residual MBConv/DSConv branch at zero
+(EfficientViT's `zero_last_gamma`); `trunc_normal_(std=0.02)` linears with PyTorch-default convolutions for FasterViT,
+MLLA and VSSD; torchvision's MobileNetV3 recipe for `MobileNetv3`; and the bias-free `Conv2d_BN` init for SHViT, with
+zeroed norms after each block's depthwise conv, attention projection and FFN. PartialFormer has no official code and
+keeps the PyTorch default. These redraws also cover custom stems, modules and attention layers passed to the
+constructors.
+
 ```python
 reduceformer = mxvm.reduceformer_backbone_b1(num_classes=10, key=jr.PRNGKey(0))
 assert predict(reduceformer, image64).shape == (10,)
@@ -341,13 +357,16 @@ logits, auxs = predict(deq, image64)
 assert logits.shape == (10,) and len(auxs) == 1
 steps, residual = int(auxs[0]["depth"]), float(auxs[0]["error"])
 
-# Run the remaining stages and the head from a fixed point.
-assert deq.readout(auxs[0]["z_star"]).shape == (10,)
+# Run the remaining stages and the head from a fixed point. `readout` runs them in the mode you
+# pass; in training, pass the forward's key to reproduce its logits.
+assert deq.readout(auxs[0]["z_star"], inference=True).shape == (10,)
 ```
 
 The preset's solver uses `fpi_injector="prenorm_add"`, `fpi_stabilizer="projected"`, `fpi_strategy="entry"`,
-`fpi_tol=1e-3` and `fpi_maxsteps=50`, all overridable. In training, the solver reuses one key across iterations so that
-dropout and drop-path stay fixed and the map has a fixed point.
+`fpi_tol=1e-3` and `fpi_maxsteps=50`, all overridable. The solver starts from zeros, as in the reference DEQ code;
+`fpi_z0_init="mixed"` (or `"random"`, `"ones"`) selects another start state. The noisy ones apply only in training,
+which needs `key=` in every mode. In training, the solver reuses one key across iterations so that dropout and drop-path
+stay fixed and the map has a fixed point.
 
 The underlying layer is `meristax.core.implicit.DEQBlock`, which wraps any stack of blocks. Its three pluggable parts
 come from string registries: injectors (`get_injector`: `add`, `proj_add`, `prenorm_add`, `gated`, `film`) decide how
@@ -373,11 +392,12 @@ deq_block = DEQBlock(
     key=k_block,
 )
 x = jr.normal(k_x, (16, 8, 8))
-z_star, aux = deq_block(x, inference=True, key=jr.PRNGKey(1))
+z_star, aux = deq_block(x, inference=True)
 assert z_star.shape == x.shape
 ```
 
-`DEQBlock.__call__` always takes `key=`, even at inference.
+Like other layers, `DEQBlock.__call__` runs without a key under `inference=True` and requires `key=` in training,
+whatever `z0_init` is. `DEQBlock(z0_init=...)` selects the solver start (`"zeros"` by default).
 
 ## Visualizing features
 

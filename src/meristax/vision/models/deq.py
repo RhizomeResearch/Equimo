@@ -77,6 +77,7 @@ class BlockChunk(eqx.Module):
         strategy: str = "entry",
         tol: float = 1e-3,
         max_steps: int = 50,
+        z0_init: str = "zeros",
         drop_path: float | Sequence[float] = 0.0,
         key: PRNGKeyArray,
     ):
@@ -196,6 +197,7 @@ class BlockChunk(eqx.Module):
                     strategy=strategy_obj,
                     tol=tol,
                     max_steps=max_steps,
+                    z0_init=z0_init,
                     key=block_subkeys[0],
                 )
             else:
@@ -231,7 +233,7 @@ class BlockChunk(eqx.Module):
         x: Float[Array, "..."],
         *,
         z0: Float[Array, "..."] | None = None,
-        key: PRNGKeyArray | None,
+        key: PRNGKeyArray | None = None,
         inference: bool | None = False,
         **kwargs,
     ) -> tuple[Float[Array, "..."], list]:
@@ -270,6 +272,11 @@ class DEQ(eqx.Module):
     Library-level FPI defaults are minimal: ``add`` injector, ``identity``
     stabilizer, ``entry`` strategy. Override via the ``fpi_*`` kwargs, or use
     a model preset (e.g. :func:`deq_convnext_t`) which ships a tuned combo.
+
+    ``fpi_z0_init`` sets the ``z0_init`` of every
+    :class:`~meristax.core.implicit.DEQBlock`: the solver starts from zeros by
+    default, and ``"mixed"`` or ``"random"`` opt into noisy start states
+    during training (inference still starts from zeros, or the given ``z0``).
     """
 
     fpi_index: list[int] = eqx.field(static=True)
@@ -300,6 +307,7 @@ class DEQ(eqx.Module):
         fpi_strategy: str = "entry",
         fpi_maxsteps: int = 50,
         fpi_tol: float = 1e-3,
+        fpi_z0_init: str = "zeros",
         # -------------------------
         drop_path_rate: float = 0.0,
         dropout: float = 0.0,
@@ -350,6 +358,7 @@ class DEQ(eqx.Module):
                     strategy=fpi_strategy,
                     tol=fpi_tol,
                     max_steps=fpi_maxsteps,
+                    z0_init=fpi_z0_init,
                     drop_path=dpr[sum(depths[:i]) : sum(depths[: i + 1])],
                     key=_k,
                 )
@@ -420,10 +429,27 @@ class DEQ(eqx.Module):
                 "This behavior is currently not supported."
             )
 
-        x = z_star
+        # The stages after the fixed point run in the caller's mode, as
+        # MDEQClsNet.predict runs its head in the module's train/eval mode
+        # (locuslab/deq MDEQ-Vision/lib/models/mdeq.py:137-157 at 1fb7059).
+        # Keys are split as in ``features``, so a readout of ``aux["z_star"]``
+        # with the key given to ``__call__`` reproduces its logits.
+        key_drop, *key_blocks = split_for_mode(
+            key, len(self.blocks) + 1, inference=inference
+        )
         fpi_index: int = self.fpi_index[0]
-        for blk in self.blocks[fpi_index + 1 :]:
-            x, _ = blk(x, inference=True, key=key)
+        x = z_star
+        fpi_stage = self.blocks[fpi_index]
+        if fpi_stage.downsample_last and fpi_stage.downsample is not None:
+            key_down = split_for_mode(
+                key_blocks[fpi_index], fpi_stage.n_blocks, inference=inference
+            )[0]
+            x = fpi_stage.downsample(x, inference=inference, key=key_down)
+        for blk, key_blk in zip(
+            self.blocks[fpi_index + 1 :], key_blocks[fpi_index + 1 :]
+        ):
+            x, _ = blk(x, inference=inference, key=key_blk)
+        x = self.dropout(x, inference=inference, key=key_drop)
         x = self.norm(x.mean((1, 2)))
         x = _apply_linear(self.head, x, key=key, inference=inference)
 

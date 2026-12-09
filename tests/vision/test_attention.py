@@ -11,16 +11,8 @@ import pytest
 
 from meristax.core.layers import Attention as CoreAttention
 from meristax.core.layers import AttentionBlock as CoreAttentionBlock
-from meristax.core.layers import (
-    DropPath,
-    Mamba2Mixer,
-    Mlp,
-    RotaryFactors,
-    SwiGlu,
-    SwiGluFused,
-)
+from meristax.core.layers import DropPath, Mamba2Mixer, Mlp
 from meristax.core.layers import get_layer as get_core_layer
-from meristax.core.layers.norm import LayerScale
 from meristax.vision.layers import get_layer as get_vision_layer
 from meristax.vision.layers.attention import (
     MMSA,
@@ -155,8 +147,6 @@ class TestAttentionLayers:
     @pytest.mark.parametrize(
         "cls, kwargs",
         [
-            (Attention, {"dim": DIM, "num_heads": NUM_HEADS, "qk_norm": False}),
-            (Attention, {"dim": DIM, "num_heads": NUM_HEADS, "qk_norm": True}),
             (
                 WindowedAttention,
                 {"dim": DIM, "num_heads": NUM_HEADS, "resolution": 4, "seq_len": 16},
@@ -200,7 +190,6 @@ class TestAttentionLayers:
     @pytest.mark.parametrize(
         "cls, kwargs",
         [
-            (AttentionBlock, {"dim": DIM, "num_heads": NUM_HEADS}),
             (
                 HATBlock,
                 {"dim": DIM, "num_heads": NUM_HEADS, "window_size": 4, "sr_ratio": 2},
@@ -296,10 +285,6 @@ class TestAttentionLayers:
 
         assert jnp.allclose(block(x, inference=True), expected, atol=1e-5)
 
-    def test_registry(self):
-        assert get_attn("attention") is Attention
-        assert get_attn_block("attentionblock") is AttentionBlock
-
     @pytest.mark.parametrize(
         "make_block,expected_groups",
         [
@@ -375,61 +360,32 @@ class TestAttentionLayers:
         assert first.weight.shape == second.weight.shape
         assert not jnp.allclose(first.weight, second.weight)
 
-    def test_standard_attention_reuses_core_implementation(self):
+    @pytest.mark.parametrize("residual", [True, False])
+    def test_rf_attention_block_runs_its_local_branch_on_the_context_output(
+        self, residual
+    ):
+        block = RFAttentionBlock(DIM, residual=residual, key=KEY)
+        x = jr.normal(jr.PRNGKey(1), (DIM, H, W))
+
+        def local(y):
+            return block.local_module(y, inference=True)
+
+        # ReduceFormerBlock.forward: x = context_module(x); x = local_module(x),
+        # each a residual block when the block is residual.
+        context = block.context_module(x, inference=True)
+        if residual:
+            context = x + context
+            expected = context + local(context)
+        else:
+            expected = local(context)
+
+        assert jnp.allclose(block(x, inference=True), expected, atol=1e-5)
+
+    def test_vision_attention_registries_reuse_core_implementation(self):
         assert Attention is CoreAttention
         assert AttentionBlock is CoreAttentionBlock
         assert get_attn("attention") is CoreAttention
         assert get_attn_block("attentionblock") is CoreAttentionBlock
-
-    def test_zero_init_values_retains_zero_layer_scale(self):
-        block = AttentionBlock(DIM, NUM_HEADS, init_values=0.0, key=KEY)
-
-        assert isinstance(block.ls1, LayerScale)
-        assert isinstance(block.ls2, LayerScale)
-        assert jnp.array_equal(block.ls1.gamma, jnp.zeros((DIM,)))
-        assert jnp.array_equal(block.ls2.gamma, jnp.zeros((DIM,)))
-
-    @pytest.mark.parametrize("qk_norm", [False, True])
-    def test_standard_attention_mask_rope_and_dropout(self, qk_norm):
-        model = Attention(
-            DIM,
-            NUM_HEADS,
-            qk_norm=qk_norm,
-            attn_drop=0.2,
-            proj_drop=0.2,
-            key=KEY,
-        )
-        x = jr.normal(KEY, (SEQLEN, DIM))
-        angles = jr.normal(KEY, (H * W, DIM // NUM_HEADS))
-        mask = jnp.tril(jnp.ones((1, SEQLEN, SEQLEN), dtype=bool))
-
-        inference_output = model(
-            x,
-            mask=mask,
-            rotary=RotaryFactors(
-                sin=jnp.sin(angles),
-                cos=jnp.cos(angles),
-                layout="split_half",
-            ),
-            key=KEY,
-            inference=True,
-        )
-        training_output = model(
-            x,
-            mask=mask,
-            rotary=RotaryFactors(
-                sin=jnp.sin(angles),
-                cos=jnp.cos(angles),
-                layout="split_half",
-            ),
-            key=KEY,
-            inference=False,
-        )
-
-        assert inference_output.shape == training_output.shape == x.shape
-        assert jnp.all(jnp.isfinite(inference_output))
-        assert jnp.all(jnp.isfinite(training_output))
-        assert not jnp.array_equal(inference_output, training_output)
 
     @pytest.mark.parametrize("batch_shape", [(), (2,)])
     def test_masked_key_attention_drops_only_the_key_bias(self, batch_shape):
@@ -451,57 +407,6 @@ class TestAttentionLayers:
         assert not jnp.allclose(
             out, biased_model(x, key=None, inference=True), atol=1e-3
         )
-
-    def test_standard_attention_batched_matches_vmap(self):
-        model = Attention(DIM, NUM_HEADS, qk_norm=True, key=KEY)
-        x = jr.normal(jr.PRNGKey(1), (3, SEQLEN, DIM))
-        mask = jnp.broadcast_to(
-            jnp.tril(jnp.ones((SEQLEN, SEQLEN), dtype=bool)),
-            (x.shape[0], SEQLEN, SEQLEN),
-        )
-
-        batched = model(x, mask=mask, key=KEY, inference=True)
-        vmapped = jax.vmap(
-            lambda sample, sample_mask: model(
-                sample,
-                mask=sample_mask,
-                key=KEY,
-                inference=True,
-            )
-        )(x, mask)
-
-        assert batched.shape == x.shape
-        assert jnp.allclose(batched, vmapped, rtol=1e-5, atol=1e-6)
-
-    def test_standard_attention_fully_masked_rows_have_zero_contribution(self):
-        model = Attention(DIM, NUM_HEADS, proj_bias=False, key=KEY)
-        x = jr.normal(jr.PRNGKey(1), (2, SEQLEN, DIM))
-        mask = jnp.ones((2, SEQLEN, SEQLEN), dtype=bool)
-        mask = mask.at[0, 3].set(False)
-
-        batch_mask_output = model(x, mask=mask, key=KEY, inference=True)
-        head_mask_output = model(
-            x,
-            mask=mask[..., None, :, :],
-            key=KEY,
-            inference=True,
-        )
-
-        assert jnp.all(jnp.isfinite(batch_mask_output))
-        assert jnp.array_equal(batch_mask_output[0, 3], jnp.zeros((DIM,)))
-        assert jnp.array_equal(batch_mask_output, head_mask_output)
-
-    def test_standard_attention_validates_rotary_sequence_length(self):
-        model = Attention(DIM, NUM_HEADS, key=KEY)
-        x = jr.normal(jr.PRNGKey(1), (2, SEQLEN, DIM))
-        rotary = RotaryFactors(
-            sin=jnp.zeros((SEQLEN - 1, DIM // NUM_HEADS)),
-            cos=jnp.ones((SEQLEN - 1, DIM // NUM_HEADS)),
-            layout="split_half",
-        )
-
-        with pytest.raises(ValueError, match="sequence length"):
-            model(x, rotary=rotary, key=KEY, inference=True)
 
     def test_linear_attention_supports_configured_rectangular_grid(self):
         model = LinearAttention((2, 3), DIM, NUM_HEADS, key=KEY)
@@ -544,19 +449,6 @@ class TestAttentionLayers:
         with pytest.raises(ModuleNotFoundError, match="convolution"):
             get_vision_layer("attention")
 
-    def test_low_precision(self):
-        model = Attention(DIM, NUM_HEADS, key=KEY)
-        model = jax.tree_util.tree_map(
-            lambda leaf: (
-                leaf.astype(jnp.bfloat16) if eqx.is_inexact_array(leaf) else leaf
-            ),
-            model,
-        )
-        x = jr.normal(KEY, (SEQLEN, DIM)).astype(jnp.bfloat16)
-        out = model(x, key=KEY, inference=True)
-        assert out.dtype == jnp.bfloat16
-        assert jnp.all(jnp.isfinite(out))
-
 
 def test_windowed_shma_runs_without_a_key_under_inference():
     attention = SHMA(DIM, num_heads=1, window_size=4, key=KEY)
@@ -571,27 +463,6 @@ _SQA_QUERY = jr.normal(jr.PRNGKey(4), (1, DIM))
 
 # (layer factory taking dropout keywords, input shape, extra positional inputs).
 _KEYED_LAYERS = {
-    "attention": (lambda **d: CoreAttention(DIM, NUM_HEADS, key=KEY, **d), _TOKENS, ()),
-    "attention_block": (
-        lambda **d: CoreAttentionBlock(DIM, NUM_HEADS, key=KEY, **d),
-        _TOKENS,
-        (),
-    ),
-    "mlp": (
-        lambda **d: Mlp(DIM, key=KEY, dropout_rate=d.get("proj_drop", 0.0)),
-        _TOKENS,
-        (),
-    ),
-    "swiglu": (
-        lambda **d: SwiGlu(DIM, key=KEY, dropout_rate=d.get("proj_drop", 0.0)),
-        _TOKENS,
-        (),
-    ),
-    "swiglu_fused": (
-        lambda **d: SwiGluFused(DIM, key=KEY, dropout_rate=d.get("proj_drop", 0.0)),
-        _TOKENS,
-        (),
-    ),
     "windowed_attention": (
         lambda **d: WindowedAttention(
             DIM, NUM_HEADS, resolution=4, seq_len=SEQLEN, key=KEY, **d
@@ -633,13 +504,10 @@ def _build_with_dropout(name):
     return _KEYED_LAYERS[name][0](**dropout)
 
 
-@pytest.mark.parametrize("name", [*_KEYED_LAYERS, "mamba2_mixer"])
+@pytest.mark.parametrize("name", _KEYED_LAYERS)
 def test_layer_runs_without_a_key_under_inference(name):
-    if name == "mamba2_mixer":
-        layer, shape, extra = Mamba2Mixer(DIM, head_dim=8, key=KEY), _TOKENS, ()
-    else:
-        _, shape, extra = _KEYED_LAYERS[name]
-        layer = _build_with_dropout(name)
+    _, shape, extra = _KEYED_LAYERS[name]
+    layer = _build_with_dropout(name)
     x = jr.normal(jr.PRNGKey(1), shape)
 
     keyless = layer(x, *extra, inference=True)

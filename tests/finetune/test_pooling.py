@@ -44,6 +44,57 @@ def test_pool_cls_patch_mean_excludes_prefix_tokens():
     assert jnp.array_equal(pooled, expected)
 
 
+def test_patch_pools_skip_tokens_after_the_patches():
+    # ViT-5 order: class token, patches, registers (wangf3014/ViT-5 at b7b0796,
+    # models_vit5.py:225-227).
+    tokens = jnp.arange(28, dtype=jnp.float32).reshape(7, 4)
+    patches = jnp.mean(tokens[1:5], axis=0)
+
+    mean = mxft.MeanPatchPool(num_prefix_tokens=1, num_suffix_tokens=2)(tokens)
+    cls_mean = mxft.CLSPatchMeanPool(num_prefix_tokens=1, num_suffix_tokens=2)(tokens)
+
+    assert jnp.array_equal(mean, patches)
+    assert jnp.array_equal(cls_mean, jnp.concatenate([tokens[0], patches]))
+
+
+def _vit5_feature_dict() -> dict:
+    return {
+        "x_norm_cls_token": jnp.array([-1.0, -2.0]),
+        "x_norm_reg_tokens": jnp.full((2, 2), 100.0),
+        "x_norm_patchtokens": jnp.arange(8, dtype=jnp.float32).reshape(4, 2),
+    }
+
+
+@pytest.mark.parametrize(
+    ("pool", "with_cls"),
+    [
+        (mxft.MeanPatchPool(num_prefix_tokens=1, num_suffix_tokens=2), False),
+        (mxft.CLSPatchMeanPool(num_prefix_tokens=1, num_suffix_tokens=2), True),
+    ],
+)
+def test_pool_features_reads_a_feature_dict_in_the_suffix_order_its_pool_declares(
+    pool, with_cls
+):
+    # A pool built for ViT-5 expects its registers after the patches, so it must
+    # average the dict's patch tokens only, never its registers.
+    features = _vit5_feature_dict()
+    patches = jnp.array([3.0, 4.0])
+    expected = (
+        jnp.concatenate([features["x_norm_cls_token"], patches])
+        if with_cls
+        else patches
+    )
+
+    assert jnp.array_equal(mxft.pool_features(features, pool), expected)
+
+
+def test_pool_features_rejects_a_suffix_count_the_feature_dict_does_not_have():
+    pool = mxft.MeanPatchPool(num_prefix_tokens=1, num_suffix_tokens=3)
+
+    with pytest.raises(ValueError, match="3 tokens after the patches.*2 register"):
+        mxft.pool_features(_vit5_feature_dict(), pool)
+
+
 def test_pool_mean_token_mask():
     tokens = jnp.arange(12, dtype=jnp.float32).reshape(3, 4)
     mask = jnp.array([1, 1, 0])

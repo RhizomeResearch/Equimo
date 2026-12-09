@@ -78,7 +78,7 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Float, Int, PRNGKeyArray
 
-from meristax.core._prng import split_for_mode
+from meristax.core._prng import site_key, split_for_mode
 from meristax.core.factory import build_model_variant
 from meristax.core.intermediates import intermediate_indices
 from meristax.core.layers._apply import _apply_linear
@@ -91,6 +91,7 @@ from meristax.core.layers.generic import (
 )
 from meristax.core.layers.norm import get_norm
 from meristax.core.layers.rotary import RotaryFactors
+from meristax.core.layers.weight_init import WeightInit, init_linear
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule, pool_sd, to_list
 from meristax.vision.layers.attention import (
@@ -124,7 +125,8 @@ class VisionTransformer(eqx.Module):
         num_patches: Number of image patches
         global_pool: Global pooling strategy
         num_reg_tokens: Number of registration tokens
-        num_prefix_tokens: Total number of prefix tokens
+        num_prefix_tokens: Number of class and register tokens before the patches
+        num_suffix_tokens: Number of register tokens after the patches
         num_embedded_prefix_tokens: Number of embedded prefix tokens
         global_pos_embed_cls: Whether the class token receives global positional embedding
         global_pos_embed_reg: Whether reg tokens receive global positional embedding
@@ -132,6 +134,28 @@ class VisionTransformer(eqx.Module):
         embed_len: Total embedding length
         dynamic_img_size: Whether to support dynamic image sizes
         antialias: Whether to use antialiasing in interpolation
+
+    Random initialization draws ``global_pos_embed``, ``cls_token`` and
+    ``reg_tokens`` from zero-mean normals with standard deviations
+    ``pos_embed_init_std`` (``None`` for ``dim ** -0.5``),
+    ``cls_token_init_std`` and ``reg_tokens_init_std``, and starts
+    ``mask_token`` at zero. ``pos_embed_prefix_init_std``, when set, replaces
+    the standard deviation of the table's rows for prefix tokens. The defaults
+    are timm's ``VisionTransformer.init_weights`` (v1.0.26
+    ``vision_transformer.py`` lines 931-936); the presets set each family's
+    reference values.
+
+    ``weight_init`` redraws the linear layers of the blocks and the head, and
+    the patch convolution, under a scheme of
+    :mod:`meristax.core.layers.weight_init`. The default ``"timm"`` is the init
+    of timm (lines 931-939 and 1305-1316), DINOv2 (``vision_transformer.py`` at
+    e1277af, lines 172-177 and 332-337), DINOv3 (6876159, lines 40-56 and
+    182-188), EUPE (7319b8b, the same lines), LingBot-Vision (151e463,
+    ``vit.py`` lines 52-68 and 184-190) and ViT-5 (b7b0796,
+    ``models_vit5.py`` lines 185-196). Their patch convolutions keep the
+    PyTorch default draw that Equinox shares, which DINOv3, EUPE and
+    LingBot-Vision restate in ``PatchEmbed.reset_parameters``. The SigLIP2 and
+    TIPS presets use ``"jax"``.
     """
 
     patch_embed: PatchEmbedding
@@ -152,6 +176,7 @@ class VisionTransformer(eqx.Module):
     global_pool: str = eqx.field(static=True)
     num_reg_tokens: int = eqx.field(static=True)
     num_prefix_tokens: int = eqx.field(static=True)
+    num_suffix_tokens: int = eqx.field(static=True)
     num_embedded_prefix_tokens: int = eqx.field(static=True)
     global_pos_embed_cls: bool = eqx.field(static=True)
     global_pos_embed_reg: bool = eqx.field(static=True)
@@ -178,6 +203,7 @@ class VisionTransformer(eqx.Module):
         global_pos_embed_reg: bool = False,
         local_pos_embed_reg: bool = False,
         reg_tokens: int = 4,
+        reg_tokens_after_patches: bool = False,
         use_global_pos_embed: bool = True,
         use_local_pos_embed: bool = False,
         local_pos_embed_config_patch: dict | None = None,
@@ -207,7 +233,12 @@ class VisionTransformer(eqx.Module):
         interpolate_antialias: bool = False,
         interpolate_mode: Literal["bicubic", "bilinear"] = "bicubic",
         interpolate_offset: float = 0.0,
+        pos_embed_init_std: float | None = 0.02,
+        pos_embed_prefix_init_std: float | None = None,
+        cls_token_init_std: float = 1e-6,
+        reg_tokens_init_std: float = 1e-6,
         eps: float = 1e-5,
+        weight_init: WeightInit = "timm",
     ):
         local_pos_embed_config_patch = (
             {
@@ -230,13 +261,21 @@ class VisionTransformer(eqx.Module):
             else local_pos_embed_config_reg
         )
         ffn_kwargs = {} if ffn_kwargs is None else ffn_kwargs
+        # timm's VisionTransformer asserts ``class_token or global_pool != 'token'``;
+        # without a class token both readouts would return a register or patch.
+        if not class_token and global_pool in ("token", "cls_patch_mean"):
+            raise ValueError(
+                f"global_pool={global_pool!r} reads the class token; build the "
+                "model with class_token=True or pool the patches instead."
+            )
         depth = sum(depths)
         key_patchemb, key_posemb, key_cls, key_reg, key_head, *block_subkeys = jr.split(
             key, 5 + len(depths)
         )
         self.dim = dim
         self.num_prefix_tokens = 1 if class_token else 0
-        self.num_prefix_tokens += reg_tokens
+        self.num_suffix_tokens = reg_tokens if reg_tokens_after_patches else 0
+        self.num_prefix_tokens += reg_tokens - self.num_suffix_tokens
         self.num_reg_tokens = reg_tokens
         self.dynamic_img_size = dynamic_img_size
         self.antialias = interpolate_antialias
@@ -269,6 +308,11 @@ class VisionTransformer(eqx.Module):
             interpolate_mode=interpolate_mode,
             interpolate_offset=interpolate_offset,
             embed_size=self.embed_size,
+            pos_embed_init_std=pos_embed_init_std,
+            pos_embed_prefix_init_std=pos_embed_prefix_init_std,
+            cls_token_init_std=cls_token_init_std,
+            reg_tokens_init_std=reg_tokens_init_std,
+            weight_init=weight_init,
             key_patchemb=key_patchemb,
             key_posemb=key_posemb,
             key_cls=key_cls,
@@ -289,7 +333,9 @@ class VisionTransformer(eqx.Module):
             use_local_pos_embed=use_local_pos_embed,
             class_token=class_token,
             local_pos_embed_reg=local_pos_embed_reg,
-            num_prefix_tokens=self.num_prefix_tokens,
+            # Rotary rows are built in class, register, patch order and then
+            # reordered with the tokens (see ``_to_token_order``).
+            num_prefix_tokens=self.num_prefix_tokens + self.num_suffix_tokens,
             num_reg_tokens=self.num_reg_tokens,
             config_patch=local_pos_embed_config_patch,
             config_reg=local_pos_embed_config_reg,
@@ -331,6 +377,7 @@ class VisionTransformer(eqx.Module):
                     eps=eps,
                     drop_path=dpr[sum(depths[:i]) : sum(depths[: i + 1])],
                     init_values=init_values,
+                    weight_init=weight_init,
                     key=block_subkeys[i],
                 )
             )
@@ -347,7 +394,12 @@ class VisionTransformer(eqx.Module):
 
         head_in_features = 2 * dim if global_pool == "cls_patch_mean" else dim
         self.head = (
-            eqx.nn.Linear(head_in_features, num_classes, key=key_head)
+            init_linear(
+                eqx.nn.Linear(head_in_features, num_classes, key=key_head),
+                weight_init,
+                "head",
+                key=key_head,
+            )
             if num_classes is not None and num_classes > 0
             else eqx.nn.Identity()
         )
@@ -418,9 +470,7 @@ class VisionTransformer(eqx.Module):
         for blk, key_block in zip(self.blocks, block_subkeys):
             if self.local_pos_embed is not None and not inference:
                 key_pos, key_rope = jr.split(key_pos, 2)
-                rotary = self.local_pos_embed.get_factors(
-                    H=H, W=W, inference=False, key=key_rope
-                )
+                rotary = self._rotary_factors(H, W, inference=False, key=key_rope)
             blocks = blk.blocks
             n_blocks = 0 if blocks is None else len(blocks)
             local_indices = tuple(
@@ -473,9 +523,12 @@ class VisionTransformer(eqx.Module):
             grid_size[0] * patch_size[0] - input_size[0],
             grid_size[1] * patch_size[1] - input_size[1],
         )
-        prefix_tokens = (("cls",) if self.cls_token is not None else ()) + tuple(
-            f"register_{index}" for index in range(self.num_reg_tokens)
-        )
+        registers = tuple(f"register_{index}" for index in range(self.num_reg_tokens))
+        num_prefix_registers = self.num_reg_tokens - self.num_suffix_tokens
+        prefix_tokens = (("cls",) if self.cls_token is not None else ()) + registers[
+            :num_prefix_registers
+        ]
+        suffix_tokens = registers[num_prefix_registers:]
 
         layer_indices: tuple[int, ...] = ()
         if endpoint == "intermediate_features":
@@ -500,6 +553,7 @@ class VisionTransformer(eqx.Module):
             "patch_padding": patch_padding,
             "grid_size": grid_size,
             "prefix_tokens": prefix_tokens,
+            "suffix_tokens": suffix_tokens,
             "tokens_include_prefix": endpoint != "forward_features",
             "layer_indices": layer_indices,
             "endpoint_normalization": endpoint_normalization,
@@ -594,13 +648,58 @@ class VisionTransformer(eqx.Module):
             if self.dynamic_img_size:
                 x = rearrange(x, "c h w -> (h w) c")
             x = jnp.concatenate([*prefix, x], axis=0) if prefix else x
+        x = self._to_token_order(x)
+        # timm drops the embedded tokens, prefix tokens included, right after
+        # the position embedding (pytorch-image-models v1.0.26,
+        # vision_transformer.py:1075). Without a global embedding this follows
+        # timm's Eva, which builds its RoPE-only models such as DINOv3 and
+        # drops unconditionally (eva.py:894, :2720), rather than
+        # VisionTransformer, which skips the dropout (:1046-1047). A site key
+        # leaves ``key`` to the rotary jitter that ``_run_blocks`` splits.
+        x = self.pos_drop(
+            x, inference=inference, key=site_key(key, 0, inference=inference)
+        )
 
         rotary = None
         if self.local_pos_embed is not None and inference:
-            rotary = self.local_pos_embed.get_factors(
-                H=H, W=W, inference=inference, key=key
-            )
+            rotary = self._rotary_factors(H, W, inference=True, key=key)
         return x, H, W, rotary
+
+    def _to_token_order(self, x: jax.Array) -> jax.Array:
+        """Move rows from class, register, patch order to the model's order.
+
+        ViT-5 appends its registers after the patches (``models_vit5.py``,
+        wangf3014/ViT-5 at b7b0796, lines 225-227); other families keep them
+        before the patches.
+        """
+        if not self.num_suffix_tokens:
+            return x
+        start = self.num_prefix_tokens
+        end = start + self.num_suffix_tokens
+        return jnp.concatenate([x[:start], x[end:], x[start:end]], axis=0)
+
+    def _rotary_factors(
+        self,
+        H: int,
+        W: int,
+        *,
+        inference: bool,
+        key: PRNGKeyArray | None,
+    ) -> RotaryFactors:
+        assert self.local_pos_embed is not None
+        factors = self.local_pos_embed.get_factors(
+            H=H, W=W, inference=inference, key=key
+        )
+        if not self.num_suffix_tokens:
+            return factors
+        return RotaryFactors(
+            sin=self._to_token_order(factors.sin),
+            cos=self._to_token_order(factors.cos),
+            layout=factors.layout,
+            scale=None
+            if factors.scale is None
+            else self._to_token_order(factors.scale),
+        )
 
     def prepare_tokens(
         self,
@@ -611,16 +710,15 @@ class VisionTransformer(eqx.Module):
     ) -> tuple[jax.Array, int, int, RotaryFactors | None]:
         """Prepare image tokens and spatial rotary factors for block execution.
 
-        The token order is class, registers, patches. The returned rotary
+        The token order is class, registers, patches, or class, patches,
+        registers when ``num_suffix_tokens`` is set. The returned rotary
         factors follow that same order and may be extended with query rows.
         """
         tokens, height, width, rotary = self._prepare_tokens(
             x, key=key, mask=None, inference=inference
         )
         if rotary is None and self.local_pos_embed is not None:
-            rotary = self.local_pos_embed.get_factors(
-                H=height, W=width, inference=inference, key=key
-            )
+            rotary = self._rotary_factors(height, width, inference=inference, key=key)
         return tokens, height, width, rotary
 
     @property
@@ -679,9 +777,7 @@ class VisionTransformer(eqx.Module):
         for blk, key_block in zip(self.blocks, block_subkeys, strict=True):
             if self.local_pos_embed is not None and not inference:
                 key_pos, key_rope = jr.split(key_pos, 2)
-                rotary = self.local_pos_embed.get_factors(
-                    H=H, W=W, inference=False, key=key_rope
-                )
+                rotary = self._rotary_factors(H, W, inference=False, key=key_rope)
 
             if token_transform is None:
                 x = blk(
@@ -763,13 +859,17 @@ class VisionTransformer(eqx.Module):
         x = self.features(x, inference=inference, key=key, **kwargs)
         x_norm = jax.vmap(self.norm)(x)
         cls_offset = 1 if self.cls_token is not None else 0
-        reg_start = cls_offset
-        reg_end = reg_start + self.num_reg_tokens
+        patch_end = x_norm.shape[0] - self.num_suffix_tokens
+        reg_tokens = (
+            x_norm[patch_end:]
+            if self.num_suffix_tokens
+            else x_norm[cls_offset : self.num_prefix_tokens]
+        )
 
         return {
             "x_norm_cls_token": x_norm[0] if self.cls_token is not None else None,
-            "x_norm_reg_tokens": x_norm[reg_start:reg_end],
-            "x_norm_patchtokens": x_norm[reg_end:],
+            "x_norm_reg_tokens": reg_tokens,
+            "x_norm_patchtokens": x_norm[self.num_prefix_tokens : patch_end],
             "x_prenorm": x,
         }
 
@@ -793,6 +893,10 @@ class VisionTransformer(eqx.Module):
         """
         x = self.features(x, inference=inference, key=key, **kwargs)
         x = jax.vmap(self.norm)(x)
+        if self.global_pool:
+            # Trailing registers are not patches; an empty pool keeps every
+            # token, as timm's global_pool_nlc does.
+            x = x[: x.shape[0] - self.num_suffix_tokens]
         x = pool_sd(
             x,
             num_prefix_tokens=self.num_prefix_tokens,
@@ -829,6 +933,8 @@ _DINOV2_BASE_CFG: dict = {
     # Upstream hub defaults.
     "interpolate_antialias": False,
     "interpolate_offset": 0.1,
+    # The constructor's token and position-table init defaults are DINOv2's
+    # (models/vision_transformer.py at e1277af, lines 172-177).
 }
 # The upstream hub builders for the register variants interpolate differently.
 _DINOV2_REG_BASE_CFG: dict = _DINOV2_BASE_CFG | {
@@ -853,6 +959,11 @@ _DINOV3_BASE_CFG: dict = {
     "use_local_pos_embed": True,
     "local_pos_embed_config_patch": _DINOV3_LOCAL_ROPE_CFG,
     "reg_tokens": 4,
+    # dinov3 models/vision_transformer.py (6876159) lines 182-188: class and
+    # storage tokens ~ normal(std=0.02); EUPE (7319b8b) and LingBot-Vision
+    # (151e463, vit.py lines 184-190) keep the same init.
+    "cls_token_init_std": 0.02,
+    "reg_tokens_init_std": 0.02,
     "init_values": 1e-5,
     "eps": 1e-5,
     "dynamic_img_size": True,
@@ -868,6 +979,8 @@ _LINGBOT_BASE_CFG: dict = {
     "use_local_pos_embed": True,
     "local_pos_embed_config_patch": _DINOV3_LOCAL_ROPE_CFG,
     "reg_tokens": 4,
+    "cls_token_init_std": 0.02,
+    "reg_tokens_init_std": 0.02,
     "init_values": 1e-5,
     "eps": 1e-5,
     "dynamic_img_size": True,
@@ -891,6 +1004,8 @@ _EUPE_BASE_CFG: dict = {
         "periods_dtype": jnp.bfloat16,
     },
     "reg_tokens": 4,
+    "cls_token_init_std": 0.02,
+    "reg_tokens_init_std": 0.02,
     "init_values": 1e-5,
     "eps": 1e-5,
     "dynamic_img_size": True,
@@ -911,6 +1026,13 @@ _SIGLIP2_BASE_CFG: dict = {
     "act_layer": "gelu",
     # Hugging Face SiglipVisionEmbeddings.interpolate_pos_encoding.
     "interpolate_antialias": False,
+    # big_vision models/vit.py (7f662ce) line 49: learned posemb ~
+    # normal(stddev=1/sqrt(width)), as Hugging Face SiglipPreTrainedModel does.
+    "pos_embed_init_std": None,
+    # Lines 66-69, 93-96, 212-214 and 270-272: xavier_uniform kernels with
+    # normal(1e-6) MLP and zero attention biases, a lecun_normal patch
+    # convolution and a zero head.
+    "weight_init": "jax",
 }
 _TIPS_BASE_CFG: dict = {
     "in_channels": 3,
@@ -918,7 +1040,11 @@ _TIPS_BASE_CFG: dict = {
     "num_classes": 0,
     "use_mask_token": True,
     "reg_tokens": 1,
-    "init_values": 1e-5,
+    # The Scenic blocks have no layer scale (scenic/models/vit.py lines
+    # 180-262); a scale of one keeps the port's layout with the same function,
+    # as the port builds its encoder (pytorch/run_image_encoder_inference.py
+    # line 105: init_values=1.0).
+    "init_values": 1.0,
     "eps": 1e-6,
     "dynamic_img_size": False,
     "act_layer": "exactgelu",
@@ -926,6 +1052,20 @@ _TIPS_BASE_CFG: dict = {
     # interpolation, like the bilinear jax.image.resize of its Scenic model.
     "interpolate_mode": "bilinear",
     "interpolate_antialias": True,
+    # Init follows the Scenic code TIPS was trained with (bf10a73), not the
+    # DINOv2 init_weights its PyTorch port copied: scenic/models/vit.py lines
+    # 81-84 draw the position table from normal(1/sqrt(width)), and lines
+    # 110-116 zero both class tokens (configs/tips_model_config.py line 68),
+    # the second of which is the port's register token. The table is added to
+    # the patches only (line 89, before the class tokens join at line 118), as
+    # a zero class row does here.
+    "pos_embed_init_std": None,
+    "pos_embed_prefix_init_std": 0.0,
+    "cls_token_init_std": 0.0,
+    "reg_tokens_init_std": 0.0,
+    # Lines 207-235 and 100-104: xavier_uniform kernels with normal(1e-6) MLP
+    # and zero attention biases, and Flax's default lecun_normal convolution.
+    "weight_init": "jax",
 }
 _VIT5_BASE_CFG: dict = {
     "img_size": 224,
@@ -933,6 +1073,11 @@ _VIT5_BASE_CFG: dict = {
     "patch_size": 16,
     "num_classes": 1000,
     "reg_tokens": 4,
+    # models_vit5.py (wangf3014/ViT-5 at b7b0796): tokens are [cls, patches,
+    # registers] (lines 225-227) and the head reads the normed class token
+    # (line 233).
+    "reg_tokens_after_patches": True,
+    "global_pool": "token",
     "class_token": True,
     "global_pos_embed_cls": False,  # APE on patches only (not CLS/reg)
     "global_pos_embed_reg": False,  # APE on patches only (not CLS/reg)
@@ -959,6 +1104,11 @@ _VIT5_BASE_CFG: dict = {
     "qkv_bias": False,
     "qk_norm": True,
     "init_values": 1e-4,  # layer scale
+    # models_vit5.py lines 185-189: class token, position table and registers
+    # ~ trunc_normal_(std=.02).
+    "pos_embed_init_std": 0.02,
+    "cls_token_init_std": 0.02,
+    "reg_tokens_init_std": 0.02,
     # ViT-5 resizes its table only when loading a checkpoint, with plain bicubic.
     "interpolate_antialias": False,
 }

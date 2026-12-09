@@ -113,6 +113,7 @@ from meristax.core.factory import build_model_variant
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.generic import BlockChunk
 from meristax.core.layers.norm import get_norm
+from meristax.core.layers.weight_init import init_weights
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule
 from meristax.vision.layers import get_layer
@@ -200,7 +201,7 @@ class ConvNeXt(DenseStageFeatures, eqx.Module):
         dims = [96, 192, 384, 768] if dims is None else dims
         stem_kwargs = {} if stem_kwargs is None else stem_kwargs
 
-        key_blk, key_head = jr.split(key, 2)
+        key_blk, key_head, key_init = jr.split(key, 3)
 
         depth = sum(depths)
         act_layer = get_act(act_layer)
@@ -259,6 +260,12 @@ class ConvNeXt(DenseStageFeatures, eqx.Module):
             eqx.nn.Linear(dims[-1], num_classes, key=key_head)
             if num_classes is not None and num_classes > 0
             else eqx.nn.Identity()
+        )
+        # timm and the official ConvNeXt and ConvNeXt V2 draw every convolution
+        # and linear weight from trunc_normal_(std=0.02) with zero biases, then
+        # scale the head by head_init_scale, which defaults to 1.
+        self.blocks, self.head = init_weights(
+            (self.blocks, self.head), "trunc_normal", key=key_init
         )
 
 

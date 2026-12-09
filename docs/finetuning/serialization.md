@@ -47,13 +47,20 @@ summary, target paths, base-checkpoint hash, mergeability). `metadata["trainable
 parameters the bundle restores: the adapter parameters (not the frozen bases some methods store to rebuild the wrapper,
 such as VeRA's random matrices or PiSSA's residual) plus every stored head, norm, bias, or base-weight difference.
 `spec` selects which non-adapter leaves (head, norms, biases, trained base weights) are stored as differences from
-`base_model`; without it, only the adapter parameters and wrapper bases built with `train_base=True` are. With
-`base_model`, `save_delta` raises `ValueError` naming any leaf that differs from the base but that `spec` does not
-select (for example a trained head saved without `spec`), instead of writing a bundle that would drop it. Pass the
-`TrainableSpec` used for training, reset those leaves to the base values to leave them out deliberately, or save the
-whole model with `save_model`. Without `base_model`, `save_delta` raises `ValueError` when the run also trained base
-leaves (a wrapper with `train_base=True`, or a spec with a non-PEFT mode or a truthy `train_head`, `train_norm`, or
-`train_bias`), because those changes would otherwise be lost.
+`base_model`; with `base_model` but without `spec`, only the adapter parameters and wrapper bases built with
+`train_base=True` are. With `base_model`, `save_delta` raises `ValueError` naming any leaf that differs from the base
+but that `spec` does not select (for example a trained head saved without `spec`), instead of writing a bundle that
+would drop it. Pass the `TrainableSpec` used for training (or the `FineTunePlan` prepared for this model, whose
+`trainable_mask` already holds the leaves its tagger selected, so a custom tagger need not be passed again), reset those
+leaves to the base values to leave them out deliberately, or save the whole model with `save_model`. Without
+`base_model`, `save_delta` raises `ValueError` when the run also trained base leaves (a wrapper with `train_base=True`,
+or a spec with a non-PEFT mode, a truthy `train_head`, `train_norm`, or `train_bias`, or a `target` that selects leaves
+outside the adapters), because those changes would otherwise be lost. Without `base_model`, `spec` must be the
+`FineTunePlan` or `TrainableSpec` used for training, and it may select only leaves that `method` stores (its adapters;
+trained prompts need `method="prompt"`). Passing none, a `TargetSpec` (which does not record what was trained), or a
+spec that selects other leaves raises `ValueError`, since nothing then tells a trained head, norm, or bias from an
+untouched one. To store adapters only without a base model, declare it with
+`spec=mxft.TrainableSpec(mode="peft", method_name="lora", train_head=False)`.
 
 Loading checks the architecture hash, the base-checkpoint hash, and target shapes, and raises `FineTuneBundleError` on a
 mismatch:

@@ -9,6 +9,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import pytest
 
 import meristax.finetune as mxft
@@ -77,7 +78,7 @@ def test_contrastive_projection_head_normalizes():
     y = head(x)
 
     assert y.shape == (3,)
-    assert jnp.linalg.norm(y) == jnp.array(1.0)
+    assert jnp.linalg.norm(y) == pytest.approx(1.0, rel=1e-6)
 
 
 def test_dense_feature_adapter_projects_last_axis():
@@ -136,6 +137,52 @@ def test_attention_pooling_classifier_head_shapes_and_mask(dtype):
     assert logits.dtype == all_masked.dtype == dtype
     assert jnp.all(jnp.isfinite(logits))
     assert jnp.all(jnp.isfinite(all_masked))
+
+
+def test_attention_pooling_classifier_head_init_follows_timm_trunc_normal():
+    # timm's trunc_normal_(std=.02) truncates at the absolute bounds -2 and 2
+    # (pytorch-image-models v1.0.26 layers/weight_init.py line 54), 100 stds
+    # out: the draw is a normal with std 0.02, about 4.6% of it beyond two stds.
+    head = mxft.AttentionPoolingClassifierHead(
+        256, 64, key=jr.PRNGKey(0), embed_dim=256, num_heads=4
+    )
+
+    leaves = [head.query_token, head.input_proj.weight, head.kv.weight]
+    leaves.append(head.classifier.weight)
+    for leaf in leaves:
+        values = np.asarray(leaf, dtype=np.float64).ravel()
+        assert abs(values.std() / 0.02 - 1) < 6 / math.sqrt(2 * values.size)
+        assert np.abs(values).max() < 2
+    weights = np.concatenate([np.ravel(leaf) for leaf in leaves[1:]])
+    assert np.mean(np.abs(weights) > 0.04) > 0.03
+    for linear in (head.input_proj, head.kv, head.classifier):
+        assert not jnp.any(linear.bias)
+
+
+@pytest.mark.parametrize(
+    ("weight_init", "std"),
+    [
+        # timm init_weights_vit_timm (pytorch-image-models v1.0.26
+        # vision_transformer.py lines 1305-1316).
+        ("trunc_normal_0.02", 0.02),
+        # DINOv2 LinearClassifier: weight.normal_(0, 0.01), bias.zero_()
+        # (facebookresearch/dinov2 @ 7764ea0 dinov2/eval/linear.py:195-197).
+        ("normal_0.01", 0.01),
+    ],
+)
+def test_linear_head_draws_its_named_weight_init(weight_init, std):
+    head = mxft.LinearHead(256, 64, key=jr.PRNGKey(0), weight_init=weight_init)
+
+    # Bounds are six standard errors of the std and mean estimates.
+    weight = np.asarray(head.linear.weight, dtype=np.float64).ravel()
+    assert abs(weight.std() / std - 1) < 6 / math.sqrt(2 * weight.size)
+    assert abs(weight.mean()) < 6 * std / math.sqrt(weight.size)
+    assert not jnp.any(head.linear.bias)
+
+
+def test_linear_head_rejects_an_unknown_weight_init():
+    with pytest.raises(ValueError, match="normal_0.01"):
+        mxft.LinearHead(4, 3, key=jr.PRNGKey(0), weight_init="normal_0.05")
 
 
 def test_mlp_head_static_inference_is_prng_free():

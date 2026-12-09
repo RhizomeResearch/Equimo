@@ -150,10 +150,13 @@ different encoder even when its descriptive `backbone_id` matches. The digest is
 build a new PMT after replacing or casting the encoder arrays. Reuse features only while the encoder, input
 preprocessing, and view are unchanged.
 
-`encoder_features(image)` returns the final normalized encoder tap in class/register/patch order; `features(image)`
-returns the same array and accepts unused `key` and `inference` arguments for the generic feature interface. Neither
-contains decoder query tokens. `model.num_prefix_tokens` gives the number of class and register tokens, so
-`meristax.finetune.extract_features(model, image, pool="mean_patch")` averages only the patch tokens.
+`encoder_features(image)` returns the final normalized encoder tap in the encoder's token order (class/register/patch,
+or class/patch/register for `vit5_*`); `features(image)` returns the same array and accepts unused `key` and `inference`
+arguments for the generic feature interface. Neither contains decoder query tokens. `model.num_prefix_tokens` and
+`model.num_suffix_tokens` give the number of class and register tokens before and after the patches, so
+`meristax.finetune.extract_features(model, image, pool="mean_patch")` averages only the patch tokens. The decoder
+rotates only the patch tokens, as the reference does, even when the encoder rotates its registers. Without a class token
+in the encoder, `pool="cls"` raises and `"auto"` averages the patches.
 
 ## Mask annealing and mask-free evaluation
 

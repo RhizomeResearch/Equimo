@@ -97,8 +97,14 @@ registries.
 
 An attention module receives the block's keyword arguments (`dim`, `num_heads`, `qkv_bias`, `proj_bias`, `qk_norm`,
 `attn_drop`, `proj_drop`, `norm_layer`, `eps`, `key`) and is called on `(sequence, dim)` tokens with `key`, `inference`,
-and optionally `mask` and `rotary`. Accept what you do not use with `**kwargs`. This one is single-head for brevity, and
-computes its softmax in float32 as Meristax's own attention does:
+and optionally `mask` and `rotary`. Accept what you do not use with `**kwargs`. A layer whose constructor declares
+`weight_init`, or that subclasses such a layer (for example `meristax.core.layers.Attention`) and forwards `**kwargs` to
+it, also receives the model's initialization scheme (`"timm"` for `VisionTransformer`). Other layers, like the one
+below, keep their own initialization. `ffn_kwargs={"weight_init": ...}` gives the feed-forward layer its own scheme.
+This applies to `VisionTransformer`-family models. Convolutional and hybrid backbones whose reference initializes with
+`self.apply(_init_weights)` (ConvNeXt, IFormer, AttNet, FasterViT, Mlla, Vssd, LowFormer, ReduceFormer, MobileNetv3)
+redraw every linear and convolution layer after construction, including those of custom stems, modules and attention
+layers. This one is single-head for brevity, and computes its softmax in float32 as Meristax's own attention does:
 
 ```python
 @register_attn("myattn")

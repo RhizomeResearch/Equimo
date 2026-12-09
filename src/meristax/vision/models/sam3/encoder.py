@@ -14,8 +14,10 @@ from meristax.core.layers.attention import CrossAttention
 from meristax.core.layers.ffn import Mlp
 from meristax.core.layers.norm import layer_norm
 from meristax.core.layers.rotary import RotaryFactors
+from meristax.core.layers.weight_init import init_weights
 from meristax.vision.layers.convolution import upsample_twofold
 from meristax.vision.layers.posemb import VisionRoPE
+from meristax.vision.models.sam3._reference_init import conv_transpose, trunc_normal
 
 
 class ImageFeatures(eqx.Module):
@@ -53,9 +55,18 @@ class ViTDetBlock(eqx.Module):
     ):
         key_attn, key_mlp = jr.split(key)
         self.norm1 = eqx.nn.LayerNorm(dim)
-        self.attn = CrossAttention(dim, num_heads, key=key_attn)
+        # ViT._init_weights (vitdet.py lines 950 and 959-963).
+        self.attn = init_weights(
+            CrossAttention(dim, num_heads, key=key_attn), "timm", key=key_attn
+        )
         self.norm2 = eqx.nn.LayerNorm(dim)
-        self.mlp = Mlp(dim, hidden_dim=mlp_features, act_layer="exactgelu", key=key_mlp)
+        self.mlp = Mlp(
+            dim,
+            hidden_dim=mlp_features,
+            act_layer="exactgelu",
+            weight_init="timm",
+            key=key_mlp,
+        )
         self.rope = VisionRoPE(
             "mode",
             dim=dim,
@@ -171,7 +182,7 @@ class ViTDetTrunk(eqx.Module):
             use_bias=False,
             key=key_patch,
         )
-        self.pos_embed = 0.02 * jr.normal(key_pos, (window_size**2, embed_dim))
+        self.pos_embed = trunc_normal(key_pos, (window_size**2, embed_dim))
         self.ln_pre = eqx.nn.LayerNorm(embed_dim)
         self.blocks = tuple(
             ViTDetBlock(
@@ -234,7 +245,10 @@ class PyramidLevel(eqx.Module):
         key_proj, key_conv, *key_up = jr.split(key, 2 + num_upsample)
         widths = [in_channels // 2**i for i in range(num_upsample + 1)]
         self.upsample = tuple(
-            eqx.nn.ConvTranspose2d(width_in, width_out, 2, stride=2, key=subkey)
+            conv_transpose(
+                eqx.nn.ConvTranspose2d(width_in, width_out, 2, stride=2, key=subkey),
+                key=subkey,
+            )
             for width_in, width_out, subkey in zip(widths[:-1], widths[1:], key_up)
         )
         self.proj = eqx.nn.Conv2d(widths[-1], out_channels, 1, key=key_proj)
@@ -278,14 +292,11 @@ class TriNeck(eqx.Module):
     propagation: FeaturePyramid
 
     def __init__(self, in_channels: int, out_channels: int, *, key: PRNGKeyArray):
-        key_detector, key_interactive, key_propagation = jr.split(key, 3)
-        self.detector = FeaturePyramid(in_channels, out_channels, key=key_detector)
-        self.interactive = FeaturePyramid(
-            in_channels, out_channels, key=key_interactive
-        )
-        self.propagation = FeaturePyramid(
-            in_channels, out_channels, key=key_propagation
-        )
+        # The reference deep-copies the detector pyramid into the other two
+        # (necks.py lines 215-216) and redraws none, so all three start identical.
+        self.detector = FeaturePyramid(in_channels, out_channels, key=key)
+        self.interactive = FeaturePyramid(in_channels, out_channels, key=key)
+        self.propagation = FeaturePyramid(in_channels, out_channels, key=key)
 
     def __call__(self, x: Float[Array, "channels grid grid"]) -> ImageFeatures:
         return ImageFeatures(

@@ -58,14 +58,16 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   (iFormer single-head multi-scale attention with optional windowing), `RFAttention` (ReduceFormer ReLU linear
   attention), `ConvAttention` (LowFormer attention on a strided grid with transposed-conv upsampling,
   `head_dim_mul`-narrowed heads with contiguous query, key and value channels, output cropped to the input size).
-  `[attention.py:SHSA]`, `[attention.py:SHMA]`, `[attention.py:RFAttention]`, `[attention.py:ConvAttention]`
+  `[attention.py:SHSA]`, `[attention.py:SHMA]`, `[attention.py:RFAttention]`, `[attention.py:ConvAttention]`. `SHSA`
+  starts its output projection norm at zero weight (SHViT `Conv2d_BN(bn_weight_init=0)`).
 - Blocks: `HATBlock` (FasterViT window plus carrier tokens; `__call__(x, carrier_tokens, key, inference) -> (x, ct)`,
   where `ct` is the carrier-token branch output from before the joint attention, or `carrier_tokens` when
   `sr_ratio == 1`), `SHMABlock`, `MllaBlock`, `PartialFormerBlock` (`__call__(x, qa, inference, key) -> (x, qa)`),
-  `RFAttentionBlock`, `LowFormerBlock` (official LowFormer block: residual `ConvAttention` and pointwise GELU MLP after
-  single-group GroupNorms, then a residual local `MBConv`, fused below 256 channels). `[attention.py:HATBlock]`,
-  `[attention.py:SHMABlock]`, `[attention.py:MllaBlock]`, `[attention.py:PartialFormerBlock]`,
-  `[attention.py:RFAttentionBlock]`, `[attention.py:LowFormerBlock]`
+  `RFAttentionBlock` (ReduceFormer block: the RF-attention context branch, then the local `MBConv` on its output, each
+  residual unless `residual=False`), `LowFormerBlock` (official LowFormer block: residual `ConvAttention` and pointwise
+  GELU MLP after single-group GroupNorms, then a residual local `MBConv`, fused below 256 channels).
+  `[attention.py:HATBlock]`, `[attention.py:SHMABlock]`, `[attention.py:MllaBlock]`,
+  `[attention.py:PartialFormerBlock]`, `[attention.py:RFAttentionBlock]`, `[attention.py:LowFormerBlock]`
 - `Mamba2Mixer` (from `meristax.core.layers.mamba`) is also reachable as attention name `mamba2mixer`.
   `[attention.py:_ATTN_REGISTRY]`
 
@@ -76,7 +78,9 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `[convolution.py:SingleConvBlock]`, `[convolution.py:DoubleConvBlock]`, `[convolution.py:Stem]`
 - YOLO CSP blocks: `ConvBottleneck`, `C2f`, `C3k`, `C3`, `C3k2`. `[convolution.py:C2f]`, `[convolution.py:C3k2]`
 - MobileNet-family blocks: `MBConv` (fused or unfused inverted residual), `DSConv`, `UIB`. `[convolution.py:MBConv]`,
-  `[convolution.py:DSConv]`, `[convolution.py:UIB]`
+  `[convolution.py:DSConv]`, `[convolution.py:UIB]`. `zero_last_norm(block)` returns an `MBConv`/`DSConv` with its
+  `point_conv` norm weight zeroed (EfficientViT `zero_last_gamma`); it is not re-exported.
+  `[convolution.py:zero_last_norm]`
 - Model-specific blocks: `IFormerStem`, `IFormerBlock`, `ConvNeXtBlock` (V1 by default, V2 with
   `use_grn=True, init_values=None`), `PartialConv2d`, `FasterNetBlock`, `GLUConv`, `ATConv`, `ATConvBlock`, `S2Mixer`,
   `ShiftNeck`, `ShiftFFN`, `FreeNetBlock`. `[convolution.py:ConvNeXtBlock]`, `[convolution.py:FasterNetBlock]`,
@@ -91,14 +95,18 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 
 ### Patch embedding, stems, and downsamplers
 
-- `PatchEmbedding(in_channels, embed_dim, patch_size, *, img_size, flatten, dynamic_img_size, dynamic_img_pad, ...)`:
+- `PatchEmbedding(in_channels, embed_dim, patch_size, *, img_size, flatten, dynamic_img_size, dynamic_img_pad, weight_init="default", ...)`:
   conv with kernel = stride = patch size; returns `(num_patches, embed_dim)` or `(embed_dim, gh, gw)`;
-  `dynamic_feat_size(img_size)` gives the grid. `[patch.py:PatchEmbedding]`
+  `dynamic_feat_size(img_size)` gives the grid. Under `weight_init="jax"` (`lecun_normal`), `"trunc_normal"`
+  (`normal(0.02)`) or `"torchvision_mobilenet"` (kaiming-normal fan-out), `proj` is redrawn with a zero bias; other
+  schemes keep the Equinox (PyTorch) draw. `[patch.py:PatchEmbedding]`
 - `ConvPatchEmbed`, `PatchMerging` (tokens `(seqlen, in_dim) -> (seqlen/4, out_dim)`), `SEPatchMerging`.
   `[patch.py:ConvPatchEmbed]`, `[patch.py:PatchMerging]`, `[patch.py:SEPatchMerging]`
 - `ConvNormDownsampler` (`simple` 2x or `double` 4x), `PWSEDownsampler`, `ConvNeXtStem`, `ConvNeXtOverlapStem` (timm
   `_ols` stems), `ConvNeXtDownsampler`. `[downsample.py:ConvNormDownsampler]`, `[downsample.py:PWSEDownsampler]`,
-  `[downsample.py:ConvNeXtStem]`, `[downsample.py:ConvNeXtOverlapStem]`, `[downsample.py:ConvNeXtDownsampler]`
+  `[downsample.py:ConvNeXtStem]`, `[downsample.py:ConvNeXtOverlapStem]`, `[downsample.py:ConvNeXtDownsampler]`.
+  `PWSEDownsampler` starts the last norm of its two `DoubleConvBlock` FFNs at zero weight; its depthwise convs keep unit
+  norms.
 
 ### Positional embeddings (`posemb.py`)
 
@@ -200,8 +208,9 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `"SAME"`) applies to its spatial conv only. `[convolution.py:MBConv]`, `[convolution.py:DSConv]`,
   `[convolution.py:UIB]`
 - `DoubleConvBlock` adds its residual only at `stride == 1`. `[convolution.py:DoubleConvBlock]`
-- `RFAttentionBlock(residual=False)` computes the context branch and discards it, returning the local branch alone.
-  `[attention.py:RFAttentionBlock]`
+- `RFAttentionBlock` feeds its local `MBConv` the context branch's output, as ReduceFormer does (NVIDIA/DL4AGX
+  `reduceformer/backbone.py` lines 182-185 at 9f7b2910); with `residual=False` it returns `local(context(x))` without
+  shortcuts. `[attention.py:RFAttentionBlock]`
 - Where a block exposes `norm_max_group`, GroupNorm group counts use
   `nearest_power_of_2_divisor(channels, norm_max_group)`; `HWDConv` has no such argument and uses 32, and the `SHSA` and
   `LowFormerBlock` pre-norms always use one group. `MBConv` and `DSConv` pass it to each of their conv blocks,
@@ -298,5 +307,6 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   that jax2onnx gets wrong.
 - `ATConv` pooling is pinned against the torch window rule by
   `tests/vision/test_convolution.py::test_atconv_pool_matches_torch_adaptive_avg_pool1d`, and keyless `inference=True`
-  calls of the attention layers (with dropout configured) by
-  `tests/vision/test_attention.py::test_layer_runs_without_a_key_under_inference`.
+  calls of the vision attention layers (with dropout configured) by
+  `tests/vision/test_attention.py::test_layer_runs_without_a_key_under_inference`; the re-exported core `Attention` and
+  `AttentionBlock` are covered by `tests/core/test_attention.py::test_attention_runs_without_a_key_under_inference`.

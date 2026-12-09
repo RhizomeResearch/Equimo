@@ -111,10 +111,14 @@ Beyond the rename, 3.0.0 includes the breaking API and behavioral changes accumu
 - Made silent fine-tuning mistakes raise `ValueError`: `apply_scale_shift` with an `axis` that contradicts the layer's
   registered output axis (use `axis="channel"` or `ScaleShiftConfig.convnet()` on convolutions and 2-D norms), and
   `save_delta` with `base_model` when changed leaves are not selected by `spec` (pass the training `TrainableSpec` as
-  `spec=`).
+  `spec=`), and `save_delta` without `base_model` unless `spec` is the `TrainableSpec` or `FineTunePlan` the model was
+  trained with and selects only the adapter parameters that `method` stores (pass `base_model=`, or
+  `spec=TrainableSpec(mode="peft", method_name=..., train_head=False)` for an adapters-only delta; a `TargetSpec` is
+  rejected, and so are trained prompts saved under `method="lora"`).
 - Aligned feature readouts with the reference conventions: named `cls`, `mean_patch`, and `cls_patch_mean` pooling
   follows the model's prefix and prompt layout and reads normalized ViT and AST tokens, and `PromptedModel` reads out
-  like VPT. Retrain linear probes and heads fitted on earlier readouts.
+  like VPT. `make_linear_probe` draws its default head from `normal(0.01)` with a zero bias, as DINOv2/v3 linear
+  evaluation does. Retrain linear probes and heads fitted on earlier readouts.
 - Restricted `build_model_variant(pretrained_variants=None)`, and so `pretrained=True`, to variants with a published
   archive.
 - Rebuilt the non-pretrained AST factories (`ast_tiny_patch16_224`, `ast_small_patch16_224`, `ast_base_patch16_224`,
@@ -123,5 +127,26 @@ Beyond the rename, 3.0.0 includes the breaking API and behavioral changes accumu
   `interpolation` and `dim` keywords of `resample` and `__call__` (set `interpolation` on the module or
   `interpolate_mode` on `VisionTransformer`). The recorded `positional_configuration` of `vit_*`, `dinov2_*`, and
   `tips_*` encoders changes, so re-record PMT artifacts and feature caches made against them.
+- Initialized random weights as each family's reference does: timm's `normal(0.02)` linears with zero biases for
+  `VisionTransformer` (ViT, DINOv2, DINOv3, EUPE, LingBot-Vision, ViT-5) and AST blocks, the Flax recipe for SigLIP2,
+  TIPS and `TextTransformerEncoder`, PyTorch's `nn.MultiheadAttention` defaults for `CausalTextTransformer`, std 0.02
+  instead of unit-variance learned tokens and position tables, and untruncated `normal(0.02)` fine-tuning heads and
+  TabPFN tokens. TIPS starts with a zero class position row and a layer scale of 1.0. Convolutional and hybrid backbones
+  (ConvNeXt, IFormer, AttNet, LowFormer, ReduceFormer, FasterViT, MLLA, VSSD, MobileNetV3, SHViT), SAM 3.1, TabPFN and
+  the PMT decoder follow their references' init too. Pretrained weights, PyTree structure and checkpoint signatures are
+  unchanged; models trained from scratch start from a different point.
+- Rebuilt `ReduceFormer` as the official backbone: its local MBConv runs on the attention output, and `residual=True`
+  (now the default) adds the reference's identity shortcuts; pass `residual=False` for the earlier shortcut-free
+  network.
+- Fixed TabPFN's RMSNorm epsilon to the float32 machine epsilon TabPFN v3 uses, which moves pretrained outputs closer to
+  upstream.
+- Trained prompts against a frozen ViT or AST base in inference mode, as VPT does (`PromptConfig(base_mode="auto")`),
+  with VPT's xavier-uniform prompt init on patch bases (`init="auto"`); pass `base_mode="caller"` and `init="normal"`
+  for the earlier behavior. Training base biases alone (`mode="bias"`, `train_bias`, BitFit) keeps that inference base,
+  as VPT's `prompt+bias` does; other base training switches to `"caller"`. A deep `PromptedModel` must hold one prompt
+  per layer.
+- Started `DEQBlock` solves from zeros in training as well as inference, as locuslab/deq does; pass
+  `DEQ(fpi_z0_init="mixed")` or `DEQBlock(z0_init="mixed")` for the earlier noisy training start. `DEQ.readout` runs in
+  the mode you pass and needs `inference=True` without a key.
 
 The full compatibility contract is documented in the [stability policy](stability.md).

@@ -593,7 +593,13 @@ class SHSA(eqx.Module):
                     padding=0,
                     key=key_conv2,
                 ),
-                eqx.nn.GroupNorm(num_groups, dim),
+                # The official SHSA builds this projection with
+                # Conv2d_BN(bn_weight_init=0), so the mixer starts at zero.
+                eqx.tree_at(
+                    lambda norm: norm.weight,
+                    eqx.nn.GroupNorm(num_groups, dim),
+                    replace_fn=jnp.zeros_like,
+                ),
             ]
         )
 
@@ -1991,7 +1997,10 @@ class RFAttentionBlock(eqx.Module):
         if self.residual:
             x1 = self.drop_path1(x, self.ls1(x1), inference=inference, key=key_dr1)
 
-        x2 = self.local_module(x, inference=inference, key=key_local)
+        # ReduceFormer runs the local MBConv on the context branch's output
+        # (NVIDIA/DL4AGX Models/ReduceFormer reduceformer/backbone.py lines
+        # 182-185 at 9f7b2910).
+        x2 = self.local_module(x1, inference=inference, key=key_local)
         if self.residual:
             x2 = self.drop_path2(x1, self.ls2(x2), inference=inference, key=key_dr2)
 

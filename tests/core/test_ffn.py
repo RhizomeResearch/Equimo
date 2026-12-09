@@ -97,6 +97,26 @@ def test_ffn_dropout_applies_only_in_training(ffn_cls):
     assert_prng_free_jaxpr(lambda value: noisy(value, key=KEY, inference=True), x)
 
 
+@FFNS
+def test_ffn_runs_without_a_key_under_inference(ffn_cls):
+    layer = ffn_cls(DIM, dropout_rate=0.1, key=KEY)
+    x = jr.normal(jr.PRNGKey(1), (SEQLEN, DIM))
+
+    keyless = layer(x, inference=True)
+    keyed = layer(x, jr.PRNGKey(2), inference=True)
+
+    assert jnp.array_equal(keyless, keyed)
+
+
+@FFNS
+def test_ffn_requires_a_key_outside_inference(ffn_cls):
+    layer = ffn_cls(DIM, dropout_rate=0.1, key=KEY)
+    x = jr.normal(jr.PRNGKey(1), (SEQLEN, DIM))
+
+    with pytest.raises(ValueError, match="PRNG key is required"):
+        layer(x, inference=False)
+
+
 def test_mlp_matches_reference_with_post_activation_norm():
     mlp = Mlp(DIM, hidden_dim=96, out_dim=32, norm_layer=eqx.nn.LayerNorm, key=KEY)
     x = jr.normal(KEY, (SEQLEN, DIM))

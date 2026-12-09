@@ -63,24 +63,27 @@ class MeanTokenPool(eqx.Module):
 
 
 class MeanPatchPool(eqx.Module):
-    """Mean-pool patch tokens while excluding prefix/prompt tokens."""
+    """Mean-pool patch tokens while excluding prefix, prompt and suffix tokens."""
 
     num_prefix_tokens: int = eqx.field(static=True)
     num_prompt_tokens: int = eqx.field(static=True)
+    num_suffix_tokens: int = eqx.field(static=True)
 
     def __init__(
         self,
         num_prefix_tokens: int = 1,
         *,
         num_prompt_tokens: int = 0,
+        num_suffix_tokens: int = 0,
     ):
         self.num_prefix_tokens = num_prefix_tokens
         self.num_prompt_tokens = num_prompt_tokens
+        self.num_suffix_tokens = num_suffix_tokens
 
     def __call__(self, x: jax.Array, **kwargs) -> jax.Array:
         del kwargs
         start = self.num_prefix_tokens + self.num_prompt_tokens
-        return jnp.mean(x[start:], axis=0)
+        return jnp.mean(x[start : x.shape[0] - self.num_suffix_tokens], axis=0)
 
 
 class CLSPatchMeanPool(eqx.Module):
@@ -88,20 +91,23 @@ class CLSPatchMeanPool(eqx.Module):
 
     num_prefix_tokens: int = eqx.field(static=True)
     num_prompt_tokens: int = eqx.field(static=True)
+    num_suffix_tokens: int = eqx.field(static=True)
 
     def __init__(
         self,
         num_prefix_tokens: int = 1,
         *,
         num_prompt_tokens: int = 0,
+        num_suffix_tokens: int = 0,
     ):
         self.num_prefix_tokens = num_prefix_tokens
         self.num_prompt_tokens = num_prompt_tokens
+        self.num_suffix_tokens = num_suffix_tokens
 
     def __call__(self, x: jax.Array, **kwargs) -> jax.Array:
         del kwargs
         return pool_sd(
-            x,
+            x[: x.shape[0] - self.num_suffix_tokens],
             pool_type="cls_patch_mean",
             num_prefix_tokens=self.num_prefix_tokens + self.num_prompt_tokens,
             reduce_include_prefix=False,
@@ -308,7 +314,9 @@ def _pool_feature_dict(
         return features["pooler_output"]
     if pool == "auto" and "last_hidden_state" in features:
         return pool_features(features["last_hidden_state"], "mean_token", **kwargs)
-    tokens = _normalized_token_sequence(features)
+    tokens = _normalized_token_sequence(
+        features, num_suffix_tokens=int(getattr(pool, "num_suffix_tokens", 0))
+    )
     if tokens is not None:
         return pool_features(tokens, pool, **kwargs)
     if "x_prenorm" in features:
@@ -316,22 +324,48 @@ def _pool_feature_dict(
     return features
 
 
-def _normalized_token_sequence(features: dict) -> jax.Array | None:
+def _normalized_token_sequence(
+    features: dict, *, num_suffix_tokens: int = 0
+) -> jax.Array | None:
     # Pool modules and the remaining names read the same post-norm tokens as the
-    # named readouts above; ViT and AST order their prefix CLS, distillation,
-    # then register tokens, as ``x_prenorm`` does.
-    patch_tokens = features.get("x_norm_patchtokens")
-    if patch_tokens is None:
+    # named readouts above. The dict does not record where the registers sat
+    # (its entries have the same shapes in either order), so they go after the
+    # CLS and distillation tokens unless the pool declares suffix tokens, as a
+    # pool built for ViT-5, whose registers follow the patches, does.
+    if features.get("x_norm_patchtokens") is None:
         return None
-    prefix = [
+    if num_suffix_tokens:
+        return _model_order_tokens(features, num_suffix_tokens)
+    reg_tokens = features.get("x_norm_reg_tokens")
+    registers = [] if reg_tokens is None else [reg_tokens]
+    return jnp.concatenate(
+        [*_class_tokens(features), *registers, features["x_norm_patchtokens"]],
+        axis=0,
+    )
+
+
+def _model_order_tokens(features: dict, num_suffix_tokens: int) -> jax.Array:
+    """Rebuild a feature dict as CLS, distillation, patch, then register tokens."""
+
+    reg_tokens = features.get("x_norm_reg_tokens")
+    if reg_tokens is None or reg_tokens.shape[0] != num_suffix_tokens:
+        num_registers = 0 if reg_tokens is None else reg_tokens.shape[0]
+        raise ValueError(
+            f"The pool expects {num_suffix_tokens} tokens after the patches, but "
+            f"the feature dict has {num_registers} register tokens."
+        )
+    return jnp.concatenate(
+        [*_class_tokens(features), features["x_norm_patchtokens"], reg_tokens],
+        axis=0,
+    )
+
+
+def _class_tokens(features: dict) -> list[jax.Array]:
+    return [
         features[name][None]
         for name in ("x_norm_cls_token", "x_norm_dist_token")
         if features.get(name) is not None
     ]
-    reg_tokens = features.get("x_norm_reg_tokens")
-    if reg_tokens is not None:
-        prefix.append(reg_tokens)
-    return jnp.concatenate([*prefix, patch_tokens], axis=0)
 
 
 def _pool_module(pool: PoolName, features: jax.Array) -> eqx.Module:

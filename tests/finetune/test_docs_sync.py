@@ -84,11 +84,13 @@ def test_prompt_config_defaults_are_documented():
 
     assert config.num_tokens == 10
     assert config.depth == "shallow"
+    assert config.init == "auto"
     assert config.init_std == 0.02
 
     row = _method_row("Prompt tuning (`PromptConfig`)")
     assert f"{config.num_tokens} tokens" in row
     assert config.depth in row
+    assert "VPT xavier-uniform" in row
     assert f"std {config.init_std:g}" in row
 
 

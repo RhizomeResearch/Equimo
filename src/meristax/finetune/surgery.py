@@ -36,7 +36,7 @@ from .peft.lora import LoRALinear
 from .peft.prefix import PrefixAttention, PrefixTunedModel
 from .peft.prompts import PromptedModel
 from .selectors import resolve_target
-from .tags import Tagger
+from .tags import Tagger, iter_param_infos
 
 
 def prepare_finetune(
@@ -54,6 +54,9 @@ def prepare_finetune(
     """Partition a model and attach labels/reports for external optimizers."""
 
     trainable_paths = resolve_trainable_paths(model, trainable, tagger=tagger)
+    model = _run_trained_prompt_bases_in_call_mode(
+        model, trainable_paths, tagger=tagger
+    )
     trainable_mask = make_trainable_filter(model, trainable, tagger=tagger)
     trainable_tree, frozen_tree = eqx.partition(model, trainable_mask)
     param_info, group_specs = make_labeled_param_info_tree(
@@ -81,6 +84,40 @@ def prepare_finetune(
         lineage=ModelLineage() if lineage is None else lineage,
         report=report,
     )
+
+
+def _run_trained_prompt_bases_in_call_mode(
+    model: PyTree,
+    trainable_paths: frozenset[Path],
+    *,
+    tagger: Tagger | None,
+) -> PyTree:
+    # PromptConfig(base_mode="auto") runs a frozen patch base in inference
+    # mode, as VPT does, but cannot see which base leaves this plan trains.
+    # The head runs outside the base. VPT's "prompt+bias" trains the encoder
+    # biases with the encoder still in eval mode (KMnP/vpt @ 4410440
+    # src/models/vit_models.py:108-111, vit_prompt/vit.py:89-100), so bias
+    # leaves keep "auto". VPT keeps every prompted encoder in eval mode
+    # (cls+prompt included, vit_models.py:132); running other trained base
+    # leaves in the call's mode is Meristax's choice, so their dropout runs.
+    kept_in_inference = {
+        info.path
+        for info in iter_param_infos(model, tagger=tagger)
+        if "head" in info.tags or "bias" in info.tags
+    }
+    trained_base_paths = trainable_paths - kept_in_inference
+    for path, module in iter_wrappers(model, PromptedModel):
+        if module.config.base_mode != "auto":
+            continue
+        base_path = (*path, "base")
+        if any(is_path_prefix(base_path, p) for p in trained_base_paths):
+            config = dataclasses.replace(module.config, base_mode="caller")
+            model = eqx.tree_at(
+                lambda m, path=path: get_path(m, path),
+                model,
+                _common.replace_fields(module, config=config),
+            )
+    return model
 
 
 def replace_head(

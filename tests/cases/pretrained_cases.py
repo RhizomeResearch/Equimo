@@ -138,7 +138,7 @@ PRETRAINED_PATH_CASES = (
         "regressor",
         "tabpfn_v3_regressor_default",
         tabular_models.tabpfn_v3_regressor_default,
-        None,
+        "tabpfn_v3_regressor_default_reference.npz",
     ),
     PretrainedPathCase(
         "tips",

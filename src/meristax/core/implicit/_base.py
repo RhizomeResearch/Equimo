@@ -46,7 +46,7 @@ class AbstractInjector(eqx.Module):
     ``x`` (projections, embeddings, …) across fixed-point iterations.
     """
 
-    def prepare(self, x: jax.Array, key: PRNGKeyArray) -> InputContext:
+    def prepare(self, x: jax.Array, key: PRNGKeyArray | None = None) -> InputContext:
         """Precompute static transforms of ``x``. Returns a PyTree passed to ``__call__``."""
         return x
 
@@ -57,7 +57,7 @@ class AbstractInjector(eqx.Module):
         x_ctx: InputContext,
         *,
         inference: bool | None = False,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
     ) -> jax.Array:
         """Return ``z`` with input injected."""
         ...
@@ -74,7 +74,7 @@ class AbstractStabilizer(eqx.Module):
     damping (``(1-α) z_in + α z_out``), or their combination.
     """
 
-    def prepare(self, x: jax.Array, key: PRNGKeyArray) -> InputContext:
+    def prepare(self, x: jax.Array, key: PRNGKeyArray | None = None) -> InputContext:
         return x
 
     @abstractmethod
@@ -85,7 +85,7 @@ class AbstractStabilizer(eqx.Module):
         x_ctx: InputContext,
         *,
         inference: bool | None = False,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
     ) -> jax.Array: ...
 
 
@@ -107,5 +107,5 @@ class AbstractStackStrategy(eqx.Module):
         injector: AbstractInjector,
         *,
         inference: bool | None = False,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
     ) -> jax.Array: ...

@@ -154,7 +154,8 @@ Limits to keep in mind:
   `MemoryEncoder`, which upsamples masks with antialiased bilinear, is affected. `cubic-pytorch` and `area` (with or
   without antialias) export as an exact dense `MatMul` while the input's element count times the output's element count
   stays at or below 1e6. Above that, `cubic-pytorch` falls back to a cubic `Resize` and fails like `cubic`, and `area`
-  fails at export. `lanczos3` and `lanczos5` do not export. The fix belongs in jax2onnx.
+  fails at export. `lanczos3` and `lanczos5` do not export. A fix is merged in jax2onnx and applies once a jax2onnx
+  release includes it.
 - Training-mode calls (`inference=False`) and traced `inference` values do not export, because they stage PRNG
   operations.
 

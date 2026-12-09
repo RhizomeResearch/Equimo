@@ -11,6 +11,7 @@ from jaxtyping import Array, Float, PRNGKeyArray
 from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.norm import get_norm
+from meristax.core.layers.weight_init import WeightInit, init_conv
 from meristax.utils import make_2tuple, nearest_power_of_2_divisor
 from meristax.vision.layers.convolution import SingleConvBlock
 from meristax.vision.layers.squeeze_excite import SEModule
@@ -74,6 +75,7 @@ class PatchEmbedding(eqx.Module):
         dynamic_img_pad: bool = False,
         norm_layer: str | type[eqx.Module] | None = None,
         eps: float = 1e-5,
+        weight_init: WeightInit = "default",
         **kwargs,
     ):
         """Initialize PatchEmbedding.
@@ -92,6 +94,11 @@ class PatchEmbedding(eqx.Module):
             norm_layer: Optional norm class or registry name called as
                         norm_layer(embed_dim, eps=eps). Defaults to no normalization.
             eps: Epsilon passed to norm_layer.
+            weight_init: Scheme that redraws the projection convolution
+                (``meristax.core.layers.weight_init``) with a zero bias:
+                ``"jax"`` (``lecun_normal``), ``"trunc_normal"`` (normal(0.02))
+                and ``"torchvision_mobilenet"`` (kaiming-normal over the
+                fan-out) redraw it, the other schemes keep the default draw.
         """
         if norm_layer is not None:
             norm_layer = get_norm(norm_layer)
@@ -114,12 +121,16 @@ class PatchEmbedding(eqx.Module):
         self.dynamic_img_size = dynamic_img_size
         self.dynamic_img_pad = dynamic_img_pad
 
-        self.proj = eqx.nn.Conv(
-            num_spatial_dims=2,
-            in_channels=in_channels,
-            out_channels=embed_dim,
-            kernel_size=patch_size,
-            stride=patch_size,
+        self.proj = init_conv(
+            eqx.nn.Conv(
+                num_spatial_dims=2,
+                in_channels=in_channels,
+                out_channels=embed_dim,
+                kernel_size=patch_size,
+                stride=patch_size,
+                key=key,
+            ),
+            weight_init,
             key=key,
         )
         self.norm = (

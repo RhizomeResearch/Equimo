@@ -26,6 +26,10 @@ from .registry import (
 )
 
 _ATTN_BLOCK_REGISTRY: dict[str, type[eqx.Module]] = {}
+# TabPFN v3 builds its RMSNorms without an eps (tabpfn 10.3.0,
+# architectures/tabpfn_v3.py lines 1705-1710), so torch adds the float32 machine
+# epsilon for float32 and lower-precision inputs.
+_NORM_EPS = float(jnp.finfo(jnp.float32).eps)
 
 
 def register_attn_block(
@@ -42,6 +46,27 @@ def get_attn_block(module: str | type[eqx.Module]) -> type[eqx.Module]:
     return _resolve_from_registry(
         module, _ATTN_BLOCK_REGISTRY, "tabular attention block"
     )
+
+
+def _mlp(
+    dim: int, mlp_ratio: float, act_layer: str | Callable, *, key: PRNGKeyArray
+) -> Mlp:
+    """Return the blocks' bias-free feed-forward with a zero output layer.
+
+    TabPFN v3's ``MLP`` zeroes ``linear2`` so every feed-forward residual branch
+    starts as the identity; ``linear1`` keeps PyTorch's default draw, which
+    Equinox shares (tabpfn 10.3.0, ``architectures/tabpfn_v3.py`` lines 719-736).
+    """
+    mlp = Mlp(
+        in_dim=dim,
+        hidden_dim=int(dim * mlp_ratio),
+        bias=False,
+        act_layer=act_layer,
+        dropout_rate=0.0,
+        norm_layer=None,
+        key=key,
+    )
+    return eqx.tree_at(lambda mlp: mlp.fc2.weight, mlp, replace_fn=jnp.zeros_like)
 
 
 @register_attn_block()
@@ -68,7 +93,7 @@ class CrossAttentionBlock(eqx.Module):
         scaling_mlp_hidden_dim: int = 64,
         act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "rmsnorm",
-        eps: float = 1e-5,
+        eps: float = _NORM_EPS,
     ) -> None:
         key_attn, key_mlp, key_scaling = jr.split(key, 3)
         norm_layer = get_norm(norm_layer)
@@ -87,15 +112,7 @@ class CrossAttentionBlock(eqx.Module):
         self.attn = CrossAttention(
             dim, num_heads, softmax_scaling=scaling, key=key_attn
         )
-        self.mlp = Mlp(
-            in_dim=dim,
-            hidden_dim=int(dim * mlp_ratio),
-            bias=False,
-            act_layer=act_layer,
-            dropout_rate=0.0,
-            norm_layer=None,
-            key=key_mlp,
-        )
+        self.mlp = _mlp(dim, mlp_ratio, act_layer, key=key_mlp)
         self.norm_q = norm_layer(dim, eps=eps)
         self.norm_kv = norm_layer(dim, eps=eps)
         self.norm_mlp = norm_layer(dim, eps=eps)
@@ -157,20 +174,12 @@ class AttentionBlock(eqx.Module):
         drop_path: float | list[float] = 0.0,
         act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "rmsnorm",
-        eps: float = 1e-5,
+        eps: float = _NORM_EPS,
     ) -> None:
         key_attn, key_mlp = jr.split(key, 2)
         norm_layer = get_norm(norm_layer)
         self.attn = Attention(dim, num_heads, key=key_attn)
-        self.mlp = Mlp(
-            in_dim=dim,
-            hidden_dim=int(dim * mlp_ratio),
-            bias=False,
-            act_layer=act_layer,
-            dropout_rate=0.0,
-            norm_layer=None,
-            key=key_mlp,
-        )
+        self.mlp = _mlp(dim, mlp_ratio, act_layer, key=key_mlp)
         self.norm = norm_layer(dim, eps=eps)
         self.norm_mlp = norm_layer(dim, eps=eps)
         dr1, dr2 = split_drop_path(drop_path)
@@ -266,7 +275,7 @@ class InContextAttentionBlock(eqx.Module):
         num_kv_heads_test: int | None = 1,
         act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "rmsnorm",
-        eps: float = 1e-5,
+        eps: float = _NORM_EPS,
     ) -> None:
         key_attn, key_mlp, key_scaling = jr.split(key, 3)
         norm_layer = get_norm(norm_layer)
@@ -289,15 +298,7 @@ class InContextAttentionBlock(eqx.Module):
             num_kv_heads_test=num_kv_heads_test,
             key=key_attn,
         )
-        self.mlp = Mlp(
-            in_dim=dim,
-            hidden_dim=int(dim * mlp_ratio),
-            bias=False,
-            act_layer=act_layer,
-            dropout_rate=0.0,
-            norm_layer=None,
-            key=key_mlp,
-        )
+        self.mlp = _mlp(dim, mlp_ratio, act_layer, key=key_mlp)
         self.norm = norm_layer(dim, eps=eps)
         self.norm_mlp = norm_layer(dim, eps=eps)
         dr1, dr2 = split_drop_path(drop_path)
@@ -355,7 +356,7 @@ class InducedAttentionBlock(eqx.Module):
         scaling_mlp_hidden_dim: int = 64,
         act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "rmsnorm",
-        eps: float = 1e-5,
+        eps: float = _NORM_EPS,
     ) -> None:
         key_attn1, key_attn2, key_inducing = jr.split(key, 3)
         self.attn1 = CrossAttentionBlock(
@@ -380,8 +381,11 @@ class InducedAttentionBlock(eqx.Module):
             eps=eps,
             key=key_attn2,
         )
-        self.inducing_vectors = (
-            jr.truncated_normal(key_inducing, -2, 2, (num_inducing_points, dim)) * 0.02
+        # TabPFN v3 draws them with nn.init.trunc_normal_(std=0.02) (tabpfn 10.3.0,
+        # architectures/tabpfn_v3.py line 1400), whose bounds -2 and 2 are
+        # absolute: 100 standard deviations, beyond any float32 normal draw.
+        self.inducing_vectors = 0.02 * jr.normal(
+            key_inducing, (num_inducing_points, dim)
         )
 
     def __call__(
@@ -423,7 +427,7 @@ class FeatureDistributionEncoder(eqx.Module):
         scaling_mlp_hidden_dim: int = 64,
         act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "rmsnorm",
-        eps: float = 1e-5,
+        eps: float = _NORM_EPS,
     ) -> None:
         self.blocks = BlockChunk(
             depth=depth,
@@ -492,7 +496,7 @@ class ColumnAggregator(eqx.Module):
         rope_base: float = 100_000.0,
         act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "rmsnorm",
-        eps: float = 1e-5,
+        eps: float = _NORM_EPS,
     ) -> None:
         if depth < 1:
             raise ValueError("ColumnAggregator requires depth >= 1.")
@@ -524,9 +528,9 @@ class ColumnAggregator(eqx.Module):
             eps=eps,
             key=key_readout,
         )
-        self.cls_tokens = (
-            jr.truncated_normal(key_cls, -2, 2, (num_cls_tokens, dim)) * 0.02
-        )
+        # trunc_normal_(std=0.02) with absolute bounds, as for the inducing
+        # vectors (tabpfn_v3.py line 1607).
+        self.cls_tokens = 0.02 * jr.normal(key_cls, (num_cls_tokens, dim))
         self.rope = (
             eqx.nn.RotaryPositionalEmbedding(dim // num_heads, theta=rope_base)
             if use_rope

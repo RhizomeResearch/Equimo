@@ -88,11 +88,16 @@ Defined in `meristax.finetune.serialization`.
 > Save a method delta bundle and return the saved bundle.
 >
 > The method's adapter parameters are always saved. *spec* selects which non-adapter leaves (head, norms, biases,
-> trained base weights) are also persisted as differences from *base_model*; without *spec*, only adapter parameters and
-> wrapper bases built with `train_base=True` are selected. With *base_model*, a leaf that differs from it but that
-> *spec* does not select raises `ValueError` instead of being dropped. Optimizers remain external. `model_state` must be
-> a bundle-serializable snapshot when supplied; otherwise use `recalibration_required=True` for exports whose state must
-> be recalibrated before evaluation. *spec* is resolved with *tagger*; pass the tagger the plan was prepared with.
+> trained base weights) are also persisted as differences from *base_model*: a `FineTunePlan` selects the leaves of its
+> `trainable_mask`, as resolved when it was prepared (custom tagger included), and a `TrainableSpec` is resolved with
+> *tagger*, which must then be the tagger the model was trained with. With *base_model* but without *spec*, only adapter
+> parameters and wrapper bases built with `train_base=True` are selected. With *base_model*, a leaf that differs from it
+> but that *spec* does not select raises `ValueError` instead of being dropped. Without *base_model*, a trained head,
+> norm, or bias cannot be told apart from an untouched one, so *spec* must be the `FineTunePlan` or `TrainableSpec` the
+> model was trained with and must select only adapter parameters; otherwise `ValueError` is raised instead of silently
+> storing adapters only. Pass `TrainableSpec(mode="peft", method_name=method, train_head=False)` to store adapters only
+> deliberately. Optimizers remain external. `model_state` must be a bundle-serializable snapshot when supplied;
+> otherwise use `recalibration_required=True` for exports whose state must be recalibrated before evaluation.
 
 <!-- meristax.finetune:save_finetune_bundle -->
 

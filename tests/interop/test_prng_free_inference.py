@@ -167,7 +167,9 @@ def test_named_dinov3_convnext_tiny_static_inference_is_prng_free():
     keyless = jax.jit(lambda value: model(value, inference=True))(image)
     assert output1.shape == (128,)
     assert jnp.array_equal(output1, output2)
-    assert jnp.array_equal(output1, keyless)
+    # The keyless call is a separately compiled program, so XLA may fuse it
+    # differently.
+    assert jnp.allclose(output1, keyless, rtol=1e-5, atol=1e-5)
 
 
 @pytest.mark.parametrize("case", MODEL_CASES, ids=lambda case: case.registry_name)
@@ -189,7 +191,8 @@ def test_every_deterministic_builtin_model_family_has_prng_free_inference(case):
     keyless = jax.jit(lambda *args: extract_features(invocation, *args, key=None))(
         *invocation.args
     )
-    assert jnp.array_equal(keyless, keyed)
+    # Two separately compiled programs, so XLA may fuse them differently.
+    assert jnp.allclose(keyless, keyed, rtol=1e-5, atol=1e-5)
 
 
 def test_site_keys_differ_from_the_keys_a_method_splits_and_folds():

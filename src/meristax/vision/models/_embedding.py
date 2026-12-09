@@ -12,6 +12,7 @@ import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import PRNGKeyArray
 
+from meristax.core.layers.weight_init import WeightInit
 from meristax.vision.layers.patch import PatchEmbedding
 from meristax.vision.layers.posemb import (
     CompositeVisionRoPE,
@@ -52,12 +53,24 @@ def build_token_embeddings(
     interpolate_mode: Literal["bicubic", "bilinear"],
     interpolate_offset: float,
     embed_size: int,
+    pos_embed_init_std: float | None,
+    cls_token_init_std: float,
+    reg_tokens_init_std: float,
     key_patchemb: PRNGKeyArray,
     key_posemb: PRNGKeyArray,
     key_cls: PRNGKeyArray,
     key_reg: PRNGKeyArray,
+    pos_embed_prefix_init_std: float | None = None,
+    weight_init: WeightInit = "default",
 ) -> TokenEmbeddings:
-    """Build the patch embedding, prefix tokens, and learned position table."""
+    """Build the patch embedding, prefix tokens, and learned position table.
+
+    The class and register tokens and the position table are drawn from
+    zero-mean normals with the given standard deviations; a ``None``
+    ``pos_embed_init_std`` uses ``dim ** -0.5``. The table's rows for prefix
+    tokens use ``pos_embed_prefix_init_std`` when it is set. The mask token
+    starts at zero. ``weight_init`` redraws the patch convolution.
+    """
 
     num_prefix_tokens = (1 if class_token else 0) + reg_tokens
 
@@ -69,12 +82,19 @@ def build_token_embeddings(
         flatten=not dynamic_img_size,
         dynamic_img_size=dynamic_img_size,
         dynamic_img_pad=dynamic_img_pad,
+        weight_init=weight_init,
         key=key_patchemb,
     )
     num_patches = patch_embed.num_patches
     assert num_patches is not None
-    cls_token = jr.normal(key_cls, (1, dim)) if class_token else None
-    reg_tokens_array = jr.normal(key_reg, (reg_tokens, dim)) if reg_tokens > 0 else None
+    cls_token = (
+        cls_token_init_std * jr.normal(key_cls, (1, dim)) if class_token else None
+    )
+    reg_tokens_array = (
+        reg_tokens_init_std * jr.normal(key_reg, (reg_tokens, dim))
+        if reg_tokens > 0
+        else None
+    )
     mask_token = jnp.zeros((1, dim)) if use_mask_token else None
 
     num_embedded_prefix_tokens = 0
@@ -88,8 +108,20 @@ def build_token_embeddings(
         embed_len = num_patches + 1
 
     if use_global_pos_embed:
+        if pos_embed_init_std is None:
+            pos_embed_init_std = dim**-0.5
+        # The PyTorch references use trunc_normal_(std, a=-2, b=2), whose bounds
+        # are absolute: a float32 jr.normal draw stays within about 5.5 standard
+        # deviations, so for any std below 1/3 the bounds never bind and the
+        # plain normal is the same distribution.
+        noise = jr.normal(key_posemb, (embed_len, dim))
+        weight = pos_embed_init_std * noise
+        if pos_embed_prefix_init_std is not None:
+            weight = weight.at[:num_embedded_prefix_tokens].set(
+                pos_embed_prefix_init_std * noise[:num_embedded_prefix_tokens]
+            )
         global_pos_embed = LearnedPosEmbed(
-            weight=jr.normal(key_posemb, (embed_len, dim)),
+            weight=weight,
             dim=dim,
             embed_size=embed_size,
             num_prefix_tokens=num_prefix_tokens,

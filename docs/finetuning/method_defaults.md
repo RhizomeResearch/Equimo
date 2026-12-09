@@ -4,47 +4,47 @@ The tables list the default configuration of every fine-tuning method in `merist
 defaults follow the published method. Check them before comparing a run with a paper; the [API reference](api/index.md)
 has the full signatures.
 
-| Method                                           | Default                                                                                 |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| Linear head (`LinearHead`)                       | trunc-normal 0.02 weight init, zero bias                                                |
-| MLP head (`MLPHead`)                             | 2 layers, GELU, hidden dim equals input dim, no dropout                                 |
-| Linear probe                                     | frozen backbone, trainable head                                                         |
-| Full FT LLRD (`full_ft_llrd`)                    | decay 0.75, patch embedding frozen; multipliers in `plan.group_specs` for the optimizer |
-| LoRA (`LoRAConfig`)                              | rank 8, alpha 16, `attention.qkv` and `attention.proj` targets, zero-B identity init    |
-| rsLoRA (`RsLoRAConfig`)                          | rank 32, alpha 16, alpha over square-root rank scaling                                  |
-| PiSSA (`PiSSAConfig`)                            | rank 16, truncated SVD (4 iterations) LoRA initialization, frozen residual              |
-| LoRA+                                            | optimizer-side: a larger learning rate for labels starting with `lora_B`                |
-| Static rank masks (`StaticRankMaskedLoRAConfig`) | rank 12, target rank 8, all ranks active at init; scheduling is external                |
-| AdaLoRA (`AdaLoRAConfig`)                        | rank 12, zero singular values; the rank-budget controller is external                   |
-| DoRA (`DoRAConfig`)                              | rank 8, alpha 16, base weight norm magnitude                                            |
-| VeRA (`VeRAConfig`)                              | rank 256, shared frozen random bases, trainable scale vectors (output scale 0)          |
-| BitFit (`BitFitConfig`)                          | bias leaves plus head, mask only                                                        |
-| Adapter (`AdapterConfig`)                        | reduction factor 16 (bottleneck 16 to 64), after-MLP placement, zero-up identity init   |
-| AdaptFormer (`AdaptFormerConfig`)                | bottleneck 64, parallel MLP branch, zero-up init, trainable scale 1                     |
-| Parallel adapters                                | residual-sum side branch                                                                |
-| AdapterFusion (`AdapterFusionConfig`)            | attention fusion over named adapter banks, task adapters frozen                         |
-| Prompt tuning (`PromptConfig`)                   | 10 tokens, shallow, std 0.02                                                            |
-| Soft prompts (`SoftPromptConfig`)                | 20 text prompt tokens, shallow, input-prepended                                         |
-| Shallow VPT (`VPTShallowConfig`)                 | 50 prompt tokens, shallow                                                               |
-| Deep prompts (`VPTDeepConfig`)                   | 10 prompt tokens per layer                                                              |
-| P-Tuning v2 (`PTuningV2Config`)                  | 10 prompt tokens at every layer (`depth="all"`)                                         |
-| Prefix tuning (`PrefixConfig`)                   | 16 prefix tokens, deep, projected K/V prefix state                                      |
-| Scale/shift (`ScaleShiftConfig`)                 | scale 1, shift 0                                                                        |
-| IA3 (`IA3Config`)                                | scaling vector 1 on `attention.k`, `attention.v`, and `mlp.hidden`                      |
-| Continued SSL                                    | LoRA r8/a16 plus the last block unfrozen                                                |
-| L2-SP (`L2SPConfig`)                             | alpha 1e-3, beta 0, sum reduction, half-scaled paper objective                          |
-| Feature distillation                             | MSE over 50/100 percent layers, normalized features, teacher gradient stopped           |
-| Mixout                                           | p 0.1 anchored to pretrained weights                                                    |
-| EWC                                              | diagonal Fisher penalty from supplied statistics, sum reduction                         |
-| WiSE-FT (`interpolate_models`)                   | alpha 0.5, head kept from the base model by default                                     |
-| Uniform soup (`uniform_soup`)                    | equal weights, head averaged by default                                                 |
-| Task vectors (`task_vector`)                     | head excluded by default, scale 1 on apply                                              |
-| TIES                                             | density 0.20 over the whole vector, sum sign election, disjoint mean merge              |
-| DARE                                             | drop rate 0.90 with rescaling, per tensor                                               |
-| Model breadcrumbs                                | drop bottom 5 percent and top 1 percent deltas                                          |
-| Fisher merge                                     | diagonal Fisher-weighted averaging, each Fisher tree L2-normalized                      |
-| RegMean                                          | ridge 1e-5, external input covariances, non-matrix leaves averaged                      |
-| SAM/ASAM                                         | not in Meristax: implemented by the optimizer library (see [Auxinax](with_auxinax.md))  |
+| Method                                           | Default                                                                                                         |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Linear head (`LinearHead`)                       | normal(0.02) weights (timm init), zero bias                                                                     |
+| MLP head (`MLPHead`)                             | 2 layers, GELU, hidden dim equals input dim, no dropout                                                         |
+| Linear probe                                     | frozen backbone, trainable head; `make_linear_probe` head drawn normal(0.01), zero bias (DINOv2/v3 linear eval) |
+| Full FT LLRD (`full_ft_llrd`)                    | decay 0.75, patch embedding frozen; multipliers in `plan.group_specs` for the optimizer                         |
+| LoRA (`LoRAConfig`)                              | rank 8, alpha 16, `attention.qkv` and `attention.proj` targets, zero-B identity init                            |
+| rsLoRA (`RsLoRAConfig`)                          | rank 32, alpha 16, alpha over square-root rank scaling                                                          |
+| PiSSA (`PiSSAConfig`)                            | rank 16, truncated SVD (4 iterations) LoRA initialization, frozen residual                                      |
+| LoRA+                                            | optimizer-side: a larger learning rate for labels starting with `lora_B`                                        |
+| Static rank masks (`StaticRankMaskedLoRAConfig`) | rank 12, target rank 8, all ranks active at init; scheduling is external                                        |
+| AdaLoRA (`AdaLoRAConfig`)                        | rank 12, zero singular values; the rank-budget controller is external                                           |
+| DoRA (`DoRAConfig`)                              | rank 8, alpha 16, base weight norm magnitude                                                                    |
+| VeRA (`VeRAConfig`)                              | rank 256, shared frozen random bases, trainable scale vectors (output scale 0)                                  |
+| BitFit (`BitFitConfig`)                          | bias leaves plus head, mask only                                                                                |
+| Adapter (`AdapterConfig`)                        | reduction factor 16 (bottleneck 16 to 64), after-MLP placement, zero-up identity init                           |
+| AdaptFormer (`AdaptFormerConfig`)                | bottleneck 64, parallel MLP branch, zero-up init, trainable scale 1                                             |
+| Parallel adapters                                | residual-sum side branch                                                                                        |
+| AdapterFusion (`AdapterFusionConfig`)            | attention fusion over named adapter banks, task adapters frozen                                                 |
+| Prompt tuning (`PromptConfig`)                   | 10 tokens, shallow, VPT xavier-uniform init on patch bases (normal std 0.02 otherwise)                          |
+| Soft prompts (`SoftPromptConfig`)                | 20 prompt tokens, shallow, input-prepended (models with `blocks` and `token_embed`)                             |
+| Shallow VPT (`VPTShallowConfig`)                 | 50 prompt tokens, shallow                                                                                       |
+| Deep prompts (`VPTDeepConfig`)                   | 10 prompt tokens per layer                                                                                      |
+| P-Tuning v2 (`PTuningV2Config`)                  | 10 prompt tokens at every layer (`depth="all"`)                                                                 |
+| Prefix tuning (`PrefixConfig`)                   | 16 prefix tokens, deep, projected K/V prefix state                                                              |
+| Scale/shift (`ScaleShiftConfig`)                 | scale 1, shift 0                                                                                                |
+| IA3 (`IA3Config`)                                | scaling vector 1 on `attention.k`, `attention.v`, and `mlp.hidden`                                              |
+| Continued SSL                                    | LoRA r8/a16 plus the last block unfrozen                                                                        |
+| L2-SP (`L2SPConfig`)                             | alpha 1e-3, beta 0, sum reduction, half-scaled paper objective                                                  |
+| Feature distillation                             | MSE over 50/100 percent layers, normalized features, teacher gradient stopped                                   |
+| Mixout                                           | p 0.1 anchored to pretrained weights                                                                            |
+| EWC                                              | diagonal Fisher penalty from supplied statistics, sum reduction                                                 |
+| WiSE-FT (`interpolate_models`)                   | alpha 0.5, head kept from the base model by default                                                             |
+| Uniform soup (`uniform_soup`)                    | equal weights, head averaged by default                                                                         |
+| Task vectors (`task_vector`)                     | head excluded by default, scale 1 on apply                                                                      |
+| TIES                                             | density 0.20 over the whole vector, sum sign election, disjoint mean merge                                      |
+| DARE                                             | drop rate 0.90 with rescaling, per tensor                                                                       |
+| Model breadcrumbs                                | drop bottom 5 percent and top 1 percent deltas                                                                  |
+| Fisher merge                                     | diagonal Fisher-weighted averaging, each Fisher tree L2-normalized                                              |
+| RegMean                                          | ridge 1e-5, external input covariances, non-matrix leaves averaged                                              |
+| SAM/ASAM                                         | not in Meristax: implemented by the optimizer library (see [Auxinax](with_auxinax.md))                          |
 
 LoRA+ needs no Meristax configuration: LoRA plans label the `B` factors with labels starting with `lora_B` (see
 [LLRD](llrd.md)), and the optimizer scales their learning rate, for example Auxinax's `lora_b_lr_ratio`

@@ -40,7 +40,9 @@ def model_block_depth(path: Path, depths: dict[Path, int]) -> int | None:
 
 
 def prefix_token_count(model: PyTree) -> int:
-    """Return how many tokens *model* puts before its patch or input tokens.
+    """Return the class, distillation and register tokens *model* puts directly
+    before its patch or input tokens (after any leading tokens such as EoMT
+    queries, which ``num_leading_tokens`` declares).
 
     Declared counts win; otherwise the class, distillation and register
     tokens are counted, a token without a leading token axis as one.

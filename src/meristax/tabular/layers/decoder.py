@@ -75,7 +75,19 @@ class LabelEmbedding(eqx.Module):
     embedding: eqx.nn.Embedding
 
     def __init__(self, num_classes: int, dim: int, *, key: PRNGKeyArray) -> None:
-        self.embedding = eqx.nn.Embedding(num_classes, dim, key=key)
+        # TabPFN v3's TrainableOrthogonalEmbedding (tabpfn 10.3.0,
+        # architectures/tabpfn_v3.py lines 686-716): the first
+        # min(num_classes, dim) rows are orthonormal, from the QR factor of a
+        # Gaussian (dim, rank) matrix, and any further rows are unit-norm
+        # Gaussian directions.
+        key_orthogonal, key_extra = jr.split(key)
+        rank = min(num_classes, dim)
+        q, _ = jnp.linalg.qr(jr.normal(key_orthogonal, (dim, rank)))
+        extra = jr.normal(key_extra, (num_classes - rank, dim))
+        extra = extra / jnp.maximum(
+            jnp.linalg.norm(extra, axis=-1, keepdims=True), 1e-8
+        )
+        self.embedding = eqx.nn.Embedding(weight=jnp.concatenate([q.T, extra]))
 
     def __call__(
         self,

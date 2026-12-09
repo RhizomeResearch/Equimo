@@ -13,6 +13,7 @@ from meristax.core.factory import build_model_variant
 from meristax.core.intermediates import intermediate_indices
 from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
+from meristax.core.layers.weight_init import init_weights
 from meristax.registry import register_model
 from meristax.vision.layers.convolution import MBConv, SingleConvBlock
 
@@ -39,7 +40,7 @@ class MobileNetv3(eqx.Module):
         key: PRNGKeyArray,
         **kwargs,
     ):
-        key_conv1, _key_layers, key_clf = jr.split(key, 3)
+        key_conv1, key_init, key_clf = jr.split(key, 3)
 
         self.conv1 = SingleConvBlock(
             in_channels,
@@ -71,6 +72,14 @@ class MobileNetv3(eqx.Module):
             eqx.nn.Linear(last_channels, num_classes, key=key_clf)
             if num_classes is not None and num_classes > 0
             else eqx.nn.Identity()
+        )
+        # torchvision's MobileNetV3 draws convolutions from
+        # kaiming_normal_(mode="fan_out") and linear weights from normal(0.01),
+        # with zero biases.
+        self.conv1, self.layers, self.classifier = init_weights(
+            (self.conv1, self.layers, self.classifier),
+            "torchvision_mobilenet",
+            key=key_init,
         )
 
     def features(

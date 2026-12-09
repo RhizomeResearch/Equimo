@@ -291,8 +291,9 @@ print("AdaptFormer", summarize(adaptformer, "adapter"))
 ### Prompts and prefixes
 
 Prompt tuning prepends trainable tokens to the sequence: `VPTShallowConfig` at the input only, `VPTDeepConfig` before
-every block, `SoftPromptConfig` for text models. Prefix tuning adds trainable key/value prefixes to each supported
-attention. Both wrap the whole model (`PromptedModel`, `PrefixTunedModel`) and change its output from the start. See
+every block, `SoftPromptConfig` at the input embeddings of token models with `blocks` and a `token_embed` (the Meristax
+text encoders are not supported yet). Prefix tuning adds trainable key/value prefixes to each supported attention. Both
+wrap the whole model (`PromptedModel`, `PrefixTunedModel`) and change its output from the start. See
 [prompts](prompts.md).
 
 ```python

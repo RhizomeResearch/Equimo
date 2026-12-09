@@ -196,7 +196,12 @@ def test_set_dropout_rate_survives_a_prefix_bundle_round_trip(
     )
     path = tmp_path / "prefix.eqft"
 
-    mxft.save_delta(mxft.set_dropout_rate(prefixed, 0.3), path, method="prefix")
+    mxft.save_delta(
+        mxft.set_dropout_rate(prefixed, 0.3),
+        path,
+        base_model=tiny_vision_transformer,
+        method="prefix",
+    )
     loaded = mxft.load_delta(tiny_vision_transformer, path)
 
     assert loaded.config.prefix_dropout == 0.3

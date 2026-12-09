@@ -230,8 +230,8 @@ them to a `.eqft` archive (pickle-free, LZ4-compressed) and returns the `FineTun
 `base_model=model`, the model before LoRA was applied, and `spec=spec`, the `TrainableSpec` used for the plan: with
 both, the archive also records the trained head as a difference from the base, and it stores the base's checkpoint hash
 so loading onto the wrong base fails. With `base_model` but without `spec`, saving raises `ValueError` naming the
-trained head leaves instead of writing a bundle that drops them; with `spec` but no `base_model`, saving raises
-`ValueError` too.
+trained head leaves instead of writing a bundle that drops them; with `spec` but no `base_model`, or with neither,
+saving raises `ValueError` too.
 
 ```python docs-test:requires=optax
 bundle = mxft.save_delta(finetuned, "adapter.eqft", base_model=model, spec=spec, method="lora")

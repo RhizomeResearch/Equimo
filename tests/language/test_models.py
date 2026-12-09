@@ -146,6 +146,50 @@ def causal():
     return _causal_text_transformer()
 
 
+def _assert_uniform(leaf, bound):
+    values = np.asarray(leaf, dtype=np.float64).ravel()
+    assert np.abs(values).max() <= bound
+    assert np.abs(values).max() > 0.99 * bound
+    assert abs(values.std() / (bound / np.sqrt(3)) - 1) < 6 / np.sqrt(2 * values.size)
+
+
+def test_text_transformer_encoder_init_matches_tips_scenic():
+    # tips (bf10a73) scenic/models/text.py line 79: token embeddings from
+    # variance_scaling(1, fan_in, normal), std 1/sqrt(dim); lines 286-306:
+    # xavier_uniform kernels, zero attention and normal(1e-6) MLP biases.
+    dim, hidden = 128, 256
+    model = TextTransformerEncoder(
+        dim=dim, mlp_ratio=2.0, depth=1, num_heads=4, vocab_size=512, key=KEY
+    )
+    embedding = np.asarray(model.token_embedding.weight, dtype=np.float64)
+    assert abs(embedding.std() * np.sqrt(dim) - 1) < 6 / np.sqrt(2 * embedding.size)
+
+    (block,) = model.transformer.blocks
+    for part in np.split(np.asarray(block.attn.qkv.weight), 3, axis=0):
+        _assert_uniform(part, np.sqrt(6 / (2 * dim)))
+    _assert_uniform(block.mlp.fc1.weight, np.sqrt(6 / (dim + hidden)))
+    np.testing.assert_array_equal(block.attn.qkv.bias, 0.0)
+    np.testing.assert_array_equal(block.attn.proj.bias, 0.0)
+    bias = np.asarray(block.mlp.fc1.bias, dtype=np.float64)
+    assert abs(bias.std() / 1e-6 - 1) < 6 / np.sqrt(2 * bias.size)
+
+
+def test_causal_text_transformer_init_matches_sam3_pytorch_defaults():
+    # sam3 (f1647e8) text_encoder_ve.py sets no init: nn.MultiheadAttention
+    # (line 27) draws its fused in-projection from xavier_uniform with zero
+    # in- and out-projection biases (torch v2.5.1 activation.py lines
+    # 1111-1121); nn.Linear layers keep uniform(+-1/sqrt(fan_in)).
+    dim = 128
+    model = _causal_text_transformer(dim=dim, num_heads=4, depth=1, out_dim=64)
+    (block,) = model.transformer.blocks
+
+    _assert_uniform(block.attn.qkv.weight, np.sqrt(6 / (dim + 3 * dim)))
+    np.testing.assert_array_equal(block.attn.qkv.bias, 0.0)
+    np.testing.assert_array_equal(block.attn.proj.bias, 0.0)
+    for linear in (block.attn.proj, block.mlp.fc1, model.projection):
+        _assert_uniform(linear.weight, linear.in_features**-0.5)
+
+
 def test_causal_text_transformer_returns_per_token_features(causal):
     features = causal.features(CAUSAL_IDS, CAUSAL_PADDING)
     called = causal(CAUSAL_IDS, CAUSAL_PADDING)

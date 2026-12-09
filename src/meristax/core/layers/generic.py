@@ -12,6 +12,7 @@ from meristax.core.intermediates import intermediate_indices
 from meristax.core.layers._registry import NamedLayerRegistry, _resolve_from_registries
 from meristax.core.layers.dropout import DropPathAdd
 from meristax.core.layers.norm import LayerScale
+from meristax.core.layers.weight_init import WeightInit, weight_init_kwargs
 
 
 def _core_layer_registries() -> tuple[NamedLayerRegistry, ...]:
@@ -482,8 +483,13 @@ def make_transformer_block_chunk(
     drop_path: list[float],
     init_values: float | None,
     key: PRNGKeyArray,
+    weight_init: WeightInit = "default",
 ) -> BlockChunk | None:
-    """Build a ViT-style ``BlockChunk`` or return ``None`` for depth 0."""
+    """Build a ViT-style ``BlockChunk`` or return ``None`` for depth 0.
+
+    ``weight_init`` is passed to blocks that take it (see
+    :mod:`meristax.core.layers.weight_init`).
+    """
 
     if depth <= 0:
         return None
@@ -507,6 +513,7 @@ def make_transformer_block_chunk(
             "ffn_kwargs": ffn_kwargs,
             "norm_layer": norm_layer,
             "eps": eps,
+            **weight_init_kwargs(block, weight_init),
         },
         drop_path=drop_path,
         init_values=init_values,

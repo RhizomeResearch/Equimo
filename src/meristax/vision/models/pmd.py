@@ -130,7 +130,8 @@ class PMTConfig:
 class PMTFeatures(eqx.Module):
     """Cached encoder output before all trainable lateral normalization.
 
-    Levels contain normalized encoder tokens in class/register/patch order.
+    Levels contain normalized encoder tokens in the encoder's order: the
+    ``prefix_tokens``, the patches, then the ``suffix_tokens`` (ViT-5 registers).
     The encoder digest, input view, and static geometry identify the feature
     source; a cache must be discarded if any of them changes.
     """
@@ -145,6 +146,7 @@ class PMTFeatures(eqx.Module):
     backbone_id: str = eqx.field(static=True)
     backbone_digest: str = eqx.field(static=True)
     input_view: str = eqx.field(static=True)
+    suffix_tokens: tuple[str, ...] = eqx.field(static=True, default=())
 
 
 class PMTOutput(eqx.Module):
@@ -292,9 +294,14 @@ class PMDAttention(Attention):
 
     def __init__(self, dim: int, num_heads: int, *, key: jax.Array, **kwargs):
         kwargs.pop("qkv_bias", None)
+        key, query_key, value_key = jr.split(key, 3)
         super().__init__(dim, num_heads, key=key, qkv_bias=False, **kwargs)
-        self.query_bias = jnp.zeros((dim,))
-        self.value_bias = jnp.zeros((dim,))
+        # The reference's separate q_proj and v_proj are default nn.Linear(dim,
+        # dim) layers, whose biases draw uniform(+-1/sqrt(dim)) (tue-mps/pmt
+        # image/models/layers.py:169-172 at 0e80372).
+        bound = dim**-0.5
+        self.query_bias = jr.uniform(query_key, (dim,), minval=-bound, maxval=bound)
+        self.value_bias = jr.uniform(value_key, (dim,), minval=-bound, maxval=bound)
 
     def _project_qkv(
         self,
@@ -385,6 +392,7 @@ class PlainMaskDecoder(eqx.Module):
     masked_attention: bool
     config: PMTConfig = eqx.field(static=True)
     num_prefix_tokens: int = eqx.field(static=True)
+    num_suffix_tokens: int = eqx.field(static=True)
     patch_size: tuple[int, int] = eqx.field(static=True)
 
     def __init__(
@@ -393,10 +401,16 @@ class PlainMaskDecoder(eqx.Module):
         *,
         num_classes: int,
         num_prefix_tokens: int,
+        num_suffix_tokens: int = 0,
         patch_size: tuple[int, int],
         key: jax.Array,
     ):
-        if num_classes <= 0 or num_prefix_tokens < 0 or min(patch_size) < 8:
+        if (
+            num_classes <= 0
+            or num_prefix_tokens < 0
+            or num_suffix_tokens < 0
+            or min(patch_size) < 8
+        ):
             raise ValueError("Invalid PMD classes, prefixes, or patch geometry.")
         if patch_size[0] != patch_size[1] or patch_size[0] & (patch_size[0] - 1):
             raise ValueError("PMD requires a square power-of-two patch size.")
@@ -404,6 +418,7 @@ class PlainMaskDecoder(eqx.Module):
         self.config = config
         self.masked_attention = config.masked_attention
         self.num_prefix_tokens = num_prefix_tokens
+        self.num_suffix_tokens = num_suffix_tokens
         self.patch_size = patch_size
         self.lateral = tuple(
             Lateral(config, key=keys[i]) for i in range(len(config.taps))
@@ -453,6 +468,7 @@ class PlainMaskDecoder(eqx.Module):
             upscale=self.upscale,
             num_queries=self.config.num_queries,
             num_prefix_tokens=self.num_prefix_tokens,
+            num_suffix_tokens=self.num_suffix_tokens,
         )
 
     def __call__(
@@ -487,11 +503,18 @@ class PlainMaskDecoder(eqx.Module):
             or features.taps != self.config.taps
             or features.patch_size != self.patch_size
             or len(features.prefix_tokens) != self.num_prefix_tokens
+            or len(features.suffix_tokens) != self.num_suffix_tokens
         ):
             raise ValueError("PMD retained features disagree with decoder geometry.")
         grid = features.grid_size
-        expected_shape = (self.num_prefix_tokens + grid[0] * grid[1], self.config.dim)
-        if any(level.shape != expected_shape for level in features.levels):
+        expected_shape = (
+            self.num_prefix_tokens + grid[0] * grid[1] + self.num_suffix_tokens,
+            self.config.dim,
+        )
+        if any(level.shape != expected_shape for level in features.levels) or (
+            features.rotary is not None
+            and features.rotary.sequence_length != expected_shape[0]
+        ):
             raise ValueError("PMD feature shape disagrees with prefix/grid metadata.")
         running_state: eqx.nn.State | None = (
             state if isinstance(state, eqx.nn.State) else None
@@ -512,8 +535,26 @@ class PlainMaskDecoder(eqx.Module):
         tokens = jnp.concatenate((self.queries.astype(tokens.dtype), tokens), axis=0)
         rotary = features.rotary
         if rotary is not None:
+            # The reference decoder rotates only the patch rows (tue-mps/pmt
+            # image/models/utils.py:107-121 at 0e80372), so class and register
+            # rows stay unrotated even when the encoder rotates its registers
+            # (ViT-5).
+            patches = slice(
+                self.num_prefix_tokens, self.num_prefix_tokens + grid[0] * grid[1]
+            )
+            rotary = RotaryFactors(
+                sin=rotary.sin[patches],
+                cos=rotary.cos[patches],
+                layout=rotary.layout,
+                scale=None if rotary.scale is None else rotary.scale[patches],
+            )
             rotary = insert_rotary_identity(
-                rotary, index=0, count=self.config.num_queries
+                rotary,
+                index=0,
+                count=self.config.num_queries + self.num_prefix_tokens,
+            )
+            rotary = insert_rotary_identity(
+                rotary, index=rotary.sequence_length, count=self.num_suffix_tokens
             )
         keys = split_for_mode(
             key,
@@ -534,6 +575,7 @@ class PlainMaskDecoder(eqx.Module):
                     active_mask_state.probabilities[index],
                     keys[index],
                     num_prefix_tokens=self.num_prefix_tokens,
+                    num_suffix_tokens=self.num_suffix_tokens,
                 )
             tokens = block(
                 tokens,

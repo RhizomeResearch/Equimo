@@ -16,6 +16,7 @@ from meristax.core.layers.norm import LayerNorm2d, layer_norm
 from meristax.core.parameters import buffer
 from meristax.vision.layers.convolution import upsample_twofold
 from meristax.vision.layers.posemb import dense_fourier_encoding, fourier_encoding
+from meristax.vision.models.sam3._reference_init import conv_transpose, trunc_normal
 from meristax.vision.models.sam3.encoder import ImageFeatures
 
 _STABILITY_OFFSET = 0.05
@@ -412,8 +413,14 @@ class MaskUpsampler(eqx.Module):
         self.conv_s0 = eqx.nn.Conv2d(dim, dim // 8, 1, key=key_s0)
         self.conv_s1 = eqx.nn.Conv2d(dim, dim // 4, 1, key=key_s1)
         self.deconvs = (
-            eqx.nn.ConvTranspose2d(dim, dim // 4, 2, stride=2, key=key_d0),
-            eqx.nn.ConvTranspose2d(dim // 4, dim // 8, 2, stride=2, key=key_d1),
+            conv_transpose(
+                eqx.nn.ConvTranspose2d(dim, dim // 4, 2, stride=2, key=key_d0),
+                key=key_d0,
+            ),
+            conv_transpose(
+                eqx.nn.ConvTranspose2d(dim // 4, dim // 8, 2, stride=2, key=key_d1),
+                key=key_d1,
+            ),
         )
         self.norm = LayerNorm2d(dim // 4)
 
@@ -595,8 +602,10 @@ class MultiplexMaskDecoder(eqx.Module):
         self.mask_tokens = jr.normal(key_masks, (num_slots * _MASKS_PER_SLOT, dim))
         self.iou_token = jr.normal(key_iou, (num_slots, dim))
         self.object_token = jr.normal(key_object, (num_slots, dim))
-        self.valid_embed = jr.normal(key_valid, (num_slots, dim))
-        self.invalid_embed = jr.normal(key_invalid, (num_slots, dim))
+        # The reference keeps these on the tracker and draws them with
+        # trunc_normal_ (video_tracking_multiplex.py lines 448-456).
+        self.valid_embed = trunc_normal(key_valid, (num_slots, dim))
+        self.invalid_embed = trunc_normal(key_invalid, (num_slots, dim))
         self.mask_embed = tuple(
             LinearStack(dim, dim, dim // 8, 3, key=subkey)
             for subkey in jr.split(key_embed, _MASKS_PER_SLOT)
@@ -722,7 +731,9 @@ class InteractiveHead(eqx.Module):
         self.mask_decoder = MaskDecoder(
             dim, num_heads, ffn_features, depth, key=key_decoder
         )
-        self.no_memory_embed = jr.normal(key_memory, (dim,))
+        # The tracker's interactivity_no_mem_embed
+        # (video_tracking_multiplex.py lines 341-344).
+        self.no_memory_embed = trunc_normal(key_memory, (dim,))
 
     def __call__(
         self,

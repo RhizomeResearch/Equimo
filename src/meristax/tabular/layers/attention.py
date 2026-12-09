@@ -14,6 +14,7 @@ from meristax.core.layers.attention import (
     _fused_attention,
 )
 from meristax.core.layers.rotary import apply_rotary, make_1d_rotary_factors
+from meristax.core.layers.weight_init import xavier_uniform
 
 from .mlp import Mlp, _call_mlp
 from .registry import _register_family, _resolve_from_registry
@@ -46,6 +47,33 @@ def register_attn(
 def get_attn(module: str | type[eqx.Module]) -> type[eqx.Module]:
     """Resolve a tabular attention layer class."""
     return _resolve_from_registry(module, _ATTN_REGISTRY, "tabular attention")
+
+
+def _projections(
+    dim: int, inner_dim: int, key: PRNGKeyArray
+) -> tuple[eqx.nn.Linear, eqx.nn.Linear, eqx.nn.Linear, eqx.nn.Linear]:
+    """Return bias-free q, k, v and out projections initialized as TabPFN v3.
+
+    TabPFN v3 draws q, k and v from ``xavier_uniform`` and zeroes the
+    out-projection, so every attention residual branch starts as the identity
+    (tabpfn 10.3.0, ``architectures/tabpfn_v3.py`` lines 855-858, 904-907,
+    964-965 and 975-976).
+    """
+    key_q, key_k, key_v, key_out = jr.split(key, 4)
+    q_proj, k_proj, v_proj = (
+        eqx.tree_at(
+            lambda linear: linear.weight,
+            eqx.nn.Linear(dim, inner_dim, use_bias=False, key=subkey),
+            xavier_uniform(subkey, (inner_dim, dim)),
+        )
+        for subkey in (key_q, key_k, key_v)
+    )
+    proj = eqx.tree_at(
+        lambda linear: linear.weight,
+        eqx.nn.Linear(inner_dim, dim, use_bias=False, key=key_out),
+        replace_fn=jnp.zeros_like,
+    )
+    return q_proj, k_proj, v_proj, proj
 
 
 def _to_heads(
@@ -112,7 +140,7 @@ class SoftmaxScaling(eqx.Module):
             norm_layer=None,
             key=key_base,
         )
-        self.query_mlp = Mlp(
+        query_mlp = Mlp(
             in_dim=head_dim,
             hidden_dim=hidden_dim,
             out_dim=head_dim,
@@ -120,6 +148,13 @@ class SoftmaxScaling(eqx.Module):
             dropout_rate=0.0,
             norm_layer=None,
             key=key_query,
+        )
+        # A zero output layer starts the query modulation at 1 + tanh(0) = 1, as
+        # TabPFN v3's SoftmaxScalingMLP (tabpfn_v3.py lines 776-778).
+        self.query_mlp = eqx.tree_at(
+            lambda mlp: (mlp.fc2.weight, mlp.fc2.bias),
+            query_mlp,
+            replace_fn=jnp.zeros_like,
         )
         self.num_heads = num_heads
         self.head_dim = head_dim
@@ -160,17 +195,15 @@ class Attention(eqx.Module):
         head_dim: int | None = None,
         implementation: AttentionImplementation = "xla",
     ) -> None:
-        key_q, key_k, key_v, key_out = jr.split(key, 4)
         self.head_dim = head_dim if head_dim is not None else dim // num_heads
         self.dim = dim
         if self.head_dim * num_heads != dim:
             raise ValueError("dim must be divisible by num_heads.")
         _check_implementation(implementation)
         inner_dim = num_heads * self.head_dim
-        self.q_proj = eqx.nn.Linear(dim, inner_dim, use_bias=False, key=key_q)
-        self.k_proj = eqx.nn.Linear(dim, inner_dim, use_bias=False, key=key_k)
-        self.v_proj = eqx.nn.Linear(dim, inner_dim, use_bias=False, key=key_v)
-        self.proj = eqx.nn.Linear(inner_dim, dim, use_bias=False, key=key_out)
+        self.q_proj, self.k_proj, self.v_proj, self.proj = _projections(
+            dim, inner_dim, key
+        )
         self.num_heads = num_heads
         self.implementation = implementation
 
@@ -255,17 +288,15 @@ class CrossAttention(eqx.Module):
         head_dim: int | None = None,
         implementation: AttentionImplementation = "xla",
     ) -> None:
-        key_q, key_k, key_v, key_out = jr.split(key, 4)
         self.head_dim = head_dim if head_dim is not None else dim // num_heads
         self.dim = dim
         if self.head_dim * num_heads != dim:
             raise ValueError("dim must be divisible by num_heads.")
         _check_implementation(implementation)
         inner_dim = num_heads * self.head_dim
-        self.q_proj = eqx.nn.Linear(dim, inner_dim, use_bias=False, key=key_q)
-        self.k_proj = eqx.nn.Linear(dim, inner_dim, use_bias=False, key=key_k)
-        self.v_proj = eqx.nn.Linear(dim, inner_dim, use_bias=False, key=key_v)
-        self.proj = eqx.nn.Linear(inner_dim, dim, use_bias=False, key=key_out)
+        self.q_proj, self.k_proj, self.v_proj, self.proj = _projections(
+            dim, inner_dim, key
+        )
         self.softmax_scaling = softmax_scaling
         self.num_heads = num_heads
         self.implementation = implementation
@@ -345,17 +376,15 @@ class InContextAttention(eqx.Module):
         head_dim: int | None = None,
         implementation: AttentionImplementation = "xla",
     ) -> None:
-        key_q, key_k, key_v, key_out = jr.split(key, 4)
         self.head_dim = head_dim if head_dim is not None else dim // num_heads
         self.dim = dim
         if self.head_dim * num_heads != dim:
             raise ValueError("dim must be divisible by num_heads.")
         _check_implementation(implementation)
         inner_dim = num_heads * self.head_dim
-        self.q_proj = eqx.nn.Linear(dim, inner_dim, use_bias=False, key=key_q)
-        self.k_proj = eqx.nn.Linear(dim, inner_dim, use_bias=False, key=key_k)
-        self.v_proj = eqx.nn.Linear(dim, inner_dim, use_bias=False, key=key_v)
-        self.proj = eqx.nn.Linear(inner_dim, dim, use_bias=False, key=key_out)
+        self.q_proj, self.k_proj, self.v_proj, self.proj = _projections(
+            dim, inner_dim, key
+        )
         self.softmax_scaling = softmax_scaling
         self.num_heads = num_heads
         self.num_kv_heads_test = num_kv_heads_test

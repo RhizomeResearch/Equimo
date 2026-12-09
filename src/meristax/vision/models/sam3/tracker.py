@@ -17,6 +17,11 @@ from meristax.core.layers.norm import LayerNorm2d, layer_norm
 from meristax.core.layers.rotary import RotaryFactors, apply_rotary
 from meristax.vision.layers.convolution import ConvNeXtBlock
 from meristax.vision.layers.posemb import VisionRoPE, sine_position_encoding
+from meristax.vision.models.sam3._reference_init import (
+    share_vectors,
+    trunc_normal,
+    xavier_weights,
+)
 from meristax.vision.models.sam3.detector import DetectorOutput
 from meristax.vision.models.sam3.encoder import ImageFeatures
 from meristax.vision.models.sam3.interactive import (
@@ -189,9 +194,11 @@ class MemoryEncoder(eqx.Module):
         self.mask_norms = tuple(LayerNorm2d(width) for width in widths[1:])
         self.mask_proj = eqx.nn.Conv2d(widths[-1], dim, 1, key=key_mask_proj)
         self.feature_proj = eqx.nn.Conv2d(dim, dim, 1, key=key_feature_proj)
+        # The reference clones one CXBlock (memory.py line 153) and redraws
+        # none, so every fuser block starts identical.
         self.fuser = tuple(
-            ConvNeXtBlock(dim, act_layer="exactgelu", init_values=1e-6, key=subkey)
-            for subkey in jr.split(key_fuser, fuser_depth)
+            ConvNeXtBlock(dim, act_layer="exactgelu", init_values=1e-6, key=key_fuser)
+            for _ in range(fuser_depth)
         )
 
     def __call__(
@@ -314,9 +321,17 @@ class MemoryAttention(eqx.Module):
         *,
         key: PRNGKeyArray,
     ):
-        self.blocks = tuple(
-            MemoryAttentionBlock(dim, num_heads, ffn_features, key=block_key)
-            for block_key in jr.split(key, depth)
+        # TransformerWrapper redraws every matrix of the memory attention
+        # (model_misc.py lines 844-852); unlike the detector's attention, each
+        # projection is its own nn.Linear (decoder.py lines 1172-1191).
+        self.blocks = share_vectors(
+            [
+                xavier_weights(
+                    MemoryAttentionBlock(dim, num_heads, ffn_features, key=block_key),
+                    key=block_key,
+                )
+                for block_key in jr.split(key, depth)
+            ]
         )
         self.norm = eqx.nn.LayerNorm(dim)
         self.rope = VisionRoPE(
@@ -840,12 +855,16 @@ class Sam3Tracker(eqx.Module):
         )
         self.pointer_proj = LinearStack(dim, dim, dim, 3, key=key_pointer)
         self.pointer_time_proj = eqx.nn.Linear(dim, dim, key=key_pointer_time)
-        self.memory_time_embed = jr.normal(key_time_embed, (_NUM_TIME_EMBEDDINGS, dim))
+        # maskmem_tpos_enc and no_obj_embed_spatial
+        # (video_tracking_multiplex.py lines 335-338 and 436-439).
+        self.memory_time_embed = trunc_normal(
+            key_time_embed, (_NUM_TIME_EMBEDDINGS, dim)
+        )
         self.interactive_pointer_proj = LinearStack(
             dim, dim, dim, 3, key=key_interactive_pointer
         )
         self.no_object_pointer = eqx.nn.Linear(dim, dim, key=key_no_object_pointer)
-        self.no_object_memory = jr.normal(key_no_object_memory, (num_slots, dim))
+        self.no_object_memory = trunc_normal(key_no_object_memory, (num_slots, dim))
         self.interactive_mask_downsample = eqx.nn.Conv2d(
             1, 1, kernel_size=4, stride=4, key=key_interactive_downsample
         )

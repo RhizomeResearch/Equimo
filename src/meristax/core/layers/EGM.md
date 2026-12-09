@@ -12,6 +12,7 @@ This directory holds the shared building blocks that the vision, language, audio
 - **Stochastic depth:** drop-path layers.
 - **Mamba2 / VSSD mixer.**
 - **Generic containers:** residual wrappers, windowed sequences, and block chunks.
+- **Initialization schemes** (`weight_init.py`) that redraw linear and convolution leaves at construction.
 
 Each layer family has a string-keyed registry, so models can name layers in their configs. `get_layer` resolves a name
 across the core registries other than activation.
@@ -46,7 +47,7 @@ names that are not re-exported there.
 
 - `[attention.py:Attention]`: multi-head self-attention.
   - Constructor:
-    `Attention(dim, num_heads, *, key, qkv_bias, proj_bias, qk_norm, attn_drop, proj_drop, norm_layer, eps, implementation="xla")`.
+    `Attention(dim, num_heads, *, key, qkv_bias, proj_bias, qk_norm, attn_drop, proj_drop, norm_layer, eps, implementation="xla", weight_init="default")`.
   - Call: `__call__(x (..., seq, dim), key=None, inference=None, mask=None, rotary=None)`. `key=None` is valid only
     under `inference=True`.
   - Rotary factors are applied after the optional q/k norms.
@@ -64,7 +65,7 @@ names that are not re-exported there.
   `x + drop_path(ls1(postnorm(attn(prenorm(x)))))`, then `x + drop_path(ls2(mlp(norm(x))))`. `postnorm` is a norm only
   when `post_attention_norm=True`, and `Identity` otherwise.
   - Constructor:
-    `AttentionBlock(dim, num_heads, *, key, mlp_ratio=4.0, drop_path=0.0, qkv_bias=True, proj_bias=True, qk_norm=False, attn_drop=0.0, proj_drop=0.0, act_layer="gelu", attn_layer="attention", ffn_layer="mlp", ffn_bias=True, ffn_norm=False, ffn_kwargs={}, norm_layer="layernorm", post_attention_norm=False, init_values=None, eps=1e-5)`.
+    `AttentionBlock(dim, num_heads, *, key, mlp_ratio=4.0, drop_path=0.0, qkv_bias=True, proj_bias=True, qk_norm=False, attn_drop=0.0, proj_drop=0.0, act_layer="gelu", attn_layer="attention", ffn_layer="mlp", ffn_bias=True, ffn_norm=False, ffn_kwargs={}, norm_layer="layernorm", post_attention_norm=False, init_values=None, eps=1e-5, weight_init="default")`.
   - Call: `__call__(x (seqlen, dim), key=None, inference=None, *, mask=None, attn_mask=None, ffn_mask=None, **kwargs)`.
     `key=None` is valid only under `inference=True`. `rotary` is read from `**kwargs`.
   - Its sublayers are resolved by name through `get_attn`, `get_ffn`, `get_norm` and `get_act`.
@@ -87,8 +88,9 @@ names that are not re-exported there.
 ### Feed-forward
 
 - `[ffn.py:Mlp]`:
-  `Mlp(in_dim, *, key, out_dim, hidden_dim, act_layer="gelu", norm_layer=None, dropout_rate, bias, eps)`. It computes
-  `fc1 -> act -> optional norm -> dropout -> fc2 -> dropout`, with an optional `mask` of shape `(seqlen, 1)`.
+  `Mlp(in_dim, *, key, out_dim, hidden_dim, act_layer="gelu", norm_layer=None, dropout_rate, bias, eps, weight_init="default")`.
+  It computes `fc1 -> act -> optional norm -> dropout -> fc2 -> dropout`, with an optional `mask` of shape
+  `(seqlen, 1)`.
 - `[ffn.py:LinearStack]`:
   `LinearStack(in_features, hidden_features, out_features, num_layers, *, key, act_layer="relu")`. Linear layers in
   `layers`, with the activation between them, applied over the last axis of an input of any rank. It has no dropout or
@@ -99,10 +101,45 @@ names that are not re-exported there.
   without a key.
 - `[ffn.py:SwiGlu]` and `[ffn.py:SwiGluFused]`: SwiGLU FFNs. The hidden width is `int(hidden_dim * 2 / 3)`, rounded up
   to a multiple of `align_to` (default 8). The fused variant uses a single `w12` projection and matches the DINOv2 giant
-  model.
+  model. Both take `weight_init="default"`; `w12` is redrawn as 2 chunks.
 - `[ffn.py:DINOHead]`: `fc1 -> act -> fc2 -> act -> fc3 -> L2 normalize -> WeightNormLinear`. Its `key` and `inference`
   reach only `fc1`, `fc2` and `fc3` when they are replaced by layers that need them.
 - `[ffn.py:WeightNormLinear]`: weight-normalized linear layer `x @ (g * v / ||v||).T`.
+
+### Initialization
+
+Not re-exported from `meristax.core.layers.__all__`; import from `meristax.core.layers.weight_init`.
+
+- `[weight_init.py:WeightInit]`:
+  `Literal["default", "timm", "jax", "torch_mha", "trunc_normal", "torchvision_mobilenet"]`.
+  - `default`: the Equinox draw, PyTorch's `uniform(±1/sqrt(fan_in))`.
+  - `timm`: `normal(0.02)` weights and zero biases for every linear role (timm `init_weights_vit_timm`, whose absolute
+    `trunc_normal_` bounds never bind).
+  - `jax`: `xavier_uniform` kernels, zero qkv/proj biases, `normal(1e-6)` MLP biases, a zero head, and `lecun_normal`
+    convolutions with zero bias (big_vision and TIPS Scenic).
+  - `torch_mha`: `xavier_uniform` over the fused qkv weight and zero qkv/proj biases (`nn.MultiheadAttention`).
+  - `trunc_normal`: `timm` extended to convolutions and transposed convolutions: `normal(0.02)` weights and zero biases
+    (timm/official ConvNeXt, iFormer, AttNet, EfficientViT `init_modules` as copied by LowFormer 661dd34 and used by
+    ReduceFormer at EfficientViT 5375cf9).
+  - `torchvision_mobilenet`: `kaiming_normal_(mode="fan_out")` convolutions (fan-out `out * prod(kernel)`, ignoring
+    groups), `normal(0.01)` linears, zero biases; transposed convolutions keep the default (torchvision MobileNetV3
+    init).
+- `[weight_init.py:init_linear]`: `init_linear(linear, weight_init, role, *, key, chunks=1)`, `role` in
+  `qkv`/`proj`/`mlp`/`head`. Under `jax` each of the `chunks` row blocks is drawn as its own xavier projection.
+- `[weight_init.py:init_conv]`: takes `Conv` or `ConvTranspose`; `trunc_normal` redraws either, `jax` (`lecun_normal`)
+  and `torchvision_mobilenet` redraw `Conv` only, each with a zero bias; the other schemes keep the default draw.
+  Equinox's `ConvTranspose` draw bounds by `in_channels / groups` where PyTorch uses `out_channels / groups`, so a port
+  that keeps PyTorch's transposed-conv default with unequal channel counts redraws it itself (SAM 3.1's
+  `sam3/_reference_init.py:conv_transpose`).
+- `[weight_init.py:init_weights]`: `init_weights(tree, weight_init, *, key)` redraws every `Linear`, `Conv` and
+  `ConvTranspose` in a tree, user-supplied modules included, each from its own split key, with linears in the `mlp`
+  role. It is the PyTorch `self.apply(_init_weights)` counterpart; unlike `weight_init_kwargs`, it does not spare custom
+  layers. Use `init_linear` for the role-dependent `jax`/`torch_mha` schemes.
+- `[weight_init.py:xavier_uniform]`: PyTorch's `xavier_uniform_` for one `(out, in)` array, shared by the tabular
+  attention projections and SAM 3.1's reference init.
+- `[weight_init.py:weight_init_kwargs]`: returns `{"weight_init": ...}` when the layer's constructor declares
+  `weight_init`, or when it takes `**kwargs` and a base Module class declares it; otherwise `{}`.
+- `[weight_init.py:check_weight_init]`: raises `ValueError` for an unknown scheme name.
 
 ### Normalization
 
@@ -141,7 +178,7 @@ names that are not re-exported there.
     keyword-only `checkpoint=False`, wrapping each block in `eqx.filter_checkpoint` when `True`, and pass extra keywords
     to every block, which is how `rotary` and `mask` reach them.
 - `[generic.py:make_transformer_block_chunk]`: builds a transformer `BlockChunk`, or returns `None` when `depth <= 0`.
-  Not re-exported.
+  Takes `weight_init="default"`. Not re-exported.
 - `[generic.py:count_chunk_blocks]`: total number of blocks in a sequence of chunks. Not re-exported.
 
 ## Invariants
@@ -195,6 +232,16 @@ names that are not re-exported there.
   passed to the feed-forward layer, so it raises `TypeError` with `[ffn.py:SwiGlu.__call__]` or
   `[ffn.py:SwiGluFused.__call__]`, which take no `mask`. Of its other keywords it forwards only `rotary`, when not
   `None`, to the attention layer, and silently drops the rest.
+
+### Initialization
+
+- Schemes redraw `qkv` (3 chunks), `proj`, `fc1`/`fc2`, `w1`/`w2`/`w3` and `w12` (2 chunks) once in the constructor,
+  from the key that built each linear. No key splits are added, so `"default"` is bit-identical to the plain Equinox
+  draw, and shapes, dtypes and tree structure are unchanged under every scheme.
+- `[attention.py:AttentionBlock.__init__]` and `[generic.py:make_transformer_block_chunk]` pass `weight_init` only to
+  layers that declare it, or that take `**kwargs` and subclass a layer that declares it; any other layer keeps its own
+  init. In `AttentionBlock`, a `weight_init` entry in `ffn_kwargs` overrides the block's scheme for the feed-forward
+  layer. An unknown name raises `ValueError`.
 
 ### PRNG keys and drop-path
 
@@ -292,4 +339,4 @@ names that are not re-exported there.
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/core/test_attention.py tests/vision/test_attention.py tests/core/test_activation.py tests/core/test_dropout.py tests/core/test_ffn.py tests/core/test_generic.py tests/core/test_norm.py tests/core/test_mamba.py tests/core/test_rotary.py tests/core/test_apply.py tests/core/test_registry.py tests/test_registry.py -q`
+  `devenv shell -- uv run pytest tests/core/test_attention.py tests/vision/test_attention.py tests/core/test_weight_init.py tests/core/test_activation.py tests/core/test_dropout.py tests/core/test_ffn.py tests/core/test_generic.py tests/core/test_norm.py tests/core/test_mamba.py tests/core/test_rotary.py tests/core/test_apply.py tests/core/test_registry.py tests/test_registry.py -q`

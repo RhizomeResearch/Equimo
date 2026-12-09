@@ -21,7 +21,12 @@ def linear_probe_ast(
     key: jax.Array,
     pool: PoolName = "mean_frame",
 ) -> LinearProbe:
-    """Build an AST-style linear-probe wrapper."""
+    """Build an AST-style linear-probe wrapper.
+
+    The head is ``make_linear_probe``'s DINOv2/v3 linear-evaluation head
+    (``normal(0.01)`` weights, zero bias): AST itself fine-tunes a
+    ``LayerNorm`` plus ``nn.Linear`` head and defines no linear probe.
+    """
 
     return make_linear_probe(
         model,

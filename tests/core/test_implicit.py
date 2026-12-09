@@ -12,6 +12,8 @@ Structured by concern:
 * DEQCell: prepare-once / call-many invariant.
 * DEQBlock: aux keys, fixed-point residual, gradient flow, JIT.
 * ``_init_z0``: all modes plus shape-mismatch and broadcasting edge cases.
+* Keys: every component runs without a key under static ``inference=True``
+  and raises when a stochastic call gets none.
 """
 
 import inspect
@@ -368,6 +370,13 @@ def test_deqcell_prepare_is_cached_across_iterations():
     assert len(call) == 5, f"call invoked {len(call)} times, expected 5"
 
 
+def _injector(name: str, key: PRNGKeyArray = KEY) -> AbstractInjector:
+    cls = get_injector(name)
+    if cls in (ProjAdd, PreNormAdd, FiLM):
+        return cls(in_channels=DIM, out_channels=DIM, key=key)
+    return cls(channels=DIM, key=key)
+
+
 def _make_block(
     depth: int = 3,
     injector: str = "prenorm_add",
@@ -375,27 +384,23 @@ def _make_block(
     strategy: str = "entry",
     tol: float = 1e-4,
     max_steps: int = 50,
+    z0_init: str = "zeros",
     key: PRNGKeyArray = KEY,
 ) -> DEQBlock:
-    ic = get_injector(injector)
     sc = get_stabilizer(stabilizer)
     tc = get_strategy(strategy)
     k_i, k_s, k_t, k_c = jr.split(key, 4)
-    injector_kwargs = (
-        {"in_channels": DIM, "out_channels": DIM}
-        if ic in (ProjAdd, PreNormAdd, FiLM)
-        else {"channels": DIM}
-    )
     return DEQBlock(
         channels=DIM,
         depth=depth,
         module=TinyBlock,
         module_kwargs={"dim": DIM},
-        injector=ic(**injector_kwargs, key=k_i),
+        injector=_injector(injector, k_i),
         stabilizer=sc(dim=DIM, key=k_s),
         strategy=tc(dim=DIM, key=k_t),
         tol=tol,
         max_steps=max_steps,
+        z0_init=z0_init,
         key=k_c,
     )
 
@@ -445,6 +450,52 @@ def test_deqblock_training_aux_retains_solver_subkey_schedule(deq):
     _, aux = block(x, inference=False, key=KEY)
 
     assert jnp.array_equal(aux["key"], jr.split(KEY, 3)[1])
+
+
+@pytest.mark.parametrize("z0_init", ("zeros", "mixed", "random"))
+def test_deqblock_training_start_state_follows_z0_init(deq, z0_init):
+    """Training starts the solver from zeros unless a noisy start is requested.
+
+    The reference DEQs start from zeros whatever the mode (locuslab/deq
+    MDEQ-Vision ``mdeq_core.py`` and DEQ-Sequence ``deq_transformer.py``). A
+    single solver step returns ``f(z0, x)``, so the output exposes the start
+    state without depending on how fast the solve converges. The test cell has
+    no stochastic op, so a training step matches the keyless inference step,
+    which starts from zeros, exactly when its own start is zeros. ``"mixed"``
+    picks noise with probability 0.5 per call and ``"random"`` always does.
+    """
+    assert deq[0].z0_init == "zeros"
+    _, x, _, _ = deq
+    block = _make_block(max_steps=1, z0_init=z0_init)
+    from_zeros, _ = block(x, inference=True)
+
+    gaps = [
+        float(jnp.max(jnp.abs(block(x, inference=False, key=k)[0] - from_zeros)))
+        for k in jr.split(KEY, 8)
+    ]
+    started_from_zeros = [gap < 1e-6 for gap in gaps]
+    # Anything between the two thresholds is neither a zeros start nor noise.
+    assert all(gap < 1e-6 or gap > 1e-1 for gap in gaps), gaps
+    if z0_init == "zeros":
+        assert all(started_from_zeros)
+    elif z0_init == "mixed":
+        assert any(started_from_zeros) and not all(started_from_zeros)
+    else:
+        assert not any(started_from_zeros)
+
+
+def test_deqblock_static_z0_init_keeps_the_leaf_layout(deq):
+    default_block = deq[0]
+    mixed_block = _make_block(tol=1e-4, max_steps=50, z0_init="mixed")
+
+    assert [path for path, _ in jax.tree.leaves_with_path(default_block)] == [
+        path for path, _ in jax.tree.leaves_with_path(mixed_block)
+    ]
+
+
+def test_deqblock_rejects_an_unknown_z0_init():
+    with pytest.raises(ValueError, match="Unknown z0_init 'bogus'"):
+        _make_block(z0_init="bogus")
 
 
 def test_deqblock_jit_matches_eager_solve(deq):
@@ -505,17 +556,131 @@ def test_deqblock_component_combinations_solve(injector, stabilizer, strategy):
     [
         ("zeros", lambda z0: jnp.all(z0 == 0)),
         ("ones", lambda z0: jnp.all(z0 == 1)),
-        # Small Gaussian noise (scale 0.01).
-        ("random", lambda z0: (jnp.max(jnp.abs(z0)) < 1.0) & (jnp.std(z0) > 0)),
-        # In inference mode, ``mixed`` must not inject noise.
+        # In inference mode, the noisy modes must not inject noise.
+        ("random", lambda z0: jnp.all(z0 == 0)),
         ("mixed", lambda z0: jnp.all(z0 == 0)),
     ],
 )
 def test_init_z0_modes_without_a_given_z0(mode, check):
     x = jnp.full((DIM, H, W), 3.0)
-    z0 = _init_z0(x, None, mode=mode, inference=True, key=KEY)
+    z0 = _init_z0(x, None, mode=mode, inference=True)
     assert z0.shape == x.shape
     assert check(z0)
+
+
+@pytest.mark.parametrize("mode, value", (("zeros", 0.0), ("ones", 1.0)))
+def test_init_z0_constant_modes_need_no_key_in_training(mode, value):
+    x = jnp.full((DIM, H, W), 3.0)
+    np.testing.assert_array_equal(
+        _init_z0(x, None, mode=mode, inference=False), jnp.full_like(x, value)
+    )
+
+
+def test_init_z0_random_training_draws_small_noise_unless_z0_is_given():
+    x = jnp.full((DIM, H, W), 3.0)
+    z0 = _init_z0(x, None, mode="random", inference=False, key=KEY)
+
+    # N(0, 0.01^2) over DIM * H * W = 512 draws: the sample std is within a few
+    # percent of 0.01 and the mean within a few standard errors of 0.
+    assert 0.008 < float(jnp.std(z0)) < 0.012
+    assert abs(float(jnp.mean(z0))) < 0.002
+    base = jnp.full_like(x, 2.0)
+    np.testing.assert_array_equal(
+        _init_z0(x, base, mode="random", inference=False, key=KEY), base
+    )
+
+
+@pytest.mark.parametrize("name", INJECTORS)
+def test_injectors_run_keyless_under_static_inference(name):
+    inj = _injector(name)
+    z, x = _zx()
+
+    keyed = inj(z, inj.prepare(x, KEY), inference=True, key=KEY)
+    np.testing.assert_array_equal(inj(z, inj.prepare(x), inference=True), keyed)
+
+
+@pytest.mark.parametrize("name", STABILIZERS)
+def test_stabilizers_run_keyless_under_static_inference(name):
+    stab = get_stabilizer(name)(dim=DIM, init_alpha=0.5)
+    z_in, z_out = _zx()
+
+    keyed = stab(z_in, z_out, stab.prepare(z_in, KEY), inference=True, key=KEY)
+    keyless = stab(z_in, z_out, stab.prepare(z_in), inference=True)
+    np.testing.assert_array_equal(keyless, keyed)
+
+
+@pytest.mark.parametrize(
+    "strategy",
+    (EntryInjection(), PerBlockInjection(), ScheduledInjection(indices=(0, 2))),
+    ids=("entry", "per_block", "scheduled"),
+)
+def test_strategies_run_keyless_under_static_inference(counting_blocks, strategy):
+    z, x = _zx()
+
+    keyed = strategy(counting_blocks, z, x, Add(), inference=True, key=KEY)
+    keyless = strategy(counting_blocks, z, x, Add(), inference=True)
+    np.testing.assert_array_equal(keyless, keyed)
+
+
+def test_deq_cell_and_block_run_keyless_under_static_inference(deq):
+    block, x, z_star, aux = deq
+
+    ctx = block.cell.prepare(x, inference=True)
+    jax.tree.map(np.testing.assert_array_equal, ctx, aux["x_context"])
+    np.testing.assert_array_equal(
+        block.cell(z_star, ctx, inference=True),
+        block.cell(z_star, ctx, inference=True, key=KEY),
+    )
+
+    keyless_star, keyless_aux = block(x, inference=True)
+    np.testing.assert_array_equal(keyless_star, z_star)
+    assert keyless_aux["key"] is None
+    assert_prng_free_jaxpr(lambda value: block(value, inference=True), x)
+
+
+@pytest.mark.parametrize("z0_init", ("random", "mixed"))
+def test_deqblock_noisy_z0_init_starts_from_zeros_under_static_inference(deq, z0_init):
+    """Noisy starts are training-only, so inference stays keyless (AGENTS.md)."""
+    _, x, z_star, _ = deq
+    block = _make_block(tol=1e-4, max_steps=50, z0_init=z0_init)
+
+    # Same weights and input as the default block's keyless zeros-start solve.
+    np.testing.assert_array_equal(block(x, inference=True)[0], z_star)
+    assert_prng_free_jaxpr(lambda value: block(value, inference=True), x)
+
+
+@pytest.mark.parametrize(
+    "call",
+    (
+        lambda b, x: EntryInjection()(b.cell.blocks, x, x, Add()),
+        lambda b, x: PerBlockInjection()(b.cell.blocks, x, x, Add()),
+        lambda b, x: ScheduledInjection(indices=(0, 1))(b.cell.blocks, x, x, Add()),
+        lambda b, x: b.cell.prepare(x),
+        lambda b, x: b.cell(x, b.cell.prepare(x, KEY)),
+        lambda b, x: b(x),
+        lambda b, x: b(x, inference=None),
+        lambda b, x: _init_z0(x, None, mode="mixed", inference=False),
+        lambda b, x: _init_z0(x, None, mode="random", inference=False),
+        lambda b, x: _init_z0(x, None, mode="random", inference=None),
+    ),
+    ids=(
+        "entry",
+        "per_block",
+        "scheduled",
+        "cell_prepare",
+        "cell_call",
+        "block",
+        "block_inference_none",
+        "init_z0_mixed",
+        "init_z0_random",
+        "init_z0_random_inference_none",
+    ),
+)
+def test_stochastic_calls_without_a_key_raise(deq, call):
+    block, x, _, _ = deq
+
+    with pytest.raises(ValueError, match="PRNG key"):
+        call(block, x)
 
 
 def test_init_z0_mixed_training_picks_the_base_or_small_noise():
@@ -529,6 +694,15 @@ def test_init_z0_mixed_training_picks_the_base_or_small_noise():
     is_noise = jnp.all(jnp.abs(draws) < 1.0, axis=(1, 2, 3))
     assert jnp.all(is_base | is_noise)
     assert jnp.any(is_base) and jnp.any(is_noise)
+    # The draw is a Bernoulli(0.5) choice on the first half of a 2-way split
+    # of the key and N(0, 0.1^2) noise on the second half.
+    key_mix, key_noise = jr.split(KEY)
+    expected = jnp.where(
+        jr.bernoulli(key_mix, p=0.5), jr.normal(key_noise, x.shape) * 0.1, base
+    )
+    np.testing.assert_array_equal(
+        _init_z0(x, base, mode="mixed", inference=False, key=KEY), expected
+    )
     # At inference the base is returned as is.
     assert jnp.array_equal(_init_z0(x, base, mode="mixed", inference=True), base)
 

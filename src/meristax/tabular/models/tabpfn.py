@@ -37,6 +37,7 @@ from meristax.tabular.layers import (
     get_preprocessor,
     regression_borders,
 )
+from meristax.tabular.layers.blocks import _NORM_EPS
 from meristax.utils import make_drop_path_schedule, to_list
 
 
@@ -124,7 +125,7 @@ class TabPFN(eqx.Module):
         decoder_layer: str | type[eqx.Module] = "attentiondecoder",
         act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "rmsnorm",
-        eps: float = 1e-5,
+        eps: float = _NORM_EPS,
         key: PRNGKeyArray,
     ) -> None:
         if task_type not in ("classification", "regression"):
@@ -438,7 +439,7 @@ _TABPFN_BASE_CFG: dict = {
     "decoder_layer": "attentiondecoder",
     "act_layer": "exactgelu",
     "norm_layer": "rmsnorm",
-    "eps": 1e-5,
+    "eps": _NORM_EPS,
 }
 
 _TABPFN_REGRESSOR_CFG: dict = {

@@ -24,6 +24,9 @@ LORA_PROJ = mxft.LoRAConfig(
     alpha=4.0,
     target=mxft.TargetSpec(tags_any=("attention.proj",)),
 )
+# Declares that only adapters were trained, so save_delta can infer the base
+# checkpoint from the model itself instead of needing base_model.
+ADAPTERS_ONLY = mxft.TrainableSpec(mode="peft", method_name="lora", train_head=False)
 
 
 def _lora_model(base):
@@ -54,7 +57,7 @@ def _write_archive(path, members):
 def test_finetune_bundle_has_required_lora_metadata(tmp_path, tiny_vision_transformer):
     model = _lora_model(tiny_vision_transformer)
 
-    bundle = mxft.save_delta(model, tmp_path / "lora.eqft")
+    bundle = mxft.save_delta(model, tmp_path / "lora.eqft", spec=ADAPTERS_ONLY)
 
     assert bundle.method == "lora"
     assert bundle.schema_version == 1
@@ -272,7 +275,7 @@ def test_delta_rejects_same_architecture_different_base_checkpoint(
 ):
     model = _lora_model(tiny_vision_transformer)
     path = tmp_path / "lora.eqft"
-    bundle = mxft.save_delta(model, path)
+    bundle = mxft.save_delta(model, path, spec=ADAPTERS_ONLY)
     different_base = tiny_vision_transformer.__class__(key=jr.PRNGKey(123))
 
     assert bundle.base_checkpoint_id.startswith("sha256:")
@@ -284,7 +287,7 @@ def test_delta_file_is_pickle_free_archive(tmp_path, tiny_vision_transformer):
     model = _lora_model(tiny_vision_transformer)
     path = tmp_path / "lora.eqft"
 
-    mxft.save_delta(model, path)
+    mxft.save_delta(model, path, base_model=tiny_vision_transformer)
 
     with (
         lz4.frame.open(path, "rb") as archive,
@@ -402,7 +405,7 @@ def test_lora_bundle_missing_path_raises_bundle_error(
 ):
     model = _lora_model(tiny_vision_transformer)
     path = tmp_path / "lora.eqft"
-    bundle = mxft.save_delta(model, path)
+    bundle = mxft.save_delta(model, path, base_model=tiny_vision_transformer)
     entries = [dict(entry) for entry in bundle.adapter_config["entries"]]
     entries[0]["path"] = "blocks.99.attn.proj"
     bad_bundle = replace(bundle, adapter_config={"entries": entries})

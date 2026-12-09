@@ -89,6 +89,7 @@ class PMT(eqx.Module):
             config,
             num_classes=num_classes,
             num_prefix_tokens=backbone.num_prefix_tokens,
+            num_suffix_tokens=backbone.num_suffix_tokens,
             patch_size=backbone.patch_embed.patch_size,
             key=key,
         )
@@ -104,6 +105,16 @@ class PMT(eqx.Module):
         Fine-tuning pools read this so patch means skip every prefix token.
         """
         return self.backbone.num_prefix_tokens
+
+    @property
+    def num_suffix_tokens(self) -> int:
+        """Register tokens after the patches in ``features``, as in ViT-5."""
+        return self.backbone.num_suffix_tokens
+
+    @property
+    def has_cls_token(self) -> bool:
+        """Whether the backbone puts a class token first in ``features``."""
+        return self.backbone.cls_token is not None
 
     def is_stateful(self) -> bool:
         """Whether the selected lateral normalization has mutable state."""
@@ -137,6 +148,7 @@ class PMT(eqx.Module):
             grid_size=metadata["grid_size"],
             patch_size=metadata["patch_size"],
             prefix_tokens=metadata["prefix_tokens"],
+            suffix_tokens=metadata["suffix_tokens"],
             taps=metadata["layer_indices"],
             positional_configuration=metadata["positional_configuration"],
             backbone_id=self.backbone_id,
@@ -145,7 +157,7 @@ class PMT(eqx.Module):
         )
 
     def encoder_features(self, image: jax.Array) -> jax.Array:
-        """Return the last normalized frozen-encoder tap in prefix/patch order."""
+        """Return the last normalized frozen-encoder tap in prefix/patch/suffix order."""
         return self.encode(image).levels[-1]
 
     def features(

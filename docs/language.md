@@ -24,7 +24,7 @@ Without the extra, constructing the tokenizer raises an `ImportError` that names
 
 ## Encode token ids with `TextTransformerEncoder`
 
-`TextTransformerEncoder(dim, mlp_ratio, depth, num_heads, vocab_size, *, key, scale_sqrt_depth=True, act_layer=jax.nn.gelu, temperature=-1.0)`
+`TextTransformerEncoder(dim, mlp_ratio, depth, num_heads, vocab_size, *, key, scale_sqrt_depth=True, act_layer=jax.nn.gelu, temperature=-1.0, weight_init="jax")`
 embeds token ids, multiplies them by `sqrt(dim)` when `scale_sqrt_depth` is set, adds sinusoidal position embeddings,
 and runs a stack of pre-norm attention blocks. Its input contract, for one unbatched sequence of length `L`:
 
@@ -42,6 +42,11 @@ Padding is excluded from attention, from the feed-forward mask, and from the fin
 | `model(ids, padding_mask)`                                           | `(dim,)` mean of the non-padded final tokens |
 | `model.features(ids, padding_mask)`                                  | `(L, dim)` final-LayerNorm tokens            |
 | `model.intermediate_features(..., indices=None, n_last_blocks=None)` | tuple of selected block outputs `(L, dim)`   |
+
+Random weights follow the references. `TextTransformerEncoder` uses the TIPS Scenic init (`weight_init="jax"`:
+xavier-uniform kernels, zero attention biases, `normal(1e-6)` feed-forward biases, and token embeddings from
+`normal(dim ** -0.5)`), and `CausalTextTransformer` uses PyTorch's `nn.MultiheadAttention` defaults
+(`weight_init="torch_mha"`). `TransformerEncoderStack` keeps the Equinox default unless you pass `weight_init`.
 
 ```python
 import jax
@@ -121,7 +126,7 @@ print(y.shape)  # (8, 32)
 
 ## Per-token features with `CausalTextTransformer`
 
-`CausalTextTransformer(dim, mlp_ratio, depth, num_heads, vocab_size, context_length, *, key, out_dim=None, act_layer=jax.nn.gelu)`
+`CausalTextTransformer(dim, mlp_ratio, depth, num_heads, vocab_size, context_length, *, key, out_dim=None, act_layer=jax.nn.gelu, weight_init="torch_mha")`
 is a CLIP-style text transformer with learned position embeddings and a causal attention mask. Inputs must have length
 `context_length`. Both `model(token_ids, padding_mask)` and `model.features(...)` return per-token features
 `(context_length, out_dim)`, or `(context_length, dim)` when `out_dim=None`. `inference` defaults to `True` here.

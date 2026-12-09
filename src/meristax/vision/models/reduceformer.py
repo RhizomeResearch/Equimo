@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from typing import Literal
 
 import equinox as eqx
+import jax
 import jax.random as jr
 from einops import reduce
 from jaxtyping import Array, Float, PRNGKeyArray
@@ -20,10 +21,16 @@ from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.generic import BlockChunk
 from meristax.core.layers.norm import get_norm
+from meristax.core.layers.weight_init import init_weights
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule
 from meristax.vision.layers.attention import RFAttentionBlock
-from meristax.vision.layers.convolution import DSConv, MBConv, SingleConvBlock
+from meristax.vision.layers.convolution import (
+    DSConv,
+    MBConv,
+    SingleConvBlock,
+    zero_last_norm,
+)
 
 from ._features import _run_stages
 
@@ -43,7 +50,7 @@ def _make_reduceformer_chunk(
     norm_max_group: int = 32,
     dropout: float = 0.0,
     drop_path: float | list[float] = 0.0,
-    residual: bool = False,
+    residual: bool = True,
     # attention-only params
     head_dim: int = 32,
     heads_ratio: float = 1.0,
@@ -112,11 +119,41 @@ def _make_reduceformer_chunk(
         )
 
 
+def _zero_residual_norms[T](tree: T) -> T:
+    """Zero the last norm of every residual MBConv and DSConv in ``tree``.
+
+    These are the blocks with ``residual`` set and the local MBConv of each
+    residual ``RFAttentionBlock``, whose residual the block adds. ReduceFormer
+    trains with EfficientViT's ``train_cls_model.py`` (at 5375cf9, lines 24-25
+    and 70-74), whose ``zero_last_gamma`` zeroes them
+    (``efficientvit/apps/utils/init.py`` lines 48-66).
+    """
+
+    def is_branch(module) -> bool:
+        return isinstance(module, (MBConv, DSConv, RFAttentionBlock)) and (
+            module.residual
+        )
+
+    def zero(module):
+        if isinstance(module, RFAttentionBlock) and module.residual:
+            return eqx.tree_at(
+                lambda b: b.local_module, module, zero_last_norm(module.local_module)
+            )
+        return zero_last_norm(module) if is_branch(module) else module
+
+    return jax.tree.map(zero, tree, is_leaf=is_branch)
+
+
 @register_model("reduceformer", modality="vision")
 class ReduceFormer(eqx.Module):
     """ReduceFormer image classifier with convolutional and RF-attention stages.
 
-    ``norm_max_group`` caps the group count of every GroupNorm.
+    ``norm_max_group`` caps the group count of every GroupNorm. ``residual``
+    (default ``True``) adds an identity shortcut to every stem block and every
+    stride-1 convolutional-stage block that keeps its width, as the official
+    backbone wraps them in ``ResidualBlock`` (NVIDIA/DL4AGX
+    ``Models/ReduceFormer/reduceformer/backbone.py`` lines 221 and 240 at
+    9f7b2910); ``RFAttentionBlock`` stages are residual either way.
     """
 
     conv_stem: SingleConvBlock
@@ -142,7 +179,7 @@ class ReduceFormer(eqx.Module):
         dropout: float = 0.0,
         drop_path_rate: float = 0.0,
         drop_path_uniform: bool = False,
-        residual: bool = False,
+        residual: bool = True,
         **kwargs,
     ):
         if not len(widths) == len(depths) == len(block_types):
@@ -150,7 +187,7 @@ class ReduceFormer(eqx.Module):
                 "`widths`, `depths`, `strides`, and `expand_ratios` and `block_types` must have the same lengths."
             )
 
-        key_stem, key_head, *key_blocks = jr.split(key, 3 + len(depths))
+        key_stem, key_head, *key_blocks, key_init = jr.split(key, 3 + len(depths))
 
         depth = sum(depths)
 
@@ -224,6 +261,15 @@ class ReduceFormer(eqx.Module):
             )
             if num_classes is not None and num_classes > 0
             else eqx.nn.Identity()
+        )
+        # EfficientViT's training script initializes with init_modules
+        # (trunc_normal_(std=0.02) weights, zero biases) and then zero_last_gamma.
+        self.conv_stem, self.block_stem, self.blocks, self.head = _zero_residual_norms(
+            init_weights(
+                (self.conv_stem, self.block_stem, self.blocks, self.head),
+                "trunc_normal",
+                key=key_init,
+            )
         )
 
     def intermediates(

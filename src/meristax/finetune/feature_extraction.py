@@ -25,6 +25,7 @@ from .pooling import (
     GlobalAveragePool,
     MeanTokenPool,
     PoolName,
+    _model_order_tokens,
     _NativeReadoutPool,
     pool_features,
 )
@@ -47,6 +48,7 @@ class FeatureLevelMetadata:
     patch_padding: tuple[int, int] | None = None
     grid_size: tuple[int, int] | None = None
     flatten_order: Literal["row-major"] | None = None
+    suffix_tokens: tuple[str, ...] = ()
 
 
 class FeatureResult(eqx.Module):
@@ -199,6 +201,8 @@ class AttentionPoolingProbe(eqx.Module):
                 inference=inference,
                 **kwargs,
             )
+            if eqx.is_array(features) and _has_prompt_layout(self.backbone):
+                features = _prompted_feature_dict(self.backbone, features)
             tokens = make_attention_pool_input_from_forward_features(
                 features,
                 prepend_cls_token=self.prepend_cls_token,
@@ -210,19 +214,35 @@ class AttentionPoolingProbe(eqx.Module):
                     "AttentionPoolingProbe with n_last_blocks requires a backbone "
                     "with intermediate_features(...)."
                 )
+            prompted = _has_prompt_layout(self.backbone)
+            # Prompted outputs keep the prompts in the sequence; they are
+            # normalized with the base's final norm and split at the token
+            # layout, as the final-feature path above does.
+            norm_kwargs = (
+                {"apply_norm": True}
+                if prompted and hasattr(self.backbone.base, "norm")
+                else {}
+            )
             intermediates = call_with_mode(
                 self.backbone.intermediate_features,
                 *args,
                 key=key_backbone,
                 inference=inference,
                 n_last_blocks=self.n_last_blocks,
+                **norm_kwargs,
                 **kwargs,
             )
+            if prompted:
+                intermediates = tuple(
+                    _prompted_feature_dict(self.backbone, tokens)
+                    for tokens in intermediates
+                )
             tokens = make_attention_pool_input_from_intermediates(
                 intermediates,
                 self.n_last_blocks,
                 norm=getattr(self.backbone, "norm", None),
                 num_prefix_tokens=prefix_token_count(self.backbone),
+                num_suffix_tokens=int(getattr(self.backbone, "num_suffix_tokens", 0)),
                 has_cls_token=_has_cls_token(self.backbone),
                 prepend_cls_token=self.prepend_cls_token,
                 l2_normalize_cls=self.l2_normalize_cls,
@@ -259,6 +279,15 @@ def extract_features(
             inference=inference,
             observed_preprocessing_fingerprint=observed_preprocessing_fingerprint,
         )
+
+    # Feature dictionaries without a CLS entry would otherwise fall back to
+    # their first token, a register or patch.
+    if (
+        isinstance(pool, str)
+        and pool in _CLS_POOL_NAMES
+        and _declares_token_layout(model)
+    ):
+        _require_cls_token(model, pool)
 
     # Attention pooling draws its query from ``key`` whatever the mode, so
     # training and evaluation pool alike; the model gets a key of its own.
@@ -297,6 +326,11 @@ def extract_features(
             **kwargs,
         )
 
+    num_suffix_tokens = int(getattr(model, "num_suffix_tokens", 0))
+    if isinstance(features, dict) and num_suffix_tokens:
+        # Pool the model's own order, where ViT-5 registers follow the patches,
+        # so pools see the same sequence as on the model's tokens.
+        features = _model_order_tokens(features, num_suffix_tokens)
     # Dict outputs carry normalized CLS/patch entries that pool_features reads by
     # pool name, so only array features get a layout-aware pool module.
     if eqx.is_array(features):
@@ -639,6 +673,7 @@ def _feature_level_metadata(
         _input_spatial_size(args) if policy.spec.output_layout == "BCHW" else None
     )
     prefix_tokens = tuple(common.get("prefix_tokens", ()))
+    suffix_tokens = tuple(common.get("suffix_tokens", ()))
     grid_size = common.get("grid_size")
     if grid_size is not None:
         grid_size = tuple(grid_size)
@@ -646,7 +681,7 @@ def _feature_level_metadata(
             raw_levels,
             policy,
             grid_size,
-            prefix_tokens,
+            len(prefix_tokens) + len(suffix_tokens),
             bool(common.get("tokens_include_prefix", True)),
         )
 
@@ -678,6 +713,7 @@ def _feature_level_metadata(
                 patch_padding=_optional_pair(common.get("patch_padding")),
                 grid_size=_optional_pair(level_grid),
                 flatten_order="row-major" if level_grid is not None else None,
+                suffix_tokens=suffix_tokens,
             )
         )
     return tuple(metadata)
@@ -727,7 +763,7 @@ def _validate_token_grid(
     raw_levels: tuple[Any, ...],
     policy: _FeaturePolicy,
     grid_size: tuple[int, int],
-    prefix_tokens: tuple[str, ...],
+    num_special_tokens: int,
     tokens_include_prefix: bool,
 ) -> None:
     expected = grid_size[0] * grid_size[1]
@@ -743,7 +779,7 @@ def _validate_token_grid(
                 continue
             observed = int(level.shape[sequence_axes[0]])
             if tokens_include_prefix:
-                observed -= len(prefix_tokens)
+                observed -= num_special_tokens
         else:
             continue
         if observed != expected:
@@ -862,7 +898,7 @@ def _select_declared_tokens(
         )
     sequence_axis = sequence_axes[0]
     if selection == "cls":
-        index = _explicit_cls_index(model)
+        index = _explicit_cls_index(model, selection)
         result = jnp.take(features, index, axis=sequence_axis)
         return result, _axis_after_take(feature_axis, sequence_axis), ()
     if selection == "patches":
@@ -904,7 +940,9 @@ def _pool_declared_features(
         if len(sequence_axes) != 1:
             raise ValueError("FeatureSpec pooling='cls' requires one sequence axis.")
         sequence_axis = sequence_axes[0]
-        result = jnp.take(features, _explicit_cls_index(model), axis=sequence_axis)
+        result = jnp.take(
+            features, _explicit_cls_index(model, pooling), axis=sequence_axis
+        )
         return result, _axis_after_take(feature_axis, sequence_axis)
     if pooling == "cls_patch_mean":
         if len(sequence_axes) != 1:
@@ -912,7 +950,9 @@ def _pool_declared_features(
                 "FeatureSpec pooling='cls_patch_mean' requires one sequence axis."
             )
         sequence_axis = sequence_axes[0]
-        cls = jnp.take(features, _explicit_cls_index(model), axis=sequence_axis)
+        cls = jnp.take(
+            features, _explicit_cls_index(model, pooling), axis=sequence_axis
+        )
         patches = (
             features
             if tokens_are_patches
@@ -1042,7 +1082,7 @@ def _native_readout(
         sequence_axis=sequence_axes[0],
         feature_axis=feature_axis,
         exclude_prompt_tokens=exclude_prompt_tokens,
-        average_distillation_tokens=getattr(model, "dist_token", None) is not None,
+        average_distillation_tokens=_has_dist_token(model),
     )
 
 
@@ -1111,25 +1151,60 @@ def _normalize_features(
 
 
 class _TokenLayout(NamedTuple):
-    """Where a model's CLS, prompt, and patch tokens sit in its token sequence."""
+    """Where a model's CLS, prompt, and patch tokens sit in its token sequence.
 
-    cls_index: int
+    Without prompts, a sequence is ``base_prefix`` tokens (leading tokens such
+    as EoMT queries, then class and register tokens), the patches, and
+    ``num_suffix`` trailing tokens such as ViT-5 registers. ``cls_index`` is
+    ``None`` when the model has no class token.
+    """
+
+    cls_index: int | None
     prompt_start: int
     prompt_count: int
     base_prefix: int
+    num_suffix: int
 
 
 def _token_layout(model: PyTree) -> _TokenLayout:
     # Prompts follow the first token (``[cls, prompts, regs, patches]``) or precede
     # every token (``[prompts, cls, regs, patches]``), matching ``_insert_prompt``.
-    base_prefix = prefix_token_count(model)
+    # EoMT puts its queries before the backbone's prefix tokens, as the reference
+    # does (tue-mps/eomt models/eomt.py:60, :167 at 7bd19dd).
+    leading = int(getattr(model, "num_leading_tokens", 0))
     prompt_count = int(getattr(model, "num_prompt_tokens", 0))
     before_all = prompt_count > 0 and _prepends_before_all(model.config)
+    cls_index = None
+    if _reads_cls_token(model):
+        cls_index = leading + (prompt_count if before_all else 0)
     return _TokenLayout(
-        cls_index=prompt_count if before_all else 0,
+        cls_index=cls_index,
         prompt_start=0 if before_all else 1,
         prompt_count=prompt_count,
-        base_prefix=base_prefix,
+        base_prefix=leading + prefix_token_count(model),
+        num_suffix=int(getattr(model, "num_suffix_tokens", 0)),
+    )
+
+
+def _patches_between(
+    tokens: jax.Array, layout: _TokenLayout, sequence_axis: int
+) -> jax.Array:
+    end = tokens.shape[sequence_axis] - layout.num_suffix
+    return jax.lax.slice_in_dim(tokens, layout.base_prefix, end, axis=sequence_axis)
+
+
+def _without_prompts(
+    features: jax.Array, layout: _TokenLayout, sequence_axis: int
+) -> jax.Array:
+    if layout.prompt_count == 0:
+        return features
+    prompt_end = layout.prompt_start + layout.prompt_count
+    return jnp.concatenate(
+        [
+            jax.lax.slice_in_dim(features, 0, layout.prompt_start, axis=sequence_axis),
+            jax.lax.slice_in_dim(features, prompt_end, None, axis=sequence_axis),
+        ],
+        axis=sequence_axis,
     )
 
 
@@ -1141,23 +1216,15 @@ def _layout_patch_tokens(
     exclude_prompt_tokens: bool,
 ) -> jax.Array:
     if layout.prompt_count == 0:
-        return jax.lax.slice_in_dim(
-            features, layout.base_prefix, None, axis=sequence_axis
-        )
+        return _patches_between(features, layout, sequence_axis)
     prompt_end = layout.prompt_start + layout.prompt_count
     prompts = jax.lax.slice_in_dim(
         features, layout.prompt_start, prompt_end, axis=sequence_axis
     )
     # Drop the prompts before skipping the prefix: without a prefix token,
     # ``after_cls`` prompts follow the first patch token, which stays a patch.
-    tokens = jnp.concatenate(
-        [
-            jax.lax.slice_in_dim(features, 0, layout.prompt_start, axis=sequence_axis),
-            jax.lax.slice_in_dim(features, prompt_end, None, axis=sequence_axis),
-        ],
-        axis=sequence_axis,
-    )
-    patches = jax.lax.slice_in_dim(tokens, layout.base_prefix, None, axis=sequence_axis)
+    tokens = _without_prompts(features, layout, sequence_axis)
+    patches = _patches_between(tokens, layout, sequence_axis)
     if exclude_prompt_tokens:
         return patches
     return jnp.concatenate([prompts, patches], axis=sequence_axis)
@@ -1178,8 +1245,19 @@ def _explicit_patch_tokens(
     )
 
 
-def _explicit_cls_index(model: PyTree) -> int:
-    return _token_layout(model).cls_index
+def _explicit_cls_index(model: PyTree, pool: str) -> int:
+    _require_cls_token(model, pool)
+    index = _token_layout(model).cls_index
+    assert index is not None
+    return index
+
+
+def _require_cls_token(model: PyTree, pool: str) -> None:
+    if _token_layout(model).cls_index is None:
+        raise ValueError(
+            f"pool={pool!r} requires a model with a CLS prefix token; "
+            f"{type(model).__name__} has none."
+        )
 
 
 def _layout_readout(
@@ -1192,16 +1270,28 @@ def _layout_readout(
     exclude_prompt_tokens: bool,
     average_distillation_tokens: bool = False,
 ) -> jax.Array:
-    cls = jnp.take(features, layout.cls_index, axis=sequence_axis)
+    cls = None
+    if pool_type in _CLS_POOL_TYPES:
+        if layout.cls_index is None:
+            raise ValueError(f"{pool_type!r} readout requires a class token.")
+        cls = jnp.take(features, layout.cls_index, axis=sequence_axis)
     if pool_type == "token":
+        assert cls is not None
         if average_distillation_tokens:
-            dist = jnp.take(features, layout.cls_index + 1, axis=sequence_axis)
+            assert layout.cls_index is not None
+            # The distillation token follows the CLS, after any prompts
+            # inserted between them.
+            dist_index = layout.cls_index + 1
+            if layout.prompt_count and layout.prompt_start == dist_index:
+                dist_index += layout.prompt_count
+            dist = jnp.take(features, dist_index, axis=sequence_axis)
             return 0.5 * (cls + dist)
         return cls
     patches = _layout_patch_tokens(
         features, layout, sequence_axis, exclude_prompt_tokens=exclude_prompt_tokens
     )
     if pool_type == "cls_patch_mean":
+        assert cls is not None
         result_axis = _axis_after_take(feature_axis, sequence_axis)
         return jnp.concatenate(
             [cls, jnp.mean(patches, axis=sequence_axis)], axis=result_axis
@@ -1223,10 +1313,15 @@ class _LayoutReadoutPool(eqx.Module):
     pool_type: str = eqx.field(static=True)
     layout: _TokenLayout = eqx.field(static=True)
     exclude_prompt_tokens: bool = eqx.field(static=True)
+    average_distillation_tokens: bool = eqx.field(static=True, default=False)
 
     def __call__(self, x: jax.Array, **kwargs) -> jax.Array:
         del kwargs
         if not self.pool_type:
+            # An empty ``global_pool`` keeps every token, as timm's
+            # global_pool_nlc does; prompts are not the model's tokens.
+            if self.exclude_prompt_tokens:
+                return _without_prompts(x, self.layout, 0)
             return x
         return _layout_readout(
             x,
@@ -1235,21 +1330,48 @@ class _LayoutReadoutPool(eqx.Module):
             sequence_axis=0,
             feature_axis=1,
             exclude_prompt_tokens=self.exclude_prompt_tokens,
+            average_distillation_tokens=self.average_distillation_tokens,
         )
 
 
-def _layout_readout_pool(model: PyTree, pool_type: str) -> _LayoutReadoutPool:
-    if pool_type == "cls_patch_mean" and prefix_token_count(model) < 1:
-        raise ValueError(
-            "pool='cls_patch_mean' requires a model with a CLS prefix token."
-        )
+def _layout_readout_pool(
+    model: PyTree,
+    pool_type: str,
+    *,
+    pool: str | None = None,
+    average_distillation_tokens: bool = False,
+) -> _LayoutReadoutPool:
+    if pool_type in _CLS_POOL_TYPES:
+        _require_cls_token(model, pool_type if pool is None else pool)
     return _LayoutReadoutPool(
         pool_type=pool_type,
         layout=_token_layout(model),
         exclude_prompt_tokens=bool(
             getattr(model, "exclude_prompt_tokens_from_pool", True)
         ),
+        average_distillation_tokens=average_distillation_tokens,
     )
+
+
+def _prompted_feature_dict(model: PyTree, tokens: jax.Array) -> dict[str, Any]:
+    """Split a prompted model's normalized sequence like a ViT feature dict.
+
+    Patch tokens include the prompts only when
+    ``exclude_prompt_tokens_from_pool=False``, as for patch readouts.
+    """
+
+    layout = _token_layout(model)
+    return {
+        "x_norm_cls_token": None
+        if layout.cls_index is None
+        else tokens[layout.cls_index],
+        "x_norm_patchtokens": _layout_patch_tokens(
+            tokens,
+            layout,
+            0,
+            exclude_prompt_tokens=bool(model.exclude_prompt_tokens_from_pool),
+        ),
+    }
 
 
 def _axis_after_take(feature_axis: int, removed_axis: int) -> int:
@@ -1294,12 +1416,17 @@ def make_attention_pool_input_from_intermediates(
     *,
     norm: eqx.Module | None = None,
     num_prefix_tokens: int = 0,
+    num_suffix_tokens: int = 0,
     has_cls_token: bool = False,
     prepend_cls_token: bool = False,
     l2_normalize_cls: bool = False,
     eps: float = 1e-12,
 ) -> jax.Array:
-    """Concatenate final intermediate token features along the feature axis."""
+    """Concatenate final intermediate token features along the feature axis.
+
+    Token arrays hold ``num_prefix_tokens`` tokens (the class token first when
+    ``has_cls_token``), the patches, then ``num_suffix_tokens`` tokens.
+    """
 
     intermediates = tuple(intermediates)
     if n_last_blocks < 1:
@@ -1316,6 +1443,7 @@ def make_attention_pool_input_from_intermediates(
             item,
             norm=norm,
             num_prefix_tokens=num_prefix_tokens,
+            num_suffix_tokens=num_suffix_tokens,
             has_cls_token=has_cls_token,
         )
         for item in selected
@@ -1346,10 +1474,18 @@ def make_linear_probe(
     feature_spec: FeatureSpec | None = None,
     head: eqx.Module | None = None,
 ) -> LinearProbe:
-    """Build a linear-probe wrapper with an identity backbone head."""
+    """Build a linear-probe wrapper with an identity backbone head.
+
+    Without *head*, the probe trains a ``LinearHead`` drawn as DINOv2 and
+    DINOv3 linear evaluation draw their classifier
+    (``weight_init="normal_0.01"``): weights from ``normal(0.01)`` and a zero
+    bias, not ``LinearHead``'s default ``normal(0.02)``.
+    """
 
     probe_head = _linear_probe_head(
-        head,
+        LinearHead(in_features, out_features, key=key, weight_init="normal_0.01")
+        if head is None
+        else head,
         in_features=in_features,
         out_features=out_features,
         key=key,
@@ -1459,6 +1595,7 @@ def _as_patch_cls_tokens(
     *,
     norm: eqx.Module | None,
     num_prefix_tokens: int,
+    num_suffix_tokens: int,
     has_cls_token: bool,
 ) -> tuple[jax.Array, jax.Array | None]:
     if isinstance(item, dict):
@@ -1487,7 +1624,7 @@ def _as_patch_cls_tokens(
 
     tokens = _apply_norm_to_tokens(norm, item)
     cls_token = tokens[0] if has_cls_token else None
-    patch_tokens = tokens[num_prefix_tokens:]
+    patch_tokens = tokens[num_prefix_tokens : tokens.shape[0] - num_suffix_tokens]
     return patch_tokens, cls_token
 
 
@@ -1505,10 +1642,77 @@ def _maybe_l2_normalize(x: jax.Array, enabled: bool, eps: float) -> jax.Array:
 
 
 def _has_cls_token(model: PyTree) -> bool:
-    return getattr(model, "cls_token", None) is not None
+    declared = getattr(model, "has_cls_token", None)
+    if declared is not None:
+        return bool(declared)
+    if hasattr(model, "cls_token"):
+        return model.cls_token is not None
+    # A model that declares its prefix tokens puts a class token first among them.
+    return _declares_token_layout(model) and prefix_token_count(model) > 0
+
+
+def _has_dist_token(model: PyTree) -> bool:
+    declared = getattr(model, "has_dist_token", None)
+    if declared is not None:
+        return bool(declared)
+    return getattr(model, "dist_token", None) is not None
+
+
+def _reads_cls_token(model: PyTree) -> bool:
+    # A model that declares no token layout keeps reading its first token as
+    # the CLS; only the attention-pool probe needs a declared class token.
+    return _has_cls_token(model) or not _declares_token_layout(model)
+
+
+def _has_prompt_layout(model: PyTree) -> bool:
+    # A prompted model with zero prompts still returns its whole normalized
+    # sequence as an array, so it takes the prompted readouts all the same.
+    return hasattr(model, "num_prompt_tokens")
+
+
+def _prompted_readout_type(model: PyTree) -> str:
+    """Return the base readout a prompted model's ``__call__`` mirrors.
+
+    Aliases such as ``"mean"`` resolve as for unprompted models and ``""``
+    keeps every token; other readouts cannot be mirrored at the prompted
+    token layout, so this raises rather than classify a different readout.
+    """
+
+    global_pool = getattr(model, "global_pool", "token")
+    pool_type = _normalize_native_pool_type(global_pool)
+    if pool_type and pool_type not in _NATIVE_POOL_TYPES:
+        raise ValueError(
+            f"PromptedModel cannot mirror the base readout global_pool="
+            f"{global_pool!r} at the prompted token layout; supported readouts "
+            f"are {sorted(_NATIVE_POOL_TYPES)}, their aliases 'mean' and "
+            "'mean_patch', and ''. Read features with forward_features() or "
+            "extract_features() instead."
+        )
+    return pool_type
+
+
+def _pooled_readout_type(model: PyTree, global_pool: str) -> str:
+    # A pooled feature is one vector, so readouts the token layout cannot
+    # apply, ``""`` (every token) included, read the CLS token, or the patch
+    # mean without one, instead of whatever token comes first.
+    pool_type = _normalize_native_pool_type(global_pool)
+    if pool_type in _NATIVE_POOL_TYPES:
+        return pool_type
+    return _default_readout(model)
+
+
+def _default_readout(model: PyTree) -> str:
+    # timm builds class-token-free ViTs with global_pool='avg' (for example
+    # vit_base_patch16_gap_224) and asserts ``class_token or global_pool !=
+    # 'token'`` (timm/models/vision_transformer.py:505 at v1.0.15).
+    return "token" if _has_cls_token(model) else "avg"
 
 
 _NATIVE_POOL_TYPES = frozenset({"token", "cls_patch_mean", "avg", "avgmax", "max"})
+
+_CLS_POOL_TYPES = frozenset({"token", "cls_patch_mean"})
+
+_CLS_POOL_NAMES = frozenset({"cls", "cls_patch_mean"})
 
 _LAYOUT_POOL_TYPES = {
     "cls": "token",
@@ -1524,9 +1728,9 @@ def _layout_aware_pool(model: PyTree, pool: PoolName | eqx.Module | None):
     if (
         isinstance(pool, str)
         and pool in _LAYOUT_POOL_TYPES
-        and (_is_vit_like(model) or _has_prefix_metadata(model))
+        and _declares_token_layout(model)
     ):
-        return _layout_readout_pool(model, _LAYOUT_POOL_TYPES[pool])
+        return _layout_readout_pool(model, _LAYOUT_POOL_TYPES[pool], pool=pool)
     return pool
 
 
@@ -1538,15 +1742,14 @@ def _resolve_pool(
     if pool != "auto":
         return pool
 
-    if eqx.is_array(features) and getattr(model, "num_prompt_tokens", 0):
+    if eqx.is_array(features) and _has_prompt_layout(model):
         # Prompted models read out as their own ``__call__`` does, so a probe
-        # sees the classifier's input; unsupported readouts fall back to CLS.
-        global_pool = _normalize_native_pool_type(
-            getattr(model, "global_pool", "token")
+        # sees the classifier's input.
+        return _layout_readout_pool(
+            model,
+            _pooled_readout_type(model, getattr(model, "global_pool", "token")),
+            average_distillation_tokens=_has_dist_token(model),
         )
-        if global_pool not in _NATIVE_POOL_TYPES:
-            global_pool = "token"
-        return _layout_readout_pool(model, global_pool)
 
     model_name = model.__class__.__name__.lower()
     if _is_audio_model(model, model_name):
@@ -1560,9 +1763,17 @@ def _resolve_pool(
             average_distillation_tokens=has_dist_token,
         )
     if _is_vit_like(model):
-        global_pool = _normalize_native_pool_type(
-            getattr(model, "global_pool", "token")
-        )
+        declares_prefix = _has_prefix_metadata(model)
+        global_pool = getattr(model, "global_pool", None)
+        if global_pool is None:
+            global_pool = _default_readout(model) if declares_prefix else "token"
+        if declares_prefix:
+            global_pool = _pooled_readout_type(model, global_pool)
+        global_pool = _normalize_native_pool_type(global_pool)
+        if global_pool in _NATIVE_POOL_TYPES and (
+            eqx.is_array(features) and declares_prefix
+        ):
+            return _layout_readout_pool(model, global_pool)
         if global_pool in _NATIVE_POOL_TYPES:
             return _NativeReadoutPool(
                 global_pool,
@@ -1581,6 +1792,10 @@ def _resolve_pool(
         return GlobalAveragePool()
     if _is_mae_like(model, model_name):
         return _layout_readout_pool(model, "avg")
+    if _has_prefix_metadata(model) and features.ndim > 1:
+        # Query models (EoMT) and frozen-encoder decoders (PMT) have no image
+        # readout of their own, so read their encoder's CLS token.
+        return _layout_readout_pool(model, _default_readout(model))
     if features.ndim <= 1:
         return "none"
     return "cls"
@@ -1649,6 +1864,10 @@ def _has_prefix_metadata(model: PyTree) -> bool:
             "reg_tokens",
         )
     )
+
+
+def _declares_token_layout(model: PyTree) -> bool:
+    return _is_vit_like(model) or _has_prefix_metadata(model)
 
 
 __all__ = (

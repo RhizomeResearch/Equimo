@@ -73,6 +73,10 @@ assert tokens.shape == (8 + 1 + 4 + 16, 32)  # queries, class token, 4 registers
 assert len(model.token_trace(image, key=jr.PRNGKey(3))) == 3  # two auxiliary points and the final one
 ```
 
+`meristax.finetune.extract_features(model, image, pool=..., key=...)` reads the backbone tokens after the queries:
+`"cls"` and `"auto"` return the backbone class token (index `num_queries`), and `"mean_patch"` averages only the patch
+tokens. Like the reference, EoMT has no image-level readout of its own. With masked attention on, pass `key=`.
+
 To start from pretrained DINOv3 weights, pass the pretrained backbone. Backbone weights have their own license; see
 [pretrained weight licenses](../../LICENSES/pretrained/README.md).
 

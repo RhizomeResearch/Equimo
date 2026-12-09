@@ -88,10 +88,12 @@ train a head on the cached arrays.
 
 For ViT-like backbones, `pool="cls_patch_mean"` concatenates the class token with the mean of the patch tokens, so the
 head input width is `2 * dim`. Register and distillation tokens are excluded from the patch mean when the model
-publishes that metadata. On Meristax ViT and AST the readout uses the normalized CLS and patch tokens, as in DINOv2
-linear evaluation. Pooling modules passed as `pool=` read the same normalized tokens, and a prompted ViT
-(`apply_prompts`) is probed on its normalized `forward_features()`. To train a fresh normalization layer for the
-concatenated readout, wrap the head with `LayerNormReadoutHead`:
+publishes that metadata. It raises `ValueError` for a backbone without a class token. On Meristax ViT and AST the
+readout uses the normalized CLS and patch tokens, as in DINOv2 linear evaluation. Pooling modules passed as `pool=` read
+the same normalized tokens, and a prompted ViT (`apply_prompts`) is probed on its normalized `forward_features()`.
+Without `head=`, the probe's head is `LinearHead(..., weight_init="normal_0.01")`: `normal(0.01)` weights with a zero
+bias, as in DINOv2 and DINOv3 linear evaluation. A bare `LinearHead` keeps timm's `normal(0.02)`. To train a fresh
+normalization layer for the concatenated readout, wrap the head with `LayerNormReadoutHead`:
 
 ```python
 head = mxft.LayerNormReadoutHead(
@@ -114,9 +116,9 @@ When a custom head exposes inspectable linear widths, `make_linear_probe` checks
 
 ## Attention-pooling probe
 
-`AttentionPoolingClassifierHead` is a FINO/DINOv3-style classifier for token features: an input projection, `LayerNorm`,
-a learned multi-head query attending over projected keys and values, dropout, and a final classifier. It differs from
-the `AttentionPool` pooling policy, which is a lightweight readout without a classifier. The head consumes one example's
+`AttentionPoolingClassifierHead` is a FINO-style classifier for token features: an input projection, `LayerNorm`, a
+learned multi-head query attending over projected keys and values, dropout, and a final classifier. It differs from the
+`AttentionPool` pooling policy, which is a lightweight readout without a classifier. The head consumes one example's
 tokens, with an optional `mask` that marks valid tokens:
 
 ```python
@@ -133,7 +135,11 @@ print(attention_head(tokens, inference=True).shape)  # (10,)
 
 `make_attention_pool_probe` builds the token matrix from the backbone. With `n_last_blocks=n` it calls
 `intermediate_features(...)` and concatenates the patch tokens of the last `n` blocks along the feature axis, so
-`in_features = n * dim`. Without `n_last_blocks` it reads `x_norm_patchtokens` from `forward_features()`:
+`in_features = n * dim`. A prompted backbone (`apply_prompts`) works too: each layer output is normalized with the
+base's final norm (`intermediate_features(..., apply_norm=True)`) and read at the prompt layout, like the final
+features. Without `n_last_blocks` it reads `x_norm_patchtokens` from `forward_features()`; for a prompted backbone
+(`apply_prompts`), whose `forward_features()` is the normalized prompted sequence, it reads the same CLS and patch
+tokens at the prompt layout, adding the prompts to the patches only with `exclude_prompt_tokens_from_pool=False`:
 
 ```python
 deep_probe = mxft.make_attention_pool_probe(

@@ -46,9 +46,18 @@ tabular layer registry.
   `(rows, columns, dim)` by running a `BlockChunk` of `InducedAttentionBlock` per column
   [blocks.py:FeatureDistributionEncoder];
   `ColumnAggregator(dim, num_heads, depth, *, key, num_cls_tokens=4, use_rope=True, rope_base=100_000.0, ...)` maps
-  `(rows, columns, dim)` to `(rows, num_cls_tokens, dim)` [blocks.py:ColumnAggregator].
-- Embeddings and decoders \[decoder.py\]: `LabelEmbedding(num_classes, dim, *, key)` for integer labels,
-  `LinearLabelEmbedding(num_outputs, dim, *, key)` for scalar targets,
+  `(rows, columns, dim)` to `(rows, num_cls_tokens, dim)` [blocks.py:ColumnAggregator]. Random
+  `InducedAttentionBlock.inducing_vectors` and `ColumnAggregator.cls_tokens` start from `normal(0, 0.02)`, as TabPFN
+  v3's absolute-bound `trunc_normal_(std=0.02)` (tabpfn 10.3.0 `tabpfn_v3.py` lines 1400 and 1607)
+  [blocks.py:InducedAttentionBlock] [blocks.py:ColumnAggregator]. Random init otherwise follows TabPFN v3 (tabpfn 10.3.0
+  `tabpfn_v3.py`): `Attention`, `CrossAttention` and `InContextAttention` draw q, k and v from `xavier_uniform` and zero
+  the out-projection (lines 855-858, 904-907, 964-965, 975-976) [attention.py:\_projections]; the blocks' bias-free
+  `Mlp` starts with a zero `fc2` (lines 719-736) [blocks.py:\_mlp], so every block is the identity at init;
+  `SoftmaxScaling` zeroes `query_mlp`'s output weight and bias (lines 776-778) [attention.py:SoftmaxScaling].
+- Embeddings and decoders \[decoder.py\]: `LabelEmbedding(num_classes, dim, *, key)` for integer labels, whose rows
+  start orthonormal (the QR factor of a Gaussian `(dim, min(num_classes, dim))` matrix) and continue with unit-norm
+  Gaussian rows when `num_classes > dim`, as TabPFN v3's `TrainableOrthogonalEmbedding` (lines 686-716)
+  [decoder.py:LabelEmbedding.\_\_init\_\_], `LinearLabelEmbedding(num_outputs, dim, *, key)` for scalar targets,
   `AttentionDecoder(num_classes, dim, *, key, head_dim=64, num_heads=6, use_softmax_scaling=True, ...)` returning
   test-row log-probabilities, and `RegressionDecoder(num_outputs, dim, *, key, mlp_ratio=2.0, ...)` returning test-row
   bucket logits \[decoder.py:LabelEmbedding, decoder.py:LinearLabelEmbedding, decoder.py:AttentionDecoder,
@@ -67,6 +76,11 @@ tabular layer registry.
 
 ## Invariants
 
+- Tabular blocks and encoders default to `eps=_NORM_EPS = float(jnp.finfo(jnp.float32).eps)`, the epsilon PyTorch's
+  `nn.RMSNorm(eps=None)` uses for float32 and lower-precision inputs, which TabPFN v3 builds its norms with (tabpfn
+  10.3.0 `tabpfn_v3.py` lines 1705-1710); float64 inputs keep the float32 epsilon, unlike torch's float64 opmath path
+  [blocks.py:\_NORM_EPS]. Tabular norms are `eqx.nn.RMSNorm` with a zero `bias` leaf that upstream's weight-only
+  `nn.RMSNorm` lacks (lines 521-537).
 - Family registration checks collisions in both the family registry and `_LAYER_REGISTRY` before writing either, so a
   rejected registration leaves both unchanged; `force=True` overrides [registry.py:\_register_module].
 - Attention layers require `head_dim * num_heads == dim` (`ValueError` otherwise) and validate `implementation` with

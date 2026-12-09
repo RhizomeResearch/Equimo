@@ -2,6 +2,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import pytest
 
 import meristax.audio.models as am
@@ -92,6 +93,21 @@ def test_ast_features_and_aux_shapes(model):
     assert jnp.all(jnp.isfinite(features))
 
 
+def test_ast_embed_tokens_are_the_sequence_its_blocks_consume():
+    model = _small_ast(depths=[0])
+
+    # Reference AST concatenates the class, distillation and patch tokens,
+    # then adds the position table (YuanGongND/ast src/models/ast_models.py
+    # lines 175-180 at 31088be).
+    expected = (
+        jnp.concatenate([model.cls_token, model.dist_token, model.patch_embed(SPEC)])
+        + model.pos_embed
+    )
+
+    assert jnp.allclose(model.embed_tokens(SPEC, inference=True), expected)
+    assert jnp.allclose(model.features(SPEC, inference=True), expected)
+
+
 def test_ast_intermediate_features():
     model = _small_ast(depths=[2])
 
@@ -165,6 +181,43 @@ def test_ast_head_norm_eps_defaults_to_eps():
     assert shared.head_norm.eps == 1e-6
     assert separate.norm.eps == 1e-6
     assert separate.head_norm.eps == 1e-3
+
+
+def test_ast_random_init_matches_reference():
+    # ast_models.py line 113 draws the position table, and timm 0.4.5 (the
+    # pinned dependency) the class and distillation tokens at
+    # vision_transformer.py lines 334 and 394, all from trunc_normal_(std=.02).
+    model = _small_ast(dim=256, num_heads=4)
+
+    for leaf in (model.pos_embed, model.cls_token, model.dist_token):
+        values = np.asarray(leaf, dtype=np.float64).ravel()
+        n = values.size
+        assert abs(values.mean()) < 6 * 0.02 / np.sqrt(n)
+        assert abs(values.std() / 0.02 - 1) < 6 / np.sqrt(2 * n)
+        # trunc_normal_'s absolute bounds a=-2, b=2.
+        assert np.abs(values).max() < 2
+
+
+def test_ast_weight_init_matches_reference():
+    # timm 0.4.5 vision_transformer.py lines 335-341 draw the DeiT blocks'
+    # linears from trunc_normal_(std=.02) with zero biases; AST builds its
+    # patch convolution and head as new PyTorch layers (ast_models.py lines 84
+    # and 73), which keep uniform(+-1/sqrt(fan_in)).
+    model = _small_ast(dim=256, num_heads=4)
+    (block,) = model.blocks[0].blocks
+
+    for linear in (block.attn.qkv, block.attn.proj, block.mlp.fc1, block.mlp.fc2):
+        values = np.asarray(linear.weight, dtype=np.float64).ravel()
+        assert abs(values.std() / 0.02 - 1) < 6 / np.sqrt(2 * values.size)
+        # The bounds are absolute, so draws beyond two stds remain (about 4.6%).
+        assert np.mean(np.abs(values) > 0.04) > 0.03
+        np.testing.assert_array_equal(linear.bias, 0.0)
+    for layer, fan_in in ((model.head, 256), (model.patch_embed.proj, 16 * 16)):
+        bound = fan_in**-0.5
+        for leaf in (layer.weight, layer.bias):
+            values = np.asarray(leaf, dtype=np.float64).ravel()
+            assert np.abs(values).max() <= bound
+            assert np.abs(values).max() > 0.5 * bound
 
 
 def test_ast_unsupported_pretrained_variant_raises():

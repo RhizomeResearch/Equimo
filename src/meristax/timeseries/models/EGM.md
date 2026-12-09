@@ -34,6 +34,9 @@ exposed both as a raw backbone over flattened variates and through a `predict` r
   value in `(0, 1)`; levels are stored sorted [t0.py:T0.\_\_init\_\_].
 - Every `group_every_n`-th block (1-based) uses group attention across variates; the rest use time attention
   [t0.py:T0.\_\_init\_\_].
+- Random initialization keeps the Equinox defaults: `uniform(1/sqrt(fan_in))` linears, `N(0, 1)` type embeddings and
+  unit RMSNorm scales. These equal the PyTorch defaults that tfc-t0 0.2.1 keeps, since it initializes nothing itself
+  [t0.py:T0.\_\_init\_\_].
 - Per-cell mask codes are `0` valid, `1` padding, `2` missing, `4` withheld; variate types are `0` target and `2` future
   covariate (`1` is treated as causal history in scaling) [t0.py:\_VALID, t0.py:\_scale_input].
 - Inputs whose length is not a multiple of `patch_size` are left-padded with mask `1`, group id `-1`, and type `-1`

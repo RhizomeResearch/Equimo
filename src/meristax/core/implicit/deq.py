@@ -32,24 +32,32 @@ from ._base import (
 )
 from .strategies import EntryInjection
 
+_Z0_MODES = ("zeros", "ones", "random", "mixed")
+
 
 def _init_z0(
     x: jax.Array,
     z0: jax.Array | None,
     mode: str = "zeros",
     inference: bool | None = False,
-    key: PRNGKeyArray = jr.PRNGKey(42),
+    key: PRNGKeyArray | None = None,
 ) -> jax.Array:
     """Initialize ``z0`` for the fixed-point solver.
 
     Modes:
-        * ``"zeros"`` / ``"ones"`` / ``"random"``: trivial initializations.
+        * ``"zeros"`` / ``"ones"``: constant starts.
+        * ``"random"``: during training, ``N(0, 0.01^2)`` noise. At inference
+          it falls back to zeros deterministically.
         * ``"mixed"``: *Topological Support Expansion* — during training,
           randomly pick between the base init (``z0`` if provided, else zeros)
           and small Gaussian noise with Bernoulli p=0.5. At inference it
           falls back to the base init deterministically.
+
+    A given ``z0`` is used as is by every mode except training ``"mixed"``.
+    Noise is drawn only in training, which then needs a key (there is no fixed
+    fallback key), so static inference is PRNG-free in every mode.
     """
-    if mode not in ("zeros", "ones", "random", "mixed"):
+    if mode not in _Z0_MODES:
         raise ValueError(f"Unknown initialization mode: {mode}")
 
     if z0 is not None:
@@ -69,7 +77,7 @@ def _init_z0(
         z0_base = jnp.zeros_like(x) if z0 is None else z0
         if inference:
             return z0_base
-        key_mix, key_noise = jr.split(key)
+        key_mix, key_noise = split_for_mode(key, inference=inference)
         z0_noise = jr.normal(key_noise, x.shape, x.dtype) * 0.1
         mask = jr.bernoulli(key_mix, p=0.5)
         return jax.lax.select(mask, z0_noise, z0_base)
@@ -81,6 +89,11 @@ def _init_z0(
         return jnp.zeros_like(x)
     if mode == "ones":
         return jnp.ones_like(x)
+    # Noisy starts only regularize training; inference must run without a key.
+    if inference:
+        return jnp.zeros_like(x)
+    if key is None:
+        raise ValueError("mode='random' draws z0 from noise and requires a PRNG key.")
     return jr.normal(key, x.shape, x.dtype) * 0.01
 
 
@@ -128,7 +141,7 @@ class DEQCell(eqx.Module):
     def prepare(
         self,
         x: jax.Array,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
         *,
         inference: bool | None = False,
     ) -> tuple[InputContext, InputContext]:
@@ -148,7 +161,7 @@ class DEQCell(eqx.Module):
         x: tuple[InputContext, InputContext],
         *,
         inference: bool | None = False,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
     ) -> jax.Array:
         inj_ctx, stab_ctx = x
         k_stack, k_stab = split_for_mode(key, inference=inference)
@@ -172,6 +185,15 @@ class DEQBlock(eqx.Module):
     Owns the solver and adjoint. The adjoint uses a Neumann-phantom gradient
     with a relaxed Picard backward solve, which is cheap and works well for
     ConvNeXt-style stacks without requiring full Jacobian inversion.
+
+    ``z0_init`` picks the solver's start state (see :func:`_init_z0`). The
+    default ``"zeros"`` starts from zeros, or from the caller's ``z0``, in
+    training and inference alike, as the reference DEQ implementations do.
+    ``"ones"`` starts from ones and ``"random"`` from ``N(0, 0.01^2)`` noise
+    when no ``z0`` is given. ``"mixed"`` swaps the start (``z0`` or zeros) for
+    ``N(0, 0.1^2)`` noise half the time. Both noisy modes draw noise only in
+    training and start like ``"zeros"`` at inference, so static inference runs
+    without a key whatever ``z0_init`` is.
     """
 
     cell: DEQCell
@@ -179,6 +201,7 @@ class DEQBlock(eqx.Module):
     adjoint: banax.Adjoint
     tol: float = eqx.field(static=True)
     max_steps: int = eqx.field(static=True)
+    z0_init: str = eqx.field(static=True)
 
     def __init__(
         self,
@@ -192,8 +215,13 @@ class DEQBlock(eqx.Module):
         strategy: AbstractStackStrategy,
         tol: float,
         max_steps: int,
+        z0_init: str = "zeros",
         key: PRNGKeyArray,
     ):
+        if z0_init not in _Z0_MODES:
+            raise ValueError(
+                f"Unknown z0_init {z0_init!r}; expected one of {_Z0_MODES}."
+            )
         self.cell = DEQCell(
             channels=channels,
             depth=depth,
@@ -211,6 +239,7 @@ class DEQBlock(eqx.Module):
         )
         self.tol = tol
         self.max_steps = max_steps
+        self.z0_init = z0_init
 
     def __call__(
         self,
@@ -218,14 +247,14 @@ class DEQBlock(eqx.Module):
         z0: jax.Array | None = None,
         *,
         inference: bool | None = False,
-        key: PRNGKeyArray,
+        key: PRNGKeyArray | None = None,
     ):
         key_prep, key_solve, key_init = split_for_mode(key, 3, inference=inference)
 
         # Static precomputations on x (shared across all Picard iterations).
         x_context = self.cell.prepare(x, key_prep, inference=inference)
 
-        z0_val = _init_z0(x, z0, mode="mixed", inference=inference, key=key_init)
+        z0_val = _init_z0(x, z0, mode=self.z0_init, inference=inference, key=key_init)
         z0_sg = jax.lax.stop_gradient(z0_val)
 
         # The same key is reused across fixed-point iterations on purpose: it

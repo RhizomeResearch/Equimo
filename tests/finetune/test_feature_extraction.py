@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import math
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import pytest
 
 import meristax.finetune as mxft
+import meristax.vision.models as mxvm
 from finetune.fixtures import TinyVisionTransformer, assert_tree_allclose
 from meristax.audio.models import AudioSpectrogramTransformer
 from meristax.finetune import feature_extraction, pooling
@@ -415,6 +419,379 @@ def test_extract_features_named_patch_pools_without_prefix_tokens():
         mxft.extract_features(model, x, pool="cls_patch_mean")
 
 
+def _tiny_vit5(**kwargs):
+    return mxvm.vit5_small(
+        img_size=16,
+        patch_size=8,
+        dim=8,
+        num_heads=2,
+        depths=[1],
+        num_classes=0,
+        **kwargs,
+    )
+
+
+@pytest.fixture(
+    scope="module",
+    params=[
+        # models_vit5.py (wangf3014/ViT-5 at b7b0796), lines 225-227:
+        # [cls, 4 patches, 4 registers]; its head reads the class token (line 233).
+        pytest.param(
+            (lambda key: _tiny_vit5(key=key), 0, slice(1, -4), "cls"), id="vit5"
+        ),
+        # [reg, reg, 4 patches]; timm pools class-token-free ViTs with 'avg'.
+        pytest.param(
+            (
+                lambda key: _tiny_vit(
+                    class_token=False, global_pos_embed_cls=False, reg_tokens=2, key=key
+                ),
+                None,
+                slice(2, None),
+                "mean_patch",
+            ),
+            id="no-cls-2-reg",
+        ),
+        # timm's global_pool='' keeps every token for the head; a pooled
+        # feature is one vector, the patch mean without a class token.
+        pytest.param(
+            (
+                lambda key: _tiny_vit(
+                    class_token=False,
+                    global_pos_embed_cls=False,
+                    reg_tokens=2,
+                    global_pool="",
+                    key=key,
+                ),
+                None,
+                slice(2, None),
+                "mean_patch",
+            ),
+            id="no-cls-2-reg-unpooled",
+        ),
+    ],
+)
+def token_layout_vit(request):
+    """A ViT, its CLS index (None without one), patch slice, and 'auto' readout."""
+    build, cls_index, patches, auto = request.param
+    return build(jr.PRNGKey(30)), cls_index, patches, auto
+
+
+def _expected_readouts(tokens, cls_index, patches):
+    patch_mean = jnp.mean(tokens[patches], axis=0)
+    expected = {"mean_patch": patch_mean}
+    if cls_index is not None:
+        expected["cls"] = tokens[cls_index]
+        expected["cls_patch_mean"] = jnp.concatenate([tokens[cls_index], patch_mean])
+    return expected
+
+
+def test_extract_features_named_pools_follow_vit_token_layout(token_layout_vit):
+    model, cls_index, patches, auto = token_layout_vit
+    x = jr.normal(jr.PRNGKey(31), (3, 16, 16))
+
+    raw = model.features(x, inference=True)
+    expected = _expected_readouts(jax.vmap(model.norm)(raw), cls_index, patches)
+    expected_raw = _expected_readouts(raw, cls_index, patches)
+
+    for pool, value in expected.items():
+        pooled = mxft.extract_features(model, x, pool=pool)
+        from_spec = mxft.extract_features(
+            model,
+            x,
+            pool=pool,
+            feature_spec=mxft.FeatureSpec("features", "BNC", "all", pool),
+        )
+        assert jnp.allclose(pooled, value, atol=1e-6), pool
+        assert jnp.allclose(from_spec, expected_raw[pool], atol=1e-6), pool
+    assert jnp.allclose(mxft.extract_features(model, x), expected[auto], atol=1e-6)
+    selected = mxft.extract_features(
+        model,
+        x,
+        pool=None,
+        feature_spec=mxft.FeatureSpec("features", "BNC", "patches", None),
+    )
+    assert jnp.array_equal(selected, raw[patches])
+
+    if cls_index is None:
+        for pool in ("cls", "cls_patch_mean"):
+            with pytest.raises(ValueError, match="CLS prefix token"):
+                mxft.extract_features(model, x, pool=pool)
+            with pytest.raises(ValueError, match="CLS prefix token"):
+                mxft.extract_features(
+                    model,
+                    x,
+                    pool=pool,
+                    feature_spec=mxft.FeatureSpec("features", "BNC", "all", pool),
+                )
+        with pytest.raises(ValueError, match="CLS prefix token"):
+            mxft.extract_features(
+                model,
+                x,
+                pool=None,
+                feature_spec=mxft.FeatureSpec("features", "BNC", "cls", None),
+            )
+
+
+@pytest.mark.parametrize("prepend_to", ["after_cls", "before_all"])
+def test_extract_features_prompted_vit_keeps_base_token_layout(
+    token_layout_vit, prepend_to
+):
+    base, cls_index, patches, auto = token_layout_vit
+    prompted = mxft.apply_prompts(
+        base,
+        mxft.PromptConfig(num_tokens=3, prepend_to=prepend_to),
+        key=jr.PRNGKey(32),
+    )
+    x = jr.normal(jr.PRNGKey(33), (3, 16, 16))
+
+    # Prompts go after the first token or before every token.
+    tokens = jax.vmap(base.norm)(prompted.features(x, key=jr.PRNGKey(34)))
+    prompts = slice(1, 4) if prepend_to == "after_cls" else slice(0, 3)
+    base_tokens = jnp.delete(tokens, jnp.arange(prompts.start, prompts.stop), axis=0)
+    expected = _expected_readouts(base_tokens, cls_index, patches)
+
+    for pool, value in expected.items():
+        pooled = mxft.extract_features(prompted, x, pool=pool, key=jr.PRNGKey(34))
+        assert jnp.allclose(pooled, value, atol=1e-6), pool
+    pooled = mxft.extract_features(prompted, x, key=jr.PRNGKey(34))
+    assert jnp.allclose(pooled, expected[auto], atol=1e-6)
+    if cls_index is None:
+        with pytest.raises(ValueError, match="CLS prefix token"):
+            mxft.extract_features(prompted, x, pool="cls", key=jr.PRNGKey(34))
+
+
+class _TokenEchoHead(eqx.Module):
+    def __call__(self, tokens, *, mask=None, key=None, inference=None):
+        del mask, key, inference
+        return tokens
+
+
+def test_attention_pooling_probe_reads_vit5_patches_between_cls_and_registers():
+    model = _tiny_vit5(key=jr.PRNGKey(35))
+    x = jr.normal(jr.PRNGKey(36), (3, 16, 16))
+    probe = mxft.AttentionPoolingProbe(
+        model, _TokenEchoHead(), n_last_blocks=1, prepend_cls_token=True
+    )
+
+    tokens = jax.vmap(model.norm)(model.features(x, inference=True))
+
+    assert jnp.allclose(probe(x), tokens[:-4], atol=1e-6)
+
+
+def test_vit5_pools_read_the_model_token_order_on_tokens_and_dicts():
+    model = _tiny_vit5(key=jr.PRNGKey(38))
+    x = jr.normal(jr.PRNGKey(39), (3, 16, 16))
+    tokens = jax.vmap(model.norm)(model.features(x, inference=True))
+    # models_vit5.py:225-227 (b7b0796): [cls, patches, 4 registers].
+    patches = jnp.mean(tokens[1:-4], axis=0)
+    counts = {
+        "num_prefix_tokens": model.num_prefix_tokens,
+        "num_suffix_tokens": model.num_suffix_tokens,
+    }
+    expected = (
+        (mxft.MeanPatchPool(**counts), patches),
+        (mxft.CLSPatchMeanPool(**counts), jnp.concatenate([tokens[0], patches])),
+        (pooling.LastTokenPool(), tokens[-1]),
+    )
+
+    for pool, value in expected:
+        assert jnp.allclose(pool(tokens), value, atol=1e-6), pool
+        pooled = mxft.extract_features(model, x, pool=pool)
+        assert jnp.allclose(pooled, value, atol=1e-6), pool
+    last = mxft.extract_features(model, x, pool="last_token")
+    assert jnp.allclose(last, tokens[-1], atol=1e-6)
+
+
+def test_attention_pooling_probe_rejects_prepending_a_missing_class_token():
+    # A text tower declares no class token: its first token is a word.
+    model = TextTransformerEncoder(8, 2.0, 1, 2, 20, key=jr.PRNGKey(37))
+    probe = mxft.AttentionPoolingProbe(
+        model, _TokenEchoHead(), n_last_blocks=1, prepend_cls_token=True
+    )
+
+    with pytest.raises(ValueError, match="requires class tokens"):
+        probe(jnp.arange(3), jnp.zeros(3))
+
+
+@pytest.mark.parametrize("prepend_cls_token", [False, True])
+@pytest.mark.parametrize("exclude_prompt_tokens", [True, False])
+@pytest.mark.parametrize(
+    ("base_name", "prepend_to", "num_tokens"),
+    [
+        ("vit", "after_cls", 3),
+        ("vit", "before_all", 3),
+        ("ast", "after_cls", 3),
+        ("ast", "after_cls", 0),
+    ],
+)
+def test_attention_pooling_probe_reads_prompted_tokens_by_layout(
+    base_name, prepend_to, num_tokens, exclude_prompt_tokens, prepend_cls_token
+):
+    if base_name == "vit":
+        base = _tiny_vit(reg_tokens=4, key=jr.PRNGKey(38))
+        x = jr.normal(jr.PRNGKey(39), (3, 16, 16))
+        num_prefix = 5  # CLS and four registers
+    else:
+        base = _tiny_ast(key=jr.PRNGKey(38))
+        x = jr.normal(jr.PRNGKey(39), (16, 16))
+        num_prefix = 2  # CLS and distillation token
+    prompted = mxft.apply_prompts(
+        base,
+        mxft.PromptConfig(
+            num_tokens=num_tokens,
+            prepend_to=prepend_to,
+            exclude_prompt_tokens_from_pool=exclude_prompt_tokens,
+        ),
+        key=jr.PRNGKey(40),
+    )
+    probe = mxft.AttentionPoolingProbe(
+        prompted, _TokenEchoHead(), prepend_cls_token=prepend_cls_token
+    )
+
+    # The probe reads what the base's x_norm entries hold: the normalized CLS
+    # and patch tokens, plus the prompts when they are pooled.
+    tokens = jax.vmap(base.norm)(prompted.features(x))
+    first_prompt = 1 if prepend_to == "after_cls" else 0
+    prompt_rows = jnp.arange(first_prompt, first_prompt + num_tokens)
+    base_tokens = jnp.delete(tokens, prompt_rows, axis=0)
+    expected = base_tokens[num_prefix:]
+    if not exclude_prompt_tokens:
+        expected = jnp.concatenate([tokens[prompt_rows], expected])
+    if prepend_cls_token:
+        expected = jnp.concatenate([base_tokens[:1], expected])
+
+    assert jnp.allclose(probe(x), expected, atol=1e-6)
+
+
+def test_make_attention_pool_probe_accepts_a_prompted_backbone():
+    prompted = mxft.apply_prompts(
+        _tiny_vit(num_classes=3, key=jr.PRNGKey(41)),
+        mxft.PromptConfig(num_tokens=2),
+        key=jr.PRNGKey(42),
+    )
+    probe = mxft.make_attention_pool_probe(
+        prompted,
+        in_features=8,
+        out_features=2,
+        key=jr.PRNGKey(43),
+        embed_dim=8,
+        num_heads=2,
+        prepend_cls_token=True,
+    )
+
+    assert probe(jr.normal(jr.PRNGKey(44), (3, 16, 16))).shape == (2,)
+
+
+@pytest.mark.parametrize("exclude_prompt_tokens", [True, False])
+@pytest.mark.parametrize("depth", ["shallow", "deep"])
+@pytest.mark.parametrize("base_name", ["vit", "ast"])
+def test_attention_pooling_probe_reads_prompted_intermediate_layers_by_layout(
+    base_name, depth, exclude_prompt_tokens
+):
+    if base_name == "vit":
+        base = _tiny_vit(depths=[2], reg_tokens=4, key=jr.PRNGKey(50))
+        x = jr.normal(jr.PRNGKey(51), (3, 16, 16))
+        embedded = base.prepare_tokens(x, key=None, inference=True)[0]
+        num_prefix = 5  # CLS and four registers
+    else:
+        base = _tiny_ast(depths=[2], key=jr.PRNGKey(50))
+        x = jr.normal(jr.PRNGKey(51), (16, 16))
+        embedded = base.embed_tokens(x, inference=True)
+        num_prefix = 2  # CLS and distillation token
+    prompted = mxft.apply_prompts(
+        base,
+        mxft.PromptConfig(
+            num_tokens=3,
+            depth=depth,
+            exclude_prompt_tokens_from_pool=exclude_prompt_tokens,
+        ),
+        key=jr.PRNGKey(52),
+    )
+    probe = mxft.AttentionPoolingProbe(
+        prompted, _TokenEchoHead(), n_last_blocks=2, prepend_cls_token=True
+    )
+
+    # VPT (KMnP/vpt src/models/vit_prompt/vit.py:75-87, 109-129 at 4410440)
+    # inserts prompts after the CLS token and, when deep, replaces those rows
+    # before every later layer. Each layer output is then read like the final
+    # features: final norm, CLS, and patches without prefix or prompt rows.
+    first, second = base.blocks[0].blocks
+    p0, p1 = prompted.prompts * 2 if depth == "shallow" else prompted.prompts
+    layer0 = first(jnp.concatenate([embedded[:1], p0, embedded[1:]]), inference=True)
+    if depth == "deep":
+        layer1 = second(jnp.concatenate([layer0[:1], p1, layer0[4:]]), inference=True)
+    else:
+        layer1 = second(layer0, inference=True)
+    cls_tokens, patch_tokens = [], []
+    for layer in (layer0, layer1):
+        tokens = jax.vmap(base.norm)(layer)
+        base_tokens = jnp.delete(tokens, jnp.arange(1, 4), axis=0)
+        cls_tokens.append(base_tokens[0])
+        patches = base_tokens[num_prefix:]
+        if not exclude_prompt_tokens:
+            patches = jnp.concatenate([tokens[1:4], patches])
+        patch_tokens.append(patches)
+    expected = jnp.concatenate(
+        [
+            jnp.concatenate(cls_tokens)[None],
+            jnp.concatenate(patch_tokens, axis=-1),
+        ]
+    )
+
+    assert jnp.allclose(probe(x), expected, atol=1e-5)
+
+
+@pytest.mark.parametrize("apply_norm", [False, True])
+@pytest.mark.parametrize("base_name", ["vit", "ast"])
+def test_prompted_intermediate_features_endpoint_applies_the_base_norm_on_request(
+    base_name, apply_norm
+):
+    if base_name == "vit":
+        base = _tiny_vit(depths=[2], key=jr.PRNGKey(60))
+        x = jr.normal(jr.PRNGKey(61), (3, 16, 16))
+    else:
+        base = _tiny_ast(depths=[2], key=jr.PRNGKey(60))
+        x = jr.normal(jr.PRNGKey(61), (16, 16))
+    prompted = mxft.apply_prompts(
+        base, mxft.PromptConfig(num_tokens=3), key=jr.PRNGKey(62)
+    )
+    spec = mxft.FeatureSpec(
+        "intermediate_features",
+        "BNC",
+        "all",
+        None,
+        layer_aggregation={"method": "separate"},
+        endpoint_options={"n_last_blocks": 1, "apply_norm": apply_norm},
+    )
+
+    (last,) = mxft.extract_features(prompted, x, feature_spec=spec)
+
+    # The last layer's output is the prompted sequence ``features()`` returns
+    # before the final norm; apply_norm=True maps the base's norm over it, as
+    # ViT's intermediate_features(apply_norm=True) does.
+    raw = prompted.features(x)
+    expected = jax.vmap(base.norm)(raw) if apply_norm else raw
+    assert jnp.allclose(last, expected, atol=1e-6)
+
+
+def test_prompted_vit_intermediate_features_reject_a_chunk_that_changes_tokens():
+    # Each layer's output is read as the next layer's input, which a chunk's
+    # positional embedding would change in between.
+    base = _tiny_vit(depths=[2], key=jr.PRNGKey(63))
+    base = eqx.tree_at(
+        lambda model: model.blocks[0].posemb,
+        base,
+        eqx.nn.Lambda(lambda tokens: tokens + 1.0),
+    )
+    prompted = mxft.apply_prompts(
+        base, mxft.PromptConfig(num_tokens=3), key=jr.PRNGKey(64)
+    )
+    x = jr.normal(jr.PRNGKey(65), (3, 16, 16))
+
+    with pytest.raises(ValueError, match="positional embedding or downsampler"):
+        prompted.intermediate_features(x, n_last_blocks=1)
+
+
 def test_extract_features_auto_pool_audio_uses_native_token_readout(
     tiny_ast_like_encoder,
 ):
@@ -573,6 +950,26 @@ def test_linear_probe_trainable_only_head(tiny_vision_transformer):
     assert plan.trainable.backbone.patch_embed.proj.weight is None
     assert plan.trainable.backbone.blocks[0].attn.qkv.weight is None
     assert plan.report.trainable_params == 15
+
+
+def test_make_linear_probe_draws_its_head_as_dinov2_linear_evaluation(
+    tiny_vision_transformer,
+):
+    probe = mxft.make_linear_probe(
+        tiny_vision_transformer,
+        in_features=256,
+        out_features=64,
+        key=jr.PRNGKey(3),
+        pool="cls",
+    )
+
+    # DINOv2/v3 LinearClassifier: weight.normal_(mean=0.0, std=0.01) and
+    # bias.zero_() (facebookresearch/dinov2 @ 7764ea0 dinov2/eval/linear.py
+    # lines 195-197). Bounds are six standard errors of the estimates.
+    weight = np.asarray(probe.head.linear.weight, dtype=np.float64).ravel()
+    assert abs(weight.std() / 0.01 - 1) < 6 / math.sqrt(2 * weight.size)
+    assert abs(weight.mean()) < 6 * 0.01 / math.sqrt(weight.size)
+    assert not jnp.any(probe.head.linear.bias)
 
 
 def test_linear_probe_cls_patch_mean_layer_norm_readout_is_trainable(

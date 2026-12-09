@@ -14,6 +14,7 @@ from meristax.tabular.models import (
     tabpfn_v3_classifier_default,
     tabpfn_v3_regressor_default,
 )
+from support.tabpfn import with_signal
 
 KEY = jr.PRNGKey(0)
 
@@ -33,7 +34,7 @@ def _tiny(*, key=KEY, **overrides):
         "mlp_ratio": 2.0,
     }
     cfg.update(overrides)
-    return TabPFN(**cfg, key=key)
+    return with_signal(TabPFN(**cfg, key=key))
 
 
 def _tiny_regressor(*, key=KEY, **overrides):
@@ -56,7 +57,7 @@ def _tiny_regressor(*, key=KEY, **overrides):
         "decoder_layer": "regressiondecoder",
     }
     cfg.update(overrides)
-    return TabPFN(**cfg, key=key)
+    return with_signal(TabPFN(**cfg, key=key))
 
 
 def _inputs():
@@ -126,6 +127,31 @@ def test_singleton_forward_and_input_gradients_are_finite():
 
     assert bool(jnp.all(jnp.isfinite(out)))
     assert bool(jnp.all(jnp.isfinite(gradients)))
+
+
+def test_norms_use_tabpfn_v3_default_rmsnorm_epsilon(classifier):
+    # TabPFN v3 builds nn.RMSNorm without eps (tabpfn 10.3.0, tabpfn_v3.py lines
+    # 1705-1710), which torch resolves to torch.finfo(torch.float32).eps for
+    # float32 and lower-precision inputs.
+    factory_built = tabpfn_v3_regressor_default(
+        dim=16,
+        depths=(1, 1, 1),
+        num_heads=(2, 2, 2),
+        num_inducing_points=4,
+        num_cls_tokens=2,
+        num_buckets=16,
+        key=KEY,
+    )
+    for model in (classifier, factory_built):
+        norms = [
+            node
+            for node in jax.tree.leaves(
+                model, is_leaf=lambda node: isinstance(node, eqx.nn.RMSNorm)
+            )
+            if isinstance(node, eqx.nn.RMSNorm)
+        ]
+        assert norms
+        assert {norm.eps for norm in norms} == {float(np.finfo(np.float32).eps)}
 
 
 def test_regressor_forward_shape_and_finite(regressor):

@@ -12,6 +12,7 @@ from meristax.core.intermediates import intermediate_indices
 from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.attention import AttentionBlock
+from meristax.core.layers.weight_init import WeightInit
 from meristax.registry import register_model
 
 __all__ = [
@@ -46,7 +47,11 @@ def global_avg_pooling(
 
 
 class TransformerEncoderStack(eqx.Module):
-    """Stack of modality-neutral transformer blocks for token sequences."""
+    """Stack of modality-neutral transformer blocks for token sequences.
+
+    ``weight_init`` is passed to every block (see
+    :mod:`meristax.core.layers.weight_init`).
+    """
 
     blocks: tuple[AttentionBlock, ...]
 
@@ -59,6 +64,7 @@ class TransformerEncoderStack(eqx.Module):
         *,
         key: PRNGKeyArray,
         act_layer: Callable | str = jax.nn.gelu,
+        weight_init: WeightInit = "default",
     ):
         keys = jr.split(key, depth)
         act_layer = get_act(act_layer)
@@ -68,6 +74,7 @@ class TransformerEncoderStack(eqx.Module):
                 num_heads=num_heads,
                 mlp_ratio=mlp_ratio,
                 act_layer=act_layer,
+                weight_init=weight_init,
                 key=keys[i],
             )
             for i in range(depth)
@@ -132,7 +139,15 @@ class TransformerEncoderStack(eqx.Module):
 
 @register_model("text_transformer_encoder", modality="language")
 class TextTransformerEncoder(eqx.Module):
-    """Transformer text encoder that returns pooled sequence embeddings."""
+    """Transformer text encoder that returns pooled sequence embeddings.
+
+    Random initialization follows the TIPS Scenic text encoder
+    (google-deepmind/tips at bf10a73, ``scenic/models/text.py``), which the
+    SigLIP text tower of big_vision shares: token embeddings from
+    ``normal(dim ** -0.5)`` (line 79; Flax ``nn.Embed``'s default in big_vision
+    ``models/proj/image_text/text_transformer.py`` line 63), and blocks under
+    ``weight_init="jax"`` (lines 286-306).
+    """
 
     token_embedding: eqx.nn.Embedding
     transformer: TransformerEncoderStack
@@ -154,15 +169,14 @@ class TextTransformerEncoder(eqx.Module):
         scale_sqrt_depth: bool = True,
         act_layer: Callable | str = jax.nn.gelu,
         temperature: float = -1.0,
+        weight_init: WeightInit = "jax",
     ):
         key_emb, key_trans = jr.split(key, 2)
         self.dim = dim
         self.scale_sqrt_depth = scale_sqrt_depth
         self.temperature = temperature
         self.token_embedding = eqx.nn.Embedding(
-            num_embeddings=vocab_size,
-            embedding_size=dim,
-            key=key_emb,
+            weight=dim**-0.5 * jr.normal(key_emb, (vocab_size, dim)),
         )
         self.transformer = TransformerEncoderStack(
             dim=dim,
@@ -170,6 +184,7 @@ class TextTransformerEncoder(eqx.Module):
             num_heads=num_heads,
             mlp_ratio=mlp_ratio,
             act_layer=act_layer,
+            weight_init=weight_init,
             key=key_trans,
         )
         self.ln_final = eqx.nn.LayerNorm(dim)
@@ -274,6 +289,14 @@ class CausalTextTransformer(eqx.Module):
     mask alone keeps padding from reaching real tokens. ``padding_mask`` uses
     ``True`` for padding and only tells callers which outputs to ignore. Token id
     0 is a real CLIP token, so padding cannot be inferred from the ids.
+
+    ``weight_init`` defaults to ``"torch_mha"``: the SAM 3 text encoder
+    (facebookresearch/sam3 at f1647e8, ``sam3/model/text_encoder_ve.py``) sets
+    no init of its own, so its blocks keep PyTorch's defaults, with
+    ``nn.MultiheadAttention`` attention (line 27) and ``nn.Linear`` MLP,
+    projection and token ``nn.Embedding`` layers (lines 49-51, 199 and 288).
+    It leaves the position table uninitialized (line 200), which starts here
+    from ``normal(0.01)`` as in CLIP.
     """
 
     token_embedding: eqx.nn.Embedding
@@ -294,6 +317,7 @@ class CausalTextTransformer(eqx.Module):
         key: PRNGKeyArray,
         out_dim: int | None = None,
         act_layer: Callable | str = jax.nn.gelu,
+        weight_init: WeightInit = "torch_mha",
     ):
         key_emb, key_pos, key_trans, key_proj = jr.split(key, 4)
         self.token_embedding = eqx.nn.Embedding(
@@ -308,6 +332,7 @@ class CausalTextTransformer(eqx.Module):
             num_heads=num_heads,
             mlp_ratio=mlp_ratio,
             act_layer=act_layer,
+            weight_init=weight_init,
             key=key_trans,
         )
         self.ln_final = eqx.nn.LayerNorm(dim)

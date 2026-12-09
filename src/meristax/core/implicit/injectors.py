@@ -113,7 +113,7 @@ class ProjAdd(AbstractInjector):
             key=key,
         )
 
-    def prepare(self, x: jax.Array, key: PRNGKeyArray) -> jax.Array:
+    def prepare(self, x: jax.Array, key: PRNGKeyArray | None = None) -> jax.Array:
         return self.proj(x)
 
     def __call__(
@@ -162,7 +162,7 @@ class PreNormAdd(AbstractInjector):
             key=key,
         )
 
-    def prepare(self, x: jax.Array, key: PRNGKeyArray) -> jax.Array:
+    def prepare(self, x: jax.Array, key: PRNGKeyArray | None = None) -> jax.Array:
         return self.proj(x)
 
     def __call__(
@@ -262,7 +262,9 @@ class FiLM(AbstractInjector):
             zero_b = self.gamma_proj.bias * 0
             self.gamma_proj = eqx.tree_at(lambda m: m.bias, self.gamma_proj, zero_b)
 
-    def prepare(self, x: jax.Array, key: PRNGKeyArray) -> tuple[jax.Array, jax.Array]:
+    def prepare(
+        self, x: jax.Array, key: PRNGKeyArray | None = None
+    ) -> tuple[jax.Array, jax.Array]:
         return self.gamma_proj(x), self.beta_proj(x)
 
     def __call__(

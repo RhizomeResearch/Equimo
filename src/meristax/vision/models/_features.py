@@ -13,7 +13,7 @@ import jax.numpy as jnp
 from einops import reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core._prng import split_for_mode
+from meristax.core._prng import site_key, split_for_mode
 from meristax.core.intermediates import intermediate_indices
 from meristax.core.layers._apply import _apply_linear
 
@@ -60,14 +60,11 @@ class DenseStageFeatures:
         checkpoint: bool = False,
         **kwargs,
     ) -> Float[Array, "dim height width"]:
-        key_drop, *key_blocks = split_for_mode(
-            key, len(self.blocks) + 1, inference=inference
-        )
+        _, *key_blocks = split_for_mode(key, len(self.blocks) + 1, inference=inference)
 
         x, _ = _run_stages(
             self.blocks, x, key_blocks, inference=inference, checkpoint=checkpoint
         )
-        x = self.dropout(x, inference=inference, key=key_drop)
 
         return x
 
@@ -115,6 +112,11 @@ class DenseStageFeatures:
         acc_dtype = jnp.promote_types(x.dtype, jnp.float32)
         pooled = jnp.mean(x, axis=(1, 2), dtype=acc_dtype).astype(x.dtype)
         x = self.norm(pooled)
+        # ``dropout`` is the pre-classifier dropout of timm's ConvNeXt head
+        # (pool -> norm -> drop -> fc), not a dropout of the feature map.
+        x = self.dropout(
+            x, inference=inference, key=site_key(key, 1, inference=inference)
+        )
         x = _apply_linear(self.head, x, key=key, inference=inference)
 
         return x
