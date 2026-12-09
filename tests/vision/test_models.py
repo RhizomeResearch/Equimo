@@ -13,10 +13,13 @@ import pytest
 
 import meristax.vision.models as mxvm
 from meristax.serialization import load_weights
+from meristax.vision.layers.attention import PartialFormerBlock
 from meristax.vision.models.mlla import Mlla
 from meristax.vision.models.partialformer import PartialFormer
 from meristax.vision.models.shvit import BasicBlock as SHViTBlock
 from meristax.vision.models.vit import dinov3_vits16_pretrain_lvd1689m
+from support.init_stats import assert_lecun_normal, assert_normal, assert_uniform
+from support.parameters import num_parameters
 
 # Helpers
 
@@ -146,6 +149,55 @@ def test_vit_private_block_runner_preserves_untransformed_features():
     assert jnp.array_equal(actual, expected)
 
 
+@pytest.mark.parametrize("inference", [True, False])
+def test_vit_features_identity_token_transform_keeps_the_features(inference):
+    # Prompt tuning inserts its prompts through this hook, so with a hook that
+    # changes nothing the embedding, RoPE draws, dropout and drop-path must be
+    # those of a plain ``features`` call with the same key.
+    key = jr.PRNGKey(3)
+    model = mxvm.VisionTransformer(
+        img_size=32,
+        in_channels=3,
+        dim=16,
+        patch_size=8,
+        num_heads=2,
+        depths=[1, 2],
+        num_classes=0,
+        reg_tokens=2,
+        use_global_pos_embed=False,
+        use_local_pos_embed=True,
+        local_pos_embed_config_patch={
+            "strategy": "period",
+            "base": 100.0,
+            "normalize_coords": "separate",
+            "jitter_coords": 1.5,
+        },
+        pos_drop_rate=0.5,
+        proj_drop=0.5,
+        drop_path_rate=0.5,
+        key=key,
+    )
+    x = jr.normal(key, (3, 32, 32))
+    layers = []
+
+    def identity(tokens, rotary, index, height, width, layer_key, layer_inference):
+        del height, width, layer_key
+        layers.append((index, layer_inference))
+        return tokens, rotary
+
+    expected = model.features(x, key=key, inference=inference)
+    actual = model.features(
+        x,
+        key=key,
+        inference=inference,
+        token_transform=identity,
+        token_transform_key=jr.PRNGKey(4),
+    )
+
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+    assert layers == [(0, inference), (1, inference), (2, inference)]
+
+
 def test_vit_intermediate_features_last_block_matches_features():
     key = jr.PRNGKey(2)
     model = mxvm.VisionTransformer(
@@ -237,6 +289,7 @@ def test_vit_forward_features_without_class_token_has_no_cls_token():
 
     assert fwd["x_norm_cls_token"] is None
     assert fwd["x_norm_reg_tokens"].shape == (0, 16)
+    assert fwd["x_norm_suffix_tokens"].shape == (0, 16)
     assert fwd["x_norm_patchtokens"].shape == (16, 16)
 
 
@@ -332,6 +385,7 @@ def test_vit5_endpoints_split_the_upstream_token_order():
     np.testing.assert_array_equal(outputs["x_norm_cls_token"], normalized[0])
     np.testing.assert_array_equal(outputs["x_norm_patchtokens"], normalized[1:-4])
     np.testing.assert_array_equal(outputs["x_norm_reg_tokens"], normalized[-4:])
+    np.testing.assert_array_equal(outputs["x_norm_suffix_tokens"], normalized[-4:])
     np.testing.assert_allclose(last, tokens, rtol=1e-6, atol=1e-6)
     assert metadata["prefix_tokens"] == ("cls",)
     assert metadata["suffix_tokens"] == tuple(f"register_{i}" for i in range(4))
@@ -403,7 +457,9 @@ def test_fastervit_runs_window_stages(hat):
         hat=hat,
         depths=[1, 1, 2],
         window_size=2,
-        ct_size=1,
+        ct_size=2,
+        init_values=1e-5,
+        do_propagation=True,
         num_classes=NUM_CLASSES,
         key=key,
     )
@@ -422,8 +478,8 @@ def test_fastervit_chunk_downsampler_key_is_independent_of_block_keys():
     seen = []
 
     class RecordingDownsampler(eqx.Module):
-        def __init__(self, in_channels, use_norm, key):
-            del in_channels, use_norm, key
+        def __init__(self, in_channels, key):
+            del in_channels, key
 
         def __call__(self, x, inference=None, key=None):
             seen.append(key)
@@ -480,9 +536,9 @@ def test_shvit_block_caps_every_group_norm():
         key=KEY,
     )
 
-    # The depthwise conv, the attention's output, the FFN's two convs, and the
-    # attention's pre-norm, which normalizes its channels as one group.
-    assert _group_norm_groups(block) == [1, 4, 4, 4, 4]
+    # The depthwise conv, the attention's qkv and output, the FFN's two convs,
+    # and the attention's pre-norm, which normalizes its channels as one group.
+    assert _group_norm_groups(block) == [1, 4, 4, 4, 4, 4]
 
 
 # LowFormer
@@ -604,6 +660,66 @@ def test_mlla_drop_path_schedule_is_per_block():
     assert jnp.all(jnp.isfinite(y))
 
 
+# Official configurations (LeapLabTHU/MLLA at 66b6d29, cfgs/mlla_*.yaml) with
+# the parameter count of the reference MLLA built from each,
+# sum(p.numel() for p in model.parameters()); they round to the published
+# 25M, 43M and 96M. GroupNorm, standing in for BatchNorm, has the same affine
+# parameters.
+MLLA_CONFIGS = {
+    "tiny": (
+        {"dim": 64, "depths": (2, 4, 8, 4), "num_heads": (2, 4, 8, 16)},
+        24_392_200,
+    ),
+    "small": (
+        {"dim": 64, "depths": (3, 6, 21, 6), "num_heads": (2, 4, 8, 16)},
+        43_015_048,
+    ),
+    "base": (
+        {"dim": 96, "depths": (3, 6, 21, 6), "num_heads": (3, 6, 12, 24)},
+        95_983_960,
+    ),
+}
+
+
+@pytest.mark.parametrize("config, expected", MLLA_CONFIGS.values(), ids=MLLA_CONFIGS)
+def test_mlla_configs_match_reference_parameter_counts(config, expected):
+    model = eqx.filter_eval_shape(
+        lambda: Mlla(img_size=224, in_channels=3, key=KEY, **config)
+    )
+    assert num_parameters(model) == expected
+
+
+def test_mlla_gates_with_silu_and_passes_act_layer_and_drop_rate_to_the_mlp():
+    """MLLABlock (models/mlla.py L179, L186, L197-199 at 66b6d29) gates its
+    attention branch with a fixed nn.SiLU and builds its Mlp with act_layer,
+    nn.GELU by default, and drop=drop_rate."""
+    model = eqx.filter_eval_shape(
+        lambda: Mlla(
+            img_size=32,
+            in_channels=3,
+            dim=8,
+            depths=[1, 1],
+            num_heads=[1, 1],
+            drop_rate=0.1,
+            key=KEY,
+        )
+    )
+    x = jnp.linspace(-4.0, 4.0, 33)
+    for block in (chunk.blocks[0] for chunk in model.blocks):
+        np.testing.assert_allclose(block.act(x), x / (1 + jnp.exp(-x)), rtol=1e-6)
+        np.testing.assert_allclose(
+            block.mlp.act_layer(x),
+            x * 0.5 * (1 + jax.scipy.special.erf(x / jnp.sqrt(2.0))),
+            atol=1e-5,
+        )
+        assert block.mlp.drop1.p == block.mlp.drop2.p == 0.1
+
+
+def test_mlla_rejects_unknown_constructor_options():
+    with pytest.raises(TypeError, match="head_dims"):
+        Mlla(img_size=32, in_channels=3, dim=8, head_dims=[4], key=KEY)
+
+
 # PartialFormer
 
 
@@ -628,6 +744,85 @@ def test_partialformer_foreground_ratio_range_spans_the_chunks():
     y = model(jr.normal(KEY, (3, 32, 32)), key=KEY, inference=True)
     assert y.shape == (NUM_CLASSES,)
     assert jnp.all(jnp.isfinite(y))
+
+
+def _partialformer_block(**kwargs) -> PartialFormerBlock:
+    return PartialFormerBlock(
+        dim=8,
+        num_heads=2,
+        foreground_ratio=0.5,
+        patch_size=2,
+        init_values=1.0,
+        key=KEY,
+        **kwargs,
+    )
+
+
+def test_partialformer_block_adds_its_cpe_to_the_token_stream():
+    """Fig. 3 of Vo et al. (ECCV 2024): x + CPVT(x) feeds both the partial
+    attention and its residual, so with both branches scaled to zero the block
+    returns x plus the depthwise 3x3 convolution of x."""
+    block = _partialformer_block()
+    block = eqx.tree_at(
+        lambda b: (b.ls1.gamma, b.ls2.gamma),
+        block,
+        (jnp.zeros(8), jnp.zeros(8)),
+    )
+    x = jr.normal(jr.PRNGKey(1), (16, 8))
+    qa = jr.normal(jr.PRNGKey(2), (1, 8))
+
+    conv = block.posemb.proj.conv
+    grid = x.T.reshape(8, 4, 4)
+    cpe = (
+        jax.lax.conv_general_dilated(
+            grid[None],
+            conv.weight,
+            window_strides=(1, 1),
+            padding=((1, 1), (1, 1)),
+            feature_group_count=8,
+        )[0]
+        + conv.bias
+    )
+    out, _ = block(x, qa, inference=True)
+
+    np.testing.assert_allclose(out, x + cpe.reshape(8, 16).T, rtol=1e-5, atol=1e-5)
+
+
+def test_partialformer_block_normalizes_the_partial_attention_input():
+    """Fig. 3 of Vo et al. (ECCV 2024): a LayerNorm precedes the partial
+    attention, so its affine weight reaches the output."""
+    block = _partialformer_block()
+    rescaled = eqx.tree_at(lambda b: b.norm1.weight, block, 2 * block.norm1.weight)
+    x = jr.normal(jr.PRNGKey(1), (16, 8))
+    qa = jr.normal(jr.PRNGKey(2), (1, 8))
+
+    out, _ = block(x, qa, inference=True)
+    out_rescaled, _ = rescaled(x, qa, inference=True)
+
+    assert not np.allclose(out, out_rescaled, rtol=1e-3, atol=1e-3)
+
+
+def test_partialformer_mlps_default_to_exact_gelu():
+    """Fig. 3 of Vo et al. (ECCV 2024): the MLP has a GELU between its two
+    linear layers."""
+    model = eqx.filter_eval_shape(
+        lambda: PartialFormer(
+            img_size=32,
+            in_channels=3,
+            dim=16,
+            num_heads=[1, 2],
+            depths=[1, 1],
+            foreground_ratios=0.5,
+            patch_size=4,
+            key=KEY,
+        )
+    )
+    x = jnp.linspace(-4.0, 4.0, 33)
+    exact_gelu = x * 0.5 * (1 + jax.scipy.special.erf(x / jnp.sqrt(2.0)))
+    blocks = [chunk.blocks[0] for chunk in model.blocks]
+    blocks.append(_partialformer_block())
+    for block in blocks:
+        np.testing.assert_allclose(block.mlp.act_layer(x), exact_gelu, atol=1e-6)
 
 
 # ConvNeXt
@@ -980,19 +1175,6 @@ def test_learned_pos_embed_resampling_matches_family_reference(factory, expected
     assert float(positions.get("global.interpolate_offset", 0.0)) == offset
 
 
-def _assert_zero_mean_normal(leaf, std):
-    """Check a draw against N(0, std**2) within six standard errors."""
-    values = np.asarray(leaf, dtype=np.float64).ravel()
-    if std == 0:
-        np.testing.assert_array_equal(values, 0.0)
-        return
-    n = values.size
-    assert abs(values.mean()) < 6 * std / np.sqrt(n)
-    assert abs(values.std() / std - 1) < 6 / np.sqrt(2 * n)
-    # trunc_normal_'s absolute bounds a=-2, b=2.
-    assert np.abs(values).max() < 2
-
-
 @pytest.mark.parametrize(
     ("factory", "expected"),
     (
@@ -1033,25 +1215,19 @@ def test_vit_family_random_init_matches_reference(factory, expected):
             if leaf is model.global_pos_embed and factory is mxvm.tips_vits14_hr:
                 np.testing.assert_array_equal(weight[:1], 0.0)
                 weight = weight[1:]
-            _assert_zero_mean_normal(weight, std)
+            if std == 0:
+                np.testing.assert_array_equal(weight, 0.0)
+            else:
+                assert_normal(weight, std)
     # Both DINO generations start the mask token at zero.
     if model.mask_token is not None:
         np.testing.assert_array_equal(model.mask_token, 0.0)
 
 
-def _assert_uniform(leaf, bound):
-    """Check a draw against uniform(-bound, bound) within six standard errors."""
-    values = np.asarray(leaf, dtype=np.float64).ravel()
-    assert np.abs(values).max() <= bound
-    assert np.abs(values).max() > 0.99 * bound
-    assert abs(values.std() / (bound / np.sqrt(3)) - 1) < 6 / np.sqrt(2 * values.size)
-
-
 def _assert_timm_linear(linear):
-    # trunc_normal_(std=.02) with absolute bounds: about 4.6% of the draws lie
-    # beyond two standard deviations, which a truncation there would remove.
-    _assert_zero_mean_normal(linear.weight, 0.02)
-    assert np.mean(np.abs(np.asarray(linear.weight)) > 0.04) > 0.03
+    # trunc_normal_(std=.02) truncates at absolute bounds, 100 stds out, so
+    # the draw is a normal.
+    assert_normal(linear.weight, 0.02)
     if linear.bias is not None:
         np.testing.assert_array_equal(linear.bias, 0.0)
 
@@ -1060,7 +1236,7 @@ def _assert_jax_block(block, dim):
     def xavier(weight, chunks=1):
         fan_out, fan_in = weight.shape[0] // chunks, weight.shape[1]
         for part in np.split(np.asarray(weight), chunks, axis=0):
-            _assert_uniform(part, np.sqrt(6 / (fan_in + fan_out)))
+            assert_uniform(part, np.sqrt(6 / (fan_in + fan_out)))
 
     xavier(block.attn.qkv.weight, chunks=3)
     xavier(block.attn.proj.weight)
@@ -1068,8 +1244,7 @@ def _assert_jax_block(block, dim):
     np.testing.assert_array_equal(block.attn.proj.bias, 0.0)
     for linear in (block.mlp.fc1, block.mlp.fc2):
         xavier(linear.weight)
-        bias = np.asarray(linear.bias, dtype=np.float64)
-        assert abs(bias.std() / 1e-6 - 1) < 6 / np.sqrt(2 * bias.size)
+        assert_normal(linear.bias, 1e-6)
     assert block.attn.qkv.weight.shape == (3 * dim, dim)
 
 
@@ -1113,18 +1288,13 @@ def test_vit_family_weight_init_matches_reference(factory, weight_init):
         for linear in (*linears, model.head):
             _assert_timm_linear(linear)
         # PyTorch's Conv2d default, uniform(+-1/sqrt(fan_in)) for both leaves.
-        _assert_uniform(conv.weight, fan_in**-0.5)
+        assert_uniform(conv.weight, fan_in**-0.5)
         assert np.abs(np.asarray(conv.bias)).max() <= fan_in**-0.5
     else:
         _assert_jax_block(block, model.dim)
         np.testing.assert_array_equal(model.head.weight, 0.0)
         np.testing.assert_array_equal(model.head.bias, 0.0)
-        # Flax's lecun_normal: std sqrt(1/fan_in), truncated at two standard
-        # deviations of the normal it rescales by 1/0.8796.
-        weight = np.asarray(conv.weight, dtype=np.float64)
-        std = fan_in**-0.5
-        assert abs(weight.std() / std - 1) < 6 / np.sqrt(2 * weight.size)
-        assert np.abs(weight).max() <= 2 * std / 0.87962566103423978 * (1 + 1e-6)
+        assert_lecun_normal(conv.weight, fan_in)
         np.testing.assert_array_equal(conv.bias, 0.0)
 
 

@@ -111,7 +111,7 @@ def hash_inexact_pytree(
 
     With *include_values*, the hash also covers the settings of modules that
     compute values from their configuration, such as RoPE periods. With
-    *legacy_layout*, hash the leaves a pre-2.8 version of *model* had,
+    *legacy_layout*, hash the leaves an older version of *model* had,
     including those values (see :mod:`meristax._legacy_layouts`), to check
     hashes recorded by older bundles.
     """
@@ -148,7 +148,7 @@ def hash_inexact_pytree(
 def _head_value_modules(model: PyTree, tagger: Tagger | None) -> set[Path]:
     """Return the paths of modules whose computed values belong to the head.
 
-    Those values are the leaves pre-2.8 versions stored, so the settings that
+    Those values are the leaves older versions stored, so the settings that
     now produce them follow :func:`is_head_leaf` for those leaves, as hashes of
     the older layout do.
     """

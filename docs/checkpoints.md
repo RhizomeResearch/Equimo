@@ -213,7 +213,9 @@ Meristax 3 writes `meristax.model.checkpoint` archives and reads two older forms
 
 Checkpoints written before Equimo 2.8 also stored values that modules now compute from configuration, such as RoPE
 frequencies. `load_weights` detects that layout, checks each stored value against the computed one, and drops it; saving
-the loaded model again writes the current layout.
+the loaded model again writes the current layout. TabPFN checkpoints from earlier Meristax versions, the published
+archives included, likewise store an always-zero norm `bias` that TabPFN v3 lacks: `load_weights` drops it, and raises
+`ValueError` when a stored bias is nonzero.
 
 Equimo 1.x archives and the removed metadata-driven `load_model` API are not supported.
 
@@ -233,8 +235,7 @@ Loading a checkpoint never executes code from it:
 
 What these checks cannot tell you is whether an archive is the one you meant to load. Supply `expected_sha256` or
 `expected_weights_sha256` from a source you trust when the archive comes from elsewhere. `inspect_checkpoint` does not
-compare the stored pre-2.8 computed values that `load_weights` checks, so it can accept a checkpoint that `load_weights`
-rejects.
+compare the older stored values that `load_weights` checks, so it can accept a checkpoint that `load_weights` rejects.
 
 ## Fine-Tuning Deltas and Bundles
 

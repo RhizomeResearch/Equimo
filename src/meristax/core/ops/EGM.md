@@ -22,8 +22,11 @@ All of the following are re-exported by `meristax.core.ops` ([`__init__.py`](./_
   `ssd(x (l, h, p), A (l, h), B (l, h, n), C (l, h, n), chunk_size, initial_states=None) -> (Y (l, h, p), final_state (h, p, n))`.
   Chunked structured state-space duality.
 - `[scan.py:non_causal_linear_attn]`:
-  `non_causal_linear_attn(x (l, h, d), dt (l, h), A (h,), B (l, d_state), C (l, d_state), D (h,), n_groups=1) -> (l, h, d)`.
-  VSSD non-causal attention duality, used by `Mamba2Mixer` ([../layers/EGM.md](../layers/EGM.md)).
+  `non_causal_linear_attn(x (l, h, d), dt (l, h), A (h,), B (l, n), C (l, n), D (h,)) -> (l, h, d)`. VSSD non-causal
+  attention duality, used by `Mamba2Mixer` ([../layers/EGM.md](../layers/EGM.md)). Every head reads one state shared by
+  all tokens, `C @ (B^T @ (x * dt * A))`, plus `D * x`. `Mamba2Mixer` passes A = exp(A_log) (VSSD's positive token
+  weights) and B/C of width `n_groups * d_state`, which, as in VSSD c10de2f `mamba2.py` lines 417-473, form one wider
+  shared state.
 - `[probability.py:inverse_sigmoid]`: `inverse_sigmoid(x)` in float32, with `x` and `1 - x` at least 1e-3, so the result
   stays within about +/-6.9 and is finite at 0 and 1.
 - `[probability.py:softmax]`: `softmax(x, axis=-1, where=None)`. Same signature as `jax.nn.softmax`, computed in at
@@ -74,8 +77,7 @@ All of the following are re-exported by `meristax.core.ops` ([`__init__.py`](./_
   - the inputs do not have the documented ranks or matching leading shapes, or `B.shape != C.shape`;
   - the sequence length is not divisible by `chunk_size`;
   - `initial_states` is neither `(h, p, n)` nor `(1, h, p, n)`.
-- `[scan.py:non_causal_linear_attn]`: raises `ValueError` when `n_groups != 1` and `h % n_groups != 0`. This function
-  does no dtype casting.
+- `[scan.py:non_causal_linear_attn]`: raises nothing of its own; this function does no dtype casting.
 
 ## Side Effects
 
@@ -85,5 +87,4 @@ All of the following are re-exported by `meristax.core.ops` ([`__init__.py`](./_
 
 - Run:
   `devenv shell -- uv run pytest tests/core/test_probability.py tests/core/test_scan.py tests/core/test_activation.py tests/core/test_mamba.py -q`
-- `tests/core/test_mamba.py` exercises `non_causal_linear_attn` only through `Mamba2Mixer`, and its `h % n_groups` error
-  has no direct test.
+- `tests/core/test_mamba.py` exercises `non_causal_linear_attn` only through `Mamba2Mixer`.

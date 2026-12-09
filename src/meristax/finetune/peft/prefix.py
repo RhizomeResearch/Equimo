@@ -171,8 +171,14 @@ class PrefixAttention(eqx.Module):
             _check_cudnn_dropout(attn_drop, inference)
             y = _fused_attention(q, k, v, allowed)
         else:
-            attn = jnp.einsum("...hqd,...hkd->...hqk", q, k)
-            attn = attn.astype(jnp.promote_types(attn.dtype, jnp.float32))
+            attn = jnp.einsum(
+                "...hqd,...hkd->...hqk",
+                q,
+                k,
+                preferred_element_type=jnp.promote_types(
+                    jnp.result_type(q, k), jnp.float32
+                ),
+            )
             attn = attn / jnp.sqrt(self.head_dim)
             attn = jax.nn.softmax(attn, axis=-1, where=allowed).astype(x.dtype)
             attn = _call_dropout(attn_drop, attn, inference, key1)

@@ -22,6 +22,7 @@ from meristax.serialization import (
     load_weights,
     save_model,
 )
+from support.checkpoints import drop_versioned_metadata
 
 
 class ScaledLinear(eqx.Module):
@@ -51,16 +52,7 @@ def make_checkpoint(path, *, legacy=False, model=None, config=None):
         compression=False,
     )
     if legacy:
-        metadata = json.loads((path / "metadata.json").read_text())
-        for name in (
-            "format",
-            "format_version",
-            "weights_sha256",
-            "model_class",
-            "model_signature",
-        ):
-            metadata.pop(name)
-        (path / "metadata.json").write_text(json.dumps(metadata))
+        drop_versioned_metadata(path)
     return path
 
 

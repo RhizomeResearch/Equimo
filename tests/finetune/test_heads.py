@@ -9,12 +9,12 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import numpy as np
 import pytest
 
 import meristax.finetune as mxft
 from meristax.finetune.peft._common import apply_last_axis
 from meristax.vision.models.vit import VisionTransformer
+from support.init_stats import assert_normal
 from support.jaxpr import assert_prng_free_jaxpr
 
 
@@ -147,14 +147,13 @@ def test_attention_pooling_classifier_head_init_follows_timm_trunc_normal():
         256, 64, key=jr.PRNGKey(0), embed_dim=256, num_heads=4
     )
 
-    leaves = [head.query_token, head.input_proj.weight, head.kv.weight]
-    leaves.append(head.classifier.weight)
-    for leaf in leaves:
-        values = np.asarray(leaf, dtype=np.float64).ravel()
-        assert abs(values.std() / 0.02 - 1) < 6 / math.sqrt(2 * values.size)
-        assert np.abs(values).max() < 2
-    weights = np.concatenate([np.ravel(leaf) for leaf in leaves[1:]])
-    assert np.mean(np.abs(weights) > 0.04) > 0.03
+    for leaf in (
+        head.query_token,
+        head.input_proj.weight,
+        head.kv.weight,
+        head.classifier.weight,
+    ):
+        assert_normal(leaf, 0.02)
     for linear in (head.input_proj, head.kv, head.classifier):
         assert not jnp.any(linear.bias)
 
@@ -173,10 +172,7 @@ def test_attention_pooling_classifier_head_init_follows_timm_trunc_normal():
 def test_linear_head_draws_its_named_weight_init(weight_init, std):
     head = mxft.LinearHead(256, 64, key=jr.PRNGKey(0), weight_init=weight_init)
 
-    # Bounds are six standard errors of the std and mean estimates.
-    weight = np.asarray(head.linear.weight, dtype=np.float64).ravel()
-    assert abs(weight.std() / std - 1) < 6 / math.sqrt(2 * weight.size)
-    assert abs(weight.mean()) < 6 * std / math.sqrt(weight.size)
+    assert_normal(head.linear.weight, std)
     assert not jnp.any(head.linear.bias)
 
 

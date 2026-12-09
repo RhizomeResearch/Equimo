@@ -66,8 +66,9 @@ class ConvNormDownsampler(eqx.Module):
         Args:
             in_channels: Number of input spatial channels.
             out_channels: Number of output spatial channels (default: 2 × in_channels).
-            act_layer: Activation function inserted between the two convolutions in
-                ``"double"`` mode. Ignored in ``"simple"`` mode. Default: None.
+            act_layer: Activation function applied after the norm in ``"simple"``
+                mode and between the two convolutions in ``"double"`` mode.
+                Default: None.
             use_bias: Whether to use bias in the convolutional layers.
             use_norm: Whether to insert GroupNorm after each convolution.
             mode: Downsampling strategy — ``"simple"`` (2×) or ``"double"`` (4×).
@@ -145,6 +146,30 @@ class ConvNormDownsampler(eqx.Module):
         return self.downsampler(x)
 
 
+def _shvit_ffn(
+    channels: int,
+    *,
+    act_layer: str | Callable,
+    drop_path: float,
+    norm_max_group: int,
+    key: PRNGKeyArray,
+) -> DoubleConvBlock:
+    ffn = DoubleConvBlock(
+        channels=channels,
+        hidden_channels=channels * 2,
+        act_layer=act_layer,
+        drop_path=drop_path,
+        kernel_size=1,
+        stride=1,
+        padding=0,
+        norm_max_group=norm_max_group,
+        key=key,
+    )
+    # SHViT's FFN ends with Conv2d_BN(bn_weight_init=0), so its residual branch
+    # starts at zero (ysj9909/SHViT model/shvit.py at 6a729cc, lines 109-118).
+    return eqx.tree_at(lambda b: b.conv2.norm.weight, ffn, replace_fn=jnp.zeros_like)
+
+
 @register_downsampler()
 class PWSEDownsampler(eqx.Module):
     """Downsampling module for spatial feature reduction.
@@ -155,10 +180,15 @@ class PWSEDownsampler(eqx.Module):
 
     The pipeline is:
     1. Depthwise 3×3 conv with residual (``conv1``)
-    2. Pointwise 1×1 double conv (``conv2``)
+    2. Pointwise 1×1 residual FFN, ``act_layer`` between its convs (``conv2``)
     3. SE patch merging — halves spatial dims, changes channel count (``patch_merging``)
     4. Depthwise 3×3 conv with residual (``conv3``)
-    5. Pointwise 1×1 double conv (``conv4``)
+    5. Pointwise 1×1 residual FFN, ``act_layer`` between its convs (``conv4``)
+
+    This is SHViT's downsampling block (ysj9909/SHViT ``model/shvit.py`` at
+    6a729cc, lines 197-206, with its ``FFN`` at lines 109-118), whose
+    ``Conv2d_BN`` convolutions have no bias; only the squeeze-and-excite
+    layers keep theirs.
 
     Attributes:
         conv1: Depthwise convolution with residual connection.
@@ -181,6 +211,7 @@ class PWSEDownsampler(eqx.Module):
         *,
         key: PRNGKeyArray,
         drop_path: float = 0.0,
+        act_layer: str | Callable = "relu",
         norm_max_group: int = 32,
         **kwargs,
     ):
@@ -191,6 +222,7 @@ class PWSEDownsampler(eqx.Module):
             out_channels: Number of output spatial channels.
             key: PRNG key for initialization.
             drop_path: Drop path rate applied inside conv blocks.
+            act_layer: Activation of the FFNs and the patch merging.
             norm_max_group: Maximum group count for every GroupNorm.
             **kwargs: Ignored; present for drop-in use via the registry.
         """
@@ -204,25 +236,25 @@ class PWSEDownsampler(eqx.Module):
                 stride=1,
                 padding=1,
                 groups=in_channels,
+                use_bias=False,
                 norm_max_group=norm_max_group,
                 key=key_conv1,
             ),
             drop_path=drop_path,
         )
-        self.conv2 = DoubleConvBlock(
-            channels=in_channels,
-            hidden_channels=in_channels * 2,
-            act_layer=None,
+        # The depthwise convolutions keep a unit norm weight; only the FFNs
+        # start at zero.
+        self.conv2 = _shvit_ffn(
+            in_channels,
+            act_layer=act_layer,
             drop_path=drop_path,
-            kernel_size=1,
-            stride=1,
-            padding=0,
             norm_max_group=norm_max_group,
             key=key_conv2,
         )
         self.patch_merging = SEPatchMerging(
             in_channels=in_channels,
             out_channels=out_channels,
+            act_layer=act_layer,
             norm_max_group=norm_max_group,
             key=key_pm,
         )
@@ -235,28 +267,18 @@ class PWSEDownsampler(eqx.Module):
                 stride=1,
                 padding=1,
                 groups=out_channels,
+                use_bias=False,
                 norm_max_group=norm_max_group,
                 key=key_conv3,
             ),
             drop_path=drop_path,
         )
-        self.conv4 = DoubleConvBlock(
-            channels=out_channels,
-            hidden_channels=out_channels * 2,
-            act_layer=None,
+        self.conv4 = _shvit_ffn(
+            out_channels,
+            act_layer=act_layer,
             drop_path=drop_path,
-            kernel_size=1,
-            stride=1,
-            padding=0,
             norm_max_group=norm_max_group,
             key=key_conv4,
-        )
-        # The official FFNs end with Conv2d_BN(bn_weight_init=0), so they start
-        # at zero; the depthwise convolutions keep a unit norm weight.
-        self.conv2, self.conv4 = eqx.tree_at(
-            lambda ffns: (ffns[0].conv2.norm.weight, ffns[1].conv2.norm.weight),
-            (self.conv2, self.conv4),
-            replace_fn=jnp.zeros_like,
         )
 
     def __call__(

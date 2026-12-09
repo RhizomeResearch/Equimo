@@ -93,9 +93,9 @@ def _chunked_attention(
     allowed = (jnp.arange(k.shape[1]) < key_lengths)[None, None, :]
 
     def one_chunk(chunk: jax.Array) -> jax.Array:
-        logits = jnp.einsum("hqd,hkd->hqk", chunk, k).astype(jnp.float32) / jnp.sqrt(
-            head_dim
-        )
+        logits = jnp.einsum(
+            "hqd,hkd->hqk", chunk, k, preferred_element_type=jnp.float32
+        ) / jnp.sqrt(head_dim)
         weights = jax.nn.softmax(logits, axis=-1, where=allowed).astype(v.dtype)
         return jnp.einsum("hqk,hkd->hqd", weights, v)
 

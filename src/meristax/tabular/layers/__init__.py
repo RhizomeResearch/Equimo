@@ -20,6 +20,7 @@ __all__ = [
     "Preprocessor",
     "RegressionDecoder",
     "SoftmaxScaling",
+    "TabularRMSNorm",
     "bar_distribution_mean",
     "bar_distribution_mode",
     "bar_distribution_quantile",
@@ -58,6 +59,7 @@ from .blocks import (
     FeatureDistributionEncoder,
     InContextAttentionBlock,
     InducedAttentionBlock,
+    TabularRMSNorm,
     get_attn_block,
     register_attn_block,
 )

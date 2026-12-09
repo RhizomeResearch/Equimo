@@ -61,11 +61,12 @@ auto-imports every module and merges each module's `__all__` into the package na
   `features(x, key=None, mask=None, inference=None) -> [seqlen, dim]` (pre-norm tokens, order cls, registers, patches,
   or cls, patches, registers when `num_suffix_tokens > 0`);
   `intermediate_features(x, ..., indices=None, n_last_blocks=None, apply_norm=False)`; `forward_features(x) -> dict`
-  (`x_norm_cls_token`, `x_norm_reg_tokens`, `x_norm_patchtokens`, `x_prenorm`);
-  `feature_metadata(x, *, endpoint, endpoint_options)`; `prepare_tokens(x, *, key, inference)`; `num_blocks`;
-  `block_at(index)`. `[vit.py:VisionTransformer.features]`, `[vit.py:VisionTransformer.intermediate_features]`,
-  `[vit.py:VisionTransformer.forward_features]`, `[vit.py:VisionTransformer.feature_metadata]`,
-  `[vit.py:VisionTransformer.prepare_tokens]`, `[vit.py:VisionTransformer.block_at]`
+  (`x_norm_cls_token`, `x_norm_reg_tokens`, `x_norm_patchtokens`, `x_norm_suffix_tokens` (the registers after the
+  patches, empty otherwise), `x_prenorm`); `feature_metadata(x, *, endpoint, endpoint_options)`;
+  `prepare_tokens(x, *, key, inference)`; `num_blocks`; `block_at(index)`. `[vit.py:VisionTransformer.features]`,
+  `[vit.py:VisionTransformer.intermediate_features]`, `[vit.py:VisionTransformer.forward_features]`,
+  `[vit.py:VisionTransformer.feature_metadata]`, `[vit.py:VisionTransformer.prepare_tokens]`,
+  `[vit.py:VisionTransformer.block_at]`
 - `reg_tokens_after_patches=True` (static `num_suffix_tokens`) appends the registers after the patches;
   `num_prefix_tokens` counts only the tokens before the patches. `_to_token_order` permutes tokens and rotary rows
   (`_rotary_factors`) from the class/register/patch build order, so RoPE and learned position embeddings are unchanged.
@@ -77,16 +78,19 @@ auto-imports every module and merges each module's `__all__` into the package na
   offset are unchanged keeps the same keys and values. The record does not encode the resampling kernel itself:
   antialias=False records written before 3.0 meant JAX Keys bicubic but now mean PyTorch A=-0.75 bicubic, and still
   match. `[vit.py:VisionTransformer._feature_position_configuration]`
-- `features` is built on two private hooks. `_prepare_tokens(x, *, key, mask, inference) -> (tokens, H, W, rotary)`
+- `features(..., *, token_transform=None, token_transform_key=None)` is the documented prompting hook: when given,
+  `token_transform(tokens, rotary, layer_index, H, W, key, inference) -> (tokens, rotary)` runs before every logical
+  block layer (once with `layer_index=0` without blocks), with one key per layer split from `token_transform_key`.
+  `features` is built on two private helpers. `_prepare_tokens(x, *, key, mask, inference) -> (tokens, H, W, rotary)`
   embeds patches, applies the mask token, prepends prefix tokens and applies `pos_drop` with `site_key(key, 0)` (timm
   v1.0.26 `vision_transformer.py:1075`; also without a global embedding, like timm's Eva-based DINOv3 `eva.py:894`),
   which leaves `key` to the rotary jitter that `_run_blocks` splits from it; it returns `rotary` only at inference, and
   `None` otherwise. `_run_blocks(prepared, *, key, inference, token_transform=None, token_transform_key=None)` runs the
-  blocks and, when given, calls `token_transform(tokens, rotary, layer_index, H, W, key, inference) -> (tokens, rotary)`
-  before every logical block layer, with one key per layer split from `token_transform_key`.
-  `meristax.finetune.peft.prompts` calls both to insert prompt tokens and treats a model as ViT-like when it has both
-  attributes. `[vit.py:VisionTransformer._prepare_tokens]`, `[vit.py:VisionTransformer._run_blocks]`,
-  `[../../finetune/peft/prompts.py:_meristax_vit_features]`, `[../../finetune/peft/prompts.py:_is_meristax_vit_like]`
+  blocks and the hook. `meristax.finetune.peft.prompts` inserts prompt tokens through `features(token_transform=...)`
+  and treats a model as ViT-like when its callable `features` has a `token_transform` parameter.
+  `[vit.py:VisionTransformer.features]`, `[vit.py:VisionTransformer._prepare_tokens]`,
+  `[vit.py:VisionTransformer._run_blocks]`, `[../../finetune/peft/prompts.py:_meristax_vit_features]`,
+  `[../../finetune/peft/prompts.py:_is_meristax_vit_like]`
 - Factories over `_VIT_REGISTRY` via
   `_build_vit(variant, pretrained=False, inference_mode=True, key=None, **overrides)`: `vit_*` (take `**kwargs`), and
   `dinov2_*`, `dinov3_*`, `lingbot_*`, `eupe_*`, `siglip2_*`, `tips_*`, `vit5_*` (take
@@ -120,10 +124,12 @@ auto-imports every module and merges each module's `__all__` into the package na
   `backbone_id`, `backbone_digest`, `input_view`), `PMTOutput(final, auxiliary)` (`auxiliary` is empty when masked
   attention is off), `PMTMaskState`, `anneal_pmt_mask_state`, `ReferenceBatchNorm` (stateful, cross-device BatchNorm),
   `PlainMaskDecoder`.
-  `PlainMaskDecoder(config, *, num_classes, num_prefix_tokens, num_suffix_tokens=0, patch_size, key)` checks both counts
-  and the `prefix + grid + suffix` length of every level and of `rotary`. `PMDAttention` and `Lateral` are decoder
-  internals outside `pmd.__all__`; import them from `pmd`. `Lateral.scale` is tagged `block.layer_scale`, so the default
-  no-decay policy and layer-scale selectors treat it as a layer scale. `[pmd.py:PMTConfig]`, `[pmd.py:PMTFeatures]`,
+  `PlainMaskDecoder(config, *, num_classes, num_prefix_tokens, num_suffix_tokens=0, patch_size, decoder_rope=False, key)`
+  checks both counts and the `prefix + grid + suffix` length of every level and of `rotary`. `decoder_rope=True` stores
+  a decoder-owned `rope: VisionRoPE` built from `_DINOV3_LOCAL_ROPE_CFG` (static fields only, no leaves) that replaces
+  `features.rotary`; otherwise `rope` is `None`. `PMDAttention` and `Lateral` are decoder internals outside
+  `pmd.__all__`; import them from `pmd`. `Lateral.scale` is tagged `block.layer_scale`, so the default no-decay policy
+  and layer-scale selectors treat it as a layer scale. `[pmd.py:PMTConfig]`, `[pmd.py:PMTFeatures]`,
   `[pmd.py:PMTOutput]`, `[pmd.py:ReferenceBatchNorm]`, `[pmd.py:PlainMaskDecoder]`, `[pmd.py:PMDAttention]`,
   `[pmd.py:Lateral]`
 - Random initialization of the query heads follows the references' PyTorch defaults (tue-mps/eomt 7bd19dd, tue-mps/pmt
@@ -157,12 +163,46 @@ auto-imports every module and merges each module's `__all__` into the package na
 - `FasterViT` (HAT carrier tokens), `IFormer` (`iformer_*`), `LowFormer` (`lowformer_backbone_b0`, `b1`, `b15`, `b2`,
   `b3`), `Mlla`, `Vssd` (both built by `build_mlla_stack`). `[fastervit.py:FasterViT]`, `[iformer.py:IFormer]`,
   `[lowformer.py:LowFormer]`, `[mlla.py:build_mlla_stack]`, `[vssd.py:Vssd]`. `fastervit.BlockChunk` passes a
-  dropout-bearing downsampler (`downsampler_contains_dropout=True`) `site_key(key, 0)`, independent of the block keys.
-  `[fastervit.py:BlockChunk.__call__]`
+  dropout-bearing downsampler (`downsampler_contains_dropout=True`) `site_key(key, 0)`, independent of the block keys,
+  and builds its downsampler as `downsampler(in_channels=dim, key=key)`. `[fastervit.py:BlockChunk.__call__]`
+- `FasterViT` follows NVlabs/FasterViT 22154cc: stages downsample with `fastervit.Downsample` (`LayerNorm2d` eps 1e-6,
+  then a bias-free stride-2 3x3 conv), conv-stage `DoubleConvBlock`s keep conv biases, `act_layer` defaults to exact
+  GELU, and the reference configs `faster_vit_{0..6}_224` have the official parameter counts
+  (`tests/vision/test_fastervit.py`). `norm_layer` stands in for the official BatchNorm (stem, conv blocks, final norm).
+  `[fastervit.py:Downsample]`, `[fastervit.py:FasterViT]`
+- `build_mlla_stack` passes `proj_drop = drop_rate` (the MLP dropout) to every `MllaBlock` and takes `stage_kwargs`,
+  per-stage dicts merged into the `MllaBlock` kwargs; `MllaBlock` forwards unknown keys to its attention layer. `Vssd`
+  passes `head_dim = dim_i * expand // num_heads_i`, `expand`, `d_state`, `qkv_bias=False` and `attn_drop = drop_rate`.
+  `Mlla` and `Vssd` take no `**kwargs`, so an unknown option raises `TypeError`. Mlla's tiny, small and base
+  configurations (in its docstring; `cfgs/mlla_*.yaml` at LeapLabTHU/MLLA 66b6d29) reach the reference parameter counts
+  (`tests/vision/test_models.py`). `Vssd` follows YuHengsss/VSSD c10de2f: its micro, tiny, small and base configurations
+  (in its docstring) reach the reference parameter counts, GroupNorm stands in for BatchNorm in the stem and
+  `PatchMerging`, and a whole-model check against the reference with the same GroupNorm swap matched logits to 6e-6.
+  `[mlla.py:build_mlla_stack]`, `[mlla.py:Mlla]`, `[vssd.py:Vssd]`
 - `AttNet` (`attnet_*`), `MobileNetv3` (`mobilenetv3_small`, `mobilenetv3_large`), `PartialFormer`, `ReduceFormer`
   (`reduceformer_backbone_b1..b3`), `SHViT`. `PartialFormer.features(..., return_qa=True)` also returns the final query
-  attention token. `[attnet.py:AttNet]`, `[mobilenet.py:MobileNetv3]`, `[partialformer.py:PartialFormer]`,
-  `[partialformer.py:PartialFormer.features]`, `[reduceformer.py:ReduceFormer]`, `[shvit.py:SHViT]`
+  attention token. `PartialFormer` defaults to exact GELU (paper Fig. 3), and its outputs at init depend on the
+  execution mode until `norm1` is trained, because its blocks rank tokens by the LayerNorm channel mean (Eq. 3; see
+  [`../layers/EGM.md`](../layers/EGM.md)). `[attnet.py:AttNet]`, `[mobilenet.py:MobileNetv3]`,
+  `[partialformer.py:PartialFormer]`, `[partialformer.py:PartialFormer.features]`, `[reduceformer.py:ReduceFormer]`,
+  `[shvit.py:SHViT]`
+- `AttNet` follows price112/Attentive-Convolution ffbc46d (`models/AttNet.py`): a stem of two bias-free stride-2 convs
+  with `act_layer` (default exact GELU) between them (`ConvNormDownsampler` `double`), a `ConvNormDownsampler` `simple`
+  before later stages, `ATConvBlock` stages, then pool, LayerNorm (eps 1e-5) and head. GroupNorm stands in for
+  BatchNorm. The `attnet_*` presets match the exact parameter counts of the official `model_configs` (`glu_norm=False`
+  for XXS/XS/S, whose source comments count `glu_norm=True`; `tests/vision/test_attnet.py`). `[attnet.py:AttNet]`
+- `MobileNetv3` is torchvision v0.20.1's MobileNetV3 with GroupNorm. `layers_config` rows are torchvision's
+  `(in_channels, kernel_size, expanded_channels, out_channels, use_se, activation, stride)`. Blocks are
+  `InvertedResidual`: the expansion is skipped when it does not widen, and SE follows the depthwise activation.
+  `features` ends with the 6x hardswish `lastconv`, and the head is `pre_logits` -> hardswish -> dropout ->
+  `classifier`. `pre_logits` (torchvision's `classifier[0]`) is kept without classes and is not head-tagged, as timm's
+  `conv_head`. There is no dilation column, so torchvision's `dilated` variant cannot be built. `intermediate_features`
+  lists stem, blocks and `lastconv`. `[mobilenet.py:InvertedResidual]`, `[mobilenet.py:MobileNetv3]`
+- `SHViT` follows ysj9909/SHViT 6a729cc: stage i > 0 opens with `PWSEDownsampler` (the `BlockChunk` downsample runs
+  first), so stage outputs match the official blocks1-3 taps. `norm` is the official head's BatchNorm1d
+  (`BN_Linear.bn`), `Identity` without classes. It sits at the top-level path `norm`, so it is not head-tagged and
+  head-only training freezes it. The S1-S4 configurations are documented in its docstring and reach the official
+  parameter counts. `[shvit.py:SHViT]`
 - `PartialFormer`'s `BlockChunk` applies each layer of its query-attention projection `qa_proj` through `_apply_layers`,
   layer `i` at site `i` of the chunk key, so PEFT wrappers there get the key and mode. Its blocks take the first keys of
   `split_for_mode(key, len(blocks) + 2)` after the query-attention dropout key, and a downsampler built with
@@ -208,18 +248,19 @@ auto-imports every module and merges each module's `__all__` into the package na
     `last_gamma=0`). Their init key is the trailing spare of the constructor split.
   - `FasterViT` (22154cc), `Mlla` (66b6d29) and `Vssd` (c10de2f) redraw every linear with `"timm"`; convolutions keep
     the PyTorch default. For Mlla/Vssd the redraw happens inside `build_mlla_stack`.
-  - `MobileNetv3` uses `"torchvision_mobilenet"` (torchvision v0.20.1 init recipe; the layer tables are not
-    torchvision's).
-  - `SHViT` (6a729cc) draws its head with `"timm"`, zeroes every convolution bias except the SE ones
-    (`Conv2d_BN(bias=False)`), and zeroes the norm weight after each block's depthwise conv and FFN
+  - `MobileNetv3` uses `"torchvision_mobilenet"` (torchvision v0.20.1 init recipe) on its convolutions, `pre_logits` and
+    `classifier`.
+  - `SHViT` (6a729cc) draws its head with `"timm"`, builds every convolution outside the SE layers without a bias
+    (`Conv2d_BN(bias=False)`), and zeroes the norm weight after each block's depthwise conv, `SHSA` projection and FFN
     (`Conv2d_BN(bn_weight_init=0)`).
   - `PartialFormer` has no official code and keeps the Equinox default.
   - These redraws also reach user-supplied stems, modules and attention layers, as the reference `self.apply` does.
     `[convnext.py:ConvNeXt]`, `[lowformer.py:_zero_residual_norms]`, `[reduceformer.py:_zero_residual_norms]`,
-    `[mlla.py:build_mlla_stack]`, `[shvit.py:_zero_conv_biases]`, `[shvit.py:BasicBlock]`
+    `[mlla.py:build_mlla_stack]`, `[shvit.py:BasicBlock]`
 - Building blocks not in their module's `__all__`: `MaskEmbedding` (EoMT's three-layer mask head), `TokenInitializer`
-  (FasterViT's carrier tokens) and `BasicBlock` (SHViT's block). `[eomt.py:MaskEmbedding]`,
-  `[fastervit.py:TokenInitializer]`, `[shvit.py:BasicBlock]`
+  (FasterViT's carrier tokens), `Downsample` (FasterViT's stage downsampler), `InvertedResidual` (MobileNetV3's block)
+  and `BasicBlock` (SHViT's block). `[eomt.py:MaskEmbedding]`, `[fastervit.py:TokenInitializer]`,
+  `[fastervit.py:Downsample]`, `[mobilenet.py:InvertedResidual]`, `[shvit.py:BasicBlock]`
 
 ### Shared private helpers
 
@@ -254,8 +295,13 @@ auto-imports every module and merges each module's `__all__` into the package na
   `num_suffix_tokens == 0`, and patch reads slice `[queries + prefix, len - suffix)`. EoMT inserts identity rotary rows
   for its queries and otherwise keeps the backbone's rotary. PMD keeps only the patch rows of the encoder rotary and
   uses identity rows for queries, class and register tokens, as the reference decoder does (tue-mps/pmt
-  `image/models/utils.py:107-121`). `[../segmentation.py:_query_attention_mask]`, `[eomt.py:_predict_query_masks]`,
-  `[pmd.py:PlainMaskDecoder.__call__]`
+  `image/models/utils.py:107-121`). PMD reuses the encoder rotary only when `_has_dinov3_rope(backbone)` holds (patch
+  RoPE `strategy`, `base` and `normalize_coords` equal `_DINOV3_LOCAL_ROPE_CFG`: DINOv3, EUPE, LingBot). Otherwise,
+  including encoders without RoPE, it uses its own theta-100 DINOv3 patch RoPE (tue-mps/pmt
+  `image/models/pmt.py:49-55, :158-166` at 0e80372). In training that RoPE is rescaled with
+  `site_key(key, len(lateral) + 1)`: one draw per example, shared by all decoder blocks, where the reference draws one
+  per batch (`utils.py:71-75`). `[../segmentation.py:_query_attention_mask]`, `[eomt.py:_predict_query_masks]`,
+  `[pmt.py:_has_dinov3_rope]`, `[pmd.py:PlainMaskDecoder.__call__]`
 - `VisionTransformer` masking requires `use_mask_token=True` (assert) and keeps tokens where the mask is true. RoPE
   requires a static integer `num_heads`. `block_at` raises `IndexError` outside `[0, num_blocks)`.
   `[vit.py:VisionTransformer]`, `[_embedding.py:build_local_rope]`, `[vit.py:VisionTransformer.block_at]`
@@ -270,11 +316,12 @@ auto-imports every module and merges each module's `__all__` into the package na
   an identity head, plain `AttentionBlock` chunks with an identity `posemb` and no downsampling, square power-of-two
   patches of at least 8, and `1 <= num_blocks <= backbone.num_blocks`. `[eomt.py:EoMT]`
 - `PMT` requires `num_classes > 0`, `config.dim == backbone.dim`, `taps[-1] == backbone.num_blocks - 1`, matching heads,
-  local RoPE, `dynamic_img_size`, an identity head, chunks without downsampling, a square power-of-two patch of at least
-  8, a nonempty `backbone_id` and `input_view`, and a unique `class_ontology` of length `num_classes`. `encode` runs the
-  backbone with `inference=True` and `stop_gradient`, so the encoder is frozen. `decode` raises when the feature
-  identity (`backbone_id`, `backbone_digest`, `input_view`, positional configuration) differs from the model.
-  `[pmt.py:PMT]`, `[pmd.py:PlainMaskDecoder]`, `[pmt.py:PMT.encode]`, `[pmt.py:PMT.decode]`
+  `dynamic_img_size` (local RoPE is optional; shipped `dinov2_*` and `vit5_*` presets are not dynamic-size), an identity
+  head, chunks without downsampling, a square power-of-two patch of at least 8, a nonempty `backbone_id` and
+  `input_view`, and a unique `class_ontology` of length `num_classes`. `encode` runs the backbone with `inference=True`
+  and `stop_gradient`, so the encoder is frozen. `decode` raises when the feature identity (`backbone_id`,
+  `backbone_digest`, `input_view`, positional configuration) differs from the model. `[pmt.py:PMT]`,
+  `[pmd.py:PlainMaskDecoder]`, `[pmt.py:PMT.encode]`, `[pmt.py:PMT.decode]`
 - `PMTConfig` validates positive sizes, `dim % num_heads == 0`, `(dim // num_heads) % 4 == 0`, sorted unique nonnegative
   taps, `norm_layer` in `{groupnorm, batchnorm, layernorm, rmsnorm, none}`, and a per-norm `norm_kwargs` allowlist.
   `[pmd.py:PMTConfig]`
@@ -291,9 +338,8 @@ auto-imports every module and merges each module's `__all__` into the package na
 - `LowFormer` and `ReduceFormer` pop the stem entry from the caller's `widths`, `depths`, and `block_types` lists, and
   `LowFormer` also from `att_strides`; their factories pass `deepcopy_cfg=True` to protect the registry configs.
   `[lowformer.py:LowFormer]`, `[reduceformer.py:ReduceFormer]`
-- Every window of a `FasterViT` HAT stage shares the block's key, because the carrier tokens leave the block once per
-  image. The reference draws drop-path and dropout per window (NVlabs/FasterViT `faster_vit.py` lines 14, 83-87 and
-  690-691 at 22154cc), so training draws differ from it. `[fastervit.py:BlockChunk.__call__]`
+- `FasterViT` HAT blocks split one key per window, as the reference's timm `DropPath` draws per window row
+  (NVlabs/FasterViT `faster_vit.py` lines 83-87 and 690-691 at 22154cc). `[../layers/attention.py:HATBlock]`
 - Only ConvNeXt variants listed in `PRETRAINED_ARCHIVE_SHA256` accept `pretrained=True`; `_build_convnext` passes them
   as `pretrained_variants`. The tagged in12k, in22k and fcmae variants, `dinov3_convnext_*_pretrain_lvd1689m`, and
   `eupe_convnext_*` store `act_layer="exactgelu"` in their registry entries (the DINOv3 and EUPE backbones share
@@ -325,7 +371,7 @@ auto-imports every module and merges each module's `__all__` into the package na
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/vision/test_models.py tests/core/test_factory.py tests/test_catalog.py tests/vision/test_eomt.py tests/vision/test_pmt.py tests/vision/test_pmt_reference.py tests/interop/test_prng_free_inference.py tests/test_checkpoint_signature_stability.py -q`
+  `devenv shell -- uv run pytest tests/vision/test_models.py tests/core/test_factory.py tests/test_catalog.py tests/vision/test_eomt.py tests/vision/test_pmt.py tests/vision/test_pmt_reference.py tests/vision/test_fastervit.py tests/vision/test_attnet.py tests/vision/test_mobilenet.py tests/vision/test_shvit.py tests/vision/test_vssd.py tests/interop/test_prng_free_inference.py tests/test_checkpoint_signature_stability.py -q`
 - `tests/vision/test_pmt_reference.py` compares `ReferenceBatchNorm` and the decoder with the author's implementation
   through the checked-in `tests/data/pmt_tiny_reference.npz` and `.json`, and needs no marker.
   `tests/test_checkpoint_signature_stability.py` checks the structure signatures of tiny ViT, EoMT, ConvNeXt, DEQ,

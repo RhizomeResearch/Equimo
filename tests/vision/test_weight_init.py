@@ -22,12 +22,10 @@ from meristax.vision.layers.attention import LowFormerBlock, RFAttentionBlock
 from meristax.vision.layers.convolution import DSConv, MBConv
 from meristax.vision.layers.downsample import PWSEDownsampler
 from meristax.vision.layers.squeeze_excite import SEModule
+from support.init_stats import assert_normal
 
 KEY = jr.PRNGKey(0)
 NUM_CLASSES = 100
-# Relative tolerance on sample standard deviations pooled over at least a few
-# thousand entries.
-STD_RTOL = 0.05
 CONV_TYPES = (eqx.nn.Conv, eqx.nn.ConvTranspose)
 
 
@@ -45,10 +43,7 @@ def _pooled(arrays) -> np.ndarray:
 def _assert_normal_002_with_zero_biases(layers) -> None:
     weights = _pooled(layer.weight for layer in layers)
     assert weights.size > 5000
-    np.testing.assert_allclose(np.std(weights), 0.02, rtol=STD_RTOL)
-    # A normal puts about 4.6% of its draws beyond two standard deviations; a
-    # uniform of the same std puts none there.
-    assert np.mean(np.abs(weights) > 2 * 0.02) > 0.03
+    assert_normal(weights, 0.02)
     for layer in layers:
         if layer.bias is not None:
             np.testing.assert_array_equal(layer.bias, 0.0)
@@ -127,7 +122,7 @@ def test_trunc_normal_families_draw_every_layer_from_normal_002(family):
     # std rather than 1 / sqrt(3 * fan_in).
     for layer in layers:
         if layer.weight.size >= 1000:
-            np.testing.assert_allclose(np.std(layer.weight), 0.02, rtol=0.15)
+            assert_normal(layer.weight, 0.02)
 
 
 TIMM_FAMILIES = {
@@ -181,7 +176,10 @@ def test_timm_families_redraw_linears_and_keep_default_convolutions(family):
 def test_mobilenetv3_follows_torchvision_init():
     model = mxvm.MobileNetv3(
         in_channels=3,
-        layers_config=[(16, 64, 3, 2, True, "relu"), (32, 96, 5, 1, True, "relu")],
+        layers_config=[
+            (16, 3, 64, 32, True, "relu", 2),
+            (32, 5, 96, 32, True, "relu", 1),
+        ],
         last_channels=256,
         num_classes=NUM_CLASSES,
         key=KEY,
@@ -196,12 +194,13 @@ def test_mobilenetv3_follows_torchvision_init():
         for conv in convs
     )
     assert standardized.size > 5000
-    np.testing.assert_allclose(np.std(standardized), 1.0, rtol=STD_RTOL)
+    assert_normal(standardized, 1.0)
     for conv in convs:
         if conv.bias is not None:
             np.testing.assert_array_equal(conv.bias, 0.0)
-    np.testing.assert_allclose(np.std(model.classifier.weight), 0.01, rtol=STD_RTOL)
-    np.testing.assert_array_equal(model.classifier.bias, 0.0)
+    for linear in (model.pre_logits, model.classifier):
+        assert_normal(linear.weight, 0.01)
+        np.testing.assert_array_equal(linear.bias, 0.0)
 
 
 def test_shvit_follows_the_conv2d_bn_init():
@@ -222,7 +221,7 @@ def test_shvit_follows_the_conv2d_bn_init():
         np.testing.assert_array_equal(block.mixer.module.proj.layers[2].weight, 0.0)
         np.testing.assert_array_equal(block.ffn.conv1.norm.weight, 1.0)
         np.testing.assert_array_equal(block.ffn.conv2.norm.weight, 0.0)
-    downsampler = model.blocks[0].downsample
+    downsampler = model.blocks[1].downsample
     assert isinstance(downsampler, PWSEDownsampler)
     for depthwise, ffn in (
         (downsampler.conv1, downsampler.conv2),
@@ -230,7 +229,7 @@ def test_shvit_follows_the_conv2d_bn_init():
     ):
         np.testing.assert_array_equal(depthwise.module.norm.weight, 1.0)
         np.testing.assert_array_equal(ffn.conv2.norm.weight, 0.0)
-    np.testing.assert_allclose(np.std(model.head.weight), 0.02, rtol=STD_RTOL)
+    assert_normal(model.head.weight, 0.02)
     np.testing.assert_array_equal(model.head.bias, 0.0)
 
     # Every official convolution is a bias-free Conv2d_BN, except the SE ones
@@ -241,10 +240,8 @@ def test_shvit_follows_the_conv2d_bn_init():
         _assert_pytorch_default(conv)
     se_ids = {id(conv) for conv in se_convs}
     convs = [conv for conv in _layers(model, eqx.nn.Conv) if id(conv) not in se_ids]
-    assert any(conv.bias is not None for conv in convs)
-    for conv in convs:
-        if conv.bias is not None:
-            np.testing.assert_array_equal(conv.bias, 0.0)
+    assert convs
+    assert all(conv.bias is None for conv in convs)
 
 
 def _is_zero(norm) -> bool:

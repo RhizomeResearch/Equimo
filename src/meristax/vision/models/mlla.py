@@ -1,6 +1,7 @@
 __all__ = ["Mlla"]
 
 from collections.abc import Callable, Sequence
+from typing import Any
 
 import equinox as eqx
 import jax.random as jr
@@ -38,9 +39,13 @@ def build_mlla_stack(
     eps: float,
     num_classes: int | None,
     use_dwc: bool,
-    head_dims: list[int] | None = None,
+    stage_kwargs: Sequence[dict[str, Any]] | None = None,
 ) -> tuple[int, eqx.Module, eqx.Module, tuple, eqx.Module, eqx.Module]:
     """Build the shared MLLA/VSSD component stack.
+
+    ``stage_kwargs[i]`` is merged into the keywords of every block of stage
+    ``i``; ``MllaBlock`` forwards the keywords it does not take to its
+    attention layer.
 
     Returns ``(num_features, patch_embed, pos_drop, blocks, norm, head)``
     for the caller to assign to its own fields.
@@ -86,8 +91,9 @@ def build_mlla_stack(
                 "attn_layer": attentions_layers[i],
                 "mlp_ratio": mlp_ratio,
                 "ffn_layer": ffn_layer,
+                "proj_drop": drop_rate,
                 "eps": eps,
-                **({"head_dim": head_dims[i]} if head_dims is not None else {}),
+                **(stage_kwargs[i] if stage_kwargs is not None else {}),
             },
             downsampler="patchmerging" if (i < n_chunks - 1) else None,
             downsampler_kwargs={"in_dim": int(dim * 2**i)} if i < n_chunks - 1 else {},
@@ -123,6 +129,13 @@ class Mlla(TokenStemFeatures, eqx.Module):
     images through patches, applies position-aware dropouts, and uses a series
     of attention blocks with progressive feature resolution reduction.
 
+    The official configurations (LeapLabTHU/MLLA at 66b6d29,
+    ``cfgs/mlla_*.yaml``) are:
+
+    - tiny: ``dim=64, depths=(2, 4, 8, 4), num_heads=(2, 4, 8, 16)``
+    - small: ``dim=64, depths=(3, 6, 21, 6), num_heads=(2, 4, 8, 16)``
+    - base: ``dim=96, depths=(3, 6, 21, 6), num_heads=(3, 6, 12, 24)``
+
     Attributes:
         num_features: Number of features in the final layer
         patch_embed: Patch embedding layer (Stem)
@@ -155,7 +168,7 @@ class Mlla(TokenStemFeatures, eqx.Module):
         attentions_layers: tuple[str | type[eqx.Module], ...]
         | str
         | type[eqx.Module] = "linearattention",
-        act_layer: str | Callable = "silu",
+        act_layer: str | Callable = "exactgelu",
         ffn_layer: str | type[eqx.Module] = "mlp",
         norm_layer: str | type[eqx.Module] = "layernorm",
         drop_rate: float = 0.0,
@@ -164,7 +177,6 @@ class Mlla(TokenStemFeatures, eqx.Module):
         mlp_ratio: float = 4.0,
         eps: float = 1e-5,
         num_classes: int | None = 1000,
-        **kwargs,
     ):
         """Initialize the MLLA model.
 
@@ -177,10 +189,11 @@ class Mlla(TokenStemFeatures, eqx.Module):
             depths: Number of blocks at each stage
             num_heads: Number of attention heads at each stage
             attentions_layers: Type of attention layer(s) to use (name or class)
-            act_layer: Activation function (name or callable)
+            act_layer: Activation of the MLPs (name or callable); the
+                attention branch is gated by a fixed SiLU
             ffn_layer: FFN block type (name or class)
             norm_layer: Normalization layer type (name or class)
-            drop_rate: Dropout rate
+            drop_rate: Dropout rate after the stem and in the MLPs
             drop_path_rate: Drop path rate
             drop_path_uniform: Whether to use uniform drop path rates
             mlp_ratio: MLP expansion ratio

@@ -135,11 +135,11 @@ print(attention_head(tokens, inference=True).shape)  # (10,)
 
 `make_attention_pool_probe` builds the token matrix from the backbone. With `n_last_blocks=n` it calls
 `intermediate_features(...)` and concatenates the patch tokens of the last `n` blocks along the feature axis, so
-`in_features = n * dim`. A prompted backbone (`apply_prompts`) works too: each layer output is normalized with the
-base's final norm (`intermediate_features(..., apply_norm=True)`) and read at the prompt layout, like the final
-features. Without `n_last_blocks` it reads `x_norm_patchtokens` from `forward_features()`; for a prompted backbone
-(`apply_prompts`), whose `forward_features()` is the normalized prompted sequence, it reads the same CLS and patch
-tokens at the prompt layout, adding the prompts to the patches only with `exclude_prompt_tokens_from_pool=False`:
+`in_features = n * dim`. Without `n_last_blocks` it reads `x_norm_patchtokens` from `forward_features()`. A prompted
+backbone (`apply_prompts`) works on both paths: its normalized prompted sequence (the final features, or each layer
+output normalized with the base's final norm through `intermediate_features(..., apply_norm=True)`) is split into CLS
+and patch tokens at the prompt layout, and the prompts join the patches only with
+`exclude_prompt_tokens_from_pool=False`:
 
 ```python
 deep_probe = mxft.make_attention_pool_probe(

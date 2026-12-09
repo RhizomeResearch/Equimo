@@ -152,10 +152,11 @@ def _with_lora_dropout_on_every_linear(model, key):
 
 
 def test_lora_dropout_reaches_fastervit_position_bias_mlps():
-    # The FasterViT entry of MODEL_CASES is too small to build position-bias
-    # MLPs. Here stages 0-1 are conv blocks, stage 2 is hierarchical with
-    # carrier tokens (sr_ratio 2), and stage 3 covers a single window, so it
-    # runs the window-only HAT path (sr_ratio 1) that hat=False would give.
+    # The FasterViT entry of MODEL_CASES has no carrier tokens, so it never
+    # runs the carrier-token position-bias MLPs. Here stages 0-1 are conv
+    # blocks, stage 2 is hierarchical with carrier tokens (sr_ratio 2), and
+    # stage 3 covers a single window, so it runs the window-only HAT path
+    # (sr_ratio 1) that hat=False would give.
     model = FasterViT(
         img_size=64,
         in_channels=3,

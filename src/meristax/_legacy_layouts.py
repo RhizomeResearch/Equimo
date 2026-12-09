@@ -1,11 +1,21 @@
-"""Read artifacts that store values Meristax now computes.
+"""Read artifacts that store values Meristax no longer stores.
 
-Before Equimo 2.8, some modules stored arrays that follow from their static
-configuration, such as RoPE frequencies and relative-coordinate tables, as
-PyTree leaves. Those modules name the attributes in ``_legacy_stored_leaves``;
-each attribute now computes the value, and older checkpoints stored it after
-the module's other leaves. Weight streams are positional, so re-inserting the
+Older versions stored, as PyTree leaves, arrays that follow from a module's
+static configuration: before Equimo 2.8, RoPE frequencies and
+relative-coordinate tables; before Meristax 3.0, the always-zero bias of
+TabPFN's norms. Those modules name the attributes in
+``_legacy_stored_leaves``, and older checkpoints stored them after the
+module's other leaves. Weight streams are positional, so re-inserting the
 values at those positions reproduces the older layout exactly.
+
+A module that defines ``_legacy_stored_value(name)`` supplies through it the
+stored value of every name in ``_legacy_stored_leaves``, for attributes it no
+longer holds (such as a norm bias that is now ``None``); otherwise the value is
+read from the attribute, which now computes it.
+
+The older layout re-inserts the values of every such module at once, so it
+describes a checkpoint only if that checkpoint predates all of the removals
+its model's modules declare.
 """
 
 from __future__ import annotations
@@ -35,12 +45,17 @@ def _stored_names(node: Any) -> tuple[str, ...]:
 
 
 def is_legacy_stored_leaf(node: Any, name: object) -> bool:
-    """Whether artifacts saved before Equimo 2.8 stored ``node.<name>`` as a leaf."""
+    """Whether older artifacts stored ``node.<name>`` as a leaf."""
     return name in _stored_names(node)
 
 
 def _has_stored_leaves(node: Any) -> bool:
     return bool(_stored_names(node))
+
+
+def _computed_value(node: Any, name: str) -> jax.Array:
+    compute = getattr(node, "_legacy_stored_value", None)
+    return getattr(node, name) if compute is None else compute(name)
 
 
 def _stored_value(node: Any, name: str) -> jax.Array:
@@ -53,9 +68,9 @@ def _stored_value(node: Any, name: str) -> jax.Array:
     try:
         cpu = jax.local_devices(backend="cpu")[0]
     except RuntimeError:  # JAX_PLATFORMS can exclude the CPU backend.
-        return getattr(node, name)
+        return _computed_value(node, name)
     with jax.default_device(cpu):
-        return getattr(node, name)
+        return _computed_value(node, name)
 
 
 def _matches_stored(stored: np.ndarray, computed: np.ndarray) -> bool:
@@ -76,7 +91,7 @@ def _matches_stored(stored: np.ndarray, computed: np.ndarray) -> bool:
 def legacy_layout(model: PyTree) -> PyTree | None:
     """Return *model* with the values older checkpoints stored re-inserted.
 
-    The result flattens to the leaf sequence of a pre-2.8 checkpoint and can be
+    The result flattens to the leaf sequence of an older checkpoint and can be
     used as the deserialization template. Returns ``None`` when no module of
     *model* changed its layout.
     """
@@ -89,7 +104,8 @@ def legacy_layout(model: PyTree) -> PyTree | None:
         if not _has_stored_leaves(node):
             return node
         names = _stored_names(node)
-        return _LegacyLeaves(node, tuple(getattr(node, name) for name in names), names)
+        values = tuple(_computed_value(node, name) for name in names)
+        return _LegacyLeaves(node, values, names)
 
     return jtu.tree_map(expand, model, is_leaf=_has_stored_leaves)
 
@@ -99,7 +115,7 @@ def restore_layout(loaded: PyTree) -> PyTree:
 
     Raises:
         ValueError: If a stored value differs from the one the module computes
-            by more than rounding. Weight decay applied while training changes such values, and the
+            by more than rounding. Training, weight decay included, changes such values, and the
             trained model depends on them, so they cannot be dropped silently.
     """
 
@@ -116,9 +132,9 @@ def restore_layout(loaded: PyTree) -> PyTree:
                 raise ValueError(
                     f"Checkpoint value {jtu.keystr(path)}.{name} differs from the "
                     f"value Meristax computes (max abs difference {difference:.3g}). "
-                    "It was probably changed by weight decay during training; "
-                    "Meristax no longer stores it, so load this checkpoint with "
-                    "equimo<2.8."
+                    "It was probably changed by training, such as by weight "
+                    "decay; Meristax no longer stores it, so load this "
+                    "checkpoint with the version that saved it."
                 )
         return node.module
 
@@ -128,7 +144,7 @@ def restore_layout(loaded: PyTree) -> PyTree:
 
 
 def legacy_leaves_with_path(model: PyTree) -> list[tuple[tuple[Any, ...], Any]]:
-    """Return the key paths and leaves a pre-2.8 version of *model* had."""
+    """Return the key paths and leaves an older version of *model* had."""
 
     entries: list[tuple[tuple[Any, ...], Any]] = []
     for path, node in jtu.tree_leaves_with_path(model, is_leaf=_has_stored_leaves):

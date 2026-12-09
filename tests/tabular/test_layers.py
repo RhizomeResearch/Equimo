@@ -9,9 +9,13 @@ import pytest
 
 from meristax.core.layers import ffn
 from meristax.core.layers.ffn import Mlp as CoreMlp
+from meristax.core.layers.norm import get_norm as get_core_norm
 from meristax.tabular import layers
 from meristax.tabular.layers import attention, blocks, decoder, preprocessing, registry
 from meristax.tabular.layers.mlp import _call_mlp
+from support import bf16_logits
+from support.bf16_logits import FIRST_KEY_WEIGHT, IDENTITY, TOKENS, Projection
+from support.init_stats import assert_normal, assert_uniform
 from support.jaxpr import assert_prng_free_jaxpr
 from support.tabpfn import with_signal
 
@@ -97,6 +101,38 @@ def test_incontext_attention_projection_parity(dtype, n_train, kv_heads, scaled)
         assert jnp.allclose(actual, expected, atol=tolerance, rtol=tolerance)
 
 
+def _attention_weight():
+    layer = eqx.tree_at(
+        lambda m: (m.q_proj, m.k_proj, m.v_proj, m.proj),
+        attention.Attention(2, 1, key=jr.PRNGKey(0)),
+        (IDENTITY, IDENTITY, Projection(bf16_logits.value), IDENTITY),
+    )
+    return layer(TOKENS, inference=True)[0, 0], FIRST_KEY_WEIGHT
+
+
+def _decoder_log_probability():
+    layer = eqx.tree_at(
+        lambda m: (m.q_proj, m.k_proj),
+        decoder.AttentionDecoder(
+            2, 2, head_dim=2, num_heads=1, use_softmax_scaling=False, key=jr.PRNGKey(0)
+        ),
+        (IDENTITY, IDENTITY),
+    )
+    out = layer(TOKENS, TOKENS[:1], jnp.arange(2), 2, inference=True)
+    # TabPFN's decoder returns log(clip(p, 1e-5) + 3e-5).
+    return out[0, 0], np.log(FIRST_KEY_WEIGHT + 3e-5)
+
+
+@pytest.mark.parametrize(
+    "readout", [_attention_weight, _decoder_log_probability], ids=["attn", "decoder"]
+)
+def test_attention_takes_bfloat16_logits_in_float32(readout):
+    out, expected = readout()
+
+    assert out.dtype == jnp.bfloat16
+    assert jnp.allclose(out.astype(jnp.float32), expected, rtol=0, atol=1e-2)
+
+
 @pytest.fixture
 def isolated_layer_registries():
     """Undo test registrations in the tabular and shared FFN registries."""
@@ -137,6 +173,27 @@ def test_default_tabular_layer_registries():
     )
     assert layers.get_layer("mlp") is CoreMlp
     assert layers.get_layer(layers.Attention) is layers.Attention
+    assert layers.get_layer("tabularrmsnorm") is layers.TabularRMSNorm
+
+
+def test_tabular_norm_names_leave_the_core_norm_registry_unchanged():
+    assert layers.get_layer("tabularrmsnorm") is layers.TabularRMSNorm
+    assert layers.get_layer("rmsnorm") is eqx.nn.RMSNorm
+    with pytest.raises(ValueError, match="tabularrmsnorm"):
+        get_core_norm("tabularrmsnorm")
+
+
+def test_blocks_build_the_norm_the_tabular_registry_holds(isolated_layer_registries):
+    class CustomNorm(layers.TabularRMSNorm):
+        pass
+
+    layers.register_layer("tabularrmsnorm", force=True)(CustomNorm)
+    layers.register_layer("customnorm")(CustomNorm)
+
+    default = layers.AttentionBlock(8, 2, key=jr.PRNGKey(0))
+    named = layers.AttentionBlock(8, 2, norm_layer="customnorm", key=jr.PRNGKey(0))
+    assert type(default.norm) is CustomNorm
+    assert type(named.norm) is CustomNorm
 
 
 def test_tabular_register_layer_duplicate_and_force(isolated_layer_registries):
@@ -244,20 +301,7 @@ def test_learned_tokens_follow_tabpfn_trunc_normal(tokens):
     # tabpfn 10.3.0 architectures/tabpfn_v3.py lines 1400 and 1607:
     # nn.init.trunc_normal_(std=0.02), whose bounds -2 and 2 are absolute, so
     # the draw is a normal with std 0.02, about 4.6% of it beyond two stds.
-    values = np.asarray(tokens(jr.PRNGKey(0)), dtype=np.float64).ravel()
-    assert abs(values.std() / 0.02 - 1) < 6 / np.sqrt(2 * values.size)
-    assert np.mean(np.abs(values) > 0.04) > 0.03
-    assert np.abs(values).max() < 2
-
-
-def _assert_uniform(weight, bound):
-    values = np.asarray(weight, dtype=np.float64).ravel()
-    assert np.abs(values).max() <= bound
-    # The largest of n draws falls below (1 - 20 / n) * b with probability e^-20.
-    assert np.abs(values).max() > (1 - 20 / values.size) * bound
-    # Sample std of U(-b, b) is b / sqrt(3) with relative error
-    # sqrt((kurtosis - 1) / (4 n)), kurtosis 9 / 5.
-    assert abs(values.std() * np.sqrt(3) / bound - 1) < 6 * np.sqrt(0.2 / values.size)
+    assert_normal(tokens(jr.PRNGKey(0)), 0.02)
 
 
 @pytest.mark.parametrize(
@@ -276,7 +320,7 @@ def test_attention_projections_follow_tabpfn_xavier_and_zero_init(build):
     model = build(jr.PRNGKey(0))
     for projection in (model.q_proj, model.k_proj, model.v_proj):
         assert projection.bias is None
-        _assert_uniform(projection.weight, np.sqrt(6 / (64 + 64)))
+        assert_uniform(projection.weight, np.sqrt(6 / (64 + 64)))
     assert model.proj.bias is None
     assert not np.any(np.asarray(model.proj.weight))
 
@@ -305,7 +349,7 @@ def test_blocks_start_as_identity_with_tabpfn_mlp_init(build, call):
     # With the zero out-projections, every residual branch adds nothing.
     block = build(jr.PRNGKey(0))
     assert block.mlp.fc1.bias is None and block.mlp.fc2.bias is None
-    _assert_uniform(block.mlp.fc1.weight, 1 / np.sqrt(64))
+    assert_uniform(block.mlp.fc1.weight, 1 / np.sqrt(64))
     assert not np.any(np.asarray(block.mlp.fc2.weight))
     x = jr.normal(jr.PRNGKey(1), (5, 64))
     assert jnp.array_equal(call(block, x), x)
@@ -317,8 +361,8 @@ def test_softmax_scaling_starts_without_query_modulation():
     scaling = attention.SoftmaxScaling(4, 16, hidden_dim=64, key=jr.PRNGKey(0))
     assert not np.any(np.asarray(scaling.query_mlp.fc2.weight))
     assert not np.any(np.asarray(scaling.query_mlp.fc2.bias))
-    _assert_uniform(scaling.base_mlp.fc2.weight, 1 / np.sqrt(64))
-    _assert_uniform(scaling.base_mlp.fc2.bias, 1 / np.sqrt(64))
+    assert_uniform(scaling.base_mlp.fc2.weight, 1 / np.sqrt(64))
+    assert_uniform(scaling.base_mlp.fc2.bias, 1 / np.sqrt(64))
     q = jr.normal(jr.PRNGKey(1), (4, 5, 16))
     fc1, fc2 = scaling.base_mlp.fc1, scaling.base_mlp.fc2
     hidden = jax.nn.gelu(fc1.weight[:, 0] * jnp.log(7.0) + fc1.bias, approximate=False)

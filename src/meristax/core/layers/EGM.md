@@ -126,6 +126,12 @@ Not re-exported from `meristax.core.layers.__all__`; import from `meristax.core.
     init).
 - `[weight_init.py:init_linear]`: `init_linear(linear, weight_init, role, *, key, chunks=1)`, `role` in
   `qkv`/`proj`/`mlp`/`head`. Under `jax` each of the `chunks` row blocks is drawn as its own xavier projection.
+- `[weight_init.py:make_linear]`:
+  `make_linear(in_features, out_features, weight_init, role, *, use_bias=True, key, chunks=1)` equals
+  `init_linear(eqx.nn.Linear(in_features, out_features, use_bias=use_bias, key=key), weight_init, role, key=key, chunks=chunks)`.
+  It draws the Equinox `Linear` only for `default`, and for `torch_mha` outside the `qkv` role, the only cases where
+  `init_linear` keeps any of its leaves; otherwise it builds an `eqx.filter_eval_shape` `Linear` and skips that draw.
+  `Attention` (qkv, proj) and `Mlp`/`SwiGlu`/`SwiGluFused` build their linears with it.
 - `[weight_init.py:init_conv]`: takes `Conv` or `ConvTranspose`; `trunc_normal` redraws either, `jax` (`lecun_normal`)
   and `torchvision_mobilenet` redraw `Conv` only, each with a zero bias; the other schemes keep the default draw.
   Equinox's `ConvTranspose` draw bounds by `in_channels / groups` where PyTorch uses `out_channels / groups`, so a port
@@ -163,9 +169,12 @@ Not re-exported from `meristax.core.layers.__all__`; import from `meristax.core.
 - `[dropout.py:DropPathAdd]`: returns `x1 + x2`, or `x1` alone when the branch is dropped. `x2` is not rescaled.
 - `[dropout.py:split_drop_path]`: maps a float or a 1- or 2-element list to two rates. Any other list length raises
   `AssertionError`. Not re-exported.
-- `[mamba.py:Mamba2Mixer]`: Mamba2 / VSSD mixer over `(seqlen, dim)`. It uses `meristax.core.ops.non_causal_linear_attn`
-  ([../ops/EGM.md](../ops/EGM.md)). `dt_bias`, `A_log` and `D` are tagged `ssm`, which keeps them out of weight decay by
-  default.
+- `[mamba.py:Mamba2Mixer]`: VSSD's non-causal SSD Mamba2 mixer (YuHengsss/VSSD c10de2f) over a square token grid
+  `(h*w, dim)`: an odd `d_conv`x`d_conv` depthwise Conv2d (default 3) over x, B and C, and one state shared by every
+  token and head, weighted by `dt * exp(A_log)` (`n_groups` only widens B and C to `n_groups * d_state`, as in VSSD),
+  followed by `norm(y) * z` (`RMSNormGated` applies `SiLU(z)` before normalizing). It uses
+  `meristax.core.ops.non_causal_linear_attn` ([../ops/EGM.md](../ops/EGM.md)). `dt_bias`, `A_log` and `D` are tagged
+  `ssm`, which keeps them out of weight decay by default.
 - `[generic.py:Residual]`: computes `drop_path(x, ls(module(x)))`. The wrapped module receives `key` and `inference`
   only when `pass_args=True`.
 - `[generic.py:WindowedSequence]`: pads a `(C, H, W)` input to a multiple of `window_size`, runs the blocks on each
@@ -203,14 +212,16 @@ Not re-exported from `meristax.core.layers.__all__`; import from `meristax.core.
   `implementation` triggers a retrace. `eqx.tree_at` cannot change it, so `[attention.py:with_attention_implementation]`
   rebuilds modules with `object.__new__`.
 - `[attention.py:Attention.__call__]`: the XLA path is the reference behavior for attention numerics.
-  - Logits are cast to float32 before they are scaled by `1 / sqrt(head_dim)`.
+  - Logits accumulate in float32 (`preferred_element_type=jnp.float32`, so bfloat16 q·k is never rounded) before they
+    are scaled by `1 / sqrt(head_dim)`.
   - The softmax is `jax.nn.softmax(..., where=allowed)`. It does not use `meristax.core.ops.softmax`.
   - Probabilities are cast back to `x.dtype`, so fully masked rows get zero probability mass.
   - `rotary.feature_dim` must equal `head_dim`, or `ValueError` is raised.
-- `[attention.py:CrossAttention.__call__]`: follows the `Attention` XLA numerics: float32 logits scaled by
-  `1 / sqrt(head_dim)`, then `bias` added in float32, then `jax.nn.softmax(..., where=key_mask)` and a cast back to
-  `x.dtype`. Fully masked query rows attend to nothing and return `proj`'s bias. With `implementation="cudnn"`, `mask`
-  and `bias` go to `_fused_attention`. `internal_dim` must be divisible by `num_heads`, or `ValueError` is raised.
+- `[attention.py:CrossAttention.__call__]`: follows the `Attention` XLA numerics: float32-accumulated logits
+  (`preferred_element_type`) scaled by `1 / sqrt(head_dim)`, then `bias` added in float32, then
+  `jax.nn.softmax(..., where=key_mask)` and a cast back to `x.dtype`. Fully masked query rows attend to nothing and
+  return `proj`'s bias. With `implementation="cudnn"`, `mask` and `bias` go to `_fused_attention`. `internal_dim` must
+  be divisible by `num_heads`, or `ValueError` is raised.
 - `[attention.py:_broadcast_attention_mask]`: any nonzero mask entry counts as allowed. A mask with the same rank as `x`
   gets a head axis inserted at `-3`. A mask that cannot broadcast raises `ValueError`.
 - `[attention.py:_fused_attention]` (cuDNN path) has these requirements:
@@ -293,11 +304,13 @@ Not re-exported from `meristax.core.layers.__all__`; import from `meristax.core.
 
 ### Mixer and containers
 
-- `[mamba.py:Mamba2Mixer.__init__]`: `int(dim * expand)` must be a multiple of `head_dim`, or `ValueError` is raised.
-- `[mamba.py:Mamba2Mixer.__call__]`: computes `A = -exp(A_log)` and `softplus(dt + dt_bias)` in float32, then casts both
-  back to the input dtype. Its `key` and `inference` reach only `in_proj` (site 0) and `out_proj` (site 1), and only
-  when they are replaced by layers that need them. `key` defaults to `None` and `inference` to `False`; it draws no
-  randomness itself, so a keyless call runs in either mode unless a replaced projection needs a key.
+- `[mamba.py:Mamba2Mixer.__init__]`: `int(dim * expand)` must be a multiple of `head_dim`, or `ValueError` is raised. An
+  even `d_conv` raises `ValueError`, because VSSD's `(d_conv - 1) // 2` padding keeps the grid only for odd kernels.
+- `[mamba.py:Mamba2Mixer.__call__]`: the length must be a perfect square (h = w = isqrt(l)), else `ValueError`, as
+  `PosCNN` does. It computes `A = exp(A_log)` (VSSD's `ssd_positve_dA`) and `softplus(dt + dt_bias)` in float32, then
+  casts both back to the input dtype. Its `key` and `inference` reach only `in_proj` (site 0) and `out_proj` (site 1),
+  and only when they are replaced by layers that need them. `key` defaults to `None` and `inference` to `False`; it
+  draws no randomness itself, so a keyless call runs in either mode unless a replaced projection needs a key.
 - `[generic.py:BlockChunk.__init__]`: requires `module` or `downsampler` (an `assert`). A `drop_path` sequence whose
   length is not `depth` raises `ValueError`. List-valued `module_kwargs` entries of length `depth` are spread across the
   blocks.

@@ -67,9 +67,10 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   `init_weights_vit_timm` (whose absolute truncation bounds never bind). The heads' `weight_init` takes
   `"trunc_normal_0.02"`, `"normal_0.01"` (DINOv2/v3 linear evaluation: facebookresearch/dinov2 @ 7764ea0
   dinov2/eval/linear.py:195-197, dinov3 @ 6876159 dinov3/eval/linear.py:173-174) or `"zeros"`, not the
-  `meristax.core.layers.weight_init` scheme names. `make_linear_probe` without `head=` builds
-  `LinearHead(..., weight_init="normal_0.01")`; `vision.make_dense_probe` keeps `LinearHead`'s default
-  [heads.py:\_trunc_normal_002] [heads.py:\_init_linear] [feature_extraction.py:make_linear_probe]
+  `meristax.core.layers.weight_init` scheme names. `make_linear_probe` and `vision.make_dense_probe` without `head=`
+  build `LinearHead(..., weight_init="normal_0.01")`, as DINOv2/v3 linear evaluation and linear segmentation heads do
+  [feature_extraction.py:\_linear_probe_head] [heads.py:\_scaled_normal] [heads.py:\_init_linear]
+  [feature_extraction.py:make_linear_probe]
 - Pooling: `PoolName`, `CLSPool`, `MeanTokenPool`, `MeanPatchPool`, `CLSPatchMeanPool`, `MeanFramePool`,
   `AttentionPool`, `GeMPool`, `LastTokenPool`, `GlobalAveragePool`, `IdentityPool`, `pool_features`
   [pooling.py:pool_features] [pooling.py:AttentionPool]. `MeanPatchPool` and `CLSPatchMeanPool` take static
@@ -147,15 +148,17 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 
 - Only inexact (floating) array leaves are parameters; trainable masks are `False` and labels `None` for every other
   leaf [masks.py:make_trainable_filter] [labels.py:make_labeled_param_info_tree]
-- `prepare_finetune` switches every `PromptedModel` whose `config.base_mode` is `"auto"` to `"caller"` (a static config
-  change, applied before partitioning) when its resolved trainable paths include a leaf under the prompted model's
-  `base` tagged neither `head` nor `bias`, so base layers trained without a wrapper (`norm`, `head_plus_norm`,
-  `scale_shift`, non-bias `surgical` targets, `partial`, `full`, `train_norm`) keep their dropout and drop-path.
-  Bias-only training (`bias` mode, `train_bias`, BitFit) leaves `"auto"` in place, so the base stays in inference as
-  VPT's `prompt+bias` keeps its encoder in eval mode (KMnP/vpt @ 4410440 src/models/vit_models.py:108-111,
-  vit_prompt/vit.py:89-100). VPT keeps every prompted encoder in eval mode (`cls+prompt` included, vit_models.py:132),
-  so the switch for other base leaves is Meristax's own. An explicit `base_mode` is kept
-  [surgery.py:\_run_trained_prompt_bases_in_call_mode]
+- `prepare_finetune` switches a `PromptedModel` whose `config.base_mode` is `"auto"` to `"caller"` (a static config
+  change, applied before partitioning) only when its plan trains the whole base: `"auto"` becomes `"caller"` only when
+  the resolved trainable paths include every base leaf except leaves tagged `head`, `embedding.patch` (which
+  `full_ft_llrd` may freeze; its patch projection runs no dropout), `buffer` or `peft.metadata`, and leaves under
+  `base.head_norm` (AST's head norm, part of the reference `mlp_head`, applied after the base). Freeze targets elsewhere
+  make the plan partial, so `TrainableSpec(mode="full")` and `full_ft_llrd` qualify while `bias`, `norm`,
+  `head_plus_norm`, `partial`, `train_norm`, BitFit, the class token and `mode="full"` with other freeze targets keep
+  the base in inference. VPT keeps every prompted encoder in eval mode (KMnP/vpt @ 4410440 vit_prompt/vit.py:89-100);
+  only its end2end baseline, which has no prompts, trains the encoder in train mode (vit_models.py:33-38,173-174), so
+  switching a fully trained prompted base is Meristax's counterpart of end2end. An explicit `base_mode` is kept
+  [surgery.py:\_run_fully_trained_prompt_bases_in_call_mode]
 - Trainable paths are resolved from the mode, then `train_head`/`train_norm`/`train_bias`, then wrapper bases with
   `train_base=True` in `peft` mode, minus `freeze` targets and leaves tagged `peft.metadata` or `buffer` (fields
   declared with `meristax.core.parameters.buffer`, such as VeRA bases or a fixed AdaptFormer `scale`), in every mode. A
@@ -320,11 +323,13 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   reads the CLS token, or the patch mean without one, when `global_pool` is `""` or a readout the token layout cannot
   apply, instead of the first token. Dict outputs keep the pool name, so ViT/AST read the normalized `x_norm_*` entries.
   Pool modules and names without such an entry pool the final-norm sequence rebuilt as CLS, distillation, register, then
-  patch tokens. A pool module that declares `num_suffix_tokens` > 0 gets CLS, distillation, patches, then registers
-  instead, and the dict must hold that many register tokens or `ValueError` is raised. The sequence falls back to
-  `x_prenorm` only without `x_norm_patchtokens`. For a model with `num_suffix_tokens` (ViT-5), `extract_features`
-  rebuilds the dict in that model order and pools it through the layout-aware array path, so a pool sees the same
-  sequence as on the model's tokens [feature_extraction.py:extract_features] [feature_extraction.py:\_resolve_pool]
+  patch tokens, or in the model order when the dict holds `x_norm_suffix_tokens` (ViT-5: CLS, patches, then registers).
+  A pool module's `num_suffix_tokens` (default 0) must match the dict's register count in `pool_features` and in
+  `extract_features`, or `ValueError` is raised [pooling.py:\_model_order_tokens] [pooling.py:\_check_suffix_tokens].
+  The sequence falls back to `x_prenorm` only without `x_norm_patchtokens`. For a model with `num_suffix_tokens`
+  (ViT-5), `extract_features` raises `ValueError` unless the dict's `x_norm_suffix_tokens` count matches the model's,
+  then pools the dict through `pool_features`, which reads that order from the dict
+  [feature_extraction.py:extract_features] [pooling.py:\_check_suffix_tokens] [feature_extraction.py:\_resolve_pool]
   [feature_extraction.py:\_layout_aware_pool] [feature_extraction.py:\_token_layout]
   [feature_extraction.py:\_LayoutReadoutPool] [feature_extraction.py:\_has_cls_token]
   [feature_extraction.py:\_reads_cls_token] [feature_extraction.py:\_pooled_readout_type]
@@ -471,8 +476,8 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   of modules that compute values from their configuration (RoPE and Swin position embeddings), so base models that
   differ only in RoPE settings do not match [peft/\_compat.py:hash_inexact_pytree]
   [../\_legacy_layouts.py:computed_value_settings]. A base-checkpoint or architecture hash that does not match is
-  computed again in the pre-2.8 layout, which evaluates the computed tables on the CPU backend
-  [serialization.py:\_check_base_checkpoint] [../\_legacy_layouts.py:legacy_leaves_with_path]
+  computed again in the older layout (pre-2.8 computed tables, TabPFN's zero norm bias), which evaluates the computed
+  tables on the CPU backend [serialization.py:\_check_base_checkpoint] [../\_legacy_layouts.py:legacy_leaves_with_path]
 
 ## Verification
 

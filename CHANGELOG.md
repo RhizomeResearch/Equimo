@@ -48,6 +48,7 @@ version 2.0.0 onward.
   patches, as ViT-5 does. `feature_metadata` lists such tokens under a new `suffix_tokens` key, carried by
   `FeatureLevelMetadata.suffix_tokens`. `MeanPatchPool` and `CLSPatchMeanPool` take `num_suffix_tokens` (default 0) to
   skip them, and `make_attention_pool_input_from_intermediates` takes `num_suffix_tokens` to drop them.
+  `forward_features` returns them normalized as `x_norm_suffix_tokens` (empty for other layouts).
 - `EoMT` exposes `num_prefix_tokens` (the backbone's), `num_suffix_tokens` (the backbone's registers after the patches),
   `num_leading_tokens` (its queries) and `has_cls_token`. `PMT` exposes `num_suffix_tokens` and `has_cls_token`, and
   `PromptedModel` exposes `has_cls_token`, `num_suffix_tokens` and `has_dist_token` (whether the base has a distillation
@@ -61,20 +62,20 @@ version 2.0.0 onward.
   std of the table's rows for prefix tokens.
 - `meristax.core.layers.weight_init` provides reference initialization schemes for linear and patch-convolution layers:
   `"default"` (the Equinox draw, which is PyTorch's uniform), `"timm"` (timm `init_weights_vit_timm`), `"jax"` (the
-  big_vision and TIPS Scenic Flax recipe) and `"torch_mha"` (PyTorch defaults with `nn.MultiheadAttention`). Select one
-  with the new `weight_init` argument on `Attention`, `Mlp`, `SwiGlu`, `SwiGluFused`, `AttentionBlock`,
+  big_vision and TIPS Scenic Flax recipe), `"torch_mha"` (PyTorch defaults with `nn.MultiheadAttention`),
+  `"trunc_normal"` (every linear, convolution and transposed-convolution weight from `trunc_normal_(std=0.02)` with zero
+  biases, as timm and the official ConvNeXt, iFormer, AttNet and EfficientViT's `init_modules` do) and
+  `"torchvision_mobilenet"` (kaiming-normal fan-out convolutions and `normal(0.01)` linears with zero biases). Select
+  one with the new `weight_init` argument on `Attention`, `Mlp`, `SwiGlu`, `SwiGluFused`, `AttentionBlock`,
   `make_transformer_block_chunk`, `PatchEmbedding`, `TransformerEncoderStack`, `VisionTransformer`,
   `AudioSpectrogramTransformer`, `TextTransformerEncoder` and `CausalTextTransformer`; an unknown name raises
   `ValueError`. A `weight_init` entry in `AttentionBlock`'s `ffn_kwargs` gives the feed-forward layer its own scheme,
-  and a layer subclass that takes `**kwargs` and forwards them to such a layer receives the scheme too. A scheme redraws
-  weights at construction only: leaf structure, shapes, dtypes and checkpoint signatures are unchanged.
-- `meristax.core.layers.weight_init` also provides `"trunc_normal"`, every linear, convolution and
-  transposed-convolution weight from `trunc_normal_(std=0.02)` with zero biases, as timm and the official ConvNeXt,
-  iFormer, AttNet and EfficientViT's `init_modules` do; `"torchvision_mobilenet"`, kaiming-normal fan-out convolutions
-  and `normal(0.01)` linears with zero biases; `init_weights(tree, weight_init, *, key)`, which redraws every linear and
-  convolution layer of a module, including those of user-supplied modules, as PyTorch's `self.apply(_init_weights)`
-  does; and `xavier_uniform`, PyTorch's `xavier_uniform_` for one `(out, in)` array. `init_conv` also takes
-  `ConvTranspose` layers, which only `"trunc_normal"` redraws.
+  and a layer subclass that takes `**kwargs` and forwards them to such a layer receives the scheme too. `init_linear`
+  and `init_conv` redraw one layer (`init_conv` also takes `ConvTranspose` layers, which only `"trunc_normal"` redraws);
+  `init_weights(tree, weight_init, *, key)` redraws every linear and convolution layer of a module, including those of
+  user-supplied modules, as PyTorch's `self.apply(_init_weights)` does; and `xavier_uniform` is PyTorch's
+  `xavier_uniform_` for one `(out, in)` array. A scheme redraws weights at construction only: leaf structure, shapes,
+  dtypes and checkpoint signatures are unchanged.
 - `PromptConfig.base_mode` (`"auto"` by default, `"inference"`, or `"caller"`) sets the mode in which a `PromptedModel`
   runs its wrapped base, and `PromptConfig.init` accepts `"vpt_xavier_uniform"` (VPT's `U(-v, v)` with
   `v = sqrt(6 / (in_channels * prod(patch_size) + dim))`) and `"auto"`.
@@ -96,6 +97,19 @@ version 2.0.0 onward.
 - `LinearHead` and `DenseFeatureAdapter` accept `weight_init="normal_0.01"`: DINOv2/v3 linear evaluation's
   `normal(0.01)` weights with a zero bias (facebookresearch/dinov2 @ 7764ea0 `dinov2/eval/linear.py:195-197`;
   facebookresearch/dinov3 @ 6876159 `dinov3/eval/linear.py:173-174`).
+- `VisionTransformer.features(..., token_transform=None, token_transform_key=None)` documents the hook prompt tuning
+  uses: `token_transform(tokens, rotary, layer_index, H, W, key, inference) -> (tokens, rotary)` runs before every
+  transformer layer, with one key per layer split from `token_transform_key`. Prompted outputs are unchanged.
+- `PMT` accepts dynamic-size ViT encoders without RoPE (learned position embedding only), as the reference does for its
+  default timm DINOv2 encoder, and rotates the decoder's patch rows with its own theta-100 DINOv3 RoPE (tue-mps/pmt
+  `image/models/pmt.py` lines 49-55 at 0e80372). The encoder must still be built with `dynamic_img_size=True` and have a
+  square power-of-two patch of at least 8, so the shipped `dinov2_*` presets (patch 14, fixed size) do not qualify
+  as-is; the reference resamples DINOv2 to patch 16. `PlainMaskDecoder(..., decoder_rope=True)` builds that RoPE as a
+  `rope` field with no array leaves, so existing decoder checkpoints load unchanged.
+- `SEModule(rd_channels=...)` sets the squeeze width directly, overriding `rd_ratio` and `rd_divisor`, as timm's
+  `SEModule` does. `PWSEDownsampler(act_layer=...)` (default `"relu"`) sets the activation of its FFNs and of its
+  `SEPatchMerging`.
+- `Vssd(d_state=64)` sets the state size of its Mamba2 mixers; VSSD-Micro uses `d_state=48`.
 
 ### Changed
 
@@ -184,11 +198,12 @@ version 2.0.0 onward.
     the head stays one linear layer on the averaged features. The presets run at 224 pixels, which most did not.
 - **Breaking:** `norm_max_group` reaches every GroupNorm of the blocks that take it: `LowFormerBlock` passes it to its
   `ConvAttention` and `MBConv`, `RFAttentionBlock` to its `RFAttention` and `MBConv`, `PWSEDownsampler` to all its
-  GroupNorms, and SHViT's `BasicBlock` to its `DoubleConvBlock` FFN and `SHSA` mixer; before, those ignored it.
-  `ConvAttention`, `DoubleConvBlock`, `MBConv`, `DSConv`, `RFAttention`, `RFAttentionBlock`, and `PWSEDownsampler` take
-  `norm_max_group`, where several of them accepted it through `**kwargs` and dropped it, as `LowFormer`, `ReduceFormer`,
-  and `SHViT` did. With the default 32 nothing changes. A model built with another value computes different outputs, and
-  its 2.8.1 checkpoints still load without error, since group counts are not part of the checkpoint.
+  GroupNorms, and SHViT's `BasicBlock` to its `DoubleConvBlock` FFN and `SHSA` mixer, including the mixer's qkv and
+  projection norms; before, those ignored it. `ConvAttention`, `DoubleConvBlock`, `MBConv`, `DSConv`, `RFAttention`,
+  `RFAttentionBlock`, and `PWSEDownsampler` take `norm_max_group`, where several of them accepted it through `**kwargs`
+  and dropped it, as `LowFormer`, `ReduceFormer`, and `SHViT` did. With the default 32 nothing changes. A model built
+  with another value computes different outputs, and its 2.8.1 checkpoints still load without error, since group counts
+  are not part of the checkpoint.
 - **Breaking:** Prefix tuning projects queries, keys, and values through the wrapped attention's own projection, so
   `PMDAttention` keeps its trainable query and value biases and `MaskedKeyAttention` drops its key bias, as their
   unwrapped forward passes do. Prefix deltas trained with 2.8.1 on PMT decoders and LingBot ViTs still load without
@@ -254,10 +269,12 @@ version 2.0.0 onward.
   pre-norm ones, following the DINOv2 linear-evaluation convention. On their feature dicts, pooling modules (for example
   `MeanPatchPool(num_prefix_tokens=...)`) and the names without a normalized entry (`gem`, `mean_token`, `last_token`,
   `attention`), also through `pool_features`, now pool the final-norm token sequence (CLS, distillation, register, then
-  patch tokens; for ViT-5, whose registers follow the patches, the model's own order, also in `pool_features` when the
-  pool declares `num_suffix_tokens`) instead of `x_prenorm`, so they match the named readouts; dicts without
-  `x_norm_patchtokens` still fall back to `x_prenorm`. Linear heads trained on the previous readouts see different
-  inputs. Raw-array `pool_features` keeps its one-prefix-token default.
+  patch tokens; for ViT-5, whose registers follow the patches, the model's own order, which `pool_features` reads from
+  the dict's `x_norm_suffix_tokens`) instead of `x_prenorm`, so they match the named readouts; dicts without
+  `x_norm_patchtokens` still fall back to `x_prenorm`. A pool module with a `num_suffix_tokens` attribute (default 0 on
+  `MeanPatchPool` and `CLSPatchMeanPool`) must match the dict's register count in both `pool_features` and
+  `extract_features`, or `ValueError` is raised. Linear heads trained on the previous readouts see different inputs.
+  Raw-array `pool_features` keeps its one-prefix-token default.
 - **Breaking:** `PromptedModel` reads out like the reference VPT (Jia et al. 2022): `__call__` applies the base's final
   norm and then the base's `global_pool` at the prompt layout. `"token"` reads the real class token, also under
   `prepend_to="before_all"`/`"input"` where it follows the prompts. `avg`/`max`/`avgmax`/`cls_patch_mean` reduce the
@@ -304,12 +321,11 @@ version 2.0.0 onward.
   factors. Their `num_prefix_tokens` is 1 (the tokens before the patches, was 5) and `num_suffix_tokens` is 4, and
   `forward_features` reads the registers from the end of the sequence. Random-init token outputs are a permutation of
   the previous ones. `extract_features` pools their feature dicts in the model's order, so `pool="last_token"` returns
-  the last register. A pool module built from `num_prefix_tokens` alone now includes the registers: pass
-  `num_suffix_tokens=model.num_suffix_tokens` too, on raw tokens and on feature dicts.
-  `pool_features(features_dict, pool)` with such a pool reads the dict as class, patch, then register tokens, as
-  `extract_features` does, and raises `ValueError` when the dict's register count differs from the pool's; string pools
-  and pools without `num_suffix_tokens` still read a dict as class, register, then patch tokens, since the dict does not
-  record the order.
+  the last register. A pool module built from `num_prefix_tokens` alone averages the registers of raw tokens as patches:
+  pass `num_suffix_tokens=model.num_suffix_tokens` too. `pool_features` reads a ViT-5 feature dict in the model order
+  from its `x_norm_suffix_tokens` for every pool, string pools included. `pool_features` and `extract_features` raise
+  `ValueError` when a pool module's `num_suffix_tokens` (default 0) differs from the dict's, instead of averaging the
+  registers as patches.
 - **Breaking:** `vit5_*` default to `global_pool="token"`: the classifier and `pool="auto"` read the normalized class
   token, as the upstream head does, instead of the patch mean. With `global_pool=""`, a ViT whose registers follow the
   patches keeps every token, as timm's `global_pool_nlc` does.
@@ -362,21 +378,29 @@ version 2.0.0 onward.
 - `uniform_soup` raises `ValueError` for a `weights` string other than `"equal"`.
 - `register_model` and the layer-registry decorators are typed to return the decorated class, so type checkers keep
   concrete model and layer types.
-- **Breaking:** random initialization follows each family's reference. Pretrained weights, PyTree structure and
+- **Breaking:** Random initialization follows each family's reference. Pretrained weights, PyTree structure and
   checkpoint signatures are unchanged; models built from scratch start from a different point.
   - `VisionTransformer` defaults to `weight_init="timm"`: block linears and the head (when `num_classes > 0`) draw
     `normal(0.02)` weights with zero biases instead of `uniform(±1/sqrt(fan_in))`, as timm, DINOv2, DINOv3, EUPE,
     LingBot-Vision and ViT-5 do. This covers `vit_*`, `dinov2_*`, `dinov3_*`, `eupe_*`, `lingbot_*`, `vit5_*` and direct
     constructions such as the EoMT and PMT backbones. Patch convolutions keep the PyTorch default draw.
+  - `VisionTransformer` and its presets draw learned tokens and position tables like each family's reference instead of
+    from a unit-variance normal. The defaults follow timm and DINOv2: position table std 0.02, class and register tokens
+    std 1e-6. DINOv3, LingBot-Vision and EUPE use std 0.02 for class and register tokens. SigLIP2 draws its position
+    table with std 1/sqrt(width), as big_vision does. ViT-5 uses std 0.02 for all three. TIPS follows the Scenic code
+    its checkpoints were trained with: position table std 1/sqrt(width), with a zero class row (Scenic adds positions to
+    the patches only), class and register tokens zero, and a layer scale of 1.0 instead of 1e-5 (Scenic has none). The
+    mask token stays zero.
   - The `siglip2_*` and `tips_*` presets use `weight_init="jax"`: xavier-uniform kernels with q, k and v drawn as
     separate projections, zero attention biases, `normal(1e-6)` MLP biases, a zero head and a `lecun_normal` patch
     convolution with a zero bias (big_vision `models/vit.py` at 7f662ce; TIPS `scenic/models/vit.py` at bf10a73).
   - `AudioSpectrogramTransformer` defaults to `weight_init="timm"` for its block linears; its head and patch convolution
-    keep the PyTorch default, as the AST reference replaces both after the DeiT init.
+    keep the PyTorch default, as the AST reference replaces both after the DeiT init. `cls_token`, `dist_token` and
+    `pos_embed` draw with std 0.02 instead of 1, as the AST reference and its timm 0.4.5 DeiT backbone do.
   - `TextTransformerEncoder` uses the TIPS Scenic text init: `weight_init="jax"` blocks and token embeddings from
     `normal(dim ** -0.5)` instead of `normal(1)`.
-    - `CausalTextTransformer` (`sam31_text`) defaults to `weight_init="torch_mha"`: xavier-uniform over the fused qkv
-      weight with zero qkv and projection biases, as the SAM 3 text encoder's `nn.MultiheadAttention`.
+  - `CausalTextTransformer` (`sam31_text`) defaults to `weight_init="torch_mha"`: xavier-uniform over the fused qkv
+    weight with zero qkv and projection biases, as the SAM 3 text encoder's `nn.MultiheadAttention`.
   - `ConvNeXt` (V1/V2), `IFormer`, `AttNet`, `LowFormer` and `ReduceFormer` follow the reference
     `trunc_normal_(std=0.02)` recipe for every convolution and linear layer, with zero biases. LowFormer and
     ReduceFormer also zero the last norm weight of every residual MBConv/DSConv branch (EfficientViT's
@@ -386,11 +410,11 @@ version 2.0.0 onward.
     those of custom `attn_layer`/`attentions_layers`/`ffn_layer`/`block` modules. Convolutions keep the PyTorch default,
     matching the official `_init_weights`.
   - `MobileNetv3` follows torchvision's MobileNetV3 init recipe: kaiming-normal fan-out convolutions, `normal(0.01)`
-    linear weights, zero biases. The architecture itself still differs from torchvision's.
-  - `SHViT` follows the official init: a `normal(0.02)` head with a zero bias; zero convolution biases outside the SE
-    layers, since the official `Conv2d_BN` has no bias; and zero norm weights at the end of each block's depthwise
-    convolution, `SHSA` projection and FFN, including the FFNs inside `PWSEDownsampler` (`Conv2d_BN(bn_weight_init=0)`).
-    `SHSA` and `PWSEDownsampler` zero these norm weights at construction for every user.
+    weights for both classifier layers, zero biases.
+  - `SHViT` follows the official init: a `normal(0.02)` head with a zero bias; no convolution biases outside the SE
+    layers, as the official `Conv2d_BN`; and zero norm weights at the end of each block's depthwise convolution, `SHSA`
+    projection and FFN, including the FFNs inside `PWSEDownsampler` (`Conv2d_BN(bn_weight_init=0)`). `SHSA` and
+    `PWSEDownsampler` zero these norm weights at construction for every user.
   - Random-weight SAM 3.1 models (`Sam3`, `sam31_multiplex(pretrained=False)`) initialize as `facebookresearch/sam3` at
     `f1647e8` does. Trunk linears draw `trunc_normal_(std=0.02)` with zero biases. Geometry-encoder and
     segmentation-head attention draw q, k and v as one fused `xavier_uniform` matrix with zero biases and keep the
@@ -417,14 +441,17 @@ version 2.0.0 onward.
   runs its dropout, drop-path, AST positional dropout or train-time RoPE coordinate augmentation (shift, jitter and
   rescale, such as DINOv3's `rescale_coords`) under `inference=False`. Prompt dropout and the head still follow the
   call. Text bases keep running in the call's mode, as in P-Tuning v2 and Lester et al.'s prompt tuning, and so do bases
-  stacked with LoRA, adapters or other PEFT wrappers. `prepare_finetune` switches a prompted model to
-  `base_mode="caller"` when its `TrainableSpec` trains base leaves other than the head and biases (for example `"norm"`,
-  `"head_plus_norm"`, `"partial"`, `"full"` or `train_norm`), so their dropout runs; that switch is Meristax's choice,
-  since VPT keeps every prompted encoder in eval mode. Training only biases (`"bias"`, `train_bias`, BitFit) keeps the
-  base in inference, as VPT's `prompt+bias` transfer does (KMnP/vpt `src/models/vit_models.py` lines 108-111). Pass
-  `"caller"` yourself when partitioning without it, or to get the previous behavior, and `"inference"` for VPT's
-  eval-mode encoder with any training. Prompt keys no longer depend on the base's mode, a frozen base needs no key, and
-  prompted-ViT inference no longer splits a key.
+  stacked with LoRA, adapters or other PEFT wrappers. VPT keeps a prompted encoder in eval mode whatever else trains
+  (prompt+bias, cls+prompt), as it does for its partial-k baseline; its encoder trains in train mode only in end2end
+  fine-tuning, which has no prompts (KMnP/vpt `src/models/vit_prompt/vit.py` lines 89-100 and `src/models/vit_models.py`
+  lines 33-38 and 173-174 at 4410440). `prepare_finetune` switches a prompted model to `base_mode="caller"` only when
+  its plan trains the whole base, Meristax's counterpart of end2end fine-tuning: every base leaf except the head, AST's
+  `head_norm` and the patch embedding, which `full_ft_llrd` may freeze. `TrainableSpec(mode="full")` and `full_ft_llrd`
+  qualify. Partial plans keep the base in inference: `"bias"`, `"norm"`, `"head_plus_norm"`, `"partial"`, `train_norm`,
+  BitFit, the class token, and `mode="full"` with other freeze targets. Pass `"caller"` yourself for a partly trained
+  base's dropout, which was the previous behavior, and `"inference"` for VPT's eval-mode encoder with any training.
+  Prompt keys no longer depend on the base's mode, a frozen base needs no key, and prompted-ViT inference no longer
+  splits a key.
 - **Breaking:** `PromptConfig.init` defaults to `"auto"`. Bases with a patch embedding (ViT and AST, including a
   PEFT-wrapped patch projection) draw prompts with VPT's xavier-uniform init, using the patch projection's real input
   channels: 3 for RGB ViTs, as in VPT, and 1 for AST spectrograms. Other bases keep `normal` with `init_std=0.02`.
@@ -444,13 +471,120 @@ version 2.0.0 onward.
   timm's ConvNeXt head does (pool, norm, dropout, linear; pytorch-image-models v1.0.26 `layers/classifier.py` lines
   211-216). They used to apply it to the feature map, so `features()` no longer applies dropout. Inference and
   `dropout=0.0` outputs are unchanged.
-- **Breaking:** `make_linear_probe` without `head=` now builds `LinearHead(..., weight_init="normal_0.01")`: weights
-  from `normal(0.01)` and a zero bias, as in DINOv2 and DINOv3 linear evaluation. `mxft.audio.linear_probe_ast` inherits
-  this head; AST defines no linear probe. `LinearHead`'s own default stays timm's `normal(0.02)`.
+- **Breaking:** `make_linear_probe` and `vision.make_dense_probe` without `head=` now build
+  `LinearHead(..., weight_init="normal_0.01")`: weights from `normal(0.01)` and a zero bias, as in DINOv2 and DINOv3
+  linear evaluation and their linear segmentation heads (DINOv2's mmseg v0.27.0 `decode_head.py` lines 72-73; DINOv3
+  6876159 `eval/segmentation/models/heads/linear_head.py` lines 32-33). Saved probes still load because leaf shapes are
+  unchanged. `mxft.audio.linear_probe_ast` inherits this head; AST defines no linear probe. `LinearHead`'s own default
+  stays timm's `normal(0.02)`.
 - **Breaking:** `ReduceFormer` defaults to `residual=True`, so its stem blocks and the stride-1 convolutional-stage
   blocks that keep their width get identity shortcuts, as the official backbone wraps them in `ResidualBlock`s
   (NVIDIA/DL4AGX `Models/ReduceFormer/reduceformer/backbone.py` lines 221 and 240 at 9f7b2910). Outputs change; leaves
   do not, and no pretrained ReduceFormer weights are published. Pass `residual=False` for the previous network.
+- **Breaking:** `MobileNetv3` is torchvision's MobileNetV3 (v0.20.1), with GroupNorm in place of BatchNorm.
+  `layers_config` rows now list torchvision's columns
+  `(in_channels, kernel_size, expanded_channels, out_channels, use_se, activation, stride)`. The presets copy
+  torchvision's default tables, which were previously shifted by one row. Blocks skip the expansion when they do not
+  expand, apply squeeze-and-excite after the depthwise activation with `_make_divisible(expanded // 4, 8)` channels, and
+  pad stride-2 convolutions symmetrically without biases. A 1x1 hardswish convolution widens the last block six times.
+  The classifier is `pre_logits` -> hardswish -> `Dropout(0.2)` -> `classifier`, with `last_channels` 1024 (small) or
+  1280 (large). `pre_logits` (torchvision's `classifier[0]`) is kept when `num_classes` is 0 and, as timm's `conv_head`,
+  is not tagged as head, so head-only training leaves it frozen. `dropout` defaults to 0.2. `features` returns the
+  widened last convolution (576 or 960 channels), and `intermediate_features` also returns it. `mobilenetv3_small` and
+  `mobilenetv3_large` have torchvision's 2,542,856 and 5,483,032 parameters. torchvision's `dilated` variant cannot be
+  built, since rows have no dilation column. Checkpoints saved from earlier MobileNetV3 models no longer load.
+- **Breaking:** `MBConv(se=True)` applies torchvision MobileNetV3's squeeze-and-excite (v0.20.1 `mobilenetv3.py` lines
+  81-97) to the activated depthwise (or fused) output instead of before the activation, squeezing to
+  `make_divisible(mid_channels // 4, 8)` channels instead of `mid_channels` rounded to a multiple of 4. Its `se_conv`
+  leaf shapes and outputs change; no built-in model sets `se=True`.
+- **Breaking:** `SHViT` matches the official architecture (ysj9909/SHViT at 6a729cc). Block FFNs are `2 * dim` wide
+  instead of `dim ** 2`. `SHSA` normalizes its qkv projection. `SEPatchMerging` reduces with a depthwise convolution.
+  The `PWSEDownsampler` FFNs apply ReLU between their convolutions. Convolutions outside the SE layers have no bias.
+  Each downsampler now opens the next stage, so `intermediate_features` returns every stage at its own width and stride.
+  Without classes, the head norm is dropped as in the official `Identity` head, so the model returns the raw pooled
+  features. With classes, `norm` (the official head's BatchNorm1d) stays at the top-level path `norm` and is not tagged
+  as head, so head-only training leaves it frozen. The official S1-S4 configurations (`model/build.py`), passed as
+  constructor arguments, reach the official 6,330,808, 11,483,072, 14,245,273 and 16,588,484 parameters. `SHSA`,
+  `SEPatchMerging` and `PWSEDownsampler` change the same way for direct users. Checkpoints saved from earlier SHViT
+  models no longer load.
+- **Breaking:** `Mamba2Mixer` is VSSD's non-causal SSD mixer, as in YuHengsss/VSSD at `c10de2f`. A depthwise `Conv2d`
+  over the square token grid replaces the 1D convolution: `conv` goes from `eqx.nn.Conv` `(C, 1, 4)` to `eqx.nn.Conv2d`
+  `(C, 1, 3, 3)`, and `d_conv` defaults to 3 and must be odd. `d_state` defaults to 64 instead of 128. Tokens enter one
+  state shared by all heads, weighted by `+dt * exp(A_log)` (VSSD's `ssd_positve_dA`). With `n_groups > 1`, B and C form
+  one `n_groups * d_state` wide shared state instead of one state per head group, and the groups no longer need to
+  divide the heads. The normalized output is multiplied by `z` without SiLU; `RMSNormGated` keeps Mamba2's `SiLU(z)`
+  gate. Sequences must form a square grid, and other lengths raise `ValueError`. Outputs and leaf shapes change.
+- **Breaking:** `meristax.core.ops.non_causal_linear_attn` drops its `n_groups` parameter. Like VSSD, it treats B and C
+  of any width as one state shared by every head.
+- **Breaking:** `Vssd` matches the official VSSD. The attention stage has no qkv bias (`attn.qkv.bias` is removed), the
+  default `act_layer` is exact GELU (`"exactgelu"`), `expand` reaches the mixers, and `drop_rate` also sets the MLP
+  dropouts and the dropout on attention probabilities. The micro, tiny, small and base configurations listed in its
+  docstring have the reference parameter counts (13,512,964 / 24,270,724 / 40,075,650 / 88,823,151).
+- **Breaking:** `Mlla` matches the official MLLA (LeapLabTHU/MLLA at 66b6d29). `MllaBlock` gates its attention branch
+  with a fixed SiLU, as MLLA does, and applies `act_layer` only in its MLP; `MllaBlock` and `Mlla` default `act_layer`
+  to exact GELU (`"exactgelu"`) instead of SiLU, and `Mlla` passes `drop_rate` to the MLP dropouts, so outputs change.
+  With the `PatchMerging` change below, the tiny, small and base configurations listed in its docstring have the
+  reference parameter counts (24,392,200 / 43,015,048 / 95,983,960).
+- **Breaking:** `Mlla` and `Vssd` raise `TypeError` on unknown keyword arguments instead of ignoring them.
+- **Breaking:** `PatchMerging` (used by `Mlla`, `Vssd` and `PartialFormer`) ends with a 1x1 convolution followed by a
+  norm and no activation, as in MLLA and VSSD. GroupNorm stands in for BatchNorm and adds `conv3.norm` leaves. Outputs
+  and checkpoint signatures of `Mlla`, `Vssd` and `PartialFormer` change. Checkpoints of these models saved before this
+  release no longer load, including MLLA checkpoints from before Equimo 2.8.
+- **Breaking:** `FasterViT` and `HATBlock` follow the official implementation (NVlabs/FasterViT
+  `fastervit/models/faster_vit.py` at 22154cc). Outputs and leaves change, and earlier `FasterViT` checkpoints do not
+  load; no pretrained FasterViT weights are published:
+  - `HATBlock.__call__(x, carrier_tokens, key, inference)` takes every window of one image (`x` is
+    `[windows, window_size**2, dim]`; `carrier_tokens` is `[(ct_size * sr_ratio)**2, dim]` in window order). Each window
+    attends with its own `ct_size**2` carrier tokens placed before its tokens, so the attention's front-padded position
+    bias lands on the window tokens. The block returns the carrier tokens from after that joint attention, so they carry
+    window information to the next block. Before, every window got all carrier tokens, appended after its tokens, and
+    the block returned them from before the window attention. With `sr_ratio == 1` the carrier tokens skip the block and
+    come back unchanged. `ct_window` returns the tokens grouped by window.
+  - The last block of a stage with `do_propagation=True` adds the carrier tokens scaled by `hat_ls1` (the reference's
+    `gamma1`), upsampled as PyTorch's nearest mode does (source index `floor(i * ct_size / window_size)`); `hat_ls3` is
+    removed.
+  - Each window draws dropout and drop-path from its own key, as timm's `DropPath` draws per row of the reference's
+    windowed batch; before, all windows shared the block's key. A PEFT dropout wrapper on a HAT position-bias MLP
+    (`pos_emb_funct.cpb_mlp`) now also draws once per window.
+  - Stages downsample with the new `fastervit.Downsample` (`LayerNorm2d`, then a bias-free stride-2 3x3 convolution)
+    instead of a norm-free `ConvNormDownsampler`. `BlockChunk` calls its downsampler as
+    `downsampler(in_channels=..., key=...)`.
+  - Convolution stages keep their convolution biases, and `FasterViT` and `HATBlock` default `act_layer` to
+    `"exactgelu"` (the reference `nn.GELU`).
+  - `PosEmbMLPSwinv2D` normalizes its relative coordinates by `pretrained_window_size - 1` (or `window_size - 1`), as
+    Swin-V2 and FasterViT do, instead of dividing by the size and subtracting 1. `PosEmbMLPSwinv1D` with `rank=2` feeds
+    its MLP each token's (row, column) instead of (column, row). Every `WindowedAttention` and HAT position bias
+    changes. Checkpoints from before 2.8 that stored these coordinate tables (for example a standalone
+    `WindowedAttention` or `HATBlock`, or a custom model using `PosEmbMLPSwinv1D` with `rank=2` or `PosEmbMLPSwinv2D`)
+    now fail `load_weights` with `ValueError`, because the stored tables follow the old formulas.
+  - The parameter count of each reference configuration `faster_vit_0_224` to `faster_vit_6_224` now equals the official
+    implementation's. `norm_layer` (LayerNorm, GroupNorm) still stands in for the official BatchNorm.
+- **Breaking:** `AttNet` follows the official implementation (price112/Attentive-Convolution `models/AttNet.py` at
+  ffbc46d), so its outputs change and earlier AttNet checkpoints no longer load; no pretrained AttNet weights are
+  published. The `attnet_*` presets have the official parameter counts:
+  - `ATConvBlock` (also used by `atconvblock` stages in `DEQ`) sizes its GLU hidden layer as
+    `int(2 * int(channels * exp_rate) / 3)` (lines 171-172) instead of rounding it to a multiple of 32, so
+    `channel_mixer` leaf shapes change (for 64 channels at `exp_rate=4`, 170 hidden channels instead of 160).
+  - The stem runs `act_layer` between its two strided convolutions, and `act_layer` defaults to exact GELU
+    (`"exactgelu"`). The second stem convolution and its norm move from `blocks[0].downsample.downsampler.layers[2]` and
+    `[3]` to `[3]` and `[4]`.
+- **Breaking:** TabPFN's norms carried a trainable `bias` leaf, always zero, that TabPFN v3's weight-only `nn.RMSNorm`
+  lacks (`tabpfn_v3.py` at tabpfn 10.3.0, lines 521-537). They are now `meristax.tabular.layers.TabularRMSNorm`, an
+  `eqx.nn.RMSNorm` with a scale and no shift. It is registered as the tabular layer `"tabularrmsnorm"` and is the
+  default `norm_layer` of `TabPFN`, every `tabpfn*` factory, and the tabular blocks and encoders, which resolve norm
+  names from the tabular layer registry before the core norms. Each default classifier and regressor loses 74 leaves
+  (the default classifier now has upstream's 53,153,144 parameters minus the 8 RoPE frequencies Meristax computes, the
+  regressor 58,274,944 minus 8), and checkpoint signatures change. Outputs do not. `load_weights` still reads
+  checkpoints that store the zero bias, the published TabPFN archives included, and drops it. A checkpoint or
+  fine-tuning bundle whose stored bias is nonzero (for example one fine-tuned with a trainable bias) raises `ValueError`
+  or `FineTuneBundleError`; load it with the version that saved it. Scale/shift adapters on TabPFN norms can no longer
+  be merged with a nonzero shift, as with any bias-free layer: keep the wrapper unmerged, or adapt the norms with a
+  scale only. Pass `norm_layer="rmsnorm"` to build the previous layout.
+- `load_weights` reads older layouts that store values Meristax no longer stores, TabPFN's always-zero norm bias as well
+  as the pre-2.8 computed tables, and logs "Checkpoint stores values that Meristax no longer stores (it computes them,
+  or they are always zero); save the model again to drop them." When such a stored value differs from what Meristax
+  expects, the `ValueError` from `load_weights` and the `FineTuneBundleError` from `load_delta` now advise loading with
+  the version that saved the checkpoint or bundle instead of `equimo<2.8`.
 
 ### Fixed
 
@@ -574,10 +708,17 @@ version 2.0.0 onward.
   `image/models/pmd.py` at 0e80372). Backbones without trailing registers give the same results as before.
   `encoder_array_digest`, and so `PMT.backbone_digest`, also hashes a nonzero `num_suffix_tokens`, so cached features of
   the same weights in the other token order are rejected; digests of encoders without trailing registers are unchanged.
-- `PlainMaskDecoder` applies rotary positions only to the patch rows, leaving queries and class and register tokens
-  unrotated, as the reference decoder does (tue-mps/pmt `image/models/utils.py` lines 107-121 at 0e80372). Encoders that
-  rotate their registers, such as `vit5_*`, keep that rotation in the encoder only. Rotary factors whose length
-  disagrees with the feature tokens now raise `ValueError`.
+- **Breaking:** `PlainMaskDecoder` applies rotary positions only to the patch rows, leaving queries and class and
+  register tokens unrotated, as the reference decoder does (tue-mps/pmt `image/models/utils.py` lines 107-121 at
+  0e80372). Encoders that rotate their registers, such as `vit5_*`, keep that rotation in the encoder only. `PMT` reuses
+  the encoder's patch RoPE in the decoder only when it is DINOv3's (period strategy, theta 100, per-axis coordinates:
+  DINOv3, EUPE, LingBot-Vision). For any other encoder it gives the decoder its own DINOv3 patch RoPE of theta 100, as
+  the reference does (`image/models/pmt.py` lines 49-55 and 158-166, `layers.py` lines 102-155). In training its
+  coordinates are rescaled by up to 2x, drawn once per example because the decoder is unbatched, where the reference
+  draws once per batch. Decoder outputs change for those encoders. Their PMT checkpoints record the decoder RoPE
+  (`decoder_rope`), so artifacts saved while the decoder reused such an encoder's RoPE no longer load. DINOv3, EUPE and
+  LingBot-Vision results and records are unchanged. Rotary factors whose length disagrees with the feature tokens now
+  raise `ValueError`.
 - `VisionTransformer` applies `pos_drop` (`pos_drop_rate`) to the embedded tokens, prefix tokens included, right after
   the position embedding, as timm does (v1.0.26 `vision_transformer.py:1075`). Models without a global position
   embedding apply it too, like timm's Eva-based DINOv3 (`eva.py:894`). The layer was built but never applied. Default
@@ -585,15 +726,30 @@ version 2.0.0 onward.
 - **Breaking:** `RFAttentionBlock` (ReduceFormer) runs its local MBConv on the output of the attention branch, as
   ReduceFormer does (NVIDIA/DL4AGX `reduceformer/backbone.py` lines 182-185 at 9f7b2910), instead of on the block input;
   with `residual=False` it returned the local branch alone and discarded the attention. Outputs change; leaves do not.
+- **Breaking:** `PartialFormerBlock` follows Fig. 3 of the PartialFormer paper: its convolutional position encoding
+  updates the residual stream, which goes through `norm1` (built but unused before) ahead of the token ranking and
+  partial attention. `PartialFormerBlock` and `PartialFormer` default `act_layer` to exact GELU (`"exactgelu"`; they
+  used SiLU and tanh GELU). Tokens are ranked by the channel mean of the normed tokens (Eq. 3), which is zero up to
+  rounding while `norm1` keeps its identity init, so a freshly built model's output depends on the execution mode
+  (eager, `jit`, `vmap`, dtype) until `norm1` is trained. Outputs change; leaves do not, and no PartialFormer weights
+  are published.
 - **Breaking:** TabPFN's RMSNorms used `eps=1e-5`. TabPFN v3 builds them without an eps, so PyTorch uses the float32
   machine epsilon, 1.19e-7 (`tabpfn_v3.py` at tabpfn 10.3.0, lines 1705-1710). `TabPFN`, every `tabpfn*` factory and the
-  tabular block and encoder defaults now use that epsilon. On the seed-42 fixture, the default regressor's mean absolute
-  error against upstream falls from 2.3e-4 to 1.5e-6, and the default classifier's from 2.0e-5 to 8e-9 averaged over all
-  160 class logits (most of them a constant floor for classes absent from the training labels; 4.4e-7 over the training
-  classes' logits). The classifier parity tolerance is tightened from 1e-4 to 1e-6, a new regressor fixture
-  (`tests/data/tabpfn_v3_regressor_default_reference.npz`, tolerance 1e-5) guards the regressor, and the conversion
-  gates in `models/tabpfn3.py` are 1e-6 (classification) and 5e-5 (regression). Weights, PyTree structure and checkpoint
-  signatures are unchanged.
+  tabular block and encoder defaults now use that epsilon. Against upstream on the seed-42 reference fixtures, the
+  default regressor's mean absolute error falls from 2.3e-4 to 1.5e-6, and the default classifier's four class logits
+  match within 6e-7 (3.6e-4 with the old eps); its other 156 outputs, a constant floor that `TabPFNClassifier` discards
+  (`classifier.py` lines 2302-2305), match exactly. Weights are unchanged.
+- `SHViT` runs stages with `block_type="i"`, which every official preset uses for its first stage. They previously
+  raised `TypeError` on every forward endpoint.
+- bfloat16 attention logits accumulate in float32 instead of being rounded to bfloat16 before the float32 cast. This
+  covers core `Attention` and `CrossAttention` (and every family built on them), `WindowedAttention` (FasterViT), `SHSA`
+  (SHViT), `SHMA` (iFormer), `MMSA` and `SQA` (PartialFormer), the sparse branch of `LinearAngularAttention`
+  (Castling-ViT), `ConvAttention` (LowFormer), tabular attention and `AttentionDecoder` (TabPFN), and the normaliser of
+  `LinearAttention` (MLLA), plus SAM 3.1 tracker memory attention, the fine-tuning `AttentionPool`,
+  `AttentionPoolingClassifierHead`, `PrefixAttention` and AdapterFusion scores. float32 and float64 outputs are
+  unchanged; bfloat16 outputs move closer to float32.
+- `AudioSpectrogramTransformer.intermediate_features` takes `apply_norm=False`, as `VisionTransformer` does.
+  `apply_norm`, passed directly or through `FeatureSpec` endpoint options, was previously ignored.
 - `save_delta(spec=plan)` uses the `FineTunePlan`'s own `trainable_mask`: leaves selected under the plan's custom tagger
   are stored, a plan's trained head no longer raises "not selected by spec" when `base_model` is given, an adapters-only
   plan saves without `base_model`, and a plan prepared for a different model raises a clear `ValueError`. The bundle
@@ -615,20 +771,7 @@ version 2.0.0 onward.
 - `AttentionPoolingProbe` and `make_attention_pool_probe` without `n_last_blocks` accept a `PromptedModel` backbone,
   zero prompts included. They read the class and patch tokens of the normalized prompted sequence at its token layout,
   and add the prompts to the patches only with `exclude_prompt_tokens_from_pool=False`.
-- **Breaking:** On random initialization, `VisionTransformer` and its presets initialize learned tokens and position
-  tables like each family's reference instead of with a unit-variance normal. The defaults follow timm and DINOv2:
-  position table std 0.02, class and register tokens std 1e-6. DINOv3, LingBot-Vision and EUPE use std 0.02 for class
-  and register tokens. SigLIP2 draws its position table with std 1/sqrt(width), as big_vision does. ViT-5 uses std 0.02
-  for all three. TIPS follows the Scenic code its checkpoints were trained with: position table std 1/sqrt(width), with
-  a zero class row (Scenic adds positions to the patches only), class and register tokens zero, and a layer scale of 1.0
-  instead of 1e-5 (Scenic has none). The mask token stays zero. EoMT and PMT built on a random-init ViT change
-  accordingly. Pretrained weights, PyTree structure and checkpoint signatures are unchanged.
-- **Breaking:** On random initialization, `AudioSpectrogramTransformer` draws `cls_token`, `dist_token` and `pos_embed`
-  with std 0.02 instead of 1, as the AST reference and its timm 0.4.5 DeiT backbone do.
-- The DEQ initial-state helper no longer falls back to a fixed `PRNGKey(42)` created at import when noise is requested
-  without a key. Its `random` and `mixed` modes raise `ValueError` asking for a key in training, and start from zeros
-  (or the given `z0`) without a key at inference.
-- **Breaking:** the fine-tuning heads (`LinearHead`, `MLPHead`, `AttentionPoolingClassifierHead` including its
+- **Breaking:** The fine-tuning heads (`LinearHead`, `MLPHead`, `AttentionPoolingClassifierHead` including its
   `query_token`, `DenseFeatureAdapter`) and TabPFN's `InducedAttentionBlock.inducing_vectors` and
   `ColumnAggregator.cls_tokens` truncated `trunc_normal_(std=0.02)` at two standard deviations, which gave std about
   0.0176. They now use the references' absolute bounds, which never bind, and draw with std 0.02. The heads follow

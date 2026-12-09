@@ -312,9 +312,12 @@ class PatchMerging(eqx.Module):
     """Patch merging module that reduces spatial resolution while increasing channels.
 
     Implements hierarchical feature aggregation using three convolution stages:
-    1. 1×1 conv to expand channels
-    2. 3×3 depthwise conv with stride 2 for spatial reduction
-    3. 1×1 conv to set the final channel dimension
+    1. 1×1 conv + ReLU to expand channels
+    2. 3×3 depthwise conv + ReLU with stride 2 for spatial reduction
+    3. 1×1 conv + norm, without activation, to set the final channel dimension
+
+    This is the MLLA/VSSD ``PatchMerging``, with GroupNorm standing in for the
+    reference BatchNorm.
 
     The module follows an inverted bottleneck architecture. By default the
     output channel count is doubled (``out_dim = 2 * in_dim``), matching the
@@ -381,8 +384,6 @@ class PatchMerging(eqx.Module):
             kernel_size=1,
             stride=1,
             padding=0,
-            norm_layer=None,
-            act_layer="relu",
             key=key_conv3,
         )
 
@@ -416,14 +417,17 @@ class SEPatchMerging(eqx.Module):
     """Squeeze-and-Excite Patch Merging module.
 
     Combines patch merging with squeeze-and-excitation channel attention.
-    Architecture per stage: 1×1 expand → 3×3 reduce (stride 2) → SE → 1×1 project.
-    Each convolution is followed by group normalization and an activation.
+    Architecture per stage: 1×1 expand → 3×3 depthwise reduce (stride 2) → SE →
+    1×1 project. Each convolution is bias-free and followed by group
+    normalization; the first two are also followed by the activation. This is
+    SHViT's ``PatchMerging`` (ysj9909/SHViT ``model/shvit.py`` at 6a729cc,
+    lines 68-80), whose ``Conv2d_BN`` convolutions have no bias.
 
     Output dtype always matches the input dtype.
 
     Attributes:
         conv1: Channel expansion 1×1 convolution.
-        conv2: Spatial reduction 3×3 convolution (stride 2).
+        conv2: Spatial reduction 3×3 depthwise convolution (stride 2).
         conv3: Channel projection 1×1 convolution.
         norm1: Group normalization after conv1.
         norm2: Group normalization after conv2.
@@ -478,6 +482,7 @@ class SEPatchMerging(eqx.Module):
             kernel_size=1,
             stride=1,
             padding=0,
+            use_bias=False,
             key=key_conv1,
         )
         self.norm1 = eqx.nn.GroupNorm(num_groups_hidden, hidden_channels)
@@ -487,6 +492,8 @@ class SEPatchMerging(eqx.Module):
             kernel_size=3,
             stride=2,
             padding=1,
+            groups=hidden_channels,
+            use_bias=False,
             key=key_conv2,
         )
         self.norm2 = eqx.nn.GroupNorm(num_groups_hidden, hidden_channels)
@@ -497,6 +504,7 @@ class SEPatchMerging(eqx.Module):
             kernel_size=1,
             stride=1,
             padding=0,
+            use_bias=False,
             key=key_conv3,
         )
         self.norm3 = eqx.nn.GroupNorm(

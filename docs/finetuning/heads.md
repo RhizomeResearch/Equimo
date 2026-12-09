@@ -61,6 +61,9 @@ Every head takes one example and returns raw logits or features for it. All head
 | `LayerNormReadoutHead(in, head)` | `(..., in)`               | the wrapped head's output           | LayerNorm, then `head`                                                                                   |
 | `DenseFeatureAdapter(in, out)`   | `(..., in)`               | features `(..., out)`               | last-axis projection for dense features                                                                  |
 
+`LinearHead`'s default, `weight_init="trunc_normal_0.02"`, is timm's head init. timm truncates at -2 and 2, a hundred
+standard deviations, so the draw is a plain normal(0.02).
+
 ```python
 linear = mxft.LinearHead(32, 10, key=keys[0])
 mlp = mxft.MLPHead(32, 10, key=keys[1], hidden_dim=64, dropout=0.1)
@@ -117,11 +120,12 @@ layout. On the feature dicts of Meristax ViT and AST, every pool reads the final
 `x_norm_*` entries, and modules and the other names through the normalized sequence (CLS, distillation, register, then
 patch tokens, or the model's own order for ViT-5, whose registers follow the patches). So
 `MeanPatchPool(num_prefix_tokens=model.num_prefix_tokens, num_suffix_tokens=model.num_suffix_tokens)` matches
-`"mean_patch"` on both feature dicts and raw tokens (`num_suffix_tokens` is 0 except on ViT-5). `pool_features` alone
-has no model, so it takes the order from the pool: a module that declares `num_suffix_tokens` reads the dict as class,
-patch, then register tokens, and anything else reads class, register, then patch tokens. Pool a ViT-5 dict with such a
-module or through `extract_features`. Models without a class token raise for `"cls"` and `"cls_patch_mean"`, and their
-`"auto"` readout is the patch mean. On a raw array, pass the module yourself:
+`"mean_patch"` on both feature dicts and raw tokens (`num_suffix_tokens` is 0 except on ViT-5). A ViT-5 dict records its
+registers as `x_norm_suffix_tokens`, so `pool_features` reads it in the model order for every pool, string pools
+included. A pool module's `num_suffix_tokens` (default 0) must match the model's register count: `pool_features` and
+`extract_features` raise `ValueError` otherwise, instead of averaging the registers as patches. Models without a class
+token raise for `"cls"` and `"cls_patch_mean"`, and their `"auto"` readout is the patch mean. On a raw array, pass the
+module yourself:
 
 ```python
 mean_patch = mxft.MeanPatchPool(num_prefix_tokens=model.num_prefix_tokens)
@@ -144,7 +148,8 @@ assert mxft.pool_features(patches, "attention", key=keys[1]).shape == (32,)
 ```
 
 `pool_features` also accepts the dictionary that `forward_features` returns: `"auto"` and `"cls"` pick the normalized
-CLS token, and `"mean_patch"` the mean of the normalized patch tokens.
+CLS token (`"auto"` averages it with the distillation token when the dict has one, as AST does), and `"mean_patch"` the
+mean of the normalized patch tokens.
 
 ```python
 assert jnp.allclose(mxft.pool_features(outputs, "auto"), cls)

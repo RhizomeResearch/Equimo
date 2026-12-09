@@ -10,7 +10,15 @@ tabular layer registry.
 ## Interface
 
 - Registries \[registry.py:register_layer, registry.py:get_layer\]: `register_layer` adds to `_LAYER_REGISTRY`;
-  `get_layer` resolves tabular names first, then falls back to `meristax.core.layers.get_layer`.
+  `get_layer` resolves tabular names first, then falls back to `meristax.core.layers.get_layer`. Importing the tabular
+  layers does not change the core norm registry.
+- `TabularRMSNorm(dim, eps=_NORM_EPS)`: `eqx.nn.RMSNorm` with `use_bias=False` (a scale and no shift, as TabPFN v3's
+  `nn.RMSNorm`, tabpfn 10.3.0 `tabpfn_v3.py` lines 521-537), registered in the tabular `_LAYER_REGISTRY` as
+  `"tabularrmsnorm"` (not in the core norm registry). It declares `_legacy_stored_leaves = ("bias",)` and
+  `_legacy_stored_value` returns `zeros_like(weight)` [blocks.py:TabularRMSNorm].
+- The blocks, `ColumnAggregator` and `TabPFN` resolve `norm_layer` through `get_layer` (tabular `_LAYER_REGISTRY` first,
+  then `meristax.core.layers.get_layer`), so a norm registered (or force-re-registered) with `register_layer` is what
+  they build [registry.py:get_layer].
 - Family registries, each a `register_*(name=None, force=False)` / `get_*(module)` pair: `register_attn` / `get_attn`
   [attention.py:register_attn, attention.py:get_attn]; `register_attn_block` / `get_attn_block`
   [blocks.py:register_attn_block, blocks.py:get_attn_block]; `register_decoder` / `get_decoder` and `register_embedding`
@@ -79,17 +87,20 @@ tabular layer registry.
 - Tabular blocks and encoders default to `eps=_NORM_EPS = float(jnp.finfo(jnp.float32).eps)`, the epsilon PyTorch's
   `nn.RMSNorm(eps=None)` uses for float32 and lower-precision inputs, which TabPFN v3 builds its norms with (tabpfn
   10.3.0 `tabpfn_v3.py` lines 1705-1710); float64 inputs keep the float32 epsilon, unlike torch's float64 opmath path
-  [blocks.py:\_NORM_EPS]. Tabular norms are `eqx.nn.RMSNorm` with a zero `bias` leaf that upstream's weight-only
-  `nn.RMSNorm` lacks (lines 521-537).
+  [blocks.py:\_NORM_EPS]. Tabular blocks and encoders default to `norm_layer="tabularrmsnorm"`, so their norms hold only
+  `weight`, as upstream's `nn.RMSNorm` does (lines 521-537). Checkpoints that also store the old always-zero `bias` load
+  through `meristax._legacy_layouts`; a nonzero stored bias raises `ValueError` [blocks.py:TabularRMSNorm].
 - Family registration checks collisions in both the family registry and `_LAYER_REGISTRY` before writing either, so a
   rejected registration leaves both unchanged; `force=True` overrides [registry.py:\_register_module].
 - Attention layers require `head_dim * num_heads == dim` (`ValueError` otherwise) and validate `implementation` with
   `_check_implementation` [attention.py:Attention.\_\_init\_\_]. `implementation="cudnn"` routes to
   `meristax.core.layers.attention._fused_attention` [attention.py:\_scaled_dot_product_attention].
-- On the XLA path, attention scores are promoted to at least float32 before `jax.nn.softmax`, and probabilities are cast
-  back to the value dtype; fewer KV heads than query heads are repeated [attention.py:\_scaled_dot_product_attention].
-- `AttentionDecoder` uses `meristax.core.ops.softmax` on float32-promoted scores, averages over heads, and returns
-  `log(clip(probs, 1e-5) + 3e-5)` [decoder.py:AttentionDecoder.\_\_call\_\_].
+- On the XLA path, attention scores accumulate in at least float32
+  (`preferred_element_type=promote_types(result_type(q, k), float32)`, so float64 stays float64) before
+  `jax.nn.softmax`, and probabilities are cast back to the value dtype; fewer KV heads than query heads are repeated
+  [attention.py:\_scaled_dot_product_attention].
+- `AttentionDecoder` uses `meristax.core.ops.softmax` on scores accumulated in at least float32, averages over heads,
+  and returns `log(clip(probs, 1e-5) + 3e-5)` [decoder.py:AttentionDecoder.\_\_call\_\_].
 - `regression_borders` ports upstream `_spline_based_regression_borders`: float64 `np.interp` over the v2.5 reference
   points (x scaled by `num_buckets / 5000`, antisymmetric around index `num_buckets / 2`, ends at ±128), cast to
   float32, so it bit-matches the upstream buffer; `num_buckets < 1` raises `ValueError` [decoder.py:regression_borders].

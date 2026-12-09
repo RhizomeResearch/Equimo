@@ -1352,13 +1352,17 @@ Defined in `meristax.finetune.peft.prompts`.
 > patch base (one with a `patch_embed`, such as ViT or AST) holding no other PEFT wrappers. It picks `"caller"` for a
 > base holding PEFT wrappers, whose leaves train under `TrainableSpec(mode="peft")`, and for token-embedding (text)
 > bases, whose soft-prompt and P-Tuning v2 references keep the frozen encoder's dropout. In inference mode the base
-> skips its dropout, drop-path and train-time coordinate augmentation (RoPE shift, jitter and rescale). Base leaves
-> trained without a wrapper are chosen outside the model: `prepare_finetune` switches `"auto"` to `"caller"` when its
-> `TrainableSpec` trains base leaves other than the head and biases (`norm`, `head_plus_norm`, `partial`, `full`, ...);
-> pass `"caller"` when partitioning without it. Bias-only training (`bias` mode, `train_bias`, BitFit) keeps the base in
-> inference, as VPT's `prompt+bias` transfer keeps its encoder in eval mode. VPT keeps every prompted encoder in eval
-> mode, including when it trains the class token (`cls+prompt`); the switch for other base leaves is Meristax's own, so
-> their dropout and drop-path run. Pass `base_mode="inference"` to keep VPT's eval-mode encoder for them too.
+> skips its dropout, drop-path and train-time coordinate augmentation (RoPE shift, jitter and rescale).
+>
+> VPT keeps a prompted encoder in eval mode whatever else trains with the prompts (`prompt+bias`, `cls+prompt`), as it
+> does for its `partial-k` baseline; only `end2end` fine-tuning, which has no prompts, trains the encoder in train mode.
+> A patch base under `"auto"` therefore stays in inference while `prepare_finetune` trains part of it (`bias`, `norm`,
+> `head_plus_norm`, `partial`, BitFit, `train_norm`, or `mode="full"` with `freeze` targets, ...). `prepare_finetune`
+> switches `"auto"` to `"caller"`, Meristax's counterpart of `end2end`, only when its plan trains the whole base: every
+> base leaf except the head (with AST's `head_norm`), which runs outside the base, and the patch embedding, which
+> `full_ft_llrd` may freeze and which runs no dropout. `TrainableSpec(mode="full")` and `full_ft_llrd` do. Pass
+> `"caller"` to run a partly trained base's dropout and drop-path, or when partitioning a fully trained base without
+> `prepare_finetune`.
 
 <!-- meristax.finetune:PromptedModel -->
 

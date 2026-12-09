@@ -5,7 +5,7 @@
   },
   "attnet_xxs": {
     "model_class": "meristax.vision.models.attnet.AttNet",
-    "model_signature": "sha256:ed225bf9a301c21ebfc2bd7650f9ce693aa570d3c45ba44e7160108f131fa834"
+    "model_signature": "sha256:f25dae04e4a4d34d8e36fec656772ca458ba8f4f6f4d01326ad895d49a8dff29"
   },
   "causal_text_transformer_tiny": {
     "model_class": "meristax.language.models.CausalTextTransformer",
@@ -25,7 +25,7 @@
   },
   "fastervit_tiny": {
     "model_class": "meristax.vision.models.fastervit.FasterViT",
-    "model_signature": "sha256:7170414cba7da2700948504890348b0aa936151545797f9b943cc4958f122798"
+    "model_signature": "sha256:08fdfcbb247733c0951313a36bb4f5a7fb9318af66370cb9039d22cad2f4f764"
   },
   "generic_ghost_module": {
     "model_class": "meristax.vision.layers.convolution.GenericGhostModule",
@@ -47,17 +47,21 @@
     "model_class": "meristax.vision.models.lowformer.LowFormer",
     "model_signature": "sha256:1675152a8ed485e75539b8c0ae18f9e57fee75886b8ec6d3460f32bb735d2fbc"
   },
+  "mlla_one_stage": {
+    "model_class": "meristax.vision.models.mlla.Mlla",
+    "model_signature": "sha256:f68fe07ab3254995901883996d2925b7b9bd957684e3326eef36b376d99cd01f"
+  },
   "mlla_tiny": {
     "model_class": "meristax.vision.models.mlla.Mlla",
-    "model_signature": "sha256:d43f0ba521c71432196231bdbeaa84471810e1ed66341bee0804fba6581c3ede"
+    "model_signature": "sha256:b8b76a7f57c76482d48dcdc8bfd133bd76428265cec9cd41bb450331b7e86037"
   },
   "mobilenetv3_small": {
     "model_class": "meristax.vision.models.mobilenet.MobileNetv3",
-    "model_signature": "sha256:3624fd1646d79f7ab585ebf2ef47a2800d07bc37e1850166e744a175e6b69ec3"
+    "model_signature": "sha256:4379c4e2ac64e3fe6124c75ce3008842773598e58333761565f1c5cc0b74ee41"
   },
   "partialformer_tiny": {
     "model_class": "meristax.vision.models.partialformer.PartialFormer",
-    "model_signature": "sha256:288aabf3192344e2f00c559e19edeea12f469a4de570757ef9b0348079adb730"
+    "model_signature": "sha256:5dab46f7cffc96ae7a200deb4127aa5a72c1f029ae448cb28c466287f16c2d3b"
   },
   "reduceformer_b1": {
     "model_class": "meristax.vision.models.reduceformer.ReduceFormer",
@@ -69,7 +73,7 @@
   },
   "shvit_tiny": {
     "model_class": "meristax.vision.models.shvit.SHViT",
-    "model_signature": "sha256:1418a6e6ed18058adbd6948ce5096a46fb0deb830df8d8bb522477b3b325de2a"
+    "model_signature": "sha256:c8011e97a4f1fd312c0c9f932d6d25bb1fa1f4c90e0bc13c3c713a246524828b"
   },
   "t0_tiny": {
     "model_class": "meristax.timeseries.models.t0.T0",
@@ -77,7 +81,7 @@
   },
   "tabpfn_tiny": {
     "model_class": "meristax.tabular.models.tabpfn.TabPFN",
-    "model_signature": "sha256:715c6d36a496f59583030120c7f41fffd23d22d4bbe187c85f48e3b89ad3ea12"
+    "model_signature": "sha256:2ef79da9e1f1e0ee57e015a7bf6bfdd308322a82a0c580486ad3951c76b89fdd"
   },
   "vit_tiny": {
     "model_class": "meristax.vision.models.vit.VisionTransformer",
@@ -97,6 +101,6 @@
   },
   "vssd_tiny": {
     "model_class": "meristax.vision.models.vssd.Vssd",
-    "model_signature": "sha256:f40af0f49320a0638b13c69d4159d9e6e0216b922d0109816be5e5a493f22c99"
+    "model_signature": "sha256:1bf2992ef253218f0ab4a8837544985490e359b7aa8d3edc5718f09eda5428d7"
   }
 }

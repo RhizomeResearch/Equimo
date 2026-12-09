@@ -47,19 +47,19 @@ summary, target paths, base-checkpoint hash, mergeability). `metadata["trainable
 parameters the bundle restores: the adapter parameters (not the frozen bases some methods store to rebuild the wrapper,
 such as VeRA's random matrices or PiSSA's residual) plus every stored head, norm, bias, or base-weight difference.
 `spec` selects which non-adapter leaves (head, norms, biases, trained base weights) are stored as differences from
-`base_model`; with `base_model` but without `spec`, only the adapter parameters and wrapper bases built with
-`train_base=True` are. With `base_model`, `save_delta` raises `ValueError` naming any leaf that differs from the base
-but that `spec` does not select (for example a trained head saved without `spec`), instead of writing a bundle that
-would drop it. Pass the `TrainableSpec` used for training (or the `FineTunePlan` prepared for this model, whose
-`trainable_mask` already holds the leaves its tagger selected, so a custom tagger need not be passed again), reset those
-leaves to the base values to leave them out deliberately, or save the whole model with `save_model`. Without
-`base_model`, `save_delta` raises `ValueError` when the run also trained base leaves (a wrapper with `train_base=True`,
-or a spec with a non-PEFT mode, a truthy `train_head`, `train_norm`, or `train_bias`, or a `target` that selects leaves
-outside the adapters), because those changes would otherwise be lost. Without `base_model`, `spec` must be the
-`FineTunePlan` or `TrainableSpec` used for training, and it may select only leaves that `method` stores (its adapters;
-trained prompts need `method="prompt"`). Passing none, a `TargetSpec` (which does not record what was trained), or a
-spec that selects other leaves raises `ValueError`, since nothing then tells a trained head, norm, or bias from an
-untouched one. To store adapters only without a base model, declare it with
+`base_model`. Pass the `TrainableSpec` used for training, or the `FineTunePlan` prepared for this model, whose
+`trainable_mask` already holds the leaves its tagger selected, so a custom tagger need not be passed again. Without
+`spec`, only the adapter parameters and wrapper bases built with `train_base=True` are stored. A leaf that differs from
+`base_model` but that `spec` does not select (for example a trained head saved without `spec`) makes `save_delta` raise
+`ValueError` naming it, instead of writing a bundle that would drop it: pass the training spec, reset the leaf to its
+base value to leave it out deliberately, or save the whole model with `save_model`.
+
+Without `base_model`, nothing tells a trained head, norm, or bias from an untouched one, so the bundle can hold only
+what `method` stores (its adapters; trained prompts need `method="prompt"`). `spec` must then be the `FineTunePlan` or
+`TrainableSpec` used for training and select nothing else. `save_delta` raises `ValueError` without a spec, for a
+`TargetSpec` (which does not record what was trained), for a wrapper built with `train_base=True`, and for a spec with a
+non-PEFT mode, a truthy `train_head` (the default), `train_norm`, or `train_bias`, or a `target` that reaches past the
+adapters. To store adapters only, declare it with
 `spec=mxft.TrainableSpec(mode="peft", method_name="lora", train_head=False)`.
 
 Loading checks the architecture hash, the base-checkpoint hash, and target shapes, and raises `FineTuneBundleError` on a
@@ -75,7 +75,9 @@ except mxft.FineTuneBundleError as error:
 
 Bundles saved before Equimo 2.8, whose hashes also covered values Meristax now computes (RoPE frequencies, coordinate
 tables), still load, unless their trained delta changed one of those values (for example through weight decay in a full
-fine-tune); such bundles raise `FineTuneBundleError` and need `equimo<2.8`.
+fine-tune); such bundles raise `FineTuneBundleError` and need `equimo<2.8`. TabPFN bundles saved before Meristax 3.0
+whose delta trained a norm bias, which TabPFN v3 does not have and 3.0 no longer stores, raise the same error and need
+the version that saved them.
 
 ## Work with bundles directly
 

@@ -81,10 +81,17 @@ REFERENCE_CHECKPOINT_SHA256 = {
 # Meristax recomputes both from the config instead of storing them; the
 # regression borders are checked against that recomputation during conversion.
 IGNORED_TORCH_KEYS = {"regression_borders", "column_aggregator.rope.freqs"}
-# Conversion MAE on the seed-42 fixture is at most 2e-8 (classifiers) and 7e-6
-# (regressors, mediumdata) across all eight checkpoints; the RMSNorm eps
-# mismatch these bounds catch gave 2e-5 and 2.3e-4 on the default checkpoints.
-TOLERANCES = {"classification": 1e-6, "regression": 5e-5}
+# Conversion MAE; classifiers are compared on the fixture's class logits only,
+# since the other outputs are a constant floor that TabPFNClassifier slices away
+# (tabpfn 10.3.0, classifier.py lines 2302-2305). On this fixture the default
+# checkpoints give 1.9e-7 (classifier) and 1.5e-6 (regressor), and the RMSNorm
+# eps mismatch these bounds catch gives 1.5e-4 and 2.3e-4. The other six
+# checkpoints are not at UPSTREAM_REVISION and were not compared on this
+# fixture: on an earlier one with three training classes, their all-logit MAE
+# (at most 2e-8 over 160 logits, so at most 1.1e-6 over the class logits) and
+# the regressors' 7e-6 (mediumdata) fit these bounds.
+TOLERANCES = {"classification": 1e-5, "regression": 5e-5}
+FIXTURE_CLASSES = 4
 
 
 def _to_numpy(tensor):
@@ -131,10 +138,6 @@ def _map_feature_encoder(name: str) -> str | None:
         .replace(".norm_kv.", ".layernorm_kv.")
         .replace(".norm_mlp.", ".layernorm2.")
     )
-    if torch_name.endswith((".layernorm_q.bias", ".layernorm_kv.bias")):
-        return ""
-    if torch_name.endswith(".layernorm2.bias"):
-        return ""
     return torch_name
 
 
@@ -143,8 +146,6 @@ def _map_column_aggregator(name: str, readout_index: int) -> str | None:
         return "column_aggregator.cls_tokens"
     if name == "column_aggregator.norm.weight":
         return "column_aggregator.out_ln.weight"
-    if name == "column_aggregator.norm.bias":
-        return ""
 
     match = re.fullmatch(r"column_aggregator\.blocks\.blocks\.(\d+)\.(.+)", name)
     if match is not None:
@@ -161,8 +162,6 @@ def _map_column_aggregator(name: str, readout_index: int) -> str | None:
         .replace(".norm_mlp.", ".layernorm_mlp.")
         .replace(".norm.", ".layernorm.")
     )
-    if torch_name.endswith((".layernorm.bias", ".layernorm_mlp.bias")):
-        return ""
     return torch_name
 
 
@@ -178,8 +177,6 @@ def _map_icl_block(name: str) -> str | None:
         .replace(".norm_mlp.", ".layernorm_mlp.")
         .replace(".norm.", ".layernorm.")
     )
-    if torch_name.endswith((".layernorm.bias", ".layernorm_mlp.bias")):
-        return ""
     return torch_name
 
 
@@ -198,13 +195,10 @@ def _array_name_for_path(name: str, *, task_type: str, readout_index: int) -> st
         return "icl_y_encoder.bias"
     if name == "norm.weight":
         return "output_norm.weight"
-    if name == "norm.bias":
-        return ""
 
-    if mapped := _map_feature_encoder(name):
+    mapped = _map_feature_encoder(name)
+    if mapped is not None:
         return mapped
-    if mapped == "":
-        return ""
 
     mapped = _map_column_aggregator(name, readout_index)
     if mapped is not None:
@@ -238,9 +232,6 @@ def convert_torch_to_meristax(model, torch_model, *, task_type: str):
             task_type=task_type,
             readout_index=readout_index,
         )
-        if torch_name == "":
-            converted.append(leaf)
-            continue
         if torch_name not in state:
             raise KeyError(f"No TabPFN conversion rule for {name!r} -> {torch_name!r}.")
 
@@ -278,7 +269,11 @@ def make_fixture(task_type: str, seed: int = 42):
     rows, columns, n_train = 12, 5, 8
     x = rng.standard_normal((rows, columns)).astype(np.float32)
     if task_type == "classification":
-        y = rng.integers(0, 4, size=(rows,), dtype=np.int32)
+        # Every class appears among the training labels: an absent class only
+        # gets the decoder's constant probability floor, which tests nothing.
+        y_train = rng.permutation(np.arange(n_train) % FIXTURE_CLASSES)
+        y_test = rng.integers(0, FIXTURE_CLASSES, size=(rows - n_train,))
+        y = np.concatenate([y_train, y_test]).astype(np.int32)
     else:
         y = rng.standard_normal((rows,)).astype(np.float32)
     return x, y, n_train
@@ -323,7 +318,10 @@ def compare(model, torch_model, *, task_type: str, seed: int = 42) -> float:
         key=key,
         inference=True,
     )
-    return float(np.mean(np.abs(np.asarray(jax_out) - torch_out)))
+    error = np.abs(np.asarray(jax_out) - torch_out)
+    if task_type == "classification":
+        error = error[:, :FIXTURE_CLASSES]
+    return float(np.mean(error))
 
 
 def _model_config(identifier: str) -> dict:

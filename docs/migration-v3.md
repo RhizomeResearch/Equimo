@@ -117,12 +117,40 @@ Beyond the rename, 3.0.0 includes the breaking API and behavioral changes accumu
   rejected, and so are trained prompts saved under `method="lora"`).
 - Aligned feature readouts with the reference conventions: named `cls`, `mean_patch`, and `cls_patch_mean` pooling
   follows the model's prefix and prompt layout and reads normalized ViT and AST tokens, and `PromptedModel` reads out
-  like VPT. `make_linear_probe` draws its default head from `normal(0.01)` with a zero bias, as DINOv2/v3 linear
-  evaluation does. Retrain linear probes and heads fitted on earlier readouts.
+  like VPT. `make_linear_probe` and `vision.make_dense_probe` draw their default head from `normal(0.01)` with a zero
+  bias, as DINOv2/v3 linear evaluation and linear segmentation heads do. A ViT-5 feature dict is pooled in the model
+  order, and a pool module whose `num_suffix_tokens` differs from the model's registers raises `ValueError`. Retrain
+  linear probes and heads fitted on earlier readouts.
 - Restricted `build_model_variant(pretrained_variants=None)`, and so `pretrained=True`, to variants with a published
   archive.
 - Rebuilt the non-pretrained AST factories (`ast_tiny_patch16_224`, `ast_small_patch16_224`, `ast_base_patch16_224`,
   `ast_base_patch16_384`) as the reference AST; checkpoints saved from them with the earlier defaults no longer load.
+- Rebuilt `Vssd` and its `Mamba2Mixer` as the official VSSD (YuHengsss/VSSD `c10de2f`): a depthwise 3x3 `Conv2d` over a
+  square token grid (odd `d_conv` only), `d_state=64`, positive `dt * exp(A_log)` token weights, one state shared by all
+  heads (also with `n_groups > 1`), `norm(y) * z` gating, no qkv bias in the attention stage, and exact GELU.
+  `meristax.core.ops.non_causal_linear_attn` no longer takes `n_groups`. `PatchMerging` ends with a 1x1 convolution and
+  a norm, as in MLLA and VSSD. Checkpoints of `Vssd`, `Mlla` and `PartialFormer` saved before this release no longer
+  load, including `Mlla` checkpoints from before 2.8.
+- Rebuilt `MobileNetv3` as torchvision's MobileNetV3 and `SHViT` as the official SHViT. MobileNetV3 has a new
+  `layers_config` row format, a last convolution, a two-layer classifier whose hidden `pre_logits` layer is not
+  head-tagged, and dropout 0.2. SHViT has 2x FFNs, a qkv norm, depthwise patch merging, ReLU downsampler FFNs, bias-free
+  convolutions, downsampling at the start of each later stage, and no head norm without classes; with classes its head
+  norm stays at the untagged path `norm`. Checkpoints saved from either no longer load, and MobileNetV3 `features` now
+  have 576 (small) or 960 (large) channels.
+- Aligned `FasterViT` and `HATBlock` with the official implementation (NVlabs/FasterViT 22154cc): `HATBlock.__call__`
+  takes every window of one image (`[windows, window_size**2, dim]`) with window-ordered carrier tokens and drops
+  `hat_ls3`, and FasterViT stages downsample with `LayerNorm2d` and a bias-free stride-2 convolution (earlier
+  `FasterViT` checkpoints do not load). The `PosEmbMLPSwinv1D`/`PosEmbMLPSwinv2D` coordinates follow the reference, so
+  checkpoints from before 2.8 that stored those tables (standalone `WindowedAttention` or `HATBlock`) no longer load.
+- Aligned `AttNet` with the official implementation (price112/Attentive-Convolution ffbc46d): the `ATConvBlock` GLU is
+  sized `int(2 * hidden / 3)` without rounding to a multiple of 32, the stem runs `act_layer` (now exact GELU by
+  default) between its two strided convolutions, and the second stem convolution and norm move from
+  `blocks[0].downsample.downsampler.layers[2]`/`[3]` to `[3]`/`[4]`. `AttNet` checkpoints saved before this release no
+  longer load.
+- Changed activation defaults to the references': `PartialFormer` and `PartialFormerBlock` use exact GELU (previously
+  tanh GELU and SiLU), and `Mlla` and `MllaBlock` use exact GELU for `act_layer`, which now applies only to the MLP
+  while the attention branch is gated by a fixed SiLU, as in MLLA. `Mlla` and `Vssd` raise `TypeError` on unknown
+  keyword arguments instead of ignoring them.
 - Resampled `LearnedPosEmbed` tables at non-native sizes as each family's PyTorch reference does, removing the
   `interpolation` and `dim` keywords of `resample` and `__call__` (set `interpolation` on the module or
   `interpolate_mode` on `VisionTransformer`). The recorded `positional_configuration` of `vit_*`, `dinov2_*`, and
@@ -133,18 +161,26 @@ Beyond the rename, 3.0.0 includes the breaking API and behavioral changes accumu
   instead of unit-variance learned tokens and position tables, and untruncated `normal(0.02)` fine-tuning heads and
   TabPFN tokens. TIPS starts with a zero class position row and a layer scale of 1.0. Convolutional and hybrid backbones
   (ConvNeXt, IFormer, AttNet, LowFormer, ReduceFormer, FasterViT, MLLA, VSSD, MobileNetV3, SHViT), SAM 3.1, TabPFN and
-  the PMT decoder follow their references' init too. Pretrained weights, PyTree structure and checkpoint signatures are
-  unchanged; models trained from scratch start from a different point.
+  the PMT decoder follow their references' init too. The init change alone leaves pretrained weights, PyTree structure
+  and checkpoint signatures unchanged, and models trained from scratch start from a different point; see the
+  architecture rebuilds above for the families whose structure changed.
 - Rebuilt `ReduceFormer` as the official backbone: its local MBConv runs on the attention output, and `residual=True`
   (now the default) adds the reference's identity shortcuts; pass `residual=False` for the earlier shortcut-free
   network.
 - Fixed TabPFN's RMSNorm epsilon to the float32 machine epsilon TabPFN v3 uses, which moves pretrained outputs closer to
   upstream.
+- TabPFN norms are weight-only `TabularRMSNorm` (`norm_layer="tabularrmsnorm"`), matching TabPFN v3's `nn.RMSNorm`.
+  Checkpoints with the old zero bias still load; fine-tuned checkpoints or bundles with a trained norm bias do not, and
+  scale/shift adapters on these norms cannot be merged with a nonzero shift.
+- Gave the PMT decoder its own theta-100 DINOv3 patch RoPE for encoders whose RoPE is not DINOv3's (or that have none),
+  as the reference does; DINOv3, EUPE and LingBot-Vision encoders are unchanged. PMT artifacts saved while the decoder
+  reused another encoder's RoPE no longer load.
 - Trained prompts against a frozen ViT or AST base in inference mode, as VPT does (`PromptConfig(base_mode="auto")`),
   with VPT's xavier-uniform prompt init on patch bases (`init="auto"`); pass `base_mode="caller"` and `init="normal"`
-  for the earlier behavior. Training base biases alone (`mode="bias"`, `train_bias`, BitFit) keeps that inference base,
-  as VPT's `prompt+bias` does; other base training switches to `"caller"`. A deep `PromptedModel` must hold one prompt
-  per layer.
+  for the earlier behavior. Partial base training (biases, norms, `head_plus_norm`, the last blocks) keeps that
+  inference base, as VPT does; only a plan that trains the whole base (`TrainableSpec(mode="full")`, `full_ft_llrd`)
+  switches to `"caller"`. Pass `base_mode="caller"` to keep the earlier dropout and drop-path for partial plans. A deep
+  `PromptedModel` must hold one prompt per layer.
 - Started `DEQBlock` solves from zeros in training as well as inference, as locuslab/deq does; pass
   `DEQ(fpi_z0_init="mixed")` or `DEQBlock(z0_init="mixed")` for the earlier noisy training start. `DEQ.readout` runs in
   the mode you pass and needs `inference=True` without a key.

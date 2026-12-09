@@ -59,15 +59,25 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   attention), `ConvAttention` (LowFormer attention on a strided grid with transposed-conv upsampling,
   `head_dim_mul`-narrowed heads with contiguous query, key and value channels, output cropped to the input size).
   `[attention.py:SHSA]`, `[attention.py:SHMA]`, `[attention.py:RFAttention]`, `[attention.py:ConvAttention]`. `SHSA`
-  starts its output projection norm at zero weight (SHViT `Conv2d_BN(bn_weight_init=0)`).
-- Blocks: `HATBlock` (FasterViT window plus carrier tokens; `__call__(x, carrier_tokens, key, inference) -> (x, ct)`,
-  where `ct` is the carrier-token branch output from before the joint attention, or `carrier_tokens` when
-  `sr_ratio == 1`), `SHMABlock`, `MllaBlock`, `PartialFormerBlock` (`__call__(x, qa, inference, key) -> (x, qa)`),
-  `RFAttentionBlock` (ReduceFormer block: the RF-attention context branch, then the local `MBConv` on its output, each
-  residual unless `residual=False`), `LowFormerBlock` (official LowFormer block: residual `ConvAttention` and pointwise
-  GELU MLP after single-group GroupNorms, then a residual local `MBConv`, fused below 256 channels).
-  `[attention.py:HATBlock]`, `[attention.py:SHMABlock]`, `[attention.py:MllaBlock]`,
-  `[attention.py:PartialFormerBlock]`, `[attention.py:RFAttentionBlock]`, `[attention.py:LowFormerBlock]`
+  starts its output projection norm at zero weight (SHViT `Conv2d_BN(bn_weight_init=0)`). Its qkv is a bias-free
+  `SingleConvBlock` with GroupNorm and its projection conv is bias-free (SHViT `Conv2d_BN`). Its q·k logits are computed
+  in float32 (`preferred_element_type`) and the softmax is cast back to the input dtype.
+- Blocks: `HATBlock` (FasterViT hierarchical attention over all windows of one image;
+  `__call__(x, carrier_tokens, key, inference) -> (x, ct)` with `x` `[windows, window_size**2, dim]` and
+  `carrier_tokens` `[(ct_size * sr_ratio)**2, dim]` in window order. The carrier tokens run their own attention and MLP
+  once per image; then each window attends with its own `ct_size**2` carrier tokens placed first, where
+  `PosEmbMLPSwinv2D` front-pads the bias, and the returned `ct` is from after that joint attention (NVlabs/FasterViT
+  `faster_vit.py` lines 662-701 at 22154cc). With `sr_ratio == 1` the carrier tokens skip the block and come back
+  unchanged (they may be `None`). With `last` and `do_propagation`, the window tokens add `hat_ls1` times the carrier
+  tokens, upsampled with PyTorch nearest indexing `floor(i * in / out)`. Windows draw dropout and drop-path from
+  per-window keys (`jr.split` of a `split_for_mode` key), keyless under static inference. `act_layer` defaults to exact
+  GELU; its reference behavior is tested in `tests/vision/test_fastervit.py`), `SHMABlock`, `MllaBlock`,
+  `PartialFormerBlock` (`__call__(x, qa, inference, key) -> (x, qa)`), `RFAttentionBlock` (ReduceFormer block: the
+  RF-attention context branch, then the local `MBConv` on its output, each residual unless `residual=False`),
+  `LowFormerBlock` (official LowFormer block: residual `ConvAttention` and pointwise GELU MLP after single-group
+  GroupNorms, then a residual local `MBConv`, fused below 256 channels). `[attention.py:HATBlock]`,
+  `[attention.py:SHMABlock]`, `[attention.py:MllaBlock]`, `[attention.py:PartialFormerBlock]`,
+  `[attention.py:RFAttentionBlock]`, `[attention.py:LowFormerBlock]`
 - `Mamba2Mixer` (from `meristax.core.layers.mamba`) is also reachable as attention name `mamba2mixer`.
   `[attention.py:_ATTN_REGISTRY]`
 
@@ -80,11 +90,15 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 - MobileNet-family blocks: `MBConv` (fused or unfused inverted residual), `DSConv`, `UIB`. `[convolution.py:MBConv]`,
   `[convolution.py:DSConv]`, `[convolution.py:UIB]`. `zero_last_norm(block)` returns an `MBConv`/`DSConv` with its
   `point_conv` norm weight zeroed (EfficientViT `zero_last_gamma`); it is not re-exported.
-  `[convolution.py:zero_last_norm]`
+  `[convolution.py:zero_last_norm]`. `MBConv(se=True)` follows torchvision v0.20.1 MobileNetV3 (`mobilenetv3.py` lines
+  81-97): an `SEModule` on the activated depthwise or fused output, squeezing to `make_divisible(mid_channels // 4, 8)`
+  channels with a ReLU and gating with a hard sigmoid. LowFormer's MBConv has no SE.
 - Model-specific blocks: `IFormerStem`, `IFormerBlock`, `ConvNeXtBlock` (V1 by default, V2 with
   `use_grn=True, init_values=None`), `PartialConv2d`, `FasterNetBlock`, `GLUConv`, `ATConv`, `ATConvBlock`, `S2Mixer`,
   `ShiftNeck`, `ShiftFFN`, `FreeNetBlock`. `[convolution.py:ConvNeXtBlock]`, `[convolution.py:FasterNetBlock]`,
-  `[convolution.py:ATConvBlock]`, `[convolution.py:FreeNetBlock]`
+  `[convolution.py:ATConvBlock]`, `[convolution.py:FreeNetBlock]`. `ATConvBlock`'s GLU is
+  `int(2 * int(channels * exp_rate) / 3)` wide, as the official AttNet block (price112/Attentive-Convolution
+  `models/AttNet.py` lines 171-172 at ffbc46d).
 - GhostNetV3 reparameterizable blocks: `GenericGhostModule`, `GhostBottleneck`; `update_ghostnet(model)` writes fused
   inference kernels while keeping training branches, `finalize_ghostnet(model)` fuses, drops training branches, and sets
   `inference=True`. `[convolution.py:GenericGhostModule]`, `[convolution.py:GhostBottleneck]`,
@@ -101,12 +115,17 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   (`normal(0.02)`) or `"torchvision_mobilenet"` (kaiming-normal fan-out), `proj` is redrawn with a zero bias; other
   schemes keep the Equinox (PyTorch) draw. `[patch.py:PatchEmbedding]`
 - `ConvPatchEmbed`, `PatchMerging` (tokens `(seqlen, in_dim) -> (seqlen/4, out_dim)`), `SEPatchMerging`.
-  `[patch.py:ConvPatchEmbed]`, `[patch.py:PatchMerging]`, `[patch.py:SEPatchMerging]`
+  `[patch.py:ConvPatchEmbed]`, `[patch.py:PatchMerging]`, `[patch.py:SEPatchMerging]`. `PatchMerging` follows the
+  MLLA/VSSD PatchMerging: conv1 (1x1 + ReLU), conv2 (3x3 depthwise stride 2 + ReLU) and conv3 (1x1 + GroupNorm, no
+  activation), with GroupNorm standing in for BatchNorm. `SEPatchMerging` is SHViT's PatchMerging: 1x1 expand, 3x3
+  stride-2 depthwise, SE, 1x1 project, with no bias on those convolutions (only the SE convs keep theirs).
 - `ConvNormDownsampler` (`simple` 2x or `double` 4x), `PWSEDownsampler`, `ConvNeXtStem`, `ConvNeXtOverlapStem` (timm
   `_ols` stems), `ConvNeXtDownsampler`. `[downsample.py:ConvNormDownsampler]`, `[downsample.py:PWSEDownsampler]`,
   `[downsample.py:ConvNeXtStem]`, `[downsample.py:ConvNeXtOverlapStem]`, `[downsample.py:ConvNeXtDownsampler]`.
   `PWSEDownsampler` starts the last norm of its two `DoubleConvBlock` FFNs at zero weight; its depthwise convs keep unit
-  norms.
+  norms. Those FFNs and SHViT's `BasicBlock.ffn` come from the private `_shvit_ffn` (hidden width `2 * channels`, last
+  norm zeroed as SHViT's `Conv2d_BN(bn_weight_init=0)`). `[downsample.py:_shvit_ffn]` It runs `act_layer` (default ReLU)
+  between the convs of its two FFNs and in its `SEPatchMerging`, and its depthwise convs are bias-free.
 
 ### Positional embeddings (`posemb.py`)
 
@@ -119,7 +138,10 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   axis whose size does not change. Prefix rows are kept and the result is cast back to the table dtype; at the native
   square grid the table is returned unchanged. The resampling uses `jax.image.scale_and_translate`, which jax2onnx
   exports as dense contractions (no ONNX `Resize`). `[posemb.py:LearnedPosEmbed]`, `[posemb.py:_resample_grid]`
-- `PosEmbMLPSwinv1D`, `PosEmbMLPSwinv2D` (Swin-v2 continuous relative position bias), called as
+- `PosEmbMLPSwinv1D`, `PosEmbMLPSwinv2D` (Swin-v2 continuous relative position bias; their coordinates follow
+  NVlabs/FasterViT `faster_vit.py` at 22154cc: `PosEmbMLPSwinv2D` divides offsets by `pretrained_window_size - 1` (or
+  `window_size - 1`) before the log spacing (lines 226-240), and `PosEmbMLPSwinv1D` with `rank=2` gives each raster
+  token its (row, column), centred and scaled by half the side (meshgrid "ij", lines 355-362)), called as
   `PosEmbMLPSwinv1D(x, *, key=None, inference=None)` and
   `PosEmbMLPSwinv2D(x, local_window_size, *, key=None, inference=None)`. They apply the layers of `cpb_mlp` one by one
   through `_apply_layers`, layer `i` at site `i`, so a replaced layer (a PEFT wrapper with dropout) gets the key and
@@ -146,8 +168,8 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 
 ### Squeeze-and-excitation and wavelets
 
-- `SEModule`, `EffectiveSEModule`: channel gating on `[C, H, W]`. `[squeeze_excite.py:SEModule]`,
-  `[squeeze_excite.py:EffectiveSEModule]`
+- `SEModule`, `EffectiveSEModule`: channel gating on `[C, H, W]`. `SEModule(rd_channels=...)` overrides the
+  `rd_ratio`/`rd_divisor` width, as in timm. `[squeeze_excite.py:SEModule]`, `[squeeze_excite.py:EffectiveSEModule]`
 - `haar_dwt_split(x, dtype)` and `haar_dwt_split_conv` return `(LL, HL, LH, HH)` at half resolution; `haar_dwt_split`
   zero-pads odd `H`/`W` on the bottom/right, so each band is `ceil(H/2) x ceil(W/2)`;
   `inverse_haar_dwt_split(LL, HL, LH, HH, *, orig_h, orig_w, dtype)` inverts it, cropping to `orig_h`/`orig_w`;
@@ -185,18 +207,29 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `CompositeVisionRoPE` default `key=None, inference=True`. `[attention.py:WindowedAttention]`, `[attention.py:MMSA]`,
   `[downsample.py:PWSEDownsampler]`, `[posemb.py:PosCNN2D]`, `[wavelet.py:HWDConv]`, `[posemb.py:VisionRoPE]`,
   `[posemb.py:CompositeVisionRoPE]`, `[posemb.py:DinoRoPE]`
-- Attention logits are cast to float32 before softmax or sigmoid and probabilities are cast back to the input dtype;
-  `LinearAngularAttention` accumulates `k^T v` and norms in float32 with `1e-6` guards; `RFAttention` sums in float32
-  with denominator `max(sum_q * sum_k, eps)`. `[attention.py:WindowedAttention]`, `[attention.py:SHSA]`,
-  `[attention.py:MMSA]`, `[attention.py:LinearAngularAttention]`, `[attention.py:RFAttention]`
+- Attention logits accumulate in float32 (`preferred_element_type`, so bfloat16 q·k is never rounded first) before
+  softmax or sigmoid, and probabilities are cast back to the input dtype; `LinearAttention` computes its normaliser
+  `1 / (q · mean(k) + 1e-6)` from a float32 key mean and a float32 dot; `LinearAngularAttention` accumulates `k^T v` and
+  norms in float32 with `1e-6` guards; `RFAttention` sums in float32 with denominator `max(sum_q * sum_k, eps)`.
+  `[attention.py:WindowedAttention]`, `[attention.py:SHSA]`, `[attention.py:SHMA]`, `[attention.py:MMSA]`,
+  `[attention.py:SQA]`, `[attention.py:ConvAttention]`, `[attention.py:LinearAttention]`,
+  `[attention.py:LinearAngularAttention]`, `[attention.py:RFAttention]`
 - Head divisibility is asserted (`head_dim * num_heads == dim`). `[attention.py:WindowedAttention]`,
   `[attention.py:MMSA]`, `[attention.py:SQA]`, `[attention.py:LinearAngularAttention]`
 - Several token modules assume a square grid (`h = w = int(l**0.5)`) without an explicit check; `LinearAttention` raises
-  `ValueError` if `n != h * w`, and `PosCNN` raises if the length is not a perfect square. `[attention.py:MllaBlock]`,
-  `[attention.py:PartialFormerBlock]`, `[patch.py:PatchMerging]`, `[attention.py:LinearAttention]`, `[posemb.py:PosCNN]`
+  `ValueError` if `n != h * w`, and `PosCNN` and `Mamba2Mixer` raise if the length is not a perfect square.
+  `[attention.py:MllaBlock]`, `[attention.py:PartialFormerBlock]`, `[patch.py:PatchMerging]`,
+  `[attention.py:LinearAttention]`, `[posemb.py:PosCNN]`, `[../../core/layers/mamba.py:Mamba2Mixer]`
 - `MllaBlock` follows the MLLA/VSSD block: the residual stream is `x + cpe1(x)`, the attention branch runs on `norm1` of
-  that stream, and with `use_dwc=True` the output projection is `out_proj(attn_output * act_res)`.
-  `[attention.py:MllaBlock]`
+  that stream, and with `use_dwc=True` the output projection is `out_proj(attn_output * act_res)`. The attention branch
+  is gated with a fixed SiLU; `act_layer` (default exact GELU) applies only in the MLP (LeapLabTHU/MLLA `models/mlla.py`
+  lines 179 and 186 at 66b6d29). `[attention.py:MllaBlock]`
+- `PartialFormerBlock` follows Fig. 3 of the paper: the residual `posemb` (CPVT, `x + conv(x)`) output updates the token
+  stream, which goes through `norm1` before token ranking and partial attention, and the MLP defaults to exact GELU.
+  Tokens are ranked by the channel mean of the normed tokens (Eq. 3). That mean is zero up to rounding while `norm1`
+  keeps its identity init, so a fresh block's foreground split, and hence its output, can differ across eager, `jit`,
+  `vmap` and dtype; tests that snapshot PartialFormer perturb `norm1.weight` with `support.init_signal.with_signal`.
+  `[attention.py:PartialFormerBlock]`
 - `PatchEmbedding` raises on non-positive spatial size. When `img_size` is set, it asserts the input matches `img_size`
   unless `dynamic_img_size`, and with `dynamic_img_size` asserts divisibility by the patch size unless
   `dynamic_img_pad`. With `img_size=None` neither check runs and the strided conv drops leftover pixels unless
@@ -213,14 +246,15 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   shortcuts. `[attention.py:RFAttentionBlock]`
 - Where a block exposes `norm_max_group`, GroupNorm group counts use
   `nearest_power_of_2_divisor(channels, norm_max_group)`; `HWDConv` has no such argument and uses 32, and the `SHSA` and
-  `LowFormerBlock` pre-norms always use one group. `MBConv` and `DSConv` pass it to each of their conv blocks,
-  `PWSEDownsampler` to its two depthwise convs, two `DoubleConvBlock`s and `SEPatchMerging`, `RFAttention` to its output
-  projection, `RFAttentionBlock` to its `RFAttention` and local `MBConv`, and `LowFormerBlock` to its `ConvAttention`
-  and `MBConv`. `ConvNormDownsampler`, `GenericGhostModule`, `GhostBottleneck`, `FreeNetBlock`, `UIB`, `SHMA` and
-  `SHMABlock` take no `norm_max_group` and keep 32. `[convolution.py:SingleConvBlock]`,
-  `[convolution.py:DoubleConvBlock]`, `[convolution.py:DSConv]`, `[convolution.py:MBConv]`,
-  `[downsample.py:PWSEDownsampler]`, `[patch.py:SEPatchMerging]`, `[wavelet.py:HWDConv]`, `[attention.py:SHSA]`,
-  `[attention.py:RFAttention]`, `[attention.py:RFAttentionBlock]`, `[attention.py:LowFormerBlock]`
+  `LowFormerBlock` pre-norms always use one group. `SHSA` passes it to its qkv and projection norms, `MBConv` and
+  `DSConv` pass it to each of their conv blocks, `PWSEDownsampler` to its two depthwise convs, two `DoubleConvBlock`s
+  and `SEPatchMerging`, `RFAttention` to its output projection, `RFAttentionBlock` to its `RFAttention` and local
+  `MBConv`, and `LowFormerBlock` to its `ConvAttention` and `MBConv`. `ConvNormDownsampler`, `GenericGhostModule`,
+  `GhostBottleneck`, `FreeNetBlock`, `UIB`, `SHMA` and `SHMABlock` take no `norm_max_group` and keep 32.
+  `[convolution.py:SingleConvBlock]`, `[convolution.py:DoubleConvBlock]`, `[convolution.py:DSConv]`,
+  `[convolution.py:MBConv]`, `[downsample.py:PWSEDownsampler]`, `[patch.py:SEPatchMerging]`, `[wavelet.py:HWDConv]`,
+  `[attention.py:SHSA]`, `[attention.py:RFAttention]`, `[attention.py:RFAttentionBlock]`,
+  `[attention.py:LowFormerBlock]`
 - `RFAttention` initialises the aggregation conv of its first scale from `key_aggreg` and that of scale `i >= 1` from
   `jr.fold_in(key_aggreg, i)`, so each scale starts from its own weights and single-scale modules initialise as before.
   `[attention.py:RFAttention]`
@@ -249,6 +283,7 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   static tuple, so they must be concrete at construction. Each class names the tables in `_legacy_stored_leaves`;
   checkpoints written before Equimo 2.8 stored them and load through `meristax._legacy_layouts`, which raises
   `ValueError` when a stored value differs from the computed one by more than rounding (for example after weight decay).
+  Pre-2.8 Swin coordinate tables follow the old formulas, so checkpoints that stored them now fail `load_weights`.
   `[posemb.py:VisionRoPE]`, `[posemb.py:PosEmbMLPSwinv2D]`
 - `[posemb.py:_static_table]` evaluates those tables even while tracing, so `jax.jit` programs and ONNX exports hold
   them as constants; `tests/interop/test_onnx_export.py::test_posemb_tables_export_as_constants` checks that each table
@@ -287,7 +322,7 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
 ## Verification
 
 - Run:
-  `devenv shell -- uv run pytest tests/vision/test_attention.py tests/vision/test_convolution.py tests/vision/test_downsample.py tests/vision/test_patch.py tests/vision/test_posemb.py tests/vision/test_squeeze_excite.py tests/vision/test_wavelet.py tests/test_registry.py tests/core/test_generic.py tests/vision/test_eomt.py::test_scale_block_matches_its_transposed_convolution -q`
+  `devenv shell -- uv run pytest tests/vision/test_attention.py tests/vision/test_fastervit.py tests/vision/test_shvit.py tests/vision/test_convolution.py tests/vision/test_downsample.py tests/vision/test_patch.py tests/vision/test_posemb.py tests/vision/test_squeeze_excite.py tests/vision/test_wavelet.py tests/test_registry.py tests/core/test_generic.py tests/vision/test_eomt.py::test_scale_block_matches_its_transposed_convolution -q`
 - `upsample_twofold` and `ConvNeXtOverlapStem` have no direct test. `MaskedKeyAttention` is covered by
   `tests/vision/test_attention.py::TestAttentionLayers::test_masked_key_attention_drops_only_the_key_bias`, and PEFT on
   its `qkv` by the `masked_key` tests in `tests/finetune/test_real_model_strategy_coverage.py`. EoMT's `ScaleBlock` test
@@ -310,3 +345,7 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   calls of the vision attention layers (with dropout configured) by
   `tests/vision/test_attention.py::test_layer_runs_without_a_key_under_inference`; the re-exported core `Attention` and
   `AttentionBlock` are covered by `tests/core/test_attention.py::test_attention_runs_without_a_key_under_inference`.
+- `tests/vision/test_attention.py::test_attention_takes_bfloat16_logits_in_float32` pins float32 logit accumulation for
+  `WindowedAttention`, `MMSA`, `SQA`, `SHMA`, `ConvAttention`, `SHSA` and `LinearAngularAttention` with inputs from
+  `tests/support/bf16_logits.py`. `LinearAttention`'s normaliser has no such test: q and k are positive (`elu + 1`), so
+  `q · mean(k)` has no cancellation and rounding it to bfloat16 changes it by a bounded relative amount only.

@@ -190,6 +190,11 @@ class PartialFormer(eqx.Module):
         Although I made my best to follow what I read, it may not be a 1:1
         replica.
 
+        Blocks rank tokens by the channel mean of their layer-normed input, as
+        in the paper; with the norms at their identity init this score is zero
+        up to rounding, so the outputs of a freshly built model depend on the
+        execution mode (eager, ``jit``, ``vmap``, dtype) until trained.
+
     References:
         [1]: Vo, et al., 2024. https://eccv.ecva.net/virtual/2024/poster/1877
     """
@@ -226,7 +231,7 @@ class PartialFormer(eqx.Module):
         qk_norm: bool = False,
         attn_drop: float = 0.0,
         proj_drop: float = 0.0,
-        act_layer: str | Callable = "gelu",
+        act_layer: str | Callable = "exactgelu",
         ffn_layer: str | type[eqx.Module] = "mlp",
         ffn_bias: bool = True,
         norm_layer: str | type[eqx.Module] = "layernorm",

@@ -401,8 +401,9 @@ class PosEmbMLPSwinv1D(eqx.Module):
         seq_len = int(self.seq_len**0.5)
         relative_coords_h = jnp.arange(0, seq_len)
         relative_coords_w = jnp.arange(0, seq_len)
+        # (row, column) per token, as the reference's torch.meshgrid ("ij").
         relative_coords_table = jnp.stack(
-            jnp.meshgrid(relative_coords_h, relative_coords_w)
+            jnp.meshgrid(relative_coords_h, relative_coords_w, indexing="ij")
         )
         relative_coords_table -= seq_len // 2
         relative_coords_table /= seq_len // 2
@@ -512,17 +513,17 @@ class PosEmbMLPSwinv2D(eqx.Module):
 
         if pretrained_window_size[0] > 0:
             relative_coords_table = relative_coords_table.at[:, :, :, 0].set(
-                relative_coords_table[:, :, :, 0] / pretrained_window_size[0] - 1
+                relative_coords_table[:, :, :, 0] / (pretrained_window_size[0] - 1)
             )
             relative_coords_table = relative_coords_table.at[:, :, :, 1].set(
-                relative_coords_table[:, :, :, 1] / pretrained_window_size[1] - 1
+                relative_coords_table[:, :, :, 1] / (pretrained_window_size[1] - 1)
             )
         else:
             relative_coords_table = relative_coords_table.at[:, :, :, 0].set(
-                relative_coords_table[:, :, :, 0] / window_size[0] - 1
+                relative_coords_table[:, :, :, 0] / (window_size[0] - 1)
             )
             relative_coords_table = relative_coords_table.at[:, :, :, 1].set(
-                relative_coords_table[:, :, :, 1] / window_size[1] - 1
+                relative_coords_table[:, :, :, 1] / (window_size[1] - 1)
             )
 
         if not self.no_log:

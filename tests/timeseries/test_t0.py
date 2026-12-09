@@ -14,6 +14,7 @@ from meristax.core.layers import Attention, BlockChunk, Mlp, SwiGluFused
 from meristax.registry import get_model_cls
 from meristax.timeseries.models import T0, Forecast, t0, t0_alpha
 from meristax.timeseries.models.t0 import _T0_REGISTRY, _prepare_input
+from support.init_stats import assert_normal, assert_uniform
 
 KEY = jr.PRNGKey(0)
 
@@ -218,15 +219,10 @@ def test_random_init_keeps_the_pytorch_defaults_of_tfc_t0():
     assert len(linears) == 18
     for linear in linears:
         bound = 1 / np.sqrt(linear.in_features)
-        weight = np.abs(linear.weight)
-        assert weight.max() <= bound
-        # 1536 or more uniform draws all stay below 0.9 of the bound with
-        # probability 0.9**1536.
-        assert weight.max() >= 0.9 * bound
+        assert_uniform(linear.weight, bound)
         assert np.abs(linear.bias).max() <= bound
 
-    embeddings = np.asarray(model.patch_encoder.type_embeddings.weight)
-    np.testing.assert_allclose(embeddings.std(), 1.0, rtol=0.2)
+    assert_normal(model.patch_encoder.type_embeddings.weight, 1.0)
     scales = [
         leaf
         for path, leaf in jax.tree_util.tree_leaves_with_path(model)

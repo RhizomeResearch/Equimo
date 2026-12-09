@@ -213,7 +213,7 @@ def test_delta_that_changed_stored_rope_frequencies_raises_targeted_error(tmp_pa
 
     with pytest.raises(
         mxft.FineTuneBundleError,
-        match=r"local_pos_embed\.patch_rope\.freqs.*equimo<2\.8",
+        match=r"local_pos_embed\.patch_rope\.freqs.*version that saved it",
     ):
         mxft.load_delta(model, path)
 

@@ -25,7 +25,7 @@ from .pooling import (
     GlobalAveragePool,
     MeanTokenPool,
     PoolName,
-    _model_order_tokens,
+    _check_suffix_tokens,
     _NativeReadoutPool,
     pool_features,
 )
@@ -328,9 +328,9 @@ def extract_features(
 
     num_suffix_tokens = int(getattr(model, "num_suffix_tokens", 0))
     if isinstance(features, dict) and num_suffix_tokens:
-        # Pool the model's own order, where ViT-5 registers follow the patches,
-        # so pools see the same sequence as on the model's tokens.
-        features = _model_order_tokens(features, num_suffix_tokens)
+        # pool_features reads the token order from the dict, which must then
+        # place as many tokens after the patches as the model does.
+        _check_suffix_tokens(num_suffix_tokens, features)
     # Dict outputs carry normalized CLS/patch entries that pool_features reads by
     # pool name, so only array features get a layout-aware pool module.
     if eqx.is_array(features):
@@ -898,7 +898,7 @@ def _select_declared_tokens(
         )
     sequence_axis = sequence_axes[0]
     if selection == "cls":
-        index = _explicit_cls_index(model, selection)
+        index = _require_cls_token(model, selection)
         result = jnp.take(features, index, axis=sequence_axis)
         return result, _axis_after_take(feature_axis, sequence_axis), ()
     if selection == "patches":
@@ -941,7 +941,7 @@ def _pool_declared_features(
             raise ValueError("FeatureSpec pooling='cls' requires one sequence axis.")
         sequence_axis = sequence_axes[0]
         result = jnp.take(
-            features, _explicit_cls_index(model, pooling), axis=sequence_axis
+            features, _require_cls_token(model, pooling), axis=sequence_axis
         )
         return result, _axis_after_take(feature_axis, sequence_axis)
     if pooling == "cls_patch_mean":
@@ -950,9 +950,7 @@ def _pool_declared_features(
                 "FeatureSpec pooling='cls_patch_mean' requires one sequence axis."
             )
         sequence_axis = sequence_axes[0]
-        cls = jnp.take(
-            features, _explicit_cls_index(model, pooling), axis=sequence_axis
-        )
+        cls = jnp.take(features, _require_cls_token(model, pooling), axis=sequence_axis)
         patches = (
             features
             if tokens_are_patches
@@ -1245,19 +1243,14 @@ def _explicit_patch_tokens(
     )
 
 
-def _explicit_cls_index(model: PyTree, pool: str) -> int:
-    _require_cls_token(model, pool)
-    index = _token_layout(model).cls_index
-    assert index is not None
-    return index
-
-
-def _require_cls_token(model: PyTree, pool: str) -> None:
-    if _token_layout(model).cls_index is None:
+def _require_cls_token(model: PyTree, pool: str) -> int:
+    cls_index = _token_layout(model).cls_index
+    if cls_index is None:
         raise ValueError(
             f"pool={pool!r} requires a model with a CLS prefix token; "
             f"{type(model).__name__} has none."
         )
+    return cls_index
 
 
 def _layout_readout(
@@ -1483,9 +1476,7 @@ def make_linear_probe(
     """
 
     probe_head = _linear_probe_head(
-        LinearHead(in_features, out_features, key=key, weight_init="normal_0.01")
-        if head is None
-        else head,
+        head,
         in_features=in_features,
         out_features=out_features,
         key=key,
@@ -1541,10 +1532,17 @@ def _linear_probe_head(
     key: jax.Array,
     context: str,
 ) -> eqx.Module:
-    """Return *head* or a new linear head, checked against the declared widths."""
+    """Return *head* or a new linear head, checked against the declared widths.
+
+    The new head is drawn as the DINOv2 and DINOv3 linear evaluations draw
+    their classifiers, image-level and per-patch alike: ``normal(0, 0.01)``
+    weights and a zero bias (``weight_init="normal_0.01"``).
+    """
 
     probe_head = (
-        LinearHead(in_features, out_features, key=key) if head is None else head
+        LinearHead(in_features, out_features, key=key, weight_init="normal_0.01")
+        if head is None
+        else head
     )
     _validate_declared_head_dimensions(
         probe_head,
@@ -1763,17 +1761,15 @@ def _resolve_pool(
             average_distillation_tokens=has_dist_token,
         )
     if _is_vit_like(model):
-        declares_prefix = _has_prefix_metadata(model)
         global_pool = getattr(model, "global_pool", None)
-        if global_pool is None:
-            global_pool = _default_readout(model) if declares_prefix else "token"
-        if declares_prefix:
-            global_pool = _pooled_readout_type(model, global_pool)
-        global_pool = _normalize_native_pool_type(global_pool)
-        if global_pool in _NATIVE_POOL_TYPES and (
-            eqx.is_array(features) and declares_prefix
-        ):
-            return _layout_readout_pool(model, global_pool)
+        if _has_prefix_metadata(model):
+            global_pool = _pooled_readout_type(model, global_pool or "")
+            if eqx.is_array(features):
+                return _layout_readout_pool(model, global_pool)
+        else:
+            global_pool = _normalize_native_pool_type(
+                "token" if global_pool is None else global_pool
+            )
         if global_pool in _NATIVE_POOL_TYPES:
             return _NativeReadoutPool(
                 global_pool,

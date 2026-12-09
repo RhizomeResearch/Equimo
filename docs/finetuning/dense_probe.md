@@ -53,14 +53,16 @@ assert batch_logits.shape == (2, 3, 4, 4)
 The feature specification is required. It must describe either row-major `BNC` patch tokens
 (`token_selection="patches"`) or all features of a `BCHW` endpoint (`token_selection="all"`), be unpooled, keep a single
 feature level, and set `return_metadata=True`. Token outputs are reshaped only from the `grid_size` the backbone
-publishes through its `feature_metadata` hook; the probe never infers a square grid from the token count. Prefix tokens
-(class, register) are removed by the feature contract before projection. Channel-first feature maps are moved to a
+publishes through its `feature_metadata` hook; the probe never infers a square grid from the token count. Class and
+register tokens are removed by the feature contract before projection. Channel-first feature maps are moved to a
 last-axis linear projection and returned in class-first order.
 
-`make_dense_probe` replaces the backbone's head with an identity when one resolves, and rejects a user-supplied `head`
-whose input or output width differs from `in_features` and `out_features`. At call time the probe rejects missing grid
-geometry, several feature levels, and a feature width that differs from the head. It performs no spatial interpolation
-and computes no loss: upsample the logits to the label resolution in your training code.
+Without `head=`, the probe's head is `LinearHead(..., weight_init="normal_0.01")`: `normal(0.01)` weights with a zero
+bias, as in the DINOv2 and DINOv3 linear segmentation heads, but without their BatchNorm or dropout. `make_dense_probe`
+replaces the backbone's head with an identity when one resolves, and rejects a user-supplied `head` whose input or
+output width differs from `in_features` and `out_features`. At call time the probe rejects missing grid geometry,
+several feature levels, and a feature width that differs from the head. It performs no spatial interpolation and
+computes no loss: upsample the logits to the label resolution in your training code.
 
 For a backbone that is not a Meristax ViT, see
 [`examples/finetuning/dense_probe_vit.py`](../../examples/finetuning/dense_probe_vit.py), which implements the

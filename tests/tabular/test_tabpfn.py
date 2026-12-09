@@ -1,3 +1,5 @@
+import re
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -5,7 +7,11 @@ import jax.random as jr
 import numpy as np
 import pytest
 
+import meristax.finetune as mxft
+from meristax.finetune.peft.lora import architecture_hash, matches_architecture_hash
+from meristax.finetune.serialization import _checkpoint_hash
 from meristax.registry import get_model_cls
+from meristax.serialization import load_weights, save_model
 from meristax.tabular import layers
 from meristax.tabular.models import (
     TabPFN,
@@ -14,6 +20,8 @@ from meristax.tabular.models import (
     tabpfn_v3_classifier_default,
     tabpfn_v3_regressor_default,
 )
+from support.checkpoints import drop_versioned_metadata
+from support.parameters import num_parameters
 from support.tabpfn import with_signal
 
 KEY = jr.PRNGKey(0)
@@ -129,10 +137,10 @@ def test_singleton_forward_and_input_gradients_are_finite():
     assert bool(jnp.all(jnp.isfinite(gradients)))
 
 
-def test_norms_use_tabpfn_v3_default_rmsnorm_epsilon(classifier):
+def test_norms_match_tabpfn_v3_weight_only_rmsnorm(classifier):
     # TabPFN v3 builds nn.RMSNorm without eps (tabpfn 10.3.0, tabpfn_v3.py lines
     # 1705-1710), which torch resolves to torch.finfo(torch.float32).eps for
-    # float32 and lower-precision inputs.
+    # float32 and lower-precision inputs; nn.RMSNorm has no bias (lines 521-537).
     factory_built = tabpfn_v3_regressor_default(
         dim=16,
         depths=(1, 1, 1),
@@ -152,6 +160,103 @@ def test_norms_use_tabpfn_v3_default_rmsnorm_epsilon(classifier):
         ]
         assert norms
         assert {norm.eps for norm in norms} == {float(np.finfo(np.float32).eps)}
+        assert all(norm.bias is None for norm in norms)
+
+
+# Parameters of the upstream default checkpoints (Prior-Labs/tabpfn_3 at
+# e923ba9b, tabpfn-v3-{classifier,regressor}-v3_default.ckpt, sha256 d0d865d5...
+# and 311ce18d...), counted after tabpfn 8.1.0's load_model. Each includes the
+# column aggregator's 8 RoPE frequencies, which Meristax computes; the
+# regression_borders buffer is not a parameter.
+@pytest.mark.parametrize(
+    "factory, upstream_parameters",
+    [
+        (tabpfn_v3_classifier_default, 53_153_144),
+        (tabpfn_v3_regressor_default, 58_274_944),
+    ],
+    ids=["classifier", "regressor"],
+)
+def test_default_models_have_the_reference_parameter_count(
+    factory, upstream_parameters
+):
+    model = eqx.filter_eval_shape(factory)
+    assert num_parameters(model) == upstream_parameters - 8
+
+
+_NORM_BIAS = re.compile(r"\.norm(_q|_kv|_mlp)?\.bias$")
+
+
+def _load_older_layout(path, *, versioned):
+    # Earlier versions built the norms as eqx.nn.RMSNorm, whose bias stayed zero.
+    stored = _tiny(norm_layer="rmsnorm")
+    save_model(path, stored, {}, compression=False)
+    if not versioned:
+        # The published TabPFN archives are schema-less weight streams.
+        drop_versioned_metadata(path)
+    return stored, load_weights(_tiny(key=jr.PRNGKey(1)), path=path)
+
+
+@pytest.mark.filterwarnings("ignore:.*v2-alpha checkpoint:RuntimeWarning")
+@pytest.mark.parametrize("versioned", [True, False], ids=["versioned", "schema_less"])
+def test_load_weights_drops_the_zero_norm_biases_older_checkpoints_store(
+    tmp_path, versioned
+):
+    stored, loaded = _load_older_layout(tmp_path / "model", versioned=versioned)
+
+    kept = [
+        leaf
+        for path, leaf in jax.tree.leaves_with_path(stored)
+        if eqx.is_array(leaf) and not _NORM_BIAS.search(jax.tree_util.keystr(path))
+    ]
+    restored = jax.tree.leaves(eqx.filter(loaded, eqx.is_array))
+    assert len(restored) == len(kept)
+    for expected, actual in zip(kept, restored, strict=True):
+        assert jnp.array_equal(actual, expected)
+    x, y, n_train = _inputs()
+    np.testing.assert_allclose(
+        _forward(loaded, x, y, n_train),
+        _forward(stored, x, y, n_train),
+        rtol=1e-6,
+        atol=1e-6,
+    )
+
+
+def test_hashes_of_the_older_layout_still_identify_the_model(tmp_path):
+    # Fine-tuning bundles and adapters record these hashes of their base model.
+    stored, loaded = _load_older_layout(tmp_path / "model", versioned=True)
+
+    assert _checkpoint_hash(loaded) != _checkpoint_hash(stored)
+    assert _checkpoint_hash(loaded, legacy_layout=True) == _checkpoint_hash(stored)
+    assert architecture_hash(loaded) != architecture_hash(stored)
+    assert matches_architecture_hash(architecture_hash(stored), loaded)
+
+
+def test_load_weights_rejects_a_trained_norm_bias(tmp_path):
+    stored = _tiny(norm_layer="rmsnorm")
+    stored = eqx.tree_at(
+        lambda model: model.norm.bias, stored, replace_fn=lambda b: b + 0.5
+    )
+    save_model(tmp_path / "model", stored, {}, compression=False)
+
+    with pytest.raises(ValueError, match=r"\.norm\.bias differs"):
+        load_weights(_tiny(), path=tmp_path / "model")
+
+
+def test_load_delta_rejects_a_trained_norm_bias(tmp_path):
+    old_base, base = _load_older_layout(tmp_path / "model", versioned=True)
+    old_trained = eqx.tree_at(
+        lambda model: model.norm.bias, old_base, replace_fn=lambda b: b + 0.5
+    )
+    path = tmp_path / "full.eqft"
+    mxft.save_delta(
+        old_trained, path, base_model=old_base, spec=mxft.TrainableSpec(mode="full")
+    )
+
+    with pytest.raises(
+        mxft.FineTuneBundleError,
+        match=r"changes norm\.bias, which Meristax no longer stores",
+    ):
+        mxft.load_delta(base, path)
 
 
 def test_regressor_forward_shape_and_finite(regressor):

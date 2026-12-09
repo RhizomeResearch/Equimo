@@ -95,6 +95,18 @@ BUILDERS = {
         num_classes=10,
         key=KEY,
     ),
+    # One stage, so no PatchMerging: its layout is unchanged since before 2.8
+    # apart from the RoPE frequencies, unlike mlla_tiny's.
+    "mlla_one_stage": lambda: Mlla(
+        img_size=64,
+        in_channels=3,
+        dim=32,
+        patch_size=4,
+        depths=[1],
+        num_heads=[1],
+        num_classes=10,
+        key=KEY,
+    ),
     "vssd_tiny": lambda: Vssd(
         img_size=64,
         in_channels=3,
@@ -289,8 +301,9 @@ PRE_2_8_SIGNATURES = {
     "hat_block": (
         "sha256:46c8b66cf51e699439b3de91048aff5007efe93ba291a9744a4870ccf92f6a00"
     ),
-    "mlla_tiny": (
-        "sha256:1d75588db207b17d6f3f0cd080e6f8dc26cbd6f7c69185ef6721aa8af485b953"
+    # Equimo 2.7.0's ``_model_signature`` of ``mlla_one_stage``.
+    "mlla_one_stage": (
+        "sha256:278c8ba2b783464dba151f4ec203950595ad526175a6f231e4b5ddfbaedfe081"
     ),
     "vit_tiny_rope_mode": (
         "sha256:f83d08857438a53329124a9693d7dcfa40815babefc3b12b5dea62bec8599b4e"

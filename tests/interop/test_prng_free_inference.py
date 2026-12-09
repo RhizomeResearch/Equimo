@@ -22,16 +22,12 @@ from support.jaxpr import assert_prng_free_jaxpr, prng_primitive_names
 def _legacy_mobilenet_call(model, image, *, key, inference):
     """MobileNetV3's key schedule before static-inference elision."""
 
-    key_features, key_dropout = jr.split(key, 2)
-    key_stem, key_layers = jr.split(key_features, 2)
-    x = model.conv1(image, key=key_stem, inference=inference)
-    for index, layer in enumerate(model.layers):
-        x = layer(
-            x,
-            key=jr.fold_in(key_layers, index),
-            inference=inference,
-        )
-    x = jnp.mean(x, axis=(1, 2))
+    _, key_dropout = jr.split(key, 2)
+    x = model.conv1(image)
+    for layer in model.layers:
+        x = layer(x)
+    x = jnp.mean(model.lastconv(x), axis=(1, 2))
+    x = jax.nn.hard_swish(model.pre_logits(x))
     x = model.dropout(x, key=key_dropout, inference=inference)
     return model.classifier(x)
 

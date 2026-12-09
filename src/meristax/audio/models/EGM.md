@@ -13,8 +13,9 @@ family today is the Audio Spectrogram Transformer (AST).
   `(time, frequency)` spectrogram.
   - `features(x, key=None, inference=None)` returns pre-norm tokens `(2 + num_patches, dim)`
     [ast.py:AudioSpectrogramTransformer.features].
-  - `intermediate_features(x, key=None, inference=None, indices=None, n_last_blocks=None)` returns a tuple of selected
-    block outputs [ast.py:AudioSpectrogramTransformer.intermediate_features].
+  - `intermediate_features(x, key=None, inference=None, indices=None, n_last_blocks=None, apply_norm=False)` returns a
+    tuple of selected block outputs; `apply_norm=True` applies the final norm to each selected output, as
+    `VisionTransformer` does [ast.py:AudioSpectrogramTransformer.intermediate_features].
   - `embed_tokens(x, *, key=None, inference=None)` returns the embedded sequence `(2 + num_patches, dim)`: CLS,
     distillation, then patch tokens, plus `pos_embed` and its dropout (YuanGongND/ast @ 31088be ast_models.py:175-180).
     `features` and `intermediate_features` run their blocks on it, and prompt tuning inserts prompts into it

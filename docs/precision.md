@@ -127,10 +127,11 @@ Evaluate the EMA model like any other, with `inference=True`.
 ## Numerically Sensitive Operations
 
 Meristax computes numerically sensitive operations in at least float32 and casts the result back to the model dtype:
-normalization statistics, rotary factors, pooling accumulators, and every softmax. Attention between tokens applies
-`jax.nn.softmax` to float32 logits. The other softmaxes (attention pooling, attention-pooling heads, adapter fusion, the
-tabular decoder, and the `"softmax"` activation) use `meristax.core.ops.softmax`, whose derivative stays accurate for
-highly confident distributions. Masks are passed through `where=`, so fully masked rows return zeros instead of NaNs.
+normalization statistics, rotary factors, pooling accumulators, and every softmax. Attention between tokens accumulates
+its logits in float32 (`preferred_element_type`, so bfloat16 query-key products are never rounded first) and applies
+`jax.nn.softmax` to them. The other softmaxes (attention pooling, attention-pooling heads, adapter fusion, the tabular
+decoder, and the `"softmax"` activation) use `meristax.core.ops.softmax`, whose derivative stays accurate for highly
+confident distributions. Masks are passed through `where=`, so fully masked rows return zeros instead of NaNs.
 
 Use the [`meristax.core.ops` classification losses](finetuning/classification_losses.md)
 (`softmax_cross_entropy_with_integer_labels`, `softmax_cross_entropy_with_logit_targets`) for training objectives, for

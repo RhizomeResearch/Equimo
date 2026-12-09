@@ -24,6 +24,15 @@ class Vssd(TokenStemFeatures, eqx.Module):
     2. Multiple stages of Mamba/Attention blocks with downsampling
     3. Global pooling and classification head
 
+    The official configurations (YuHengsss/VSSD at c10de2f,
+    ``classification/configs/vssd/*_e300.yaml``) are, with the default mixer
+    and attention stages:
+
+    - micro: ``dim=48, depths=(2, 2, 8, 4), num_heads=(2, 4, 8, 16), d_state=48``
+    - tiny: ``dim=64, depths=(2, 4, 8, 4), num_heads=(2, 4, 8, 16)``
+    - small: ``dim=64, depths=(3, 4, 21, 5), num_heads=(2, 4, 8, 16)``
+    - base: ``dim=96, depths=(3, 4, 21, 5), num_heads=(3, 6, 12, 24)``
+
     Attributes:
         num_features: Number of features in final stage
         patch_embed: Initial patch embedding stem
@@ -51,6 +60,7 @@ class Vssd(TokenStemFeatures, eqx.Module):
         key: PRNGKeyArray,
         dim: int = 64,
         expand: int = 2,
+        d_state: int = 64,
         patch_size: int = 4,
         depths: Sequence[int] = (2, 4, 12, 4),
         num_heads: Sequence[int] = (2, 4, 8, 16),
@@ -62,7 +72,7 @@ class Vssd(TokenStemFeatures, eqx.Module):
             "mamba2mixer",
             "attention",
         ),
-        act_layer: str | Callable = "gelu",
+        act_layer: str | Callable = "exactgelu",
         ffn_layer: str | type[eqx.Module] = "mlp",
         norm_layer: str | type[eqx.Module] = "layernorm",
         drop_rate: float = 0.0,
@@ -71,7 +81,6 @@ class Vssd(TokenStemFeatures, eqx.Module):
         mlp_ratio: float = 4.0,
         eps: float = 1e-5,
         num_classes: int | None = 1000,
-        **kwargs,
     ):
         """Initialize VSSD model.
 
@@ -80,25 +89,38 @@ class Vssd(TokenStemFeatures, eqx.Module):
             in_channels: Number of input channels
             key: PRNG key for initialization
             dim: Initial model dimension
-            expand: Expansion factor for attention head dimension
+            expand: Expansion of the Mamba2 mixers' inner width
+            d_state: State size of the Mamba2 mixers
             patch_size: Size of image patches
             depths: Number of blocks in each stage
             num_heads: Number of attention heads in each stage
-            attentions_layers: Types of attention/mixing layers per stage (names or classes)
+            attentions_layers: Types of attention/mixing layers per stage (names or
+                classes). Every stage receives ``qkv_bias=False``, as VSSD's
+                attention has no qkv bias.
             act_layer: Activation function (name or callable)
             ffn_layer: FFN block type (name or class)
             norm_layer: Normalization layer type (name or class)
-            drop_rate: Dropout rate
+            drop_rate: Dropout rate after the stem, in the MLPs and on the
+                attention probabilities
             drop_path_rate: Stochastic depth rate
             drop_path_uniform: Whether to use uniform drop path rate
             mlp_ratio: MLP expansion ratio
             eps: Epsilon for normalization layers
             num_classes: Number of classification classes
-            **kwargs: Additional arguments
         """
         n_chunks = len(depths)
         num_heads = to_list(num_heads, n_chunks)
-        head_dims = [int(dim * 2**i) * expand // num_heads[i] for i in range(n_chunks)]
+        stage_kwargs = [
+            {
+                # VSSD gives each stage's mixer as many heads as its attention.
+                "head_dim": int(dim * 2**i) * expand // num_heads[i],
+                "expand": expand,
+                "d_state": d_state,
+                "qkv_bias": False,
+                "attn_drop": drop_rate,
+            }
+            for i in range(n_chunks)
+        ]
         (
             self.num_features,
             self.patch_embed,
@@ -125,5 +147,5 @@ class Vssd(TokenStemFeatures, eqx.Module):
             eps=eps,
             num_classes=num_classes,
             use_dwc=False,
-            head_dims=head_dims,
+            stage_kwargs=stage_kwargs,
         )

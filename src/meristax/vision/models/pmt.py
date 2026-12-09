@@ -15,7 +15,25 @@ from meristax.vision.models.pmd import (
     PMTMaskState,
     PMTOutput,
 )
-from meristax.vision.models.vit import VisionTransformer
+from meristax.vision.models.vit import _DINOV3_LOCAL_ROPE_CFG, VisionTransformer
+
+
+def _has_dinov3_rope(backbone: VisionTransformer) -> bool:
+    """Whether the encoder's patch RoPE is the DINOv3 RoPE the reference reuses.
+
+    The reference decoder reuses the encoder RoPE only for DINOv3 encoders and
+    otherwise builds its own (tue-mps/pmt image/models/pmt.py:49-55, :158-166
+    at 0e80372). Encoder features are always computed at inference, where a
+    patch RoPE equals DINOv3's when it has the same periods and coordinate
+    normalization; EUPE's bfloat16-rounded periods are its checkpoint values.
+    """
+    if backbone.local_pos_embed is None:
+        return False
+    rope = backbone.local_pos_embed.patch_rope
+    return all(
+        getattr(rope, name) == _DINOV3_LOCAL_ROPE_CFG[name]
+        for name in ("strategy", "base", "normalize_coords")
+    )
 
 
 @register_model("pmt", modality="vision")
@@ -28,6 +46,15 @@ class PMT(eqx.Module):
     ``model(image, key=key)`` call returns ``PMTOutput`` without model state.
     ``PMTConfig.base()``, ``PMTConfig.large()``, and configuration overrides
     select other source architectures.
+
+    The backbone must be headless and built with ``dynamic_img_size=True``,
+    with a square power-of-two patch of at least 8; RoPE is optional. The
+    decoder reuses the encoder's patch RoPE when it is DINOv3's (DINOv3,
+    EUPE, LingBot-Vision). For any other encoder, with a different RoPE or
+    only a learned position embedding, it rotates the patches with its own
+    DINOv3 RoPE of theta 100, as the reference does. Shipped ``vit5_*`` and
+    ``dinov2_*`` presets are not dynamic-size, and DINOv2's patch 14 is not a
+    power of two: the reference resamples DINOv2 to patch 16 for PMT.
 
     ``norm_layer="batchnorm"`` reproduces the author's lateral architecture.
     Construct that model with ``eqx.nn.make_with_state(PMT)`` and pass its state
@@ -64,10 +91,8 @@ class PMT(eqx.Module):
             )
         if config.taps[-1] != backbone.num_blocks - 1:
             raise ValueError("PMT final tap must select the last encoder block.")
-        if not backbone.dynamic_img_size or backbone.local_pos_embed is None:
-            raise ValueError(
-                "PMT requires a dynamic ViT with spatial rotary positions."
-            )
+        if not backbone.dynamic_img_size:
+            raise ValueError("PMT requires a dynamic-size ViT backbone.")
         if not isinstance(backbone.head, eqx.nn.Identity):
             raise ValueError("PMT requires a feature-only backbone.")
         if any(chunk.downsample is not None for chunk in backbone.blocks):
@@ -91,6 +116,7 @@ class PMT(eqx.Module):
             num_prefix_tokens=backbone.num_prefix_tokens,
             num_suffix_tokens=backbone.num_suffix_tokens,
             patch_size=backbone.patch_embed.patch_size,
+            decoder_rope=not _has_dinov3_rope(backbone),
             key=key,
         )
         self.backbone_id = backbone_id

@@ -11,7 +11,7 @@ from meristax.core.layers._apply import _apply_linear, _apply_module_last_dim
 from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.norm import get_norm
-from meristax.core.layers.weight_init import WeightInit, init_linear
+from meristax.core.layers.weight_init import WeightInit, make_linear
 
 _FFN_REGISTRY: dict[str, type[eqx.Module]] = {}
 
@@ -230,18 +230,12 @@ class Mlp(eqx.Module):
         hidden_dim = hidden_dim or in_dim
         out_dim = out_dim or in_dim
 
-        self.fc1 = init_linear(
-            eqx.nn.Linear(in_dim, hidden_dim, use_bias=bias, key=key_fc1),
-            weight_init,
-            "mlp",
-            key=key_fc1,
+        self.fc1 = make_linear(
+            in_dim, hidden_dim, weight_init, "mlp", use_bias=bias, key=key_fc1
         )
         self.norm = norm_layer(hidden_dim, eps=eps) if norm_layer else eqx.nn.Identity()
-        self.fc2 = init_linear(
-            eqx.nn.Linear(hidden_dim, out_dim, use_bias=bias, key=key_fc2),
-            weight_init,
-            "mlp",
-            key=key_fc2,
+        self.fc2 = make_linear(
+            hidden_dim, out_dim, weight_init, "mlp", use_bias=bias, key=key_fc2
         )
 
         self.drop1 = eqx.nn.Dropout(dropout_rate)
@@ -392,23 +386,14 @@ class SwiGlu(eqx.Module):
         d = int(hidden_dim * 2 / 3)
         hidden_dim = d + (-d % align_to)
 
-        self.w1 = init_linear(
-            eqx.nn.Linear(in_dim, hidden_dim, use_bias=bias, key=key_fc1),
-            weight_init,
-            "mlp",
-            key=key_fc1,
+        self.w1 = make_linear(
+            in_dim, hidden_dim, weight_init, "mlp", use_bias=bias, key=key_fc1
         )
-        self.w2 = init_linear(
-            eqx.nn.Linear(in_dim, hidden_dim, use_bias=bias, key=key_fc2),
-            weight_init,
-            "mlp",
-            key=key_fc2,
+        self.w2 = make_linear(
+            in_dim, hidden_dim, weight_init, "mlp", use_bias=bias, key=key_fc2
         )
-        self.w3 = init_linear(
-            eqx.nn.Linear(hidden_dim, out_dim, use_bias=bias, key=key_fc3),
-            weight_init,
-            "mlp",
-            key=key_fc3,
+        self.w3 = make_linear(
+            hidden_dim, out_dim, weight_init, "mlp", use_bias=bias, key=key_fc3
         )
 
         self.drop1 = eqx.nn.Dropout(dropout_rate)
@@ -509,18 +494,17 @@ class SwiGluFused(eqx.Module):
 
         # ``w12`` holds the two input projections that unfused references
         # build separately.
-        self.w12 = init_linear(
-            eqx.nn.Linear(in_dim, 2 * hidden_dim, use_bias=bias, key=key_fc1),
+        self.w12 = make_linear(
+            in_dim,
+            2 * hidden_dim,
             weight_init,
             "mlp",
+            use_bias=bias,
             key=key_fc1,
             chunks=2,
         )
-        self.w3 = init_linear(
-            eqx.nn.Linear(hidden_dim, out_dim, use_bias=bias, key=key_fc2),
-            weight_init,
-            "mlp",
-            key=key_fc2,
+        self.w3 = make_linear(
+            hidden_dim, out_dim, weight_init, "mlp", use_bias=bias, key=key_fc2
         )
 
         self.drop1 = eqx.nn.Dropout(dropout_rate)

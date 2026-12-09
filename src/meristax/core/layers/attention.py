@@ -18,7 +18,7 @@ from meristax.core.layers.norm import LayerScale, get_norm, maybe_layer_scale
 from meristax.core.layers.rotary import RotaryFactors, apply_rotary, apply_rotary_qk
 from meristax.core.layers.weight_init import (
     WeightInit,
-    init_linear,
+    make_linear,
     weight_init_kwargs,
 )
 
@@ -264,18 +264,11 @@ class Attention(eqx.Module):
 
         key_qkv, key_proj = jr.split(key, 2)
         norm_layer = get_norm(norm_layer)
-        self.qkv = init_linear(
-            eqx.nn.Linear(dim, dim * 3, use_bias=qkv_bias, key=key_qkv),
-            weight_init,
-            "qkv",
-            key=key_qkv,
-            chunks=3,
+        self.qkv = make_linear(
+            dim, dim * 3, weight_init, "qkv", use_bias=qkv_bias, key=key_qkv, chunks=3
         )
-        self.proj = init_linear(
-            eqx.nn.Linear(dim, dim, use_bias=proj_bias, key=key_proj),
-            weight_init,
-            "proj",
-            key=key_proj,
+        self.proj = make_linear(
+            dim, dim, weight_init, "proj", use_bias=proj_bias, key=key_proj
         )
         self.q_norm = (
             norm_layer(self.head_dim, eps=eps) if qk_norm else eqx.nn.Identity()
@@ -323,8 +316,8 @@ class Attention(eqx.Module):
             _check_cudnn_dropout(self.attn_drop, inference)
             x = _fused_attention(q, k, v, allowed)
         else:
-            attn = jnp.einsum("...hqd,...hkd->...hqk", q, k).astype(
-                jnp.float32
+            attn = jnp.einsum(
+                "...hqd,...hkd->...hqk", q, k, preferred_element_type=jnp.float32
             ) / jnp.sqrt(self.head_dim)
             attn = jax.nn.softmax(attn, axis=-1, where=allowed).astype(x.dtype)
             attn = self.attn_drop(attn, inference=inference, key=key1)
@@ -451,9 +444,9 @@ class CrossAttention(eqx.Module):
         if self.implementation == "cudnn":
             out = _fused_attention(q, k, v, allowed, bias=bias)
         else:
-            logits = jnp.einsum("hqd,hkd->hqk", q, k).astype(jnp.float32) / jnp.sqrt(
-                self.head_dim
-            )
+            logits = jnp.einsum(
+                "hqd,hkd->hqk", q, k, preferred_element_type=jnp.float32
+            ) / jnp.sqrt(self.head_dim)
             if bias is not None:
                 logits = logits + jnp.asarray(bias, jnp.float32)
             weights = jax.nn.softmax(logits, axis=-1, where=allowed).astype(x.dtype)

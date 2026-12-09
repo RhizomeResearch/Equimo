@@ -243,6 +243,17 @@ class TestPosEmbMLPSwinv1D:
         assert jnp.all(jnp.isfinite(out))
         assert not jnp.allclose(out, x)
 
+    def test_rank_two_table_gives_each_token_its_row_then_column(self):
+        # NVlabs/FasterViT faster_vit.py lines 355-362 at 22154cc stack
+        # torch.meshgrid([h, w]) ("ij") and centre each axis on half its side.
+        layer = PosEmbMLPSwinv1D(DIM, rank=2, seq_len=SEQLEN, key=KEY)
+        centred = (np.arange(H) - H // 2) / (H // 2)
+
+        rows, cols = layer.relative_coords_table
+
+        np.testing.assert_array_equal(rows, np.repeat(centred[:, None], W, 1))
+        np.testing.assert_array_equal(cols, np.repeat(centred[None, :], H, 0))
+
     def test_bfloat16_input_finite(self):
         """pos_emb is cast to input dtype before addition."""
         layer = PosEmbMLPSwinv1D(DIM, rank=1, seq_len=SEQLEN, key=KEY)
@@ -277,6 +288,50 @@ class TestPosEmbMLPSwinv2D:
         out = layer(x, local_window_size=self.WINDOW)
         assert out.shape == x.shape
         assert jnp.all(jnp.isfinite(out))
+
+    @pytest.mark.parametrize(
+        ("pretrained_window_size", "no_log", "scale"),
+        [((3, 3), True, 2), ((5, 5), True, 4), ((0, 0), True, 2), ((3, 3), False, 2)],
+    )
+    def test_coordinates_are_offsets_over_window_minus_one(
+        self, pretrained_window_size, no_log, scale
+    ):
+        # Swin-V2 normalization as in NVlabs/FasterViT faster_vit.py lines
+        # 226-240 at 22154cc: offsets -(w - 1)..(w - 1) divided by
+        # (pretrained_w - 1), or by (w - 1) without a pretrained window, then
+        # optionally log-spaced as sign(8c) * log2(8|c| + 1) / log2(8).
+        layer = PosEmbMLPSwinv2D(
+            (3, 3), pretrained_window_size, NUM_HEADS, 9, no_log=no_log, key=KEY
+        )
+        offsets = np.arange(-2, 3) / scale
+        if not no_log:
+            offsets = np.sign(offsets) * np.log2(8 * np.abs(offsets) + 1) / 3
+
+        table = np.asarray(layer.relative_coords_table)
+
+        assert table.shape == (1, 5, 5, 2)
+        for axis in range(2):
+            np.testing.assert_allclose(np.unique(table[..., axis]), offsets, rtol=1e-6)
+
+    def test_bias_of_each_query_key_pair_comes_from_their_row_and_column_offsets(self):
+        # Reference lines 241-251 and 277-292: head 0 reads the row offset and
+        # head 1 the column offset of query minus key (raster tokens), and the
+        # bias is 16 * sigmoid(cpb_mlp(offset / (w - 1))).
+        side = 3
+        layer = PosEmbMLPSwinv2D(
+            (side, side), (side, side), 2, side**2, no_log=True, key=KEY
+        )
+        layer = eqx.tree_at(
+            lambda p: p.cpb_mlp, layer, eqx.nn.Sequential([eqx.nn.Identity()])
+        )
+        rows, cols = np.divmod(np.arange(side**2), side)
+        offsets = np.stack(
+            [rows[:, None] - rows[None, :], cols[:, None] - cols[None, :]]
+        ) / (side - 1)
+
+        bias = layer(jnp.zeros((2, side**2, side**2)), local_window_size=side**2)
+
+        np.testing.assert_allclose(bias, 16 / (1 + np.exp(-offsets)), rtol=1e-6)
 
     def test_bfloat16_input_finite(self):
         """bias is cast to input dtype before addition."""

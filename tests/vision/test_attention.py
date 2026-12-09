@@ -38,6 +38,14 @@ from meristax.vision.layers.attention import (
 )
 from meristax.vision.models.partialformer import BlockChunk as PartialFormerChunk
 from meristax.vision.models.reduceformer import ReduceFormer
+from support import bf16_logits
+from support.bf16_logits import (
+    FIRST_KEY_WEIGHT,
+    IDENTITY,
+    TOKENS,
+    Projection,
+    channel_map,
+)
 from support.jaxpr import assert_prng_free_jaxpr
 
 KEY = jr.PRNGKey(0)
@@ -60,9 +68,10 @@ class _PartialScale(eqx.Module):
 def test_partialformer_restores_ranked_patches(patch_size, ratio, dtype):
     model = PartialFormerBlock(4, 1, ratio, patch_size, key=KEY)
     model = eqx.tree_at(
-        lambda m: (m.posemb, m.mmsa, m.sqa, m.mlp),
+        lambda m: (m.posemb, m.norm1, m.mmsa, m.sqa, m.mlp),
         model,
         (
+            _PartialScale(1.0),
             _PartialScale(1.0),
             _PartialScale(2.0),
             _PartialScale(3.0),
@@ -226,6 +235,8 @@ class TestAttentionLayers:
             ct_size = kwargs.get("ct_size", 1)
             ct_total = ct_size**2 * sr_ratio**2
             ct = jr.normal(key, (ct_total, DIM))
+            # One row of window tokens per window.
+            x = jr.normal(key, (sr_ratio**2, SEQLEN, DIM))
             assert_prng_free_jaxpr(
                 lambda value: model(value, ct, key=key, inference=True), x
             )
@@ -472,7 +483,7 @@ _KEYED_LAYERS = {
     ),
     "hat_block": (
         lambda **d: HATBlock(DIM, NUM_HEADS, window_size=4, sr_ratio=2, key=KEY, **d),
-        _TOKENS,
+        (4, *_TOKENS),
         (_HAT_CARRIER_TOKENS,),
     ),
     "shma": (lambda **d: SHMA(DIM, num_heads=1, key=KEY, **d), _FEATURE_MAP, ()),
@@ -529,3 +540,122 @@ def test_stochastic_layer_requires_a_key_outside_inference(name):
 
     with pytest.raises(ValueError, match="PRNG key is required"):
         layer(x, *extra, inference=False)
+
+
+def _windowed_attention_weight():
+    layer = eqx.tree_at(
+        lambda m: (m.qkv, m.pos_emb_funct, m.proj),
+        WindowedAttention(2, 1, resolution=1, seq_len=2, key=KEY),
+        (Projection(bf16_logits.qkv), IDENTITY, IDENTITY),
+    )
+    return layer(TOKENS, inference=True)[0, 0], FIRST_KEY_WEIGHT
+
+
+def _mmsa_weight():
+    layer = eqx.tree_at(
+        lambda m: (m.qkv, m.attn_proj1, m.attn_proj2, m.proj),
+        MMSA(2, 1, key=KEY),
+        (Projection(bf16_logits.qkv), IDENTITY, IDENTITY, IDENTITY),
+    )
+    return layer(TOKENS, inference=True)[0, 0], FIRST_KEY_WEIGHT
+
+
+def _sqa_weight():
+    layer = eqx.tree_at(
+        lambda m: (m.kv, m.proj1, m.proj_norm, m.proj2),
+        SQA(2, 1, proj_ratio=1.0, key=KEY),
+        (
+            Projection(lambda t: jnp.concatenate([t, bf16_logits.value(t)])),
+            IDENTITY,
+            IDENTITY,
+            IDENTITY,
+        ),
+    )
+    # SQA adds the attended value to every token, and the second token's
+    # second channel is 0, so that channel reads the second key's weight.
+    out = layer(TOKENS, TOKENS[:1], inference=True)
+    return out[1, 1], 1 - FIRST_KEY_WEIGHT
+
+
+def _shma_weight():
+    # iFormer gates sigmoid(v) * sigmoid(gate): +-30 saturates both to 0 or 1.
+    raw_value = 30 * (2 * jax.vmap(bf16_logits.value)(TOKENS) - 1)
+    kv_gate = jnp.concatenate([TOKENS, raw_value, jnp.full_like(TOKENS, 30)], axis=1)
+    layer = eqx.tree_at(
+        lambda m: (m.q, m.kv_fused, m.proj),
+        SHMA(8, num_heads=1, ratio=0.25, key=KEY),
+        (
+            Projection(lambda _: channel_map(TOKENS)),
+            Projection(lambda _: channel_map(kv_gate)),
+            IDENTITY,
+        ),
+    )
+    out = layer(jnp.zeros((8, 1, 2), jnp.bfloat16), inference=True)
+    return out[0, 0, 0], FIRST_KEY_WEIGHT
+
+
+def _conv_attention_weight():
+    qkv_map = channel_map(jax.vmap(bf16_logits.qkv)(TOKENS))
+    layer = eqx.tree_at(
+        lambda m: (m.qkv, m.upsample),
+        ConvAttention(4, key=KEY),
+        (Projection(lambda _: qkv_map), IDENTITY),
+    )
+    out = layer(jnp.zeros((4, 1, 2), jnp.bfloat16), inference=True)
+    return out[0, 0, 0], FIRST_KEY_WEIGHT
+
+
+def _shsa_weight():
+    qkv_map = channel_map(
+        jax.vmap(lambda t: jnp.concatenate([t, t, bf16_logits.value(t)[:1]]))(TOKENS)
+    )
+    layer = eqx.tree_at(
+        lambda m: (m.pre_norm, m.qkv, m.proj),
+        SHSA(dim=2, qk_dim=2, pdim=1, key=KEY),
+        (IDENTITY, Projection(lambda _: qkv_map), IDENTITY),
+    )
+    out = layer(jnp.zeros((2, 1, 2), jnp.bfloat16), inference=True)
+    return out[0, 0, 0], FIRST_KEY_WEIGHT
+
+
+def _linear_angular_attention_output():
+    layer = eqx.tree_at(
+        lambda m: (m.qkv, m.dconv, m.proj),
+        LinearAngularAttention(2, 1, sparse_reg=True, key=KEY),
+        (Projection(bf16_logits.qkv), Projection(jnp.zeros_like), IDENTITY),
+    )
+    # Castling-ViT for the first token: the sparse softmax weights (both above
+    # the 0.2 threshold) times the values, plus v / 2, plus the angular kernel
+    # term (1 / pi) * sum_j cos(q, k_j) v_j, normalized over channels.
+    p = FIRST_KEY_WEIGHT
+    cos_keys = 16 / np.sqrt(257)
+    expected = np.array([p + 0.5 + 1 / np.pi, (1 - p) + cos_keys / np.pi])
+    return layer(TOKENS, inference=True)[0, 0], expected[0] / np.linalg.norm(expected)
+
+
+@pytest.mark.parametrize(
+    "readout",
+    [
+        _windowed_attention_weight,
+        _mmsa_weight,
+        _sqa_weight,
+        _shma_weight,
+        _conv_attention_weight,
+        _shsa_weight,
+        _linear_angular_attention_output,
+    ],
+    ids=[
+        "windowed",
+        "mmsa",
+        "sqa",
+        "shma",
+        "conv_attention",
+        "shsa",
+        "linear_angular",
+    ],
+)
+def test_attention_takes_bfloat16_logits_in_float32(readout):
+    out, expected = readout()
+
+    assert out.dtype == jnp.bfloat16
+    assert jnp.allclose(out.astype(jnp.float32), expected, rtol=0, atol=1e-2)

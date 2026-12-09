@@ -10,6 +10,7 @@ import tarfile
 import time
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 import equinox as eqx
@@ -19,6 +20,7 @@ import jax.random as jr
 import lz4.frame
 import pytest
 
+from meristax._legacy_layouts import legacy_leaves_with_path
 from meristax.serialization import (
     DEFAULT_REPOSITORY_URL,
     CheckpointInfo,
@@ -30,6 +32,7 @@ from meristax.serialization import (
     save_model,
 )
 from meristax.vision.layers.posemb import VisionRoPE
+from support.checkpoints import drop_versioned_metadata
 from support.pathlike import FsPath
 
 KEY = jr.PRNGKey(0)
@@ -141,21 +144,6 @@ class _TinyModel(eqx.Module):
         return jax.vmap(self.linear)(x)
 
 
-def _drop_versioned_metadata(path):
-    """Turn a saved checkpoint directory into a schema-less v2-alpha one."""
-    metadata_path = path / "metadata.json"
-    metadata = json.loads(metadata_path.read_text())
-    for key in (
-        "format",
-        "format_version",
-        "weights_sha256",
-        "model_class",
-        "model_signature",
-    ):
-        metadata.pop(key)
-    metadata_path.write_text(json.dumps(metadata))
-
-
 class _RoPEModel(eqx.Module):
     linear: eqx.nn.Linear
     rope: eqx.Module
@@ -182,7 +170,7 @@ def _save_pre_2_8_rope_checkpoint(path, *, freqs_scale=1.0, versioned=True):
     )
     save_model(path, stored, {"dim": 32}, compression=False)
     if not versioned:
-        _drop_versioned_metadata(path)
+        drop_versioned_metadata(path)
     return trained
 
 
@@ -211,6 +199,77 @@ def test_load_weights_rejects_changed_stored_rope_frequencies(tmp_path):
         load_weights(_rope_model(KEY), path=tmp_path / "model")
 
 
+class _ScaledModel(eqx.Module):
+    linear: eqx.nn.Linear
+    scale: eqx.Module
+
+
+class _ScaleOnly(eqx.Module):
+    """A layer that dropped the always-zero shift older checkpoints store."""
+
+    weight: jax.Array
+    _legacy_stored_leaves: ClassVar[tuple[str, ...]] = ("shift",)
+
+    def _legacy_stored_value(self, name):
+        return jnp.zeros_like(self.weight)
+
+
+class _StoredShift(eqx.Module):
+    """``_ScaleOnly`` as older checkpoints store it."""
+
+    weight: jax.Array
+    shift: jax.Array
+
+
+def _save_stored_shift_checkpoint(path, *, shift=0.0, versioned=True):
+    stored = _ScaledModel(
+        eqx.nn.Linear(8, 4, key=jr.PRNGKey(1)),
+        _StoredShift(jnp.arange(4.0), jnp.full((4,), shift)),
+    )
+    save_model(path, stored, {}, compression=False)
+    if not versioned:
+        drop_versioned_metadata(path)
+    return stored
+
+
+def _scale_only_model(key):
+    return _ScaledModel(eqx.nn.Linear(8, 4, key=key), _ScaleOnly(jnp.ones((4,))))
+
+
+@pytest.mark.filterwarnings("ignore:.*v2-alpha checkpoint:RuntimeWarning")
+@pytest.mark.parametrize("versioned", [True, False], ids=["versioned", "schema_less"])
+def test_load_weights_drops_a_stored_value_its_module_no_longer_has(
+    tmp_path, versioned
+):
+    stored = _save_stored_shift_checkpoint(tmp_path / "model", versioned=versioned)
+
+    loaded = load_weights(_scale_only_model(KEY), path=tmp_path / "model")
+
+    assert jnp.array_equal(loaded.linear.weight, stored.linear.weight)
+    assert jnp.array_equal(loaded.linear.bias, stored.linear.bias)
+    assert isinstance(loaded.scale, _ScaleOnly)
+    assert jnp.array_equal(loaded.scale.weight, stored.scale.weight)
+
+
+def test_load_weights_rejects_a_changed_value_its_module_no_longer_has(tmp_path):
+    _save_stored_shift_checkpoint(tmp_path / "model", shift=0.5)
+
+    with pytest.raises(ValueError, match=r"\.scale\.shift differs"):
+        load_weights(_scale_only_model(KEY), path=tmp_path / "model")
+
+
+def test_legacy_leaves_hold_the_value_a_module_no_longer_has():
+    entries = legacy_leaves_with_path(_scale_only_model(KEY))
+
+    assert [jax.tree_util.keystr(path) for path, _ in entries] == [
+        ".linear.weight",
+        ".linear.bias",
+        ".scale.weight",
+        ".scale.shift",
+    ]
+    assert jnp.array_equal(entries[-1][1], jnp.zeros((4,)))
+
+
 class TestSaveLoadRoundTrip:
     def _make_model(self):
         return _TinyModel(8, 4, key=KEY)
@@ -220,7 +279,7 @@ class TestSaveLoadRoundTrip:
 
     def _make_legacy_directory(self, path):
         save_model(path, self._make_model(), self._model_config(), compression=False)
-        _drop_versioned_metadata(path)
+        drop_versioned_metadata(path)
         return path
 
     def test_save_with_explicit_suffix(self, tmp_path):

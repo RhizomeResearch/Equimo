@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 
 import meristax.audio.models as am
+import meristax.finetune as mxft
 from meristax.registry import get_model_cls
+from support.init_stats import assert_normal
 
 KEY = jr.PRNGKey(0)
 NUM_CLASSES = 10
@@ -123,6 +125,37 @@ def test_ast_intermediate_features():
     assert jnp.all(jnp.isfinite(intermediates[-1]))
 
 
+def test_ast_intermediate_features_apply_the_final_norm_on_request():
+    model = _small_ast(depths=[2])
+    spec = mxft.FeatureSpec(
+        "intermediate_features",
+        "BNC",
+        "all",
+        None,
+        layer_aggregation={"method": "separate"},
+        endpoint_options={"indices": (0, 1), "apply_norm": True},
+    )
+
+    raw = model.intermediate_features(SPEC, inference=True, indices=(0, 1))
+    normed = model.intermediate_features(
+        SPEC, inference=True, indices=(0, 1), apply_norm=True
+    )
+    from_spec = mxft.extract_features(model, SPEC, feature_spec=spec)
+    final = model.forward_features(SPEC, inference=True)
+
+    # As ViT's apply_norm, every output goes through the final norm, so the
+    # last one holds forward_features' normalized class, distillation and
+    # patch tokens.
+    for raw_output, normed_output, spec_output in zip(
+        raw, normed, from_spec, strict=True
+    ):
+        assert jnp.allclose(normed_output, jax.vmap(model.norm)(raw_output))
+        assert jnp.allclose(spec_output, normed_output)
+    np.testing.assert_allclose(normed[-1][0], final["x_norm_cls_token"], atol=1e-6)
+    np.testing.assert_allclose(normed[-1][1], final["x_norm_dist_token"], atol=1e-6)
+    np.testing.assert_allclose(normed[-1][2:], final["x_norm_patchtokens"], atol=1e-6)
+
+
 _EXACT_GELU_PROBE = jnp.linspace(-4.0, 4.0, 33)
 
 
@@ -190,12 +223,7 @@ def test_ast_random_init_matches_reference():
     model = _small_ast(dim=256, num_heads=4)
 
     for leaf in (model.pos_embed, model.cls_token, model.dist_token):
-        values = np.asarray(leaf, dtype=np.float64).ravel()
-        n = values.size
-        assert abs(values.mean()) < 6 * 0.02 / np.sqrt(n)
-        assert abs(values.std() / 0.02 - 1) < 6 / np.sqrt(2 * n)
-        # trunc_normal_'s absolute bounds a=-2, b=2.
-        assert np.abs(values).max() < 2
+        assert_normal(leaf, 0.02)
 
 
 def test_ast_weight_init_matches_reference():
@@ -207,10 +235,8 @@ def test_ast_weight_init_matches_reference():
     (block,) = model.blocks[0].blocks
 
     for linear in (block.attn.qkv, block.attn.proj, block.mlp.fc1, block.mlp.fc2):
-        values = np.asarray(linear.weight, dtype=np.float64).ravel()
-        assert abs(values.std() / 0.02 - 1) < 6 / np.sqrt(2 * values.size)
-        # The bounds are absolute, so draws beyond two stds remain (about 4.6%).
-        assert np.mean(np.abs(values) > 0.04) > 0.03
+        # The bounds are absolute, 100 stds out, so the draw is a normal.
+        assert_normal(linear.weight, 0.02)
         np.testing.assert_array_equal(linear.bias, 0.0)
     for layer, fan_in in ((model.head, 256), (model.patch_embed.proj, 16 * 16)):
         bound = fan_in**-0.5

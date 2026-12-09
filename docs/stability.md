@@ -70,7 +70,9 @@ before Equimo 2.8 remain readable while `poiretclement/equimo` archives are in u
 layout and raises `ValueError` if a stored value differs from the computed one by more than four machine epsilons of its
 dtype, while `inspect_checkpoint` accepts the older signature without comparing values. Fine-tuning bundle and PMT
 hashes or digests that covered those values are accepted when they match the older layout, but loading a bundle whose
-trained delta changed one of them raises `FineTuneBundleError`.
+trained delta changed one of them raises `FineTuneBundleError`. In 3.0, TabPFN's norms lost the always-zero `bias` leaf
+that TabPFN v3 does not have; earlier TabPFN checkpoints and bundles load the same way, and those whose stored norm bias
+is nonzero raise `ValueError` or `FineTuneBundleError`.
 
 Each Meristax release pins its built-in Hugging Face model repository to an immutable revision and embeds the Git LFS
 SHA-256 of every uploaded archive. An explicit archive SHA-256 can also be supplied to `load_weights` for deployments

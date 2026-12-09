@@ -51,11 +51,13 @@ class TestSEModule:
             # 32 / 16 channels round up to the divisor of 8.
             ({}, _sigmoid, 8),
             ({"rd_ratio": 0.5}, _sigmoid, 16),
+            # An explicit width overrides the ratio and the divisor, as in timm.
+            ({"rd_ratio": 0.5, "rd_channels": 12}, _sigmoid, 12),
             ({"act_layer": jax.nn.hard_sigmoid}, _hard_sigmoid, 8),
             # Extra keywords are accepted for registry construction.
             ({"unknown_kwarg": True}, _sigmoid, 8),
         ],
-        ids=["default", "rd_ratio", "hard_sigmoid", "extra_kwargs"],
+        ids=["default", "rd_ratio", "rd_channels", "hard_sigmoid", "extra_kwargs"],
     )
     def test_gates_channels_with_the_squeezed_mean(self, kwargs, gate, reduced):
         se = SEModule(IN_CHANNELS, key=KEY, **kwargs)

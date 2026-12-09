@@ -198,7 +198,13 @@ class AttentionPool(eqx.Module):
         self.eps = eps
 
     def __call__(self, x: jax.Array, *, mask: jax.Array | None = None) -> jax.Array:
-        scores = x @ self.query
+        scores = jnp.matmul(
+            x,
+            self.query,
+            preferred_element_type=jnp.promote_types(
+                jnp.result_type(x, self.query), jnp.float32
+            ),
+        )
         valid = None if mask is None else mask.astype(bool)
         weights = softmax(scores, axis=0, where=valid)
         pooled = jnp.sum(x * weights[:, None], axis=0)
@@ -314,50 +320,64 @@ def _pool_feature_dict(
         return features["pooler_output"]
     if pool == "auto" and "last_hidden_state" in features:
         return pool_features(features["last_hidden_state"], "mean_token", **kwargs)
-    tokens = _normalized_token_sequence(
-        features, num_suffix_tokens=int(getattr(pool, "num_suffix_tokens", 0))
-    )
+    tokens = _normalized_token_sequence(features)
     if tokens is not None:
+        _check_suffix_tokens(getattr(pool, "num_suffix_tokens", None), features)
         return pool_features(tokens, pool, **kwargs)
     if "x_prenorm" in features:
         return pool_features(features["x_prenorm"], pool, **kwargs)
     return features
 
 
-def _normalized_token_sequence(
-    features: dict, *, num_suffix_tokens: int = 0
-) -> jax.Array | None:
-    # Pool modules and the remaining names read the same post-norm tokens as the
-    # named readouts above. The dict does not record where the registers sat
-    # (its entries have the same shapes in either order), so they go after the
-    # CLS and distillation tokens unless the pool declares suffix tokens, as a
-    # pool built for ViT-5, whose registers follow the patches, does.
+def _normalized_token_sequence(features: dict) -> jax.Array | None:
+    # Pool modules and the remaining names read the same post-norm tokens as
+    # the named readouts above.
     if features.get("x_norm_patchtokens") is None:
         return None
-    if num_suffix_tokens:
-        return _model_order_tokens(features, num_suffix_tokens)
+    return _model_order_tokens(features)
+
+
+def _model_order_tokens(features: dict) -> jax.Array:
+    """Rebuild a feature dict's post-norm tokens in the model's order.
+
+    The order is class and distillation tokens, registers, patches, then the
+    tokens after the patches. A dict that publishes ``x_norm_suffix_tokens``
+    (Meristax ViT) declares which registers come last, since its entries have
+    the same shapes in either order; others have their registers first.
+    """
+
+    suffix_tokens = features.get("x_norm_suffix_tokens")
+    num_suffix = _num_suffix_tokens(features)
     reg_tokens = features.get("x_norm_reg_tokens")
-    registers = [] if reg_tokens is None else [reg_tokens]
+    prefix_registers = (
+        [] if reg_tokens is None else [reg_tokens[: reg_tokens.shape[0] - num_suffix]]
+    )
+    suffix = [] if suffix_tokens is None else [suffix_tokens]
     return jnp.concatenate(
-        [*_class_tokens(features), *registers, features["x_norm_patchtokens"]],
+        [
+            *_class_tokens(features),
+            *prefix_registers,
+            features["x_norm_patchtokens"],
+            *suffix,
+        ],
         axis=0,
     )
 
 
-def _model_order_tokens(features: dict, num_suffix_tokens: int) -> jax.Array:
-    """Rebuild a feature dict as CLS, distillation, patch, then register tokens."""
+def _num_suffix_tokens(features: dict) -> int:
+    suffix_tokens = features.get("x_norm_suffix_tokens")
+    return 0 if suffix_tokens is None else int(suffix_tokens.shape[0])
 
-    reg_tokens = features.get("x_norm_reg_tokens")
-    if reg_tokens is None or reg_tokens.shape[0] != num_suffix_tokens:
-        num_registers = 0 if reg_tokens is None else reg_tokens.shape[0]
+
+def _check_suffix_tokens(expected: int | None, features: dict) -> None:
+    # A pool module or model that declares the tokens after the patches slices
+    # them off the rebuilt sequence, so it must agree with the dict.
+    actual = _num_suffix_tokens(features)
+    if expected is not None and expected != actual:
         raise ValueError(
-            f"The pool expects {num_suffix_tokens} tokens after the patches, but "
-            f"the feature dict has {num_registers} register tokens."
+            f"Expected {expected} tokens after the patches, but the feature "
+            f"dict has {actual}."
         )
-    return jnp.concatenate(
-        [*_class_tokens(features), features["x_norm_patchtokens"], reg_tokens],
-        axis=0,
-    )
 
 
 def _class_tokens(features: dict) -> list[jax.Array]:

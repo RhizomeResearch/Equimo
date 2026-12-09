@@ -54,6 +54,7 @@ class SEModule(eqx.Module):
         *,
         key: PRNGKeyArray,
         rd_ratio: float = 1.0 / 16,
+        rd_channels: int | None = None,
         rd_divisor: int = 8,
         use_norm: bool = False,
         norm_max_group: int = 32,
@@ -66,6 +67,9 @@ class SEModule(eqx.Module):
             in_channels: Number of input (and output) spatial channels.
             key: PRNG key for initialization.
             rd_ratio: Reduction ratio for the bottleneck hidden channels.
+            rd_channels: Bottleneck hidden channel count. When given, it
+                overrides ``rd_ratio`` and ``rd_divisor``, as in timm's
+                ``SEModule``.
             rd_divisor: Hidden channel count is rounded to a multiple of this.
             use_norm: If True, insert GroupNorm after the first FC layer.
             norm_max_group: Maximum group count for GroupNorm.
@@ -75,9 +79,10 @@ class SEModule(eqx.Module):
         """
         act_layer = get_act(act_layer)
         key_fc1, key_fc2 = jr.split(key, 2)
-        rd_channels = make_divisible(
-            in_channels * rd_ratio, rd_divisor, round_down_protect=False
-        )
+        if rd_channels is None:
+            rd_channels = make_divisible(
+                in_channels * rd_ratio, rd_divisor, round_down_protect=False
+            )
         self.fc1 = eqx.nn.Conv(
             num_spatial_dims=2,
             in_channels=in_channels,

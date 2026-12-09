@@ -8,9 +8,12 @@ matching are on [query-segmentation training](query_training.md); semantic and p
 
 ## Build a model
 
-PMT needs a feature-only (`num_classes=0`) ViT built with `dynamic_img_size=True` and spatial rotary positions
-(`use_local_pos_embed=True`), as DINOv3 and LingBot-Vision backbones are. `PMTConfig` sets the decoder: the tiny one
-below reads taps after blocks 0 and 1.
+PMT needs a feature-only (`num_classes=0`) ViT built with `dynamic_img_size=True` and a square power-of-two patch of at
+least 8. RoPE is optional. The decoder reuses the encoder's RoPE when it is DINOv3's (DINOv3, EUPE, LingBot-Vision). For
+any other encoder, with another RoPE or only a learned position embedding, it rotates patches with its own theta-100
+DINOv3 RoPE, as the reference does. Shipped `dinov2_*` and `vit5_*` presets are not dynamic-size, and DINOv2's patch 14
+is not a power of two (the reference resamples DINOv2 to patch 16). `PMTConfig` sets the decoder: the tiny one below
+reads taps after blocks 0 and 1.
 
 ```python
 from pathlib import Path
@@ -144,7 +147,7 @@ decoded = model.decode(features, key=jr.PRNGKey(3))
 assert jnp.allclose(decoded.final.mask_logits, output.final.mask_logits)
 ```
 
-The cache stores the selected normalized encoder tokens in class/register/patch order, their grid and positional
+The cache stores the selected normalized encoder tokens in the encoder's token order, their grid and positional
 geometry, and a SHA-256 digest of the encoder arrays plus the declared input view. Decoding rejects features from a
 different encoder even when its descriptive `backbone_id` matches. The digest is computed when PMT is constructed, so
 build a new PMT after replacing or casting the encoder arrays. Reuse features only while the encoder, input
@@ -180,10 +183,12 @@ Mask-free evaluation changes the evaluation path; validate it for the trained ch
 ## Checkpoints
 
 `meristax.vision.pmt_checkpoint` saves either a full archive (encoder, decoder, normalization state, and mask schedule
-state) or a decoder-only archive. Decoder-only archives are bound to the exact encoder digest (arrays and RoPE
-settings), feature and positional configuration, input view, and ordered class ontology, so give the model a descriptive
-`backbone_id` and a `class_ontology` before saving one. Both loaders take a template of the same architecture, return
-`(model, state, mask_state)`, and use the bounded checkpoint reader; pass `limits=` for a stricter local budget.
+state) or a decoder-only archive. Decoder-only archives are bound to the exact encoder digest (arrays and RoPE settings;
+a decoder that owns its RoPE also records it, so artifacts from a decoder that reused a non-DINOv3 encoder RoPE do not
+load into it), feature and positional configuration, input view, and ordered class ontology, so give the model a
+descriptive `backbone_id` and a `class_ontology` before saving one. Both loaders take a template of the same
+architecture, return `(model, state, mask_state)`, and use the bounded checkpoint reader; pass `limits=` for a stricter
+local budget.
 
 ```python
 full_archive = save_pmt_checkpoint(Path("pmt_full"), bn_model, state=state, mask_state=mask_state)

@@ -184,7 +184,7 @@ def init_linear(
                     if role == "mlp"
                     else jnp.zeros_like(bias)
                 )
-    elif role in ("qkv", "proj"):
+    elif weight_init == "torch_mha" and role in ("qkv", "proj"):
         if role == "qkv":
             weight = _xavier_uniform(key_weight, shape, dtype, 1)
         bias = None if bias is None else jnp.zeros_like(bias)
@@ -193,6 +193,34 @@ def init_linear(
     if bias is not None:
         linear = eqx.tree_at(lambda layer: layer.bias, linear, bias)
     return linear
+
+
+def make_linear(
+    in_features: int,
+    out_features: int,
+    weight_init: WeightInit,
+    role: LinearRole,
+    *,
+    use_bias: bool = True,
+    key: PRNGKeyArray,
+    chunks: int = 1,
+) -> eqx.nn.Linear:
+    """Build ``eqx.nn.Linear(in_features, out_features)`` under ``weight_init``.
+
+    The result equals ``init_linear(eqx.nn.Linear(..., key=key), weight_init,
+    role, key=key, chunks=chunks)``.
+    """
+
+    check_weight_init(weight_init)
+    # Every other scheme redraws every leaf from ``key``, so the Equinox draw
+    # would be discarded and only its shapes are needed.
+    if weight_init == "default" or (weight_init == "torch_mha" and role != "qkv"):
+        linear = eqx.nn.Linear(in_features, out_features, use_bias=use_bias, key=key)
+    else:
+        linear = eqx.filter_eval_shape(
+            eqx.nn.Linear, in_features, out_features, use_bias=use_bias, key=key
+        )
+    return init_linear(linear, weight_init, role, key=key, chunks=chunks)
 
 
 def init_conv(

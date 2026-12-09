@@ -12,13 +12,13 @@ size is fixed at construction (`input_tdim`, `input_fdim`); any other shape rais
 `jax.vmap`. Every endpoint takes `key=None` and `inference=None`; pass `inference=True` (a Python bool) to disable
 dropout and drop-path and run without a key.
 
-| Endpoint                                                           | Returns                                                                                                            |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `model(x)`                                                         | `(num_classes,)` logits, or pooled features when `num_classes` is `None` or `<= 0`                                 |
-| `model.features(x)`                                                | `(2 + num_patches, dim)` pre-norm tokens: CLS, distillation, then patches                                          |
-| `model.embed_tokens(x, *, key=None, inference=None)`               | `(2 + num_patches, dim)` embedded tokens: CLS, distillation, then patches, plus the position table and its dropout |
-| `model.forward_features(x)`                                        | dict with `x_norm_cls_token`, `x_norm_dist_token`, `x_norm_patchtokens`, `x_prenorm`                               |
-| `model.intermediate_features(x, indices=None, n_last_blocks=None)` | tuple of selected block outputs `(2 + num_patches, dim)`                                                           |
+| Endpoint                                                                             | Returns                                                                                                            |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| `model(x)`                                                                           | `(num_classes,)` logits, or pooled features when `num_classes` is `None` or `<= 0`                                 |
+| `model.features(x)`                                                                  | `(2 + num_patches, dim)` pre-norm tokens: CLS, distillation, then patches                                          |
+| `model.embed_tokens(x, *, key=None, inference=None)`                                 | `(2 + num_patches, dim)` embedded tokens: CLS, distillation, then patches, plus the position table and its dropout |
+| `model.forward_features(x)`                                                          | dict with `x_norm_cls_token`, `x_norm_dist_token`, `x_norm_patchtokens`, `x_prenorm`                               |
+| `model.intermediate_features(x, indices=None, n_last_blocks=None, apply_norm=False)` | tuple of selected block outputs `(2 + num_patches, dim)`, after the final norm with `apply_norm=True`              |
 
 With the default `global_pool="token"`, the classifier averages the normalized CLS and distillation tokens. Patches are
 `16 x 16` with a stride of `fstride` along frequency and `tstride` along time; `model.grid_size` gives the

@@ -124,9 +124,9 @@ holds only a docstring; import subpackages explicitly (`meristax.vision.models`,
 - PMT checkpoints: BatchNorm PMT models require a complete `eqx.nn.State`; stateless models reject a nonempty state; the
   mask state length must equal the decoder depth. Loading compares the recorded architecture configuration (schema,
   `kind`, PMT config, group count, masked attention, `backbone_id`, `input_view`, `class_ontology`, feature endpoint,
-  prefix tokens, patch size, positional configuration) with the template and raises on mismatch.
-  `[pmt_checkpoint.py:_check_state]`, `[pmt_checkpoint.py:_mask_state]`, `[pmt_checkpoint.py:_configuration]`,
-  `[pmt_checkpoint.py:_check_configuration]`
+  prefix tokens, patch size, positional configuration, and, only for a decoder-owned RoPE, `decoder_rope` (`base`,
+  `normalize_coords`, `rescale_coords`)) with the template and raises on mismatch. `[pmt_checkpoint.py:_check_state]`,
+  `[pmt_checkpoint.py:_mask_state]`, `[pmt_checkpoint.py:_configuration]`, `[pmt_checkpoint.py:_check_configuration]`
 - Full checkpoints verify the loaded encoder digest against the recorded `base_digest`; decoder-only artifacts require a
   bound `backbone_id` (not `"unbound"`) and the template's current encoder digest must match the recorded one. A
   recorded digest that matches the encoder's pre-2.8 layout is accepted too. `[pmt_checkpoint.py:load_pmt_checkpoint]`,

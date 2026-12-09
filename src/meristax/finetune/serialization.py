@@ -1488,7 +1488,7 @@ def _check_base_checkpoint(base_model: PyTree, bundle: FineTuneBundle) -> None:
     actual = _checkpoint_hash(base_model)
     if actual == expected:
         return
-    # Bundles saved before Equimo 2.8 also hashed values Meristax now computes.
+    # Older bundles also hashed values Meristax no longer stores.
     if _checkpoint_hash(base_model, legacy_layout=True) != expected:
         raise FineTuneBundleError(
             f"{bundle.method} delta base checkpoint mismatch: "
@@ -1780,16 +1780,17 @@ def _apply_trainable_delta(model: PyTree, bundle: FineTuneBundle) -> PyTree:
     for entry in delta_tree.get("entries", ()):
         path = str_to_path(entry["path"])
         leaf = _bundle_get_path(updated, path, method_name="Trainable")
+        if is_legacy_stored_leaf(get_path(updated, path[:-1]), path[-1]):
+            raise FineTuneBundleError(
+                f"Trainable delta changes {entry['path']}, which Meristax no "
+                "longer stores (it computes it from the module configuration, or "
+                "it is always zero). Training probably changed it, for example "
+                "through weight decay; load this bundle with the version that "
+                "saved it."
+            )
         if not eqx.is_inexact_array(leaf):
             raise FineTuneBundleError(
                 f"Trainable delta expects an inexact array at {entry['path']}."
-            )
-        if is_legacy_stored_leaf(get_path(updated, path[:-1]), path[-1]):
-            raise FineTuneBundleError(
-                f"Trainable delta changes {entry['path']}, which Meristax now "
-                "computes from the module configuration instead of storing. It "
-                "was probably changed by weight decay during training; load this "
-                "bundle with equimo<2.8."
             )
         expected_shape = tuple(entry["shape"])
         if tuple(leaf.shape) != expected_shape:

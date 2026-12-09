@@ -26,7 +26,6 @@ from meristax.core.intermediates import intermediate_indices
 from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.generic import BlockChunk, count_chunk_blocks
-from meristax.core.layers.norm import get_norm
 from meristax.registry import register_model
 from meristax.tabular.layers import (
     ColumnAggregator,
@@ -38,6 +37,7 @@ from meristax.tabular.layers import (
     regression_borders,
 )
 from meristax.tabular.layers.blocks import _NORM_EPS
+from meristax.tabular.layers.registry import get_layer
 from meristax.utils import make_drop_path_schedule, to_list
 
 
@@ -124,7 +124,7 @@ class TabPFN(eqx.Module):
         label_embedding_layer: str | type[eqx.Module] = "labelembedding",
         decoder_layer: str | type[eqx.Module] = "attentiondecoder",
         act_layer: str | Callable = "exactgelu",
-        norm_layer: str | type[eqx.Module] = "rmsnorm",
+        norm_layer: str | type[eqx.Module] = "tabularrmsnorm",
         eps: float = _NORM_EPS,
         key: PRNGKeyArray,
     ) -> None:
@@ -146,7 +146,7 @@ class TabPFN(eqx.Module):
         label_embedding_layer = get_embedding(label_embedding_layer)
         decoder_layer = get_decoder(decoder_layer)
         act_layer = get_act(act_layer)
-        norm_layer = get_norm(norm_layer)
+        norm_layer = get_layer(norm_layer)
 
         key_x, key_col_y, key_ctx_y, key_feature, key_column, key_blocks, key_head = (
             jr.split(key, 7)
@@ -438,7 +438,7 @@ _TABPFN_BASE_CFG: dict = {
     "label_embedding_layer": "labelembedding",
     "decoder_layer": "attentiondecoder",
     "act_layer": "exactgelu",
-    "norm_layer": "rmsnorm",
+    "norm_layer": "tabularrmsnorm",
     "eps": _NORM_EPS,
 }
 

@@ -21,19 +21,21 @@ from meristax.utils import nearest_power_of_2_divisor
 from meristax.vision import pmt_checkpoint
 from meristax.vision._encoder_identity import encoder_array_digest
 from meristax.vision.models import PMT, PlainMaskDecoder, PMTConfig, VisionTransformer
+from meristax.vision.models import vit as vit_models
 from meristax.vision.models.eomt import anneal_mask_state
 from meristax.vision.models.pmd import (
     PMTMaskState,
     ReferenceBatchNorm,
     anneal_pmt_mask_state,
 )
-from meristax.vision.models.pmt import mask_free_pmt
+from meristax.vision.models.pmt import _has_dinov3_rope, mask_free_pmt
 from meristax.vision.pmt_checkpoint import (
     load_pmt_checkpoint,
     load_pmt_decoder,
     save_pmt_checkpoint,
     save_pmt_decoder,
 )
+from support.init_stats import assert_normal, assert_uniform
 
 
 def _model(
@@ -42,6 +44,8 @@ def _model(
     norm: str = "groupnorm",
     norm_kwargs: dict | None = None,
     rope: dict | None = None,
+    local_rope: bool = True,
+    dynamic_img_size: bool = True,
     class_token: bool = True,
     reg_tokens: int = 1,
     reg_tokens_after_patches: bool = False,
@@ -70,8 +74,8 @@ def _model(
             None if register_rope is None else {**patch_rope, **register_rope}
         ),
         num_classes=0,
-        dynamic_img_size=True,
-        use_local_pos_embed=True,
+        dynamic_img_size=dynamic_img_size,
+        use_local_pos_embed=local_rope,
         local_pos_embed_config_patch=patch_rope,
         global_pos_embed_reg=True,
         key=jr.PRNGKey(seed),
@@ -127,14 +131,6 @@ def test_presets_and_group_count():
         PMTConfig(norm_kwargs={"momentum": 0.1})
 
 
-def _assert_uniform(leaf, bound):
-    """Check a draw against uniform(-bound, bound) within six standard errors."""
-    values = np.asarray(leaf, dtype=np.float64).ravel()
-    assert np.abs(values).max() <= bound
-    assert np.abs(values).max() > 0.95 * bound
-    assert abs(values.std() / (bound / np.sqrt(3)) - 1) < 6 / np.sqrt(2 * values.size)
-
-
 def test_random_decoder_draws_the_reference_pytorch_defaults():
     # The reference builds every decoder layer with PyTorch defaults and never
     # reinitializes them (tue-mps/pmt image/models/pmd.py:52-98 and
@@ -181,15 +177,13 @@ def test_random_decoder_draws_the_reference_pytorch_defaults():
     }
     for fan_in, leaves in uniform.items():
         for leaf in leaves:
-            _assert_uniform(leaf, fan_in**-0.5)
+            assert_uniform(leaf, fan_in**-0.5)
     # Four class biases are too few for a spread check.
     assert 0 < np.abs(decoder.class_head.bias).max() <= dim**-0.5
     assert attention.qkv.bias is None
 
-    queries = np.asarray(decoder.queries, dtype=np.float64)
-    assert queries.shape == (100, dim)
-    assert abs(queries.mean()) < 6 / np.sqrt(queries.size)
-    assert abs(queries.std() - 1) < 6 / np.sqrt(2 * queries.size)
+    assert decoder.queries.shape == (100, dim)
+    assert_normal(decoder.queries, 1.0)
     for ones in (lateral.scale, block.ls1.gamma, block.ls2.gamma):
         np.testing.assert_array_equal(ones, 1.0)
     for norm in (
@@ -412,6 +406,92 @@ def test_decoder_rotates_only_the_patch_rows(reg_tokens_after_patches: bool):
     np.testing.assert_array_equal(decode_with_angles(non_patch, 1.0), output)
     # The patch rows do reach the decoder.
     assert jnp.abs(decode_with_angles(patches, 1.0) - output).max() > 1e-3
+
+
+@pytest.mark.parametrize(
+    ("builder", "reused"),
+    [
+        ("dinov3_vits16_pretrain_lvd1689m", True),
+        # EUPE and LingBot-Vision train the DINOv3 RoPE.
+        ("eupe_vits16", True),
+        ("lingbot_vits16", True),
+        ("vit5_small", False),
+        ("dinov2_vits14_reg", False),
+    ],
+)
+def test_only_dinov3_rope_presets_share_their_rope_with_the_decoder(
+    builder: str, reused: bool
+):
+    backbone = eqx.filter_eval_shape(getattr(vit_models, builder))
+    assert _has_dinov3_rope(backbone) is reused
+
+
+@pytest.mark.parametrize(
+    "encoder_rope",
+    [
+        {"base": None, "min_period": 0.5, "max_period": 2.0},
+        # ViT-5's axial RoPE (wangf3014/ViT-5 models_vit5.py at b7b0796).
+        {"strategy": "mode", "pt_seq_len": 2},
+        None,
+    ],
+    ids=["other-periods", "axial", "none"],
+)
+def test_decoder_owns_a_dinov3_rope_unless_the_encoder_has_one(
+    tmp_path: Path, encoder_rope: dict | None
+):
+    # The reference reuses the encoder RoPE only for DINOv3 encoders; every
+    # other encoder, with or without RoPE, gets a decoder-owned DINOv3 RoPE of
+    # theta 100 (tue-mps/pmt image/models/pmt.py:49-55, :158-166 at 0e80372).
+    dinov3, _ = _model()
+    model, _ = _model(rope=encoder_rope, local_rope=encoder_rope is not None)
+    assert dinov3.head.rope is None
+    assert jtu.tree_leaves(model.head.rope) == []
+    image = jr.normal(jr.PRNGKey(5), (3, 16, 24))
+    call = {"key": jr.PRNGKey(6), "mask_state": PMTMaskState(jnp.array([1.0, 0.5]))}
+    features = model.encode(image)
+    assert (features.rotary is None) == (encoder_rope is None)
+    # Same decoder weights; the DINOv3 encoder's rotary is the theta-100 table.
+    with_dinov3_rotary = eqx.tree_at(
+        lambda f: f.rotary,
+        features,
+        dinov3.encode(image).rotary,
+        is_leaf=lambda node: node is None,
+    )
+    np.testing.assert_allclose(
+        model.decode(features, **call).final.mask_logits,
+        dinov3.head(with_dinov3_rotary, **call).final.mask_logits,
+        rtol=1e-6,
+        atol=1e-6,
+    )
+    # The reference rescales its own RoPE coordinates in training
+    # (layers.py:138-144), while encoder features are always computed at
+    # inference.
+    training = {**call, "inference": False}
+    assert (
+        jnp.abs(
+            model.head(features, **training).final.mask_logits
+            - dinov3.head(with_dinov3_rotary, **training).final.mask_logits
+        ).max()
+        > 1e-4
+    )
+
+    # DINOv3 records are unchanged; a decoder-owned RoPE is recorded so an
+    # artifact whose decoder reused the encoder rotary does not load into it.
+    assert "decoder_rope" not in pmt_checkpoint._configuration(
+        dinov3, kind="decoder", base_digest=""
+    )
+    restored, _, _ = load_pmt_decoder(save_pmt_decoder(tmp_path / "own", model), model)
+    assert restored.head.rope == model.head.rope
+    reused = eqx.tree_at(lambda pmt: pmt.head.rope, model, None)
+    with pytest.raises(ValueError, match="configuration"):
+        load_pmt_decoder(save_pmt_decoder(tmp_path / "reused", reused), model)
+
+
+@pytest.mark.parametrize("local_rope", [True, False], ids=["rope", "no-rope"])
+def test_fixed_size_encoders_are_rejected_with_or_without_rope(local_rope: bool):
+    # RoPE is optional, but the decoder's patch grid follows each input's size.
+    with pytest.raises(ValueError, match="dynamic-size"):
+        _model(local_rope=local_rope, dynamic_img_size=False)
 
 
 def test_encoders_differing_only_in_rope_periods_are_distinct(tmp_path: Path):

@@ -661,3 +661,28 @@ def test_tabpfn_dry_run_resolves_checkpoint(run_main, tmp_path):
     assert result.returncode == 0, result.stderr
     assert f"checkpoint={checkpoint.resolve()}" in result.stdout
     assert "upstream_revision=e923ba9be85784206c9e2f43b0035c84d5fd5747" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("task_type", "fixture"),
+    [
+        ("classification", "tabpfn_v3_classifier_default_reference.npz"),
+        ("regression", "tabpfn_v3_regressor_default_reference.npz"),
+    ],
+)
+def test_tabpfn_reference_fixtures_hold_the_generator_inputs(task_type, fixture):
+    script = load_script("tabpfn3.py")
+    x, y, n_train = script.make_fixture(task_type)
+
+    with np.load(ROOT / "tests" / "data" / fixture) as reference:
+        np.testing.assert_array_equal(reference["x"], x)
+        np.testing.assert_array_equal(reference["y"], y)
+        assert int(reference["n_train"]) == n_train
+        logits = reference["logits"]
+    if task_type == "classification":
+        # A class missing from the training rows only gets the decoder's floor.
+        assert set(y[:n_train].tolist()) == {0, 1, 2, 3}
+        # The converter compares only the class logits; the rest are one floor.
+        assert script.FIXTURE_CLASSES == 4
+        assert np.unique(logits[:, 4:]).size == 1
+        assert np.unique(logits[:, :4]).size == logits[:, :4].size

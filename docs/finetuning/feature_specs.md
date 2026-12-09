@@ -70,8 +70,8 @@ print(result.features.shape, result.levels[0].grid_size)  # (16, 32) (4, 4)
 ```
 
 `return_metadata=True` returns a `FeatureResult`. Its `features` member holds the usual array or tuple of arrays, and
-`levels` holds one `FeatureLevelMetadata` per level with the layer index, width, prefix tokens, endpoint and post
-normalization, positional configuration, input size, patch size and padding, and the row-major patch grid.
+`levels` holds one `FeatureLevelMetadata` per level with the layer index, width, prefix and suffix tokens, endpoint and
+post normalization, positional configuration, input size, patch size and padding, and the row-major patch grid.
 
 ## Intermediate layers
 
@@ -193,15 +193,17 @@ except ValueError as error:
 
 Every built-in registered model family has a characterized explicit contract:
 
-| Registry family                                                                      | Endpoint                | Layout | Selection and pooling                                              |
-| ------------------------------------------------------------------------------------ | ----------------------- | ------ | ------------------------------------------------------------------ |
-| `vit`                                                                                | `forward_features`      | `BNC`  | `cls` with no pool, or `patches` with `mean_patch`                 |
-| `ast`                                                                                | `forward_features`      | `BNC`  | `frames` with `mean_frame`, or `all` with `native`                 |
-| `fastervit`, `partialformer`, `mlla`, `vssd`                                         | `features`              | `BNC`  | `all` with `global_avg`                                            |
-| `attnet`, `convnext`, `iformer`, `lowformer`, `mobilenetv3`, `reduceformer`, `shvit` | `features`              | `BCHW` | `all` with `global_avg`                                            |
-| `text_transformer_encoder`                                                           | `features`              | `BTC`  | `all` with `mean_token` and `mask_field="padding_mask"`            |
-| `tabpfn`                                                                             | `__call__`              | `BC`   | `all` with no pooling                                              |
-| `deq`                                                                                | `intermediate_features` | `BCHW` | `all` with `global_avg` and `layer_aggregation={"method": "last"}` |
+| Registry family                                                                              | Endpoint                | Layout | Selection and pooling                                              |
+| -------------------------------------------------------------------------------------------- | ----------------------- | ------ | ------------------------------------------------------------------ |
+| `vit`                                                                                        | `forward_features`      | `BNC`  | `cls` with no pool, or `patches` with `mean_patch`                 |
+| `ast`                                                                                        | `forward_features`      | `BNC`  | `frames` with `mean_frame`, or `all` with `native`                 |
+| `fastervit`, `partialformer`, `mlla`, `vssd`, `pmt`                                          | `features`              | `BNC`  | `all` with `global_avg`                                            |
+| `eomt`                                                                                       | `features`              | `BNC`  | `all` with `global_avg` over the joint query and backbone tokens   |
+| `attnet`, `convnext`, `iformer`, `lowformer`, `mobilenetv3`, `reduceformer`, `shvit`, `sam3` | `features`              | `BCHW` | `all` with `global_avg`                                            |
+| `text_transformer_encoder`, `causal_text_transformer`                                        | `features`              | `BTC`  | `all` with `mean_token` and `mask_field="padding_mask"`            |
+| `t0`                                                                                         | `features`              | `BNC`  | `all` with `mean_token`                                            |
+| `tabpfn`                                                                                     | `__call__`              | `BC`   | `all` with no pooling                                              |
+| `deq`                                                                                        | `intermediate_features` | `BCHW` | `all` with `global_avg` and `layer_aggregation={"method": "last"}` |
 
 The DEQ contract passes `n_last_blocks=1` because its `features` endpoint returns both the feature map and solver
 diagnostics. TabPFN callers must keep `n_train` static when JIT-compiling, as for a direct model call. Named sizes and
@@ -209,10 +211,10 @@ pretrained variants share their family's contract; configurations without a clas
 support patch selection and reject `cls` selection.
 
 Spatial token models publish `feature_metadata(*args, endpoint=..., endpoint_options=...)`, which returns the input,
-patch, padding, grid, prefix ordering, endpoint normalization, and positional configuration. Token extraction rejects a
-spatial metadata request when this hook is absent. `BCHW` endpoints derive their grid from the spatial axes. A patch
-grid is always row-major and is never recovered from the square root of a token count. Prompt-tuned wrappers expose
-their own endpoint contract.
+patch, padding, grid, prefix and suffix token ordering, endpoint normalization, and positional configuration. Token
+extraction rejects a spatial metadata request when this hook is absent. `BCHW` endpoints derive their grid from the
+spatial axes. A patch grid is always row-major and is never recovered from the square root of a token count.
+Prompt-tuned wrappers expose their own endpoint contract.
 
 Third-party models without a stable contract can omit `feature_spec` and keep the heuristics. Once they publish a spec,
 invalid declarations are not silently redirected to that fallback.

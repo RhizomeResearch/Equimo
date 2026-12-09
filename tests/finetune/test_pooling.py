@@ -8,6 +8,7 @@ import jax.random as jr
 import pytest
 
 import meristax.finetune as mxft
+from support import bf16_logits
 
 
 def test_pool_cls_shape():
@@ -58,10 +59,14 @@ def test_patch_pools_skip_tokens_after_the_patches():
 
 
 def _vit5_feature_dict() -> dict:
+    # A ViT-5 dict: its two registers follow the patches, so they are also its
+    # suffix tokens.
+    registers = jnp.full((2, 2), 100.0)
     return {
         "x_norm_cls_token": jnp.array([-1.0, -2.0]),
-        "x_norm_reg_tokens": jnp.full((2, 2), 100.0),
+        "x_norm_reg_tokens": registers,
         "x_norm_patchtokens": jnp.arange(8, dtype=jnp.float32).reshape(4, 2),
+        "x_norm_suffix_tokens": registers,
     }
 
 
@@ -72,7 +77,7 @@ def _vit5_feature_dict() -> dict:
         (mxft.CLSPatchMeanPool(num_prefix_tokens=1, num_suffix_tokens=2), True),
     ],
 )
-def test_pool_features_reads_a_feature_dict_in_the_suffix_order_its_pool_declares(
+def test_pool_features_reads_a_feature_dict_in_the_suffix_order_it_declares(
     pool, with_cls
 ):
     # A pool built for ViT-5 expects its registers after the patches, so it must
@@ -88,10 +93,35 @@ def test_pool_features_reads_a_feature_dict_in_the_suffix_order_its_pool_declare
     assert jnp.array_equal(mxft.pool_features(features, pool), expected)
 
 
-def test_pool_features_rejects_a_suffix_count_the_feature_dict_does_not_have():
-    pool = mxft.MeanPatchPool(num_prefix_tokens=1, num_suffix_tokens=3)
+@pytest.mark.parametrize(
+    ("suffix", "last"),
+    [(True, [100.0, 100.0]), (False, [6.0, 7.0])],
+    ids=["registers-after-patches", "registers-before-patches"],
+)
+def test_pool_features_puts_a_dicts_registers_where_it_declares_them(suffix, last):
+    # ViT-5's model order is class token, patches, registers (wangf3014/ViT-5
+    # at b7b0796, models_vit5.py:225-227); other ViTs put them before the
+    # patches. A name pool has no layout of its own, so the dict decides.
+    features = _vit5_feature_dict()
+    if not suffix:
+        del features["x_norm_suffix_tokens"]
 
-    with pytest.raises(ValueError, match="3 tokens after the patches.*2 register"):
+    pooled = mxft.pool_features(features, "last_token")
+
+    assert jnp.array_equal(pooled, jnp.array(last))
+
+
+@pytest.mark.parametrize(
+    ("pool", "declared"),
+    [
+        (mxft.MeanPatchPool(num_prefix_tokens=1, num_suffix_tokens=3), 3),
+        (mxft.MeanPatchPool(num_prefix_tokens=3), 0),
+    ],
+)
+def test_pool_features_rejects_a_suffix_count_the_feature_dict_does_not_have(
+    pool, declared
+):
+    with pytest.raises(ValueError, match=f"{declared} tokens after the patches.*2"):
         mxft.pool_features(_vit5_feature_dict(), pool)
 
 
@@ -179,3 +209,19 @@ def test_attention_pool_returns_feature_dtype():
     pooled = mxft.AttentionPool(4, key=jr.PRNGKey(0))(tokens)
 
     assert pooled.dtype == jnp.bfloat16
+
+
+def test_attention_pool_takes_bfloat16_scores_in_float32():
+    # Scores 257 and 256 are exact in float32 but both round to 256 in
+    # bfloat16; the pooled second channel reads the first token's weight.
+    pool = eqx.tree_at(
+        lambda p: p.query,
+        mxft.AttentionPool(2, key=jr.PRNGKey(0)),
+        bf16_logits.TOKENS[0],
+    )
+    pooled = pool(bf16_logits.TOKENS)
+
+    assert pooled.dtype == jnp.bfloat16
+    assert jnp.allclose(
+        pooled[1].astype(jnp.float32), 1 / (1 + jnp.exp(-1.0)), atol=1e-2
+    )

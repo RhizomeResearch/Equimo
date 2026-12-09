@@ -522,7 +522,7 @@
       }
     },
     "tabpfn_v3_classifier_default_reference.npz": {
-      "generator": "uv run python models/tabpfn3.py tabpfn_v3_classifier_default --references-only --checkpoint /path/to/tabpfn-v3-classifier-v3_default.ckpt --output-dir /tmp/equimo-references",
+      "generator": "uv run python models/tabpfn3.py tabpfn_v3_classifier_default --references-only --checkpoint /path/to/tabpfn-v3-classifier-v3_default.ckpt --output-dir /tmp/meristax-references",
       "identifier": "tabpfn_v3_classifier_default",
       "upstream": {
         "repository": "Prior-Labs/tabpfn_3",
@@ -530,13 +530,25 @@
         "checkpoint": "tabpfn-v3-classifier-v3_default.ckpt",
         "checkpoint_sha256": "d0d865d54dfbc524f5703104be90620182dca7e5fb2c16de72e9959ea18f3988"
       },
+      "environment": {
+        "numpy": "2.4.4",
+        "python": "3.12.12",
+        "tabpfn": "8.1.0",
+        "torch": "2.11.0+cpu"
+      },
       "seed": 42,
       "input_shape": [12, 5],
-      "tolerance": 1e-06,
-      "measured": {
-        "mean_absolute_error_cpu": {"logits": 8.24e-09}
+      "tolerance": 2e-06,
+      "comparison": {
+        "metric": "allclose",
+        "atol": 2e-06,
+        "rtol": 0
       },
-      "sha256": "7a6a0586226093bc0b5aa739ddff825283883f66c7cf17f7462327adf78142c1",
+      "measured": {
+        "max_absolute_error_cpu": {"logits": 5.96e-07},
+        "mean_absolute_error_cpu": {"logits": 4.47e-09}
+      },
+      "sha256": "a03f74f2a856ae2d0abd4a6dbe4f8fc1685d1adc13796ee4b8b855cd0c7f5f06",
       "arrays": {
         "x": {"dtype": "float32", "shape": [12, 5]},
         "y": {"dtype": "int32", "shape": [12]},

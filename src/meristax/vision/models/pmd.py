@@ -18,6 +18,7 @@ from meristax.core.layers.attention import Attention, AttentionBlock
 from meristax.core.layers.rotary import RotaryFactors, insert_rotary_identity
 from meristax.core.parameters import tagged
 from meristax.utils import nearest_power_of_2_divisor
+from meristax.vision.layers.posemb import VisionRoPE
 from meristax.vision.models.eomt import (
     MaskEmbedding,
     MaskPrediction,
@@ -25,6 +26,7 @@ from meristax.vision.models.eomt import (
     _build_upscale,
     _predict_query_masks,
 )
+from meristax.vision.models.vit import _DINOV3_LOCAL_ROPE_CFG
 from meristax.vision.segmentation import (
     _anneal_mask_probabilities,
     _query_attention_mask,
@@ -380,6 +382,13 @@ class PlainMaskDecoder(eqx.Module):
     GroupNorm (the default) has no normalization state: omit ``state`` to
     receive an output, or supply it to receive ``(output, state)``. Reference
     BatchNorm requires ``eqx.nn.make_with_state`` and a named training vmap.
+
+    The decoder rotates its patch rows with the encoder's ``features.rotary``
+    by default. ``decoder_rope=True`` instead gives it its own DINOv3 patch
+    RoPE (theta 100, coordinates rescaled by up to 2x in training), which PMT
+    selects for encoders whose RoPE is not DINOv3's or that have none. The
+    decoder is unbatched, so training draws one rescale factor per example
+    (shared by all decoder blocks); the reference draws one per batch.
     """
 
     lateral: tuple[Lateral, ...]
@@ -389,6 +398,7 @@ class PlainMaskDecoder(eqx.Module):
     class_head: eqx.nn.Linear
     mask_head: MaskEmbedding
     upscale: tuple[ScaleBlock, ...]
+    rope: VisionRoPE | None
     masked_attention: bool
     config: PMTConfig = eqx.field(static=True)
     num_prefix_tokens: int = eqx.field(static=True)
@@ -403,6 +413,7 @@ class PlainMaskDecoder(eqx.Module):
         num_prefix_tokens: int,
         num_suffix_tokens: int = 0,
         patch_size: tuple[int, int],
+        decoder_rope: bool = False,
         key: jax.Array,
     ):
         if (
@@ -444,6 +455,15 @@ class PlainMaskDecoder(eqx.Module):
         self.class_head = eqx.nn.Linear(config.dim, num_classes + 1, key=keys[tail])
         self.mask_head = MaskEmbedding(config.dim, key=keys[tail + 1])
         self.upscale = _build_upscale(config.dim, patch_size[0], key=keys[tail + 2])
+        # The reference builds this RoPE with transformers' DINOv3 defaults
+        # (tue-mps/pmt image/models/pmt.py:49-55, layers.py:102-155 at 0e80372).
+        self.rope = (
+            VisionRoPE(
+                dim=config.dim, num_heads=config.num_heads, **_DINOV3_LOCAL_ROPE_CFG
+            )
+            if decoder_rope
+            else None
+        )
 
     def is_stateful(self) -> bool:
         """Whether lateral BatchNorm requires mutable running statistics."""
@@ -534,7 +554,16 @@ class PlainMaskDecoder(eqx.Module):
         tokens = jnp.sum(jnp.stack(lateral), axis=0)
         tokens = jnp.concatenate((self.queries.astype(tokens.dtype), tokens), axis=0)
         rotary = features.rotary
-        if rotary is not None:
+        if self.rope is not None:
+            # Rescaled in training, as the reference's module is
+            # (tue-mps/pmt image/models/layers.py:138-144 at 0e80372).
+            rotary = self.rope.get_factors(
+                H=grid[0],
+                W=grid[1],
+                key=site_key(key, len(self.lateral) + 1, inference=inference),
+                inference=inference,
+            )
+        elif rotary is not None:
             # The reference decoder rotates only the patch rows (tue-mps/pmt
             # image/models/utils.py:107-121 at 0e80372), so class and register
             # rows stay unrotated even when the encoder rotates its registers
@@ -542,12 +571,8 @@ class PlainMaskDecoder(eqx.Module):
             patches = slice(
                 self.num_prefix_tokens, self.num_prefix_tokens + grid[0] * grid[1]
             )
-            rotary = RotaryFactors(
-                sin=rotary.sin[patches],
-                cos=rotary.cos[patches],
-                layout=rotary.layout,
-                scale=None if rotary.scale is None else rotary.scale[patches],
-            )
+            rotary = jax.tree.map(lambda rows: rows[patches], rotary)
+        if rotary is not None:
             rotary = insert_rotary_identity(
                 rotary,
                 index=0,

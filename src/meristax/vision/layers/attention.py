@@ -192,9 +192,9 @@ class WindowedAttention(eqx.Module):
         q = jax.vmap(jax.vmap(self.q_norm))(q)
         k = jax.vmap(jax.vmap(self.k_norm))(k)
 
-        attn = jnp.einsum("hqd,hkd->hqk", q, k).astype(jnp.float32) / jnp.sqrt(
-            self.head_dim
-        )
+        attn = jnp.einsum(
+            "hqd,hkd->hqk", q, k, preferred_element_type=jnp.float32
+        ) / jnp.sqrt(self.head_dim)
         attn = self.pos_emb_funct(
             attn,
             self.resolution**2,
@@ -227,7 +227,7 @@ class HATBlock(eqx.Module):
         sr_ratio: Spatial reduction ratio for hierarchical structure
         window_size: Size of local attention windows
         ct_size: Size of carrier token grid
-        last: Whether this is the last block in the network
+        last: Whether this is the last block of its stage
     """
 
     do_propagation: bool = eqx.field(static=True)
@@ -254,7 +254,6 @@ class HATBlock(eqx.Module):
     hat_pos_embed: PosEmbMLPSwinv1D | None = eqx.field(default=None)
     hat_ls1: LayerScale | None = eqx.field(default=None)
     hat_ls2: LayerScale | None = eqx.field(default=None)
-    hat_ls3: LayerScale | None = eqx.field(default=None)
 
     def __init__(
         self,
@@ -270,7 +269,7 @@ class HATBlock(eqx.Module):
         qk_norm: bool = False,
         attn_drop: float = 0.0,
         proj_drop: float = 0.0,
-        act_layer: str | Callable = "gelu",
+        act_layer: str | Callable = "exactgelu",
         attn_layer: str | type[eqx.Module] = "windowedattention",
         ffn_layer: str | type[eqx.Module] = "mlp",
         ffn_bias: bool = True,
@@ -376,12 +375,12 @@ class HATBlock(eqx.Module):
             )
             self.hat_ls1 = maybe_layer_scale(dim, axis=1, init_values=init_values)
             self.hat_ls2 = maybe_layer_scale(dim, axis=1, init_values=init_values)
-            self.hat_ls3 = maybe_layer_scale(dim, axis=1, init_values=init_values)
 
     def ct_window(self, ct, H, W, window_size):
+        """Group raster-ordered carrier tokens by the window they belong to."""
         return rearrange(
             ct,
-            "(h h1 w w1) d -> (h w h1 w1) d",
+            "(h h1 w w1) d -> (h w) (h1 w1) d",
             h=H,
             w=W,
             h1=window_size,
@@ -389,6 +388,7 @@ class HATBlock(eqx.Module):
         )
 
     def ct_dewindow(self, ct, H, W, window_size):
+        """Put window-ordered carrier tokens back in raster order."""
         return rearrange(
             ct,
             "(h w h1 w1) d -> (h h1 w w1) d",
@@ -398,87 +398,34 @@ class HATBlock(eqx.Module):
             w1=window_size,
         )
 
-    def __call__(
+    def _propagate(
+        self, ct: Float[Array, "ct_tokens dim"]
+    ) -> Float[Array, "window_tokens dim"]:
+        """Spread a window's carrier tokens over its tokens.
+
+        The reference uses ``nn.Upsample(mode="nearest")``, which reads source
+        pixel ``floor(i * in / out)``; ``jax.image.resize`` samples pixel
+        centres instead and picks other pixels.
+        """
+        image = rearrange(ct, "(h w) d -> h w d", h=self.ct_size)
+        index = jnp.arange(self.window_size) * self.ct_size // self.window_size
+        return rearrange(image[index][:, index], "h w d -> (h w) d")
+
+    def _attend_window(
         self,
-        x: Float[Array, "seqlen dim"],
-        carrier_tokens: Float[Array, "..."],
-        key: PRNGKeyArray | None = None,
-        inference: bool | None = None,
-    ) -> tuple[Float[Array, "seqlen dim"], Float[Array, "..."]]:
-        key_attn, key_hattn, key_dr1, key_hdr1, key_dr2, key_hdr2, key_mlp, key_hmlp = (
-            split_for_mode(key, 8, inference=inference)
+        x: Float[Array, "window_tokens dim"],
+        ct: Float[Array, "ct_tokens dim"] | None,
+        *,
+        key: PRNGKeyArray | None,
+        inference: bool | None,
+    ) -> tuple[Float[Array, "window_tokens dim"], Float[Array, "ct_tokens dim"] | None]:
+        key_attn, key_dr1, key_dr2, key_mlp = split_for_mode(
+            key, 4, inference=inference
         )
-
-        _s, n = x.shape
-        x = self.pos_embed(
-            x, key=site_key(key, 0, inference=inference), inference=inference
-        )
-        ct = carrier_tokens
-
-        if self.sr_ratio > 1:
-            # do hierarchical attention via carrier tokens
-            assert (
-                self.hat_pos_embed is not None
-                and self.hat_drop_path is not None
-                and self.hat_attn is not None
-                and self.hat_mlp is not None
-                and self.hat_ls1 is not None
-                and self.hat_ls2 is not None
-                and self.hat_norm1 is not None
-                and self.hat_norm2 is not None
-            )
-            # first do attention for carrier tokens
-            _ng, _hg = ct.shape
-
-            # ct are located quite differently
-            ct = self.ct_dewindow(
-                ct,
-                self.sr_ratio,
-                self.sr_ratio,
-                self.ct_size,
-            )
-
-            # positional bias for carrier tokens
-            ct = self.hat_pos_embed(
-                ct, key=site_key(key, 1, inference=inference), inference=inference
-            )
-
-            # attention plus mlp
-            ct = self.hat_drop_path(
-                ct,
-                self.hat_ls1(
-                    self.hat_attn(
-                        jax.vmap(self.hat_norm1)(ct),
-                        inference=inference,
-                        key=key_hattn,
-                    )
-                ),
-                inference=inference,
-                key=key_hdr1,
-            )
-            ct = self.hat_drop_path(
-                ct,
-                self.hat_ls2(
-                    self.hat_mlp(
-                        jax.vmap(self.hat_norm2)(ct),
-                        inference=inference,
-                        key=key_hmlp,
-                    )
-                ),
-                inference=inference,
-                key=key_hdr2,
-            )
-
-            # ct are put back to windows
-            ct = self.ct_window(
-                ct,
-                self.sr_ratio,
-                self.sr_ratio,
-                self.ct_size,
-            )
-
-            # concatenate carrier_tokens to the windowed tokens
-            x = jnp.concatenate((x, ct), axis=0)
+        if ct is not None:
+            # Carrier tokens go first: the attention's position bias is padded
+            # at the front, so it lands on the window tokens.
+            x = jnp.concatenate((ct, x), axis=0)
 
         x = self.drop_path1(
             x,
@@ -505,30 +452,114 @@ class HATBlock(eqx.Module):
             key=key_dr2,
         )
 
-        if self.sr_ratio > 1:
-            # for hierarchical attention we need to split carrier tokens and window tokens back
-            split_index = self.window_size * self.window_size
-            x, ctr = jnp.split(x, [split_index], axis=0)
+        if ct is None:
+            return x, None
 
-            if self.last and self.do_propagation:
-                # propagate carrier token information into the image
-                assert self.hat_ls3 is not None
-                ctr_image_space = rearrange(
-                    ctr,
-                    "(h w) c -> c h w",
-                    h=self.ct_size * self.sr_ratio,
-                    w=self.ct_size * self.sr_ratio,
-                )
-                upsampled = jax.image.resize(
-                    ctr_image_space,
-                    (n, self.window_size, self.window_size),
-                    method="nearest",
-                )
-                upsampled = rearrange(upsampled, "c h w -> (h w) c")
-
-                x = x + self.hat_ls3(upsampled)
-
+        ct, x = jnp.split(x, [ct.shape[0]], axis=0)
+        if self.last and self.do_propagation:
+            assert self.hat_ls1 is not None
+            # The reference scales the propagated tokens by the carrier-token
+            # attention's layer scale (gamma1).
+            x = x + self.hat_ls1(self._propagate(ct))
         return x, ct
+
+    def __call__(
+        self,
+        x: Float[Array, "windows window_tokens dim"],
+        carrier_tokens: Float[Array, "ct_tokens dim"] | None,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
+    ) -> tuple[
+        Float[Array, "windows window_tokens dim"], Float[Array, "ct_tokens dim"] | None
+    ]:
+        """Run the block on every window of one image.
+
+        Args:
+            x: Window tokens, one row per window in raster window order.
+            carrier_tokens: The image's carrier tokens grouped by window
+                (``ct_size ** 2`` consecutive tokens per window, in window
+                order). With ``sr_ratio == 1`` they skip the block and come
+                back unchanged, so they may be ``None``.
+            key: PRNG key; every window draws dropout and drop-path from its
+                own key, as the reference batches windows.
+            inference: Whether to disable dropout and drop-path.
+
+        Returns:
+            The window tokens and the carrier tokens after the joint window
+            attention (``carrier_tokens`` itself when ``sr_ratio == 1``), in
+            the input layouts.
+        """
+        key_hattn, key_hdr1, key_hdr2, key_hmlp, key_windows = split_for_mode(
+            key, 5, inference=inference
+        )
+
+        x = self.pos_embed(
+            x, key=site_key(key, 0, inference=inference), inference=inference
+        )
+        # Without hierarchical attention the reference returns the carrier
+        # tokens untouched and leaves them out of the window attention.
+        ct = None
+
+        if self.sr_ratio > 1:
+            # do hierarchical attention via carrier tokens
+            assert (
+                carrier_tokens is not None
+                and self.hat_pos_embed is not None
+                and self.hat_drop_path is not None
+                and self.hat_attn is not None
+                and self.hat_mlp is not None
+                and self.hat_ls1 is not None
+                and self.hat_ls2 is not None
+                and self.hat_norm1 is not None
+                and self.hat_norm2 is not None
+            )
+            ct = self.ct_dewindow(
+                carrier_tokens, self.sr_ratio, self.sr_ratio, self.ct_size
+            )
+            ct = self.hat_pos_embed(
+                ct, key=site_key(key, 1, inference=inference), inference=inference
+            )
+            ct = self.hat_drop_path(
+                ct,
+                self.hat_ls1(
+                    self.hat_attn(
+                        jax.vmap(self.hat_norm1)(ct),
+                        inference=inference,
+                        key=key_hattn,
+                    )
+                ),
+                inference=inference,
+                key=key_hdr1,
+            )
+            ct = self.hat_drop_path(
+                ct,
+                self.hat_ls2(
+                    self.hat_mlp(
+                        jax.vmap(self.hat_norm2)(ct),
+                        inference=inference,
+                        key=key_hmlp,
+                    )
+                ),
+                inference=inference,
+                key=key_hdr2,
+            )
+            # each window attends to its own ct_size**2 carrier tokens
+            ct = self.ct_window(ct, self.sr_ratio, self.sr_ratio, self.ct_size)
+
+        if inference is True:
+            window_keys, key_axis = key_windows, None
+        else:
+            window_keys, key_axis = jr.split(key_windows, x.shape[0]), 0
+        x, ct = jax.vmap(
+            lambda xw, ctw, kw: self._attend_window(
+                xw, ctw, key=kw, inference=inference
+            ),
+            in_axes=(0, 0, key_axis),
+        )(x, ct, window_keys)
+
+        if ct is None:
+            return x, carrier_tokens
+        return x, rearrange(ct, "n t d -> (n t) d")
 
 
 @register_attn()
@@ -551,7 +582,7 @@ class SHSA(eqx.Module):
     pdim: int = eqx.field(static=True)
 
     pre_norm: eqx.Module
-    qkv: eqx.Module
+    qkv: SingleConvBlock
     proj: eqx.Module
 
     def __init__(
@@ -571,13 +602,16 @@ class SHSA(eqx.Module):
         self.pdim = pdim
 
         self.pre_norm = eqx.nn.GroupNorm(1, pdim)
-        self.qkv = eqx.nn.Conv(
-            num_spatial_dims=2,
-            in_channels=pdim,
-            out_channels=qk_dim * 2 + pdim,
+        # The official qkv and proj are bias-free Conv2d_BN layers
+        # (ysj9909/SHViT model/shvit.py at 6a729cc, lines 132-134).
+        self.qkv = SingleConvBlock(
+            pdim,
+            qk_dim * 2 + pdim,
             kernel_size=1,
             stride=1,
             padding=0,
+            use_bias=False,
+            norm_max_group=norm_max_group,
             key=key_conv1,
         )
         num_groups = nearest_power_of_2_divisor(dim, norm_max_group)
@@ -591,6 +625,7 @@ class SHSA(eqx.Module):
                     kernel_size=1,
                     stride=1,
                     padding=0,
+                    use_bias=False,
                     key=key_conv2,
                 ),
                 # The official SHSA builds this projection with
@@ -619,7 +654,10 @@ class SHSA(eqx.Module):
         q, k, v = jnp.split(qkv, [self.qk_dim, self.qk_dim * 2], axis=0)
         q, k, v = self.flatten(q), self.flatten(k), self.flatten(v)
 
-        attn = jnp.einsum("dq,dk->qk", q, k).astype(jnp.float32) * self.scale
+        attn = (
+            jnp.einsum("dq,dk->qk", q, k, preferred_element_type=jnp.float32)
+            * self.scale
+        )
         attn = jax.nn.softmax(attn, axis=-1).astype(x.dtype)
 
         x1 = jnp.einsum("qk,dk->qd", attn, v)
@@ -742,7 +780,10 @@ class SHMA(eqx.Module):
         gate = rearrange(gate, "(h d) ht wt -> h d (ht wt)", h=self.num_heads)
 
         attn = (
-            jnp.einsum("h d i, h d j -> h i j", q, k).astype(jnp.float32) * self.scale
+            jnp.einsum(
+                "h d i, h d j -> h i j", q, k, preferred_element_type=jnp.float32
+            )
+            * self.scale
         )
         attn = jax.nn.softmax(attn, axis=-1).astype(x.dtype)
 
@@ -997,10 +1038,11 @@ class LinearAttention(eqx.Module):
         )
 
         # Compute attention
+        k_mean = reduce(
+            k.astype(jnp.promote_types(k.dtype, jnp.float32)), "h n d -> h d", "mean"
+        )
         z = 1 / (
-            jnp.einsum("hnd,hd->hn", q, reduce(k, "h n d -> h d", "mean")).astype(
-                jnp.float32
-            )
+            jnp.einsum("hnd,hd->hn", q, k_mean, preferred_element_type=jnp.float32)
             + 1e-6
         )
         kv = jnp.einsum("hnd,hne->hde", k_rope * (n**-0.5), v * (n**-0.5))
@@ -1058,7 +1100,7 @@ class MllaBlock(eqx.Module):
         dim: int,
         *,
         key: PRNGKeyArray,
-        act_layer: str | Callable = "silu",  # gelu in VSSD
+        act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "layernorm",
         use_dwc: bool = True,  # For Mlla but not VMamba-2
         attn_layer: str | type[eqx.Module] = "linearattention",
@@ -1085,7 +1127,9 @@ class MllaBlock(eqx.Module):
             key_mlp,
         ) = jr.split(key, 8)
         self.use_dwc = use_dwc
-        self.act = act_layer
+        # MLLA gates its attention branch with a fixed SiLU; act_layer only
+        # reaches the MLP (LeapLabTHU/MLLA@66b6d29 models/mlla.py L179, L186).
+        self.act = jax.nn.silu
 
         self.cpe1 = eqx.nn.Conv2d(
             in_channels=dim,
@@ -1304,9 +1348,9 @@ class MMSA(eqx.Module):
         q = jax.vmap(jax.vmap(self.q_norm))(q)
         k = jax.vmap(jax.vmap(self.k_norm))(k)
 
-        attn = jnp.einsum("hqd,hkd->hqk", q, k).astype(jnp.float32) / jnp.sqrt(
-            self.head_dim
-        )
+        attn = jnp.einsum(
+            "hqd,hkd->hqk", q, k, preferred_element_type=jnp.float32
+        ) / jnp.sqrt(self.head_dim)
         attn = _apply_linear(
             self.attn_proj1,
             rearrange(attn, "h q k -> q k h"),
@@ -1429,9 +1473,9 @@ class SQA(eqx.Module):
         q = jax.vmap(jax.vmap(self.q_norm))(q)
         k = jax.vmap(jax.vmap(self.k_norm))(k)
 
-        attn = jnp.einsum("hqd,hkd->hqk", q, k).astype(jnp.float32) / jnp.sqrt(
-            self.head_dim
-        )
+        attn = jnp.einsum(
+            "hqd,hkd->hqk", q, k, preferred_element_type=jnp.float32
+        ) / jnp.sqrt(self.head_dim)
         attn = jax.nn.softmax(attn, axis=-1).astype(x.dtype)
         attn = self.attn_drop(attn, inference=inference, key=key1)
 
@@ -1458,6 +1502,13 @@ class PartialFormerBlock(eqx.Module):
     - Uses different attention mechanisms for each region
     - Includes positional encoding and MLP layers
     - Has layer scaling and dropout paths
+
+    As in Fig. 3 and Eq. 3 of the paper, tokens are ranked by the channel mean
+    of their ``norm1`` output. While ``norm1`` keeps its identity init, that
+    mean is zero up to rounding for every token, so the foreground split of a
+    freshly built block follows rounding noise and can differ between eager,
+    ``jit``, ``vmap`` and lower-precision runs until ``norm1``'s affine is
+    trained.
 
     Attributes:
         foreground_ratio: Ratio of tokens treated as foreground
@@ -1494,7 +1545,7 @@ class PartialFormerBlock(eqx.Module):
         attn_drop: float = 0.0,
         proj_drop: float = 0.0,
         proj_ratio: float = 4.0,
-        act_layer: str | Callable = "silu",  # gelu in VSSD
+        act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "layernorm",
         drop_path: list[float] | float = 0.0,
         mlp_ratio: float = 4.0,
@@ -1580,11 +1631,20 @@ class PartialFormerBlock(eqx.Module):
         l, _ = x.shape
         h = w = int(l**0.5)
 
-        x1 = rearrange(x, "(h w) c -> c h w", h=h, w=w)
-        x1 = self.posemb(x1, inference=inference, key=key_posemb)
+        # Fig. 3 of the paper: the residual CPVT updates the token stream, which
+        # is layer-normed before the partial attention.
+        x = rearrange(
+            self.posemb(
+                rearrange(x, "(h w) c -> c h w", h=h, w=w),
+                inference=inference,
+                key=key_posemb,
+            ),
+            "c h w -> (h w) c",
+        )
         x1 = rearrange(
-            x1,
-            "c (h h1) (w w1) -> (h w) (h1 w1) c",
+            jax.vmap(self.norm1)(x),
+            "(h h1 w w1) c -> (h w) (h1 w1) c",
+            h=h // self.patch_size,
             h1=self.patch_size,
             w1=self.patch_size,
         )
@@ -1592,6 +1652,7 @@ class PartialFormerBlock(eqx.Module):
         n = x1.shape[0]
         nf = int(n * self.foreground_ratio)
 
+        # Context score of Eq. 3: the channel mean of the normed tokens.
         idx = jnp.argsort(reduce(x1, "n s c -> n", "mean"), descending=True)
         nf_idx, nb_idx = jnp.split(idx, [nf])
 
@@ -1744,9 +1805,9 @@ class LinearAngularAttention(eqx.Module):
         q, k, v = qkv
 
         if self.sparse_reg:
-            attn = jnp.einsum("hqd,hkd->hqk", q, k).astype(jnp.float32) / jnp.sqrt(
-                self.head_dim
-            )
+            attn = jnp.einsum(
+                "hqd,hkd->hqk", q, k, preferred_element_type=jnp.float32
+            ) / jnp.sqrt(self.head_dim)
             attn = jax.nn.softmax(attn, axis=-1).astype(x.dtype)
             attn = self.attn_drop(attn, inference=inference, key=key1)
             sparse = jnp.where(attn > self.sparsity_threshold, attn, 0)
@@ -2123,7 +2184,9 @@ class ConvAttention(eqx.Module):
             d=self.head_dim,
         )
 
-        attn_logits = (q @ rearrange(k, "h s d -> h d s")).astype(jnp.float32)
+        attn_logits = jnp.matmul(
+            q, rearrange(k, "h s d -> h d s"), preferred_element_type=jnp.float32
+        )
         attn_logits /= self.head_dim**0.5
 
         if self.attention_type == "softmax":

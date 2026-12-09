@@ -17,6 +17,8 @@ from meristax.serialization import _model_signature
 from meristax.tabular.layers.attention import InContextAttention
 from meristax.tabular.models import TabPFN
 from meristax.vision.models import VisionTransformer
+from support import bf16_logits
+from support.bf16_logits import FIRST_KEY_WEIGHT, IDENTITY, TOKENS, Projection
 from support.jaxpr import assert_prng_free_jaxpr
 from support.tabpfn import with_signal
 
@@ -465,6 +467,34 @@ def test_cross_attention_keeps_low_precision_and_batches_with_vmap():
     assert output.shape == (3, 5, 16)
     assert output.dtype == jnp.bfloat16
     assert jnp.all(jnp.isfinite(output.astype(jnp.float32)))
+
+
+def _self_attention_weight():
+    layer = eqx.tree_at(
+        lambda m: (m.qkv, m.proj),
+        Attention(2, 1, key=KEY),
+        (Projection(bf16_logits.qkv), IDENTITY),
+    )
+    return layer(TOKENS, inference=True)[0, 0], FIRST_KEY_WEIGHT
+
+
+def _cross_attention_weight():
+    layer = eqx.tree_at(
+        lambda m: (m.q, m.k, m.v, m.proj),
+        CrossAttention(2, 1, key=KEY),
+        (IDENTITY, IDENTITY, Projection(bf16_logits.value), IDENTITY),
+    )
+    return layer(TOKENS, TOKENS, inference=True)[0, 0], FIRST_KEY_WEIGHT
+
+
+@pytest.mark.parametrize(
+    "readout", [_self_attention_weight, _cross_attention_weight], ids=["self", "cross"]
+)
+def test_attention_takes_bfloat16_logits_in_float32(readout):
+    out, expected = readout()
+
+    assert out.dtype == jnp.bfloat16
+    assert jnp.allclose(out.astype(jnp.float32), expected, rtol=0, atol=1e-2)
 
 
 def _layout(tree):

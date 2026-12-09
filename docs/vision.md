@@ -48,13 +48,13 @@ assert batched_logits.shape == (4, 10)
 `VisionTransformer` defaults to one class token and four register tokens (`reg_tokens=4`), so this 32 x 32 image with
 8-pixel patches gives 1 + 4 + 16 = 21 tokens. The feature endpoints are:
 
-| Endpoint                                                                                                 | Returns                                                                                                                                                                                                                        |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `__call__(x, key=None, inference=None)`                                                                  | `(num_classes,)` logits; with `num_classes=0` or `None` the head is an identity and the call returns the pooled, normalized `(dim,)` feature                                                                                   |
-| `features(x, key=None, mask=None, inference=None)`                                                       | `(tokens, dim)` tokens before the final norm, in class, register, patch order (class, patch, register for ViT-5)                                                                                                               |
-| `forward_features(x, key=None, inference=None)`                                                          | dict with `x_norm_cls_token` (`(dim,)`, or `None` without a class token), `x_norm_reg_tokens` (`(registers, dim)`), `x_norm_patchtokens` (`(patches, dim)`), all after the final norm, and `x_prenorm` (the `features` output) |
-| `intermediate_features(x, key=None, inference=None, indices=None, n_last_blocks=None, apply_norm=False)` | tuple of `(tokens, dim)` block outputs, selected by block index or as the last `n` blocks                                                                                                                                      |
-| `feature_metadata(x, *, endpoint, endpoint_options)`                                                     | dict describing the token geometry of an endpoint: input size, patch size and padding, grid size, prefix and suffix tokens, layer indices, normalization and positional configuration                                          |
+| Endpoint                                                                                                 | Returns                                                                                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `__call__(x, key=None, inference=None)`                                                                  | `(num_classes,)` logits; with `num_classes=0` or `None` the head is an identity and the call returns the pooled, normalized `(dim,)` feature                                                                                                                                                                         |
+| `features(x, key=None, mask=None, inference=None)`                                                       | `(tokens, dim)` tokens before the final norm, in class, register, patch order (class, patch, register for ViT-5)                                                                                                                                                                                                     |
+| `forward_features(x, key=None, inference=None)`                                                          | dict with `x_norm_cls_token` (`(dim,)`, or `None` without a class token), `x_norm_reg_tokens` (`(registers, dim)`), `x_norm_patchtokens` (`(patches, dim)`), `x_norm_suffix_tokens` (`(registers after the patches, dim)`, empty except on ViT-5), all after the final norm, and `x_prenorm` (the `features` output) |
+| `intermediate_features(x, key=None, inference=None, indices=None, n_last_blocks=None, apply_norm=False)` | tuple of `(tokens, dim)` block outputs, selected by block index or as the last `n` blocks                                                                                                                                                                                                                            |
+| `feature_metadata(x, *, endpoint, endpoint_options)`                                                     | dict describing the token geometry of an endpoint: input size, patch size and padding, grid size, prefix and suffix tokens, layer indices, normalization and positional configuration                                                                                                                                |
 
 ```python
 tokens = model.features(image, inference=True)
@@ -294,8 +294,8 @@ biases for IFormer, AttNet, LowFormer and ReduceFormer, which also start every r
 (EfficientViT's `zero_last_gamma`); `trunc_normal_(std=0.02)` linears with PyTorch-default convolutions for FasterViT,
 MLLA and VSSD; torchvision's MobileNetV3 recipe for `MobileNetv3`; and the bias-free `Conv2d_BN` init for SHViT, with
 zeroed norms after each block's depthwise conv, attention projection and FFN. PartialFormer has no official code and
-keeps the PyTorch default. These redraws also cover custom stems, modules and attention layers passed to the
-constructors.
+keeps the PyTorch default. Except for SHViT and PartialFormer, these redraws also cover custom stems, modules and
+attention layers passed to the constructors.
 
 ```python
 reduceformer = mxvm.reduceformer_backbone_b1(num_classes=10, key=jr.PRNGKey(0))
@@ -305,8 +305,25 @@ stem_and_stages = eqx.filter_jit(reduceformer.intermediate_features)(image64, in
 
 AttNet's attentive convolutions pool each stage's map to a 3 x 3 kernel with the overlapping windows of
 `torch.nn.AdaptiveAvgPool1d`, as the reference implementation does, so AttNet also runs on inputs smaller than 96 x 96
-pixels. LowFormer follows the official layout but uses GroupNorm instead of BatchNorm and a single linear head.
-`PartialFormer.features(..., return_qa=True)` also returns the final query-attention token.
+pixels. Its stem follows price112/Attentive-Convolution ffbc46d, with the activation (exact GELU by default) between its
+two strided convolutions, and GroupNorm stands in for BatchNorm; the `attnet_*` presets have the official parameter
+counts. LowFormer follows the official layout but uses GroupNorm instead of BatchNorm and a single linear head.
+`PartialFormer.features(..., return_qa=True)` also returns the final query-attention token. PartialFormer ranks tokens
+by the channel mean of their LayerNorm output, as in the paper; with untrained norms that score is zero up to rounding,
+so a freshly built PartialFormer's outputs depend on eager, `jit` or `vmap` execution and on the dtype until its norms
+are trained.
+
+MobileNetV3 and SHViT reproduce torchvision v0.20.1 and ysj9909/SHViT 6a729cc layer for layer, with GroupNorm in place
+of BatchNorm, including their parameter counts. FasterViT follows NVlabs/FasterViT 22154cc and reaches the reference
+parameter counts of `faster_vit_0_224` to `faster_vit_6_224`, again with `norm_layer` in place of BatchNorm. MLLA and
+VSSD use GroupNorm instead of BatchNorm in the stem and `PatchMerging`. MLLA's tiny
+(`dim=64, depths=(2, 4, 8, 4), num_heads=(2, 4, 8, 16)`), small
+(`dim=64, depths=(3, 6, 21, 6), num_heads=(2, 4, 8, 16)`) and base
+(`dim=96, depths=(3, 6, 21, 6), num_heads=(3, 6, 12, 24)`) configurations reach the reference parameter counts, and its
+attention branch is gated by a fixed SiLU while `act_layer` (exact GELU by default) applies only to the MLPs. The
+official VSSD configurations are micro (`dim=48, depths=(2, 2, 8, 4), num_heads=(2, 4, 8, 16), d_state=48`), tiny
+(`dim=64, depths=(2, 4, 8, 4)`), small (`dim=64, depths=(3, 4, 21, 5)`) and base
+(`dim=96, depths=(3, 4, 21, 5), num_heads=(3, 6, 12, 24)`); the SHViT S1-S4 configurations are listed in its docstring.
 
 ### Building blocks without a model class
 

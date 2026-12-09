@@ -32,7 +32,19 @@ from ._features import _run_stages
 
 @register_model("attnet", modality="vision")
 class AttNet(eqx.Module):
-    """Attentive-convolution image classifier built from ATConv stages."""
+    """Attentive-convolution image classifier built from ATConv stages[1].
+
+    Follows the official AttNet (price112/Attentive-Convolution at ffbc46d,
+    ``models/AttNet.py``): a stem of two bias-free stride-2 3x3 convolutions
+    with ``act_layer`` between them, a bias-free stride-2 3x3 convolution
+    before every later stage, ``ATConvBlock`` stages, then global average
+    pooling, a LayerNorm and the linear head. The ``attnet_*`` presets are its
+    ``model_configs`` and have its parameter counts. GroupNorm stands in for
+    the BatchNorm of the stem and downsamplers.
+
+    References:
+        [1]: Yu, et al., 2025. https://arxiv.org/abs/2510.20092
+    """
 
     blocks: tuple[BlockChunk, ...]
     norm: eqx.Module
@@ -53,7 +65,7 @@ class AttNet(eqx.Module):
         drop_path_rate: float = 0.0,
         dropout: float = 0.0,
         drop_path_uniform: bool = False,
-        act_layer: str | Callable = "gelu",
+        act_layer: str | Callable = "exactgelu",
         norm_layer: str | type[eqx.Module] = "layernorm",
         num_classes: int | None = 1000,
         eps=1e-5,
@@ -92,7 +104,13 @@ class AttNet(eqx.Module):
                         "use_layer_scale": use_layer_scale,
                     },
                     downsampler="convnormdownsampler",
-                    downsampler_kwargs={"mode": "double" if i == 0 else "simple"},
+                    # The official stem runs act_layer between its two strided
+                    # convolutions; the later downsamplers have none.
+                    downsampler_kwargs=(
+                        {"mode": "double", "act_layer": act_layer}
+                        if i == 0
+                        else {"mode": "simple"}
+                    ),
                     drop_path=dpr[sum(depths[:i]) : sum(depths[: i + 1])],
                     layer_resolver=get_layer,
                     key=_k,

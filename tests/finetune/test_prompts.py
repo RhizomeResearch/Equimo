@@ -17,6 +17,7 @@ from meristax.audio.models import AudioSpectrogramTransformer
 from meristax.core._prng import site_key
 from meristax.language.models import TextTransformerEncoder
 from meristax.vision.models.vit import VisionTransformer
+from support.init_stats import assert_normal, assert_uniform
 from support.jaxpr import assert_prng_free_jaxpr
 
 DROPOUT_PROMPT_CONFIGS = pytest.mark.parametrize(
@@ -309,7 +310,7 @@ def test_vpt_static_rope_preserves_mask_and_position_preparation(config, inferen
     assert not jnp.allclose(masked, unmasked)
 
 
-def test_vit_token_transform_receives_dynamic_grid_and_rope():
+def test_vit_features_token_transform_receives_dynamic_grid_and_rope():
     model = VisionTransformer(
         img_size=32,
         in_channels=3,
@@ -326,14 +327,6 @@ def test_vit_token_transform_receives_dynamic_grid_and_rope():
         key=jr.PRNGKey(0),
     )
     x = jnp.ones((3, 32, 48))
-    key = jr.PRNGKey(1)
-    key_pos = jr.split(key, len(model.blocks) + 1)[0]
-    prepared = model._prepare_tokens(
-        x,
-        key=key_pos,
-        mask=None,
-        inference=False,
-    )
     observed = []
 
     def observe(tokens, rotary, index, height, width, key, inference):
@@ -341,13 +334,11 @@ def test_vit_token_transform_receives_dynamic_grid_and_rope():
         observed.append((index, height, width, rotary.sequence_length))
         return tokens, rotary
 
-    transformed = model._run_blocks(
-        prepared,
-        key=key,
-        inference=False,
-        token_transform=observe,
+    transformed = model.features(
+        x, key=jr.PRNGKey(1), inference=False, token_transform=observe
     )
 
+    # A 32x48 image in 16x16 patches is a 2x3 grid: 1 class + 4 registers + 6.
     assert transformed.shape == (11, 8)
     assert observed == [(0, 2, 3, 11), (1, 2, 3, 11)]
 
@@ -742,13 +733,24 @@ class _PatchBlocksModel(eqx.Module):
     dim: int = eqx.field(static=True)
 
 
+class _StoredFeaturesModel(eqx.Module):
+    """A user model whose ``features`` is stored data, not ViT's hook."""
+
+    features: jax.Array
+
+
 @pytest.mark.parametrize(
     "model",
     [
         _PatchBlocksModel(eqx.nn.Linear(3, 4, key=jr.PRNGKey(0)), (), 4),
         TextTransformerEncoder(8, 2.0, 1, 2, 20, key=jr.PRNGKey(0)),
+        _StoredFeaturesModel(jnp.zeros((2, 4))),
     ],
-    ids=["patches-without-cls", "text-encoder-without-blocks"],
+    ids=[
+        "patches-without-cls",
+        "text-encoder-without-blocks",
+        "stored-features-array",
+    ],
 )
 def test_apply_prompts_rejects_bases_without_a_prompted_token_path(model):
     with pytest.raises(ValueError, match="PromptedModel supports"):
@@ -976,14 +978,59 @@ def test_prompt_config_rejects_an_unknown_base_mode():
     [
         (mxft.TrainableSpec(mode="peft"), False),
         (mxft.TrainableSpec(mode="head"), False),
-        (mxft.TrainableSpec(mode="peft", train_norm=True), True),
+        (mxft.TrainableSpec(mode="peft", train_norm=True), False),
         (mxft.TrainableSpec(mode="peft", train_bias=True), False),
-        (mxft.TrainableSpec(mode="norm"), True),
+        (mxft.TrainableSpec(mode="norm"), False),
         (mxft.TrainableSpec(mode="bias"), False),
-        (mxft.TrainableSpec(mode="head_plus_norm"), True),
+        (mxft.TrainableSpec(mode="head_plus_norm"), False),
         (mxft.bitfit_trainable_spec(), False),
-        (mxft.TrainableSpec(mode="partial"), True),
+        (mxft.TrainableSpec(mode="partial"), False),
+        (mxft.TrainableSpec(mode="partial", depth_range=(0, 2)), False),
+        (
+            mxft.TrainableSpec(
+                mode="surgical",
+                target=mxft.TargetSpec(include=("prompts", "base.cls_token")),
+            ),
+            False,
+        ),
         (mxft.TrainableSpec(mode="full"), True),
+        (mxft.TrainableSpec(mode="full", train_head=False), True),
+        (
+            mxft.TrainableSpec(
+                mode="full",
+                freeze=mxft.TargetSpec(tags_any=("embedding.patch",)),
+            ),
+            True,
+        ),
+        (
+            mxft.TrainableSpec(
+                mode="surgical", target=mxft.TargetSpec(include=("base",))
+            ),
+            True,
+        ),
+        (
+            mxft.TrainableSpec(mode="full", freeze=mxft.TargetSpec(include=("base",))),
+            False,
+        ),
+        (
+            mxft.TrainableSpec(
+                mode="full", freeze=mxft.TargetSpec(tags_any=("weight",))
+            ),
+            False,
+        ),
+        (
+            mxft.TrainableSpec(
+                mode="full",
+                freeze=mxft.TargetSpec(include=("base.blocks.0.blocks.0",)),
+            ),
+            False,
+        ),
+        (
+            mxft.TrainableSpec(
+                mode="full", freeze=mxft.TargetSpec(include=("base.blocks",))
+            ),
+            False,
+        ),
     ],
     ids=[
         "prompts",
@@ -994,11 +1041,20 @@ def test_prompt_config_rejects_an_unknown_base_mode():
         "bias",
         "head-plus-norm",
         "bitfit",
-        "partial",
+        "partial-last-block",
+        "partial-every-block",
+        "cls-prompt",
         "full",
+        "full-without-head",
+        "full-frozen-patch-embedding",
+        "surgical-whole-base",
+        "full-frozen-base",
+        "full-frozen-weights",
+        "full-frozen-first-block",
+        "full-frozen-blocks",
     ],
 )
-def test_prepare_finetune_runs_a_trained_prompt_base_in_the_callers_mode(
+def test_prepare_finetune_runs_only_a_fully_trained_prompt_base_in_the_callers_mode(
     spec, base_dropout_runs
 ):
     base = _vit(depths=[2], drop_path_rate=0.5, proj_drop=0.5)
@@ -1011,10 +1067,47 @@ def test_prepare_finetune_runs_a_trained_prompt_base_in_the_callers_mode(
     first = model(x, key=jr.PRNGKey(1), inference=False)
     second = model(x, key=jr.PRNGKey(2), inference=False)
 
-    # Only trained base leaves other than the head and biases unfreeze the
-    # base, whose dropout and drop-path then follow the call; VPT's
-    # prompt+bias keeps its encoder in eval mode.
+    # VPT keeps a prompted encoder in eval mode (KMnP/vpt @ 4410440
+    # src/models/vit_prompt/vit.py:89-100), as it does for partial-k
+    # (src/models/vit_models.py:33-38,173-174); only end2end trains it in
+    # train mode. A plan reaches end2end by what trains, not by its mode, so a
+    # "full" plan with freeze targets in the blocks or on the weights is
+    # partial; only the frozen patch embedding, which runs no dropout, is
+    # allowed (full_ft_llrd).
     assert (not jnp.allclose(first, second)) is base_dropout_runs
+
+
+def test_full_ft_llrd_runs_a_prompted_base_in_the_callers_mode():
+    prompted = mxft.apply_prompts(
+        _vit(depths=[2], drop_path_rate=0.5),
+        mxft.PromptConfig(num_tokens=2),
+        key=jr.PRNGKey(0),
+    )
+
+    plan = mxft.full_ft_llrd(prompted)
+
+    assert plan.combine().config.base_mode == "caller"
+
+
+def test_prepare_finetune_counts_ast_head_norm_with_the_head_outside_the_base():
+    prompted = mxft.apply_prompts(
+        _tiny_ast(), mxft.PromptConfig(num_tokens=2), key=jr.PRNGKey(0)
+    )
+    # AST's mlp_head is LayerNorm then Linear (YuanGongND/ast
+    # src/models/ast_models.py:73 at 31088be), and PromptedModel applies both
+    # after the base, so a plan that trains neither still trains the whole base.
+    spec = mxft.TrainableSpec(
+        mode="surgical",
+        target=mxft.TargetSpec(
+            include=("base",), exclude=("base.head", "base.head_norm")
+        ),
+        train_head=False,
+    )
+
+    plan = mxft.prepare_finetune(prompted, trainable=spec)
+
+    assert not any("head" in path for path in plan.report.target_paths)
+    assert plan.combine().config.base_mode == "caller"
 
 
 def test_prepare_finetune_keeps_an_explicit_prompt_base_mode():
@@ -1064,10 +1157,7 @@ def test_patch_bases_default_to_vpt_xavier_uniform_prompts(make_base, fan_in, co
     for prompt in prompted.prompts:
         assert prompt.shape == (200, dim)
         assert prompt.dtype == jnp.float32
-        assert float(jnp.max(jnp.abs(prompt))) <= bound
-        assert float(jnp.max(jnp.abs(prompt))) > 0.95 * bound
-        assert float(jnp.std(prompt)) == pytest.approx(bound / math.sqrt(3), rel=0.05)
-        assert abs(float(jnp.mean(prompt))) < 0.1 * bound
+        assert_uniform(prompt, bound)
     if len(prompted.prompts) > 1:
         assert not jnp.allclose(prompted.prompts[0], prompted.prompts[1])
 
@@ -1090,7 +1180,7 @@ def test_explicit_normal_init_and_text_bases_draw_normal_prompts(
     (prompt,) = mxft.apply_prompts(make_base(), config, key=jr.PRNGKey(0)).prompts
 
     assert prompt.dtype == jnp.float32
-    assert float(jnp.std(prompt)) == pytest.approx(std, rel=0.1)
+    assert_normal(prompt, std)
     # A normal draw of this size exceeds 2.5 std; a uniform one never does.
     assert float(jnp.max(jnp.abs(prompt))) > 2.5 * std
 

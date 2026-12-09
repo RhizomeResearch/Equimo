@@ -27,6 +27,7 @@ from meristax.vision.models.eomt import (
     mask_free_eomt,
 )
 from meristax.vision.segmentation import panoptic_predictions, semantic_scores
+from support.init_stats import assert_normal, assert_uniform
 
 REFERENCE = Path(__file__).parents[1] / "data" / "eomt_tiny_reference.npz"
 PROVENANCE = REFERENCE.with_suffix(".json")
@@ -239,14 +240,6 @@ def test_scale_block_matches_its_transposed_convolution():
         )
 
 
-def _assert_uniform(leaf, bound):
-    """Check a draw against uniform(-bound, bound) within six standard errors."""
-    values = np.asarray(leaf, dtype=np.float64).ravel()
-    assert np.abs(values).max() <= bound
-    assert np.abs(values).max() > 0.95 * bound
-    assert abs(values.std() / (bound / np.sqrt(3)) - 1) < 6 / np.sqrt(2 * values.size)
-
-
 def test_random_heads_draw_the_reference_pytorch_defaults():
     # The reference builds its queries as nn.Embedding, normal(0, 1), and the
     # class head, mask MLP and ScaleBlocks with PyTorch defaults, never
@@ -287,15 +280,13 @@ def test_random_heads_draw_the_reference_pytorch_defaults():
     }
     for fan_in, leaves in uniform.items():
         for leaf in leaves:
-            _assert_uniform(leaf, fan_in**-0.5)
+            assert_uniform(leaf, fan_in**-0.5)
     # Four class biases are too few for a spread check.
     assert 0 < np.abs(model.class_head.bias).max() <= dim**-0.5
     assert all(block.conv2.bias is None for block in model.upscale)
 
-    queries = np.asarray(model.queries, dtype=np.float64)
-    assert queries.shape == (100, dim)
-    assert abs(queries.mean()) < 6 / np.sqrt(queries.size)
-    assert abs(queries.std() - 1) < 6 / np.sqrt(2 * queries.size)
+    assert model.queries.shape == (100, dim)
+    assert_normal(model.queries, 1.0)
     for block in model.upscale:
         np.testing.assert_array_equal(block.norm.weight, 1.0)
         np.testing.assert_array_equal(block.norm.bias, 0.0)

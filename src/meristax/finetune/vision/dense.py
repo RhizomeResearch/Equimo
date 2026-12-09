@@ -131,7 +131,18 @@ def make_dense_probe(
     feature_spec: FeatureSpec,
     head: LinearHead | None = None,
 ) -> DenseProbe:
-    """Build a pointwise linear probe with an identity backbone head."""
+    """Build a pointwise linear probe with an identity backbone head.
+
+    Without *head*, the probe trains a ``LinearHead`` drawn as the DINOv2 and
+    DINOv3 linear segmentation heads draw their 1x1 classifier convolution
+    (``weight_init="normal_0.01"``): weights from ``normal(0.01)`` and a zero
+    bias. DINOv2's ``BNHead`` keeps mmseg's ``BaseDecodeHead`` init
+    (open-mmlab/mmsegmentation v0.27.0 mmseg/models/decode_heads/
+    decode_head.py:72-73, whose mmcv ``Normal`` init zeroes the bias), and
+    DINOv3's ``LinearHead`` sets it directly (facebookresearch/dinov3 @
+    6876159 dinov3/eval/segmentation/models/heads/linear_head.py:32-33).
+    Neither reference's batch norm nor dropout is part of the probe.
+    """
 
     _validate_dense_feature_spec(feature_spec)
     probe_head = _linear_probe_head(

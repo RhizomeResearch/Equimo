@@ -49,6 +49,7 @@ from meristax.core.implicit.strategies import (
     ScheduledInjection,
     get_strategy,
 )
+from support.init_stats import assert_normal
 from support.jaxpr import assert_prng_free_jaxpr
 
 KEY = jr.PRNGKey(0)
@@ -580,10 +581,7 @@ def test_init_z0_random_training_draws_small_noise_unless_z0_is_given():
     x = jnp.full((DIM, H, W), 3.0)
     z0 = _init_z0(x, None, mode="random", inference=False, key=KEY)
 
-    # N(0, 0.01^2) over DIM * H * W = 512 draws: the sample std is within a few
-    # percent of 0.01 and the mean within a few standard errors of 0.
-    assert 0.008 < float(jnp.std(z0)) < 0.012
-    assert abs(float(jnp.mean(z0))) < 0.002
+    assert_normal(z0, 0.01)
     base = jnp.full_like(x, 2.0)
     np.testing.assert_array_equal(
         _init_z0(x, base, mode="random", inference=False, key=KEY), base

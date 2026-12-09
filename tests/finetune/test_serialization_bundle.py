@@ -24,9 +24,6 @@ LORA_PROJ = mxft.LoRAConfig(
     alpha=4.0,
     target=mxft.TargetSpec(tags_any=("attention.proj",)),
 )
-# Declares that only adapters were trained, so save_delta can infer the base
-# checkpoint from the model itself instead of needing base_model.
-ADAPTERS_ONLY = mxft.TrainableSpec(mode="peft", method_name="lora", train_head=False)
 
 
 def _lora_model(base):
@@ -101,6 +98,8 @@ def _perturb_trainable(model, spec):
 
 
 PROJ = mxft.TargetSpec(tags_any=("attention.proj",))
+# Declares that only adapters were trained, so save_delta can infer the base
+# checkpoint from the model itself instead of needing base_model.
 ADAPTERS_ONLY = mxft.TrainableSpec(mode="peft", train_head=False)
 WITH_HEAD = mxft.TrainableSpec(mode="peft")
 

@@ -74,8 +74,8 @@ VPT, P-Tuning v2), and BitFit.
 - `architecture_hash(model) -> str` (SHA-256 over inexact-leaf paths, shapes, dtypes) and `lora_config_to_dict`, which
   records every `TargetSpec` field, `expected_logical_ids` included [lora.py:architecture_hash]
   [lora.py:lora_config_to_dict] [\_common.py:target_spec_to_dict]. `matches_architecture_hash(expected, model) -> bool`
-  also accepts the hash of the model's pre-2.8 layout; it is module-level only, outside `lora.__all__`
-  [lora.py:matches_architecture_hash]
+  also accepts the hash of the model's older layout (see `meristax._legacy_layouts`); it is module-level only, outside
+  `lora.__all__` [lora.py:matches_architecture_hash]
 
 ### Other methods
 
@@ -265,8 +265,8 @@ VPT, P-Tuning v2), and BitFit.
   arguments already fill it; the layer runs once even when it raises [\_common.py:call_with_mode]
   [\_common.py:accepts_keyword] [prompts.py:\_run_prompted_blocks]. Dropping `inference=None` applies to wrapped layers
   only: `LinearProbe` and `LayerNormReadoutHead` pass `inference=None` on to their head
-  (`call_with_mode(..., keep_none=True)`), which reads it as training, as in 2.8.1 [../heads.py:\_call_head]. For an
-  Meristax ViT-like base, `PromptedModel` calls the private hooks `_prepare_tokens` and `_run_blocks` directly with
+  (`call_with_mode(..., keep_none=True)`), which reads it as training, as in 2.8.1 [../heads.py:\_call_head]. For a
+  Meristax ViT-like base, `PromptedModel` calls `base.features(..., token_transform=..., token_transform_key=...)` with
   `key` and `inference`, and `__call__` applies `base.head` through `_apply_linear` with `key` and `inference`; an AST
   base is embedded through its public `embed_tokens` at site 1 of the key [prompts.py:\_meristax_vit_features]
   [prompts.py:\_simple_token_features] [prompts.py:PromptedModel]
@@ -323,9 +323,10 @@ VPT, P-Tuning v2), and BitFit.
   `PrefixAttention.state` is a float array leaf not declared as a buffer; `PrefixTunedModel` overwrites it from
   `prefixes` and `prefix_projections` on every `__call__` and `features()` [prefix.py:PrefixTunedModel]
   [prefix.py:\_sync_prefixes]
-- Prompt tuning supports Meristax ViT-like models (`_prepare_tokens` and `_run_blocks`) and token models with `blocks`
-  and either `token_embed` or `patch_embed` with `cls_token` (AST); `apply_prompts` and `features()` raise `ValueError`
-  otherwise, so hierarchical backbones (FasterViT, MLLA, Vssd, PartialFormer, SHViT) and the Meristax
+- Prompt tuning supports Meristax ViT-like models (a callable `features` with a `token_transform` parameter
+  [prompts.py:\_is_meristax_vit_like]; insertion logic is shared in [prompts.py:\_prompt_layer_input]) and token models
+  with `blocks` and either `token_embed` or `patch_embed` with `cls_token` (AST); `apply_prompts` and `features()` raise
+  `ValueError` otherwise, so hierarchical backbones (FasterViT, MLLA, Vssd, PartialFormer, SHViT) and the Meristax
   `TextTransformerEncoder`/`CausalTextTransformer` (no `blocks`/`token_embed`) are rejected up front
   [prompts.py:\_check_supported_base]. Prompts are cast to the token dtype at use. `init="auto"` (the `PromptConfig`
   default, inherited by the VPT and P-Tuning v2 configs) resolves to `"vpt_xavier_uniform"` when the base's
@@ -343,7 +344,7 @@ VPT, P-Tuning v2), and BitFit.
   bundle, and `_prompt_for_layer` indexes prompts without clamping. `eqx.tree_at`, partitioning and unflattening do not
   rerun the check [prompts.py:PromptedModel.\_\_check_init\_\_] [prompts.py:\_uses_one_prompt]
 - `PromptedModel.features()` returns the prompted tokens as the base's `features()` would: before the final norm on
-  ViT-like bases (`_prepare_tokens` and `_run_blocks`) and on AST-like bases with `forward_features`, after it on other
+  ViT-like bases (`features` with `token_transform`) and on AST-like bases with `forward_features`, after it on other
   token bases. An AST-like base, one with a callable `embed_tokens` plus `patch_embed` and `cls_token`, embeds through
   `embed_tokens(x, key=site_key(key, 1), inference=...)`; a text model's `embed_tokens` table is not taken for this
   stage [prompts.py:\_has_patch_embedding_stage]. The embedding runs in the base's mode, so prompts follow the embedding
@@ -361,32 +362,31 @@ VPT, P-Tuning v2), and BitFit.
   `exclude_prompt_tokens_from_pool=False`. It then applies `base.head_norm` when present and `base.head` through
   `_apply_linear` with the call's `key` and `inference`, and raises `ValueError` when the base has no head; use
   `features()` or `forward_features()` for headless bases. Prompt dropout (also inside the ViT `token_transform`, which
-  ignores the mode `_run_blocks` passes it) and the head, which runs outside the base, follow the call's `inference`.
-  The base's embedding (`_prepare_tokens` or `embed_tokens`), `_run_blocks` and token-model blocks run in the mode
-  `_base_inference` resolves from `config.base_mode`. `"inference"` forces `inference=True`, which turns off the base's
-  dropout, drop-path, AST positional dropout and train-time RoPE coordinate shift, jitter and rescale. This follows
-  VPT's `train()`, which keeps the frozen embeddings and encoder of its prompt transfer types (including prompt+bias) in
-  eval mode (KMnP/vpt vit_prompt/vit.py:89-100, vit_models.py:108-111 at 4410440); VPT's end2end baseline builds no
-  prompted encoder and trains it in train mode (vit_models.py:28-38,173-174). `"caller"` passes the call's flag.
-  `"auto"` (default) picks `"inference"` only for a base with a `patch_embed` that holds no wrapper from merge.py's
-  mergeable or unmergeable PEFT wrapper lists, and `"caller"` otherwise. Text bases follow the call because P-Tuning v2
-  (THUDM/P-tuning-v2 model/sequence_classification.py:110-111,226-227 at b1520c9) and Lester et al.'s prompt tuning (T5
-  dropout 0.1) train against the frozen encoder in train mode. The mode is resolved at every call, so wrappers added
-  after `apply_prompts` count. Base leaves that a `TrainableSpec` trains without a wrapper are invisible to the model,
-  so `prepare_finetune` sets `"caller"` on an `"auto"` prompted model whose plan trains base leaves other than the head
-  and biases (bias-only training keeps inference, as VPT's prompt+bias does; VPT keeps eval mode for every prompted
-  type, so the other switches are Meristax's own) [../surgery.py:\_run_trained_prompt_bases_in_call_mode]. Keys are
-  split in the call's mode, so prompt-dropout masks do not depend on `base_mode`. A frozen base needs no key, and
-  inference hands `_run_blocks` no prompt key, so prompted-ViT inference stages no PRNG primitives
-  [prompts.py:PromptedModel] [prompts.py:\_base_inference]
+  ignores the mode `features` passes it) and the head, which runs outside the base, follow the call's `inference`. The
+  base's `features` (ViT-like) or `embed_tokens` and token-model blocks run in the mode `_base_inference` resolves from
+  `config.base_mode`. `"inference"` forces `inference=True`, which turns off the base's dropout, drop-path, AST
+  positional dropout and train-time RoPE coordinate shift, jitter and rescale. This follows VPT's `train()`, which keeps
+  the frozen embeddings and encoder of its prompt transfer types (including prompt+bias) in eval mode (KMnP/vpt
+  vit_prompt/vit.py:89-100, vit_models.py:108-111 at 4410440); VPT's end2end baseline builds no prompted encoder and
+  trains it in train mode (vit_models.py:28-38,173-174). `"caller"` passes the call's flag. `"auto"` (default) picks
+  `"inference"` only for a base with a `patch_embed` that holds no wrapper from merge.py's mergeable or unmergeable PEFT
+  wrapper lists, and `"caller"` otherwise. Text bases follow the call because P-Tuning v2 (THUDM/P-tuning-v2
+  model/sequence_classification.py:110-111,226-227 at b1520c9) and Lester et al.'s prompt tuning (T5 dropout 0.1) train
+  against the frozen encoder in train mode. The mode is resolved at every call, so wrappers added after `apply_prompts`
+  count. Base leaves that a `TrainableSpec` trains without a wrapper are invisible to the model, so `prepare_finetune`
+  switches an `"auto"` prompted model to `"caller"` only when its plan trains the whole base (rules in
+  [../EGM.md](../EGM.md)) [../surgery.py:\_run_fully_trained_prompt_bases_in_call_mode]. Keys are split in the call's
+  mode, so prompt-dropout masks do not depend on `base_mode`. A frozen base needs no key, and inference hands
+  `token_transform` no prompt key, so prompted-ViT inference stages no PRNG primitives [prompts.py:PromptedModel]
+  [prompts.py:\_base_inference]
 - `PromptedModel.intermediate_features(..., indices=None, n_last_blocks=None, apply_norm=False)` returns the outputs of
   the selected transformer layers (chunks unrolled, counted by `_num_layers`) with prompts in place. They are before any
   norm unless `apply_norm=True`, which maps `base.norm` over each output and raises `ValueError` if the base has none.
   On ViT each output is the tokens the next layer's `token_transform` receives, plus the final output, so a chunk with a
   non-identity `posemb` or a `downsample` raises `ValueError` [prompts.py:PromptedModel.intermediate_features]
   [prompts.py:\_meristax_vit_features] [prompts.py:\_check_chunk_runs_layer_by_layer] [prompts.py:\_holds_peft_wrappers]
-  [prompts.py:\_meristax_vit_features] [prompts.py:\_simple_token_features] [prompts.py:\_token_layers]
-  [../feature_extraction.py:\_layout_readout_pool] [../feature_extraction.py:\_prompted_readout_type]
+  [prompts.py:\_simple_token_features] [prompts.py:\_token_layers] [../feature_extraction.py:\_layout_readout_pool]
+  [../feature_extraction.py:\_prompted_readout_type]
 - `PEFTConfig` must equal the set of config types registered by the parent package's serialization codecs, which is
   checked at import time [\_\_init\_\_.py:PEFTConfig] [../serialization.py:\_validate_codec_config_families]
 - Accepted but currently unused: `VeRAConfig.seed_required`, `DoRAConfig.magnitude_axis`, `LoRAConfig.weight_layout`,

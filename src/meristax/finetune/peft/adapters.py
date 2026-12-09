@@ -234,8 +234,10 @@ class AdapterFusion(eqx.Module):
             ),
             axis=-2,
         )
-        logits = jnp.sum(keys * query[..., None, :], axis=-1)
-        logits = logits.astype(jnp.promote_types(logits.dtype, jnp.float32))
+        dtype = jnp.promote_types(jnp.result_type(keys, query), jnp.float32)
+        logits = jnp.sum(
+            keys.astype(dtype) * query[..., None, :].astype(dtype), axis=-1
+        )
         return softmax(logits / jnp.sqrt(query.shape[-1]), axis=-1).astype(x.dtype)
 
     def __call__(

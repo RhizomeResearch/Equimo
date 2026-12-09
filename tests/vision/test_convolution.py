@@ -177,6 +177,43 @@ class TestConvolutionLayers:
         assert len(norms) == expected_norms
         assert all(norm.groups == 4 for norm in norms)
 
+    def test_mbconv_se_squeezes_like_torchvision_mobilenetv3(self):
+        # torchvision v0.20.1 mobilenetv3.py L96: _make_divisible(72 // 4, 8)
+        # rounds 18 to 16, below 90% of 18, so it steps up to 24.
+        block = eqx.filter_eval_shape(
+            lambda: MBConv(24, 40, mid_channels=72, se=True, key=KEY)
+        )
+
+        assert block.se_conv.fc1.weight.shape == (24, 72, 1, 1)
+        assert block.se_conv.fc2.weight.shape == (72, 24, 1, 1)
+
+    @pytest.mark.parametrize("fuse", [False, True])
+    def test_mbconv_se_gates_the_activated_expansion(self, fuse):
+        """torchvision v0.20.1 mobilenetv3.py L81-97: the SE follows the
+        depthwise activation; it squeezes with a ReLU and gates with
+        Hardsigmoid, relu6(x + 3) / 6."""
+        block = MBConv(IN_CHANNELS, OUT_CHANNELS, se=True, fuse=fuse, key=KEY)
+        x = jr.normal(jr.PRNGKey(1), (IN_CHANNELS, H, W))
+
+        if fuse:
+            expanded = block.spatial_conv(x, inference=True)
+        else:
+            expanded = block.depth_conv(
+                block.inverted_conv(x, inference=True), inference=True
+            )
+        expanded = jax.nn.relu6(expanded)
+        se = block.se_conv
+        pooled = expanded.mean(axis=(1, 2))
+        hidden = jax.nn.relu(se.fc1.weight[:, :, 0, 0] @ pooled + se.fc1.bias[:, 0, 0])
+        gate = jax.nn.relu6(
+            se.fc2.weight[:, :, 0, 0] @ hidden + se.fc2.bias[:, 0, 0] + 3
+        )
+        expected = block.point_conv(expanded * (gate / 6)[:, None, None])
+
+        np.testing.assert_allclose(
+            block(x, inference=True), expected, rtol=1e-5, atol=1e-5
+        )
+
     def test_low_precision(self):
         model = SingleConvBlock(IN_CHANNELS, OUT_CHANNELS, key=KEY)
         model = jax.tree_util.tree_map(
@@ -252,6 +289,21 @@ def test_atconv_pool_keeps_bfloat16():
     x = jr.normal(KEY, (3, 49)).astype(jnp.bfloat16)
 
     assert _adaptive_avg_pool1d(x, 9).dtype == jnp.bfloat16
+
+
+# price112/Attentive-Convolution@ffbc46d models/AttNet.py:171-172:
+# glu_hidden_features = int(2 * int(dim * exp_rate) / 3).
+@pytest.mark.parametrize(
+    "channels, exp_rate, glu_hidden", [(64, 2.0, 85), (64, 4.0, 170), (40, 8.0, 213)]
+)
+def test_atconv_block_glu_is_two_thirds_of_the_expanded_width(
+    channels, exp_rate, glu_hidden
+):
+    block = eqx.filter_eval_shape(
+        lambda: ATConvBlock(channels, exp_rate=exp_rate, key=KEY)
+    )
+    assert block.channel_mixer.conv1.weight.shape[:2] == (2 * glu_hidden, channels)
+    assert block.channel_mixer.conv2.weight.shape[:2] == (channels, glu_hidden)
 
 
 @pytest.mark.parametrize("height, width", [(1, 1), (2, 2), (2, 3), (7, 7)])

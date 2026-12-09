@@ -104,7 +104,8 @@ below, keep their own initialization. `ffn_kwargs={"weight_init": ...}` gives th
 This applies to `VisionTransformer`-family models. Convolutional and hybrid backbones whose reference initializes with
 `self.apply(_init_weights)` (ConvNeXt, IFormer, AttNet, FasterViT, Mlla, Vssd, LowFormer, ReduceFormer, MobileNetv3)
 redraw every linear and convolution layer after construction, including those of custom stems, modules and attention
-layers. This one is single-head for brevity, and computes its softmax in float32 as Meristax's own attention does:
+layers. This one is single-head for brevity, and accumulates its logits and computes its softmax in float32 as
+Meristax's own attention does, so bfloat16 query-key products are not rounded before the cast:
 
 ```python
 @register_attn("myattn")
@@ -126,7 +127,7 @@ class MyAttention(eqx.Module):
         **kwargs,
     ) -> Float[Array, "seq dim"]:
         q, k, v = jnp.split(jax.vmap(self.qkv)(x), 3, axis=-1)
-        logits = (q @ k.T).astype(jnp.float32) * x.shape[-1] ** -0.5
+        logits = jnp.matmul(q, k.T, preferred_element_type=jnp.float32) * x.shape[-1] ** -0.5
         weights = jax.nn.softmax(logits, axis=-1).astype(x.dtype)
         return jax.vmap(self.proj)(weights @ v)
 

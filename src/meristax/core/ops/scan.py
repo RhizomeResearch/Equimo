@@ -213,10 +213,15 @@ def non_causal_linear_attn(
     B: jnp.ndarray,
     C: jnp.ndarray,
     D: jnp.ndarray,
-    n_groups: int = 1,
 ):
-    """Non-causal attention duality from the VSSD paper."""
-    l, h, d = x.shape
+    """Non-causal attention duality from the VSSD paper.
+
+    Every head reads one state shared by all tokens, ``C @ (B^T @ (x * dt * A))``,
+    plus the ``D`` skip. ``B`` and ``C`` may be ``n_groups * d_state`` wide: as in
+    VSSD (YuHengsss/VSSD c10de2f, classification/models/mamba2.py L417-473), the
+    groups then form one wider shared state, not one state per head group.
+    """
+    l = x.shape[0]
     d_state = B.shape[1]
     V = rearrange(x, "l h d -> h l d")
     dt = rearrange(dt, "l h -> h l")
@@ -225,34 +230,9 @@ def non_causal_linear_attn(
     V_scaled = V * dA
     K = jnp.reshape(B, (1, l, d_state))
 
-    if n_groups == 1:
-        # get kv via transpose K and V
-        KV = jnp.matmul(jnp.swapaxes(K, -2, -1), V_scaled)
-        Q = jnp.reshape(C, (1, l, d_state))
-        x = jnp.matmul(Q, KV)
-        x = x + V * jnp.broadcast_to(D[:, None, None], (D.shape[0], l, 1))
-        x = rearrange(x, "h l d -> l h d")
-    else:
-        if h % n_groups != 0:
-            raise ValueError("h % g != 0")
-        d_state = d_state // n_groups
-        K = jnp.transpose(
-            jnp.reshape(K, (1, l, n_groups, d_state)),
-            (0, 2, 1, 3),
-        )
-        V_scaled = jnp.reshape(V_scaled, (h // n_groups, n_groups, l, d))
-        Q = jnp.transpose(
-            jnp.reshape(C, (1, l, n_groups, d_state)),
-            (0, 2, 1, 3),
-        )
-
-        KV = jnp.matmul(jnp.swapaxes(K, -2, -1), V_scaled)
-        x = jnp.matmul(Q, KV)
-        V_skip = jnp.reshape(
-            V * jnp.broadcast_to(D[:, None, None], (D.shape[0], l, 1)),
-            (h // n_groups, n_groups, l, d),
-        )
-        x = x + V_skip
-        x = jnp.reshape(jnp.transpose(x, (2, 0, 1, 3)), (l, h, d))
-
-    return x
+    # get kv via transpose K and V
+    KV = jnp.matmul(jnp.swapaxes(K, -2, -1), V_scaled)
+    Q = jnp.reshape(C, (1, l, d_state))
+    x = jnp.matmul(Q, KV)
+    x = x + V * jnp.broadcast_to(D[:, None, None], (D.shape[0], l, 1))
+    return rearrange(x, "h l d -> l h d")

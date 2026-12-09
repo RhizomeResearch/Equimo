@@ -196,8 +196,14 @@ class AttentionDecoder(eqx.Module):
             q = self.softmax_scaling(q, n_train)
 
         one_hot = jax.nn.one_hot(targets, self.num_classes, dtype=q.dtype)
-        scores = jnp.einsum("hmd,hnd->hmn", q, k)
-        scores = scores.astype(jnp.promote_types(scores.dtype, jnp.float32))
+        scores = jnp.einsum(
+            "hmd,hnd->hmn",
+            q,
+            k,
+            preferred_element_type=jnp.promote_types(
+                jnp.result_type(q, k), jnp.float32
+            ),
+        )
         attn = softmax(scores / jnp.sqrt(self.head_dim), axis=-1).astype(q.dtype)
         probs = jnp.einsum("hmn,nc->hmc", attn, one_hot).mean(0)
         return jnp.log(jnp.clip(probs, min=1e-5) + 3e-5)

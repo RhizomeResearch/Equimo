@@ -44,6 +44,7 @@ from meristax.vision.models.sam3.tracker import (
     _suppress_area_shrinkage,
     associate,
 )
+from support import bf16_logits
 
 GPU = pytest.mark.skipif(
     jax.default_backend() != "gpu", reason="cuDNN attention requires a CUDA GPU"
@@ -727,4 +728,15 @@ def test_cudnn_propagation_matches_xla_under_the_bucket_vmap():
     outputs = eqx.filter_jit(fused.propagate)(state, features, frame)
     assert jnp.allclose(
         outputs.mask_logits, reference.mask_logits, rtol=0.05, atol=0.05
+    )
+
+
+def test_chunked_attention_takes_bfloat16_logits_in_float32():
+    q = bf16_logits.TOKENS[None]
+    v = jax.vmap(bf16_logits.value)(bf16_logits.TOKENS)[None]
+    out = tracker_module._chunked_attention(q, q, v, jnp.asarray(2))
+
+    assert out.dtype == jnp.bfloat16
+    assert jnp.allclose(
+        out[0, 0, 0].astype(jnp.float32), bf16_logits.FIRST_KEY_WEIGHT, atol=1e-2
     )

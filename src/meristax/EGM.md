@@ -81,10 +81,12 @@ function rejects variants outside its pretrained allow-list (by default, those w
     `language/tokenizers.py`. `[_pretrained.py:pinned_sha256]` looks a digest up only for the default repository (a
     trailing `/` ignored), for `serialization.py` and `language/tokenizers.py`.
     `[_pretrained.py:DEFAULT_REPOSITORY_REVISION]` is used by `serialization.py` and `language/tokenizers.py`.
-  - `[_legacy_layouts.py:legacy_leaves_with_path]`, `legacy_layout` and `restore_layout` describe pre-2.8 layouts.
-    `serialization.py` imports all three. `finetune/peft/_compat.py` (bundle hashes) and `vision/_encoder_identity.py`
-    (PMT encoder digests) import `legacy_leaves_with_path` and `[_legacy_layouts.py:computed_value_settings]`, and
-    `finetune/serialization.py` imports `[_legacy_layouts.py:is_legacy_stored_leaf]`.
+  - `[_legacy_layouts.py:legacy_leaves_with_path]`, `legacy_layout` and `restore_layout` describe older layouts: values
+    computed since Equimo 2.8 (such as RoPE frequencies) and the always-zero norm `bias` that TabPFN checkpoints stored
+    before Meristax 3.0 (`meristax.tabular.layers.TabularRMSNorm`). `serialization.py` imports all three.
+    `finetune/peft/_compat.py` (bundle hashes) and `vision/_encoder_identity.py` (PMT encoder digests) import
+    `legacy_leaves_with_path` and `[_legacy_layouts.py:computed_value_settings]`, and `finetune/serialization.py`
+    imports `[_legacy_layouts.py:is_legacy_stored_leaf]`.
 
 ### Invariants
 
@@ -119,15 +121,19 @@ function rejects variants outside its pretrained allow-list (by default, those w
     could be verified (`[serialization.py:_inspect_checkpoint_directory]`, `[serialization.py:load_weights]`);
   - a supplied model must match the recorded class (`module.qualname`, allowing `equimo.<subpath>` →
     `meristax.<subpath>` only for legacy `equimo.model.checkpoint` archives) and either its own signature or that of its
-    pre-2.8 layout (`sha256:` over the array keypaths and shapes in PyTree traversal order; `sort_keys=True` orders only
+    older layout (`sha256:` over the array keypaths and shapes in PyTree traversal order; `sort_keys=True` orders only
     the keys inside each entry) (`[serialization.py:_model_class]`, `[serialization.py:_model_class_matches]`,
     `[serialization.py:_model_signature]`);
-  - checkpoints written before Equimo 2.8 also stored values that modules now compute (classes naming them in
-    `_legacy_stored_leaves`, such as RoPE frequencies). When the signature (versioned) or the weight stream
-    (schema-less) matches that older layout, `load_weights` reads it through `[_legacy_layouts.py:legacy_layout]` and
-    drops the values, raising `ValueError` unless each stored value passes `np.allclose` against the computed one with
-    `rtol = atol = 4 * finfo(dtype).eps` (exact match for non-floating dtypes)
-    (`[serialization.py:_layout_for_signature]`, `[serialization.py:_layout_for_stream]`,
+  - older checkpoints also stored values that modules no longer store (classes naming them in `_legacy_stored_leaves`:
+    RoPE frequencies computed since Equimo 2.8, and TabPFN's always-zero norm bias). A class that defines
+    `_legacy_stored_value(name)` supplies through it the stored value of every name in its `_legacy_stored_leaves` (for
+    attributes it no longer holds); otherwise `[_legacy_layouts.py:_computed_value]` reads the attribute.
+    `legacy_layout` expands every legacy module at once, so a model mixing modules from different eras would need
+    per-era layouts; no current model does. The `ValueError` advises loading with the version that saved the checkpoint.
+    When the signature (versioned) or the weight stream (schema-less) matches that older layout, `load_weights` reads it
+    through `[_legacy_layouts.py:legacy_layout]` and drops the values, raising `ValueError` unless each stored value
+    passes `np.allclose` against the computed one with `rtol = atol = 4 * finfo(dtype).eps` (exact match for
+    non-floating dtypes) (`[serialization.py:_layout_for_signature]`, `[serialization.py:_layout_for_stream]`,
     `[_legacy_layouts.py:restore_layout]`). `inspect_checkpoint` accepts the older layout too but compares no values, so
     it can succeed on a checkpoint that `load_weights` rejects. The computed values, which `restore_layout` compares
     against and older bundle and PMT hashes include, are recomputed on the CPU backend when one is available (the

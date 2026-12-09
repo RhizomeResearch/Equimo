@@ -660,9 +660,10 @@ def _inspect_checkpoint(
 ) -> tuple[CheckpointInfo, Any]:
     """Inspect a checkpoint and return the template its weights match.
 
-    The template is *model*, or its pre-2.8 layout when the checkpoint stores
-    values that Meristax now computes (see :mod:`meristax._legacy_layouts`). With
-    *staging*, the weights are copied into it and the copy is what is checked.
+    The template is *model*, or its older layout when the checkpoint stores
+    values that Meristax no longer stores (see :mod:`meristax._legacy_layouts`).
+    With *staging*, the weights are copied into it and the copy is what is
+    checked.
     """
 
     limits = resolve_limits(limits)
@@ -900,7 +901,7 @@ def _inspect_weights(
 
 
 def _layout_for_signature(model: eqx.Module, expected_signature: str) -> Any:
-    """Return *model* or its pre-2.8 layout, whichever has *expected_signature*."""
+    """Return *model* or its older layout, whichever has *expected_signature*."""
     actual_signature = _model_signature(model)
     if expected_signature == actual_signature:
         return model
@@ -918,7 +919,7 @@ def _layout_for_signature(model: eqx.Module, expected_signature: str) -> Any:
 def _layout_for_stream(
     weights: SeekableReader, model: eqx.Module | None, limits: CheckpointLimits
 ) -> Any:
-    """Return *model* or its pre-2.8 layout, whichever the weight stream matches."""
+    """Return *model* or its older layout, whichever the weight stream matches."""
     try:
         _scan_weights(weights, model, limits)
         return model
@@ -1072,8 +1073,8 @@ def load_weights(
             )
     if layout is not model:
         logger.info(
-            "Checkpoint stores values that Meristax now computes; save the model "
-            "again to drop them."
+            "Checkpoint stores values that Meristax no longer stores (it computes "
+            "them, or they are always zero); save the model again to drop them."
         )
         loaded = restore_layout(loaded)
     model = eqx.nn.inference_mode(loaded, inference_mode)

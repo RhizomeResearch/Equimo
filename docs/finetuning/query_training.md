@@ -223,10 +223,10 @@ distributed_config = mxvm.PMTConfig.small(
 
 Then use `jax.vmap(..., axis_name="pmt_batch", out_axes=(0, None))` inside `jax.pmap(..., axis_name="devices")`.
 BatchNorm reduces valid sums and observation counts across both axes, then centered squared deviations. Training
-normalization uses the population variance and the running variance the unbiased estimate. Prefix tokens count as
-observations. A device with no valid image still participates in collectives. A globally empty batch returns zero
-normalization outputs and leaves the running state unchanged; a nonempty batch with a single observation is rejected.
-The state counter counts nonempty normalization updates, not observations.
+normalization uses the population variance and the running variance the unbiased estimate. Class and register tokens
+count as observations. A device with no valid image still participates in collectives. A globally empty batch returns
+zero normalization outputs and leaves the running state unchanged; a nonempty batch with a single observation is
+rejected. The state counter counts nonempty normalization updates, not observations.
 
 The default axis is `"pmt_batch"`. Explicit collective axes are recorded in `norm_kwargs` and checked when a checkpoint
 loads; inference does not need them bound. The qualified distributed route is `pmap`; `shard_map` with nested batch

@@ -226,6 +226,16 @@ class TestPatchMerging:
         assert isinstance(layer.conv2, SingleConvBlock)
         assert isinstance(layer.conv3, SingleConvBlock)
 
+    def test_projection_is_normalized_without_activation(self):
+        """MLLA/VSSD end PatchMerging with ConvLayer(kernel_size=1,
+        act_func=None) and its default BatchNorm, here GroupNorm."""
+        layer = PatchMerging(self.DIM, key=KEY)
+        out = layer(jr.normal(KEY, (self.SEQLEN, self.DIM)))
+
+        assert isinstance(layer.conv3.norm, eqx.nn.GroupNorm)
+        assert isinstance(layer.conv3.act, eqx.nn.Identity)
+        assert jnp.any(out < 0)
+
     @LOW_PRECISION
     def test_dtype_preserved(self, dtype):
         layer = _cast_floating(PatchMerging(self.DIM, key=KEY), dtype)
@@ -260,6 +270,8 @@ class TestSEPatchMerging:
         assert out.shape == (out_channels, self.H // 2, self.W // 2)
         assert jnp.all(jnp.isfinite(out))
         assert layer.conv1.out_channels == hidden
+        # SHViT's reducing convolution is depthwise (model/shvit.py line 74).
+        assert layer.conv2.weight.shape == (hidden, 1, 3, 3)
         assert _group_norm_groups(layer) == groups
 
     def test_custom_activation_is_a_static_field(self):

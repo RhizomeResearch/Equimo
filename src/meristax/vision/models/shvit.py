@@ -23,29 +23,7 @@ from meristax.utils import nearest_power_of_2_divisor, to_list
 from meristax.vision.layers import get_layer
 from meristax.vision.layers.attention import SHSA
 from meristax.vision.layers.convolution import DoubleConvBlock, SingleConvBlock
-from meristax.vision.layers.squeeze_excite import SEModule
-
-
-def _zero_conv_biases[T](tree: T) -> T:
-    """Zero the bias of every convolution in ``tree`` except the SE ones.
-
-    Each official convolution is a ``Conv2d_BN`` built with ``bias=False``
-    (ysj9909/SHViT ``model/shvit.py`` at 6a729cc, lines 17-25); the leaves stay
-    so the block layout is unchanged. The SE convolutions come from timm's
-    ``SqueezeExcite``, which keeps PyTorch's default biases.
-    """
-
-    def is_leaf(module) -> bool:
-        return isinstance(module, (eqx.nn.Conv, SEModule))
-
-    def zero(module):
-        if isinstance(module, eqx.nn.Conv) and module.bias is not None:
-            return eqx.tree_at(
-                lambda conv: conv.bias, module, replace_fn=jnp.zeros_like
-            )
-        return module
-
-    return jax.tree.map(zero, tree, is_leaf=is_leaf)
+from meristax.vision.layers.downsample import _shvit_ffn
 
 
 class BasicBlock(eqx.Module):
@@ -54,16 +32,19 @@ class BasicBlock(eqx.Module):
     Processes features through three stages:
     1. Depthwise convolution with group normalization
     2. Optional SHSA (Single Head Self-Attention) mixer
-    3. Feed-forward network using convolutions
+    3. Feed-forward network of two pointwise convolutions, ``2 * dim`` wide
+
+    This is the official ``BasicBlock`` (ysj9909/SHViT ``model/shvit.py`` at
+    6a729cc, lines 153-166), whose ``Conv2d_BN`` convolutions have no bias.
 
     Attributes:
         conv: Depthwise convolution with normalization and residual
-        mixer: SHSA attention block or identity if block_type != 's'
+        mixer: Residual SHSA attention, or ``None`` if block_type != 's'
         ffn: Feed-forward network using convolutions
     """
 
     conv: Residual
-    mixer: eqx.Module
+    mixer: Residual | None
     ffn: DoubleConvBlock
 
     def __init__(
@@ -92,9 +73,16 @@ class BasicBlock(eqx.Module):
                         stride=1,
                         padding=1,
                         groups=dim,
+                        use_bias=False,
                         key=key_conv1,
                     ),
-                    eqx.nn.GroupNorm(num_groups, dim),
+                    # The official BasicBlock builds the depthwise convolution
+                    # with Conv2d_BN(bn_weight_init=0) (model/shvit.py at 6a729cc).
+                    eqx.tree_at(
+                        lambda norm: norm.weight,
+                        eqx.nn.GroupNorm(num_groups, dim),
+                        replace_fn=jnp.zeros_like,
+                    ),
                 ]
             ),
             drop_path=drop_path,
@@ -111,29 +99,14 @@ class BasicBlock(eqx.Module):
                 drop_path=drop_path,
             )
             if block_type == "s"
-            else eqx.nn.Identity()
+            else None
         )
-        self.ffn = DoubleConvBlock(
-            channels=dim,
-            hidden_channels=int(dim**2),
+        self.ffn = _shvit_ffn(
+            dim,
             act_layer=act_layer,
             drop_path=drop_path,
-            kernel_size=1,
-            stride=1,
-            padding=0,
             norm_max_group=norm_max_group,
             key=key_conv2,
-        )
-        # The official BasicBlock builds the depthwise convolution and the
-        # FFN's last convolution with Conv2d_BN(bn_weight_init=0), so both
-        # residual branches start at zero.
-        self.conv = eqx.tree_at(
-            lambda block: block.module.layers[1].weight,
-            self.conv,
-            replace_fn=jnp.zeros_like,
-        )
-        self.ffn = eqx.tree_at(
-            lambda block: block.conv2.norm.weight, self.ffn, replace_fn=jnp.zeros_like
         )
 
     def __call__(
@@ -143,15 +116,10 @@ class BasicBlock(eqx.Module):
         inference: bool | None = None,
     ) -> Float[Array, "seqlen dim"]:
         key_conv, key_mixer, key_ffn = split_for_mode(key, 3, inference=inference)
-        return self.ffn(
-            self.mixer(
-                self.conv(x, inference=inference, key=key_conv),
-                inference=inference,
-                key=key_mixer,
-            ),
-            inference=inference,
-            key=key_ffn,
-        )
+        x = self.conv(x, inference=inference, key=key_conv)
+        if self.mixer is not None:
+            x = self.mixer(x, inference=inference, key=key_mixer)
+        return self.ffn(x, inference=inference, key=key_ffn)
 
 
 @register_model("shvit", modality="vision")
@@ -163,10 +131,29 @@ class SHViT(eqx.Module):
     spatial reduction and channel expansion through multiple stages.
     ``norm_max_group`` caps the group count of every channel GroupNorm.
 
+    The layout is the official one (ysj9909/SHViT ``model/shvit.py`` at
+    6a729cc, lines 169-229): a 16x patchify stem, then stages whose first
+    block, from the second stage on, is the downsampler, so each stage output
+    is at that stage's width, as the detection backbone taps them
+    (``downstream/shvit.py`` lines 301-310). The official presets
+    (``model/build.py``) use ``block_type=("i", "s", "s")``, ``qk_dim=16`` and
+    S1 ``dim=(128, 224, 320)``, ``pdim=(32, 48, 68)``, ``depths=(2, 4, 5)``;
+    S2 ``dim=(128, 308, 448)``, ``pdim=(32, 66, 96)``, ``depths=(2, 4, 5)``;
+    S3 ``dim=(192, 352, 448)``, ``pdim=(48, 75, 96)``, ``depths=(3, 5, 5)``;
+    S4 ``dim=(224, 336, 448)``, ``pdim=(48, 72, 96)``, ``depths=(4, 7, 6)``.
+    BatchNorm is replaced by GroupNorm and the head's BatchNorm1d by
+    ``norm_layer``; with the default LayerNorm, every preset has the official
+    parameter count.
+
     Attributes:
         patch_embed: Initial patch embedding through conv layers
         blocks: List of processing blocks with downsampling
-        head: Classification head with normalization
+        norm: The official head's BatchNorm1d (``BN_Linear.bn``), ``Identity``
+            without classes. It sits at the top-level path ``norm``, as in the
+            other Meristax backbones, so it is not tagged ``head`` and
+            head-only training leaves it frozen.
+        head: The official head's linear layer (``BN_Linear.l``), ``Identity``
+            without classes
 
     References:
         [1]: Yun, et al., 2024. https://arxiv.org/abs/2401.16456
@@ -213,6 +200,7 @@ class SHViT(eqx.Module):
                     kernel_size=3,
                     stride=2,
                     padding=1,
+                    use_bias=False,
                     act_layer=act_layer,
                     norm_max_group=norm_max_group,
                     key=key_conv1,
@@ -223,6 +211,7 @@ class SHViT(eqx.Module):
                     kernel_size=3,
                     stride=2,
                     padding=1,
+                    use_bias=False,
                     act_layer=act_layer,
                     norm_max_group=norm_max_group,
                     key=key_conv2,
@@ -233,6 +222,7 @@ class SHViT(eqx.Module):
                     kernel_size=3,
                     stride=2,
                     padding=1,
+                    use_bias=False,
                     act_layer=act_layer,
                     norm_max_group=norm_max_group,
                     key=key_conv3,
@@ -243,6 +233,7 @@ class SHViT(eqx.Module):
                     kernel_size=3,
                     stride=2,
                     padding=1,
+                    use_bias=False,
                     act_layer=lambda x: x,
                     norm_max_group=norm_max_group,
                     key=key_conv4,
@@ -271,29 +262,30 @@ class SHViT(eqx.Module):
                     "act_layer": act_layer,
                     "norm_max_group": norm_max_group,
                 },
-                downsampler="pwsedownsampler" if i < len(depths) - 1 else None,
+                downsampler="pwsedownsampler" if i > 0 else None,
                 downsampler_kwargs=(
                     {
-                        "in_channels": dims[i],
-                        "out_channels": dims[i + 1],
+                        "in_channels": dims[i - 1],
+                        "out_channels": dims[i],
+                        "act_layer": act_layer,
                         "norm_max_group": norm_max_group,
                     }
-                    if i < len(depths) - 1
+                    if i > 0
                     else {}
                 ),
-                downsampler_needs_key=i < len(depths) - 1,
-                downsample_last=True,
+                downsampler_needs_key=i > 0,
                 drop_path=dpr[i],
                 layer_resolver=get_layer,
                 key=block_subkeys[i],
             )
             for i, depth in enumerate(depths)
         )
-        self.patch_embed, self.blocks = _zero_conv_biases(
-            (self.patch_embed, self.blocks)
-        )
 
-        self.norm = norm_layer(dims[-1])
+        # The norm is the BatchNorm1d of the official BN_Linear head, so a
+        # headless model returns the raw pooled features, as the official
+        # Identity head does (model/shvit.py line 212).
+        has_head = num_classes is not None and num_classes > 0
+        self.norm = norm_layer(dims[-1]) if has_head else eqx.nn.Identity()
         # The official BN_Linear head draws its weight from
         # trunc_normal_(std=0.02) with a zero bias.
         self.head = (
@@ -303,7 +295,7 @@ class SHViT(eqx.Module):
                 "head",
                 key=key_head,
             )
-            if num_classes is not None and num_classes > 0
+            if has_head
             else eqx.nn.Identity()
         )
 

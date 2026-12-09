@@ -59,6 +59,7 @@ from meristax.vision.models.sam3.detector import (
 from meristax.vision.models.sam3.encoder import ViTDetBlock
 from meristax.vision.models.sam3.interactive import MaskUpsampler, _select_mask
 from meristax.vision.models.sam3.tracker import MemoryAttention, MemoryEncoder
+from support.init_stats import assert_normal
 
 GPU = pytest.mark.skipif(
     jax.default_backend() != "gpu", reason="cuDNN attention requires a CUDA GPU"
@@ -859,8 +860,7 @@ def test_random_init_draws_trunc_normal_trunk_and_tracker_embeddings(model):
         ]
     )
     for values in (trunk, embeddings):
-        np.testing.assert_allclose(values.std(), 0.02, rtol=0.2)
-        np.testing.assert_allclose(values.mean(), 0.0, atol=0.005)
+        assert_normal(values, 0.02)
 
 
 def test_adapters_after_attention_run_forward(model):

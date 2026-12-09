@@ -36,7 +36,8 @@ from meristax.vision.models import (
     VisionTransformer,
     Vssd,
 )
-from support.tabpfn import with_signal
+from support import tabpfn
+from support.init_signal import with_signal
 
 
 @dataclass(frozen=True)
@@ -78,36 +79,6 @@ def _keys(key: jax.Array, count: int = 2) -> tuple[jax.Array, ...]:
     return tuple(jr.split(key, count))
 
 
-def _with_random_group_norm_bias(model: Any, key: jax.Array) -> Any:
-    """Give every ``GroupNorm`` a random bias.
-
-    A freshly initialized ``GroupNorm`` with one channel per group has a zero
-    bias, so every channel of its output has zero spatial mean. A model ending
-    in one pools to exactly zero, and every check on its pooled output would
-    pass without testing anything.
-    """
-
-    def is_group_norm(node: Any) -> bool:
-        return isinstance(node, eqx.nn.GroupNorm)
-
-    def biases(tree: Any) -> list[jax.Array]:
-        return [
-            node.bias
-            for node in jax.tree.leaves(tree, is_leaf=is_group_norm)
-            if is_group_norm(node) and node.bias is not None
-        ]
-
-    current = biases(model)
-    return eqx.tree_at(
-        biases,
-        model,
-        [
-            jr.normal(subkey, bias.shape, bias.dtype)
-            for subkey, bias in zip(jr.split(key, len(current)), current)
-        ],
-    )
-
-
 def _token_invocation(
     model: Any,
     sample: jax.Array,
@@ -126,6 +97,12 @@ def _token_invocation(
     )
 
 
+# Meristax swaps the references' BatchNorm for GroupNorm with at most 32
+# groups. With one channel per group, every channel of the norm's output
+# averages to its bias over space, so the global-average features of a model
+# whose residual stream ends in such norms reduce to biases. The narrow
+# GroupNorm models below cap the group count, or are wide enough, to put
+# several channels in each group.
 def _spatial_invocation(
     model: Any,
     sample: jax.Array,
@@ -292,7 +269,9 @@ def _build_fastervit(key: jax.Array) -> ModelInvocation:
         in_dim=8,
         num_heads=1,
         hat=False,
-        depths=[1, 1],
+        # The first two stages hold only GroupNorm convolution blocks; a third
+        # runs attention blocks on their output.
+        depths=[1, 1, 1],
         window_size=2,
         ct_size=1,
         num_classes=0,
@@ -307,8 +286,10 @@ def _build_fastervit(key: jax.Array) -> ModelInvocation:
 
 def _build_partialformer(key: jax.Array) -> ModelInvocation:
     model_key, sample_key = _keys(key)
+    # At 32 pixels the second stage is a single patch, whose foreground is
+    # empty, so its attention would see the query token alone.
     model = PartialFormer(
-        img_size=32,
+        img_size=64,
         in_channels=3,
         dim=16,
         num_heads=[1, 2],
@@ -318,9 +299,13 @@ def _build_partialformer(key: jax.Array) -> ModelInvocation:
         num_classes=0,
         key=model_key,
     )
+    # Tokens are ranked by their channel mean after norm1, which is zero for
+    # every token while the norm keeps its identity init, so the ranking would
+    # follow rounding noise.
+    model = with_signal(model, ".norm1.weight", jr.fold_in(model_key, 1))
     return _token_invocation(
         model,
-        jr.normal(sample_key, (3, 32, 32)),
+        jr.normal(sample_key, (3, 64, 64)),
         key=model_key,
     )
 
@@ -337,6 +322,11 @@ def _build_mlla(key: jax.Array) -> ModelInvocation:
         num_classes=0,
         key=model_key,
     )
+    # The reference's trunc_normal(std=0.02) output projection shrinks the
+    # linear-attention branch so far that its weights barely reach the output.
+    # The noise outweighs the draw, so tests/vision/test_weight_init.py, not
+    # this case, checks that projection's init scale.
+    model = with_signal(model, ".out_proj.weight", jr.fold_in(model_key, 1))
     return _token_invocation(
         model,
         jr.normal(sample_key, (3, 32, 32)),
@@ -358,6 +348,11 @@ def _build_vssd(key: jax.Array) -> ModelInvocation:
         num_classes=0,
         key=model_key,
     )
+    # A fresh projection makes B and C so small that the SSD state term is
+    # negligible beside the D skip connection.
+    # The noise outweighs the draw, so tests/vision/test_weight_init.py, not
+    # this case, checks that projection's init scale.
+    model = with_signal(model, ".attn.in_proj.weight", jr.fold_in(model_key, 1))
     return _token_invocation(
         model,
         jr.normal(sample_key, (3, 32, 32)),
@@ -369,7 +364,8 @@ def _build_attnet(key: jax.Array) -> ModelInvocation:
     model_key, sample_key = _keys(key)
     model = AttNet(
         in_channels=3,
-        dims=[32],
+        # AttNet has no group cap; 64 channels put two in each of 32 groups.
+        dims=[64],
         depths=[1],
         exp_rates=[2],
         kernel_sizes=[3],
@@ -378,7 +374,16 @@ def _build_attnet(key: jax.Array) -> ModelInvocation:
         num_classes=0,
         key=model_key,
     )
-    model = _with_random_group_norm_bias(model, jr.fold_in(model_key, 1))
+    # LayerScales start at 1e-6, and the reference's trunc_normal(std=0.02)
+    # projections make ATConv's dynamic kernels, and so its kernel difference,
+    # too small to reach the output. The noise outweighs the projections' draw,
+    # so tests/vision/test_weight_init.py, not this case, checks their init
+    # scale.
+    model = with_signal(
+        model,
+        (".ls1.gamma", ".ls2.gamma", ".kernel_gen.weight", ".token_mixer.proj.weight"),
+        jr.fold_in(model_key, 1),
+    )
     return _spatial_invocation(
         model,
         jr.normal(sample_key, (3, 32, 32)),
@@ -395,6 +400,8 @@ def _build_convnext(key: jax.Array) -> ModelInvocation:
         num_classes=0,
         key=model_key,
     )
+    # LayerScales start at 1e-6.
+    model = with_signal(model, ".ls.gamma", jr.fold_in(model_key, 1))
     return _spatial_invocation(
         model,
         jr.normal(sample_key, (3, 16, 16)),
@@ -410,12 +417,12 @@ def _build_iformer(key: jax.Array) -> ModelInvocation:
         module_kwargs=[{"kernel_size": 3, "expand_ratio": 2}],
         downsamplers=["iformerstem"],
         downsampler_kwargs=[{}],
-        dims=[16],
+        # IFormer has no group cap; 64 channels put two in each of 32 groups.
+        dims=[64],
         depths=[1],
         num_classes=0,
         key=model_key,
     )
-    model = _with_random_group_norm_bias(model, jr.fold_in(model_key, 1))
     return _spatial_invocation(
         model,
         jr.normal(sample_key, (3, 32, 32)),
@@ -432,10 +439,14 @@ def _build_lowformer(key: jax.Array) -> ModelInvocation:
         att_strides=[1],
         block_types=["attention"],
         attention_type="softmax",
+        norm_max_group=2,
         num_classes=0,
         key=model_key,
     )
-    model = _with_random_group_norm_bias(model, jr.fold_in(model_key, 1))
+    # The reference starts the local branch's last norm at zero.
+    model = with_signal(
+        model, ".local.point_conv.norm.weight", jr.fold_in(model_key, 1)
+    )
     return _spatial_invocation(
         model,
         jr.normal(sample_key, (3, 16, 16)),
@@ -447,7 +458,11 @@ def _build_mobilenetv3(key: jax.Array) -> ModelInvocation:
     model_key, sample_key = _keys(key)
     model = MobileNetv3(
         in_channels=3,
-        layers_config=[(8, 8, 3, 1, False, "relu")],
+        # The widened last convolution has 96 channels in 32 groups.
+        layers_config=[
+            (8, 3, 16, 16, False, "relu", 2),
+            (16, 3, 32, 16, True, "hard_swish", 1),
+        ],
         last_channels=8,
         num_classes=0,
         key=model_key,
@@ -467,10 +482,14 @@ def _build_reduceformer(key: jax.Array) -> ModelInvocation:
         depths=[1],
         block_types=["attention"],
         head_dim=8,
+        norm_max_group=2,
         num_classes=0,
         key=model_key,
     )
-    model = _with_random_group_norm_bias(model, jr.fold_in(model_key, 1))
+    # The reference starts the local branch's last norm at zero.
+    model = with_signal(
+        model, ".local_module.point_conv.norm.weight", jr.fold_in(model_key, 1)
+    )
     return _spatial_invocation(
         model,
         jr.normal(sample_key, (3, 32, 32)),
@@ -480,17 +499,29 @@ def _build_reduceformer(key: jax.Array) -> ModelInvocation:
 
 def _build_shvit(key: jax.Array) -> ModelInvocation:
     model_key, sample_key = _keys(key)
+    # The stem starts at dim // 8 channels, and a single channel's norm scale is
+    # undone by the next norm, so 16 is the narrowest width it responds at.
     model = SHViT(
         in_channels=3,
-        dim=[8],
+        dim=[16],
         pdim=[4],
         qk_dim=[4],
         depths=[1],
         block_type=["s"],
+        norm_max_group=2,
         num_classes=0,
         key=model_key,
     )
-    model = _with_random_group_norm_bias(model, jr.fold_in(model_key, 1))
+    # The reference starts every residual branch's last norm at zero.
+    model = with_signal(
+        model,
+        (
+            ".conv.module.layers[1].weight",
+            ".mixer.module.proj.layers[2].weight",
+            ".ffn.conv2.norm.weight",
+        ),
+        jr.fold_in(model_key, 1),
+    )
     return _spatial_invocation(
         model,
         jr.normal(sample_key, (3, 32, 32)),
@@ -528,7 +559,7 @@ def _build_text_transformer(key: jax.Array) -> ModelInvocation:
 
 def _build_tabpfn(key: jax.Array) -> ModelInvocation:
     model_key, x_key, y_key = _keys(key, 3)
-    model = with_signal(
+    model = tabpfn.with_signal(
         TabPFN(
             num_classes=4,
             dim=8,
@@ -570,10 +601,8 @@ def _build_t0(key: jax.Array) -> ModelInvocation:
     )
     values = jr.normal(sample_key, (2, 8))
     mask = jnp.zeros(values.shape, dtype=jnp.int8)
-    group_ids = jnp.broadcast_to(
-        jnp.arange(values.shape[0], dtype=jnp.int32)[:, None],
-        values.shape,
-    )
+    # Both variates share a group, or the group attention sees one token.
+    group_ids = jnp.zeros(values.shape, dtype=jnp.int32)
     variate_type = jnp.zeros(values.shape, dtype=jnp.int32)
     return ModelInvocation(
         model=model,
@@ -608,6 +637,8 @@ def _build_deq(key: jax.Array) -> ModelInvocation:
         num_classes=0,
         key=model_key,
     )
+    # LayerScales start at 1e-6.
+    model = with_signal(model, ".ls.gamma", jr.fold_in(model_key, 1))
     sample = jr.normal(sample_key, (3, 16, 16))
     return ModelInvocation(
         model=model,

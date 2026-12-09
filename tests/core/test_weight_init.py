@@ -10,6 +10,7 @@ uniform(+-1 / sqrt(fan_in)) default.
 """
 
 import math
+from typing import get_args
 
 import equinox as eqx
 import jax
@@ -20,53 +21,35 @@ import pytest
 from meristax.core.layers.attention import Attention, AttentionBlock
 from meristax.core.layers.ffn import Mlp, SwiGlu, SwiGluFused
 from meristax.core.layers.generic import make_transformer_block_chunk
-from meristax.core.layers.weight_init import init_conv, init_linear, init_weights
+from meristax.core.layers.weight_init import (
+    WeightInit,
+    init_conv,
+    init_linear,
+    init_weights,
+    make_linear,
+)
 from meristax.vision.layers.attention import MaskedKeyAttention
+from support.init_stats import assert_lecun_normal, assert_normal, assert_uniform
 
 KEY = jr.PRNGKey(0)
 DIM = 64
 HIDDEN = 192
-# Relative tolerance on sample standard deviations: every checked weight has at
-# least 12288 entries, so the sampling error is below 1%.
-STD_RTOL = 0.05
-# jax.nn.initializers.truncated_normal divides by the std of a unit normal
-# truncated to [-2, 2] so that the result keeps the requested std.
-LECUN_TRUNCATED_STD = 0.87962566103423978
-
-
-def _std(x) -> float:
-    return float(np.std(np.asarray(x)))
 
 
 def _assert_timm(linear: eqx.nn.Linear) -> None:
-    weight = np.asarray(linear.weight)
-    np.testing.assert_allclose(_std(weight), 0.02, rtol=STD_RTOL)
     # trunc_normal_(std=0.02, a=-2, b=2) truncates at absolute bounds, 100 stds
-    # out: about 4.6% of draws lie beyond two standard deviations.
-    assert np.mean(np.abs(weight) > 2 * 0.02) > 0.03
-    assert np.abs(weight).max() < 2.0
+    # out, so the draw is a normal.
+    assert_normal(linear.weight, 0.02)
     if linear.bias is not None:
         np.testing.assert_array_equal(linear.bias, 0.0)
 
 
 def _assert_xavier(weight, fan_in: int, fan_out: int) -> None:
-    weight = np.asarray(weight)
-    bound = math.sqrt(6.0 / (fan_in + fan_out))
-    assert np.abs(weight).max() <= bound
-    assert np.abs(weight).max() > 0.98 * bound
-    np.testing.assert_allclose(_std(weight), bound / math.sqrt(3.0), rtol=STD_RTOL)
-
-
-def _assert_mlp_bias(bias) -> None:
-    # normal(stddev=1e-6) over a few hundred entries.
-    np.testing.assert_allclose(_std(bias), 1e-6, rtol=0.3)
+    assert_uniform(weight, math.sqrt(6.0 / (fan_in + fan_out)))
 
 
 def _assert_torch_default(linear: eqx.nn.Linear) -> None:
-    bound = 1.0 / math.sqrt(linear.in_features)
-    weight = np.asarray(linear.weight)
-    assert np.abs(weight).max() <= bound
-    np.testing.assert_allclose(_std(weight), bound / math.sqrt(3.0), rtol=STD_RTOL)
+    assert_uniform(linear.weight, 1.0 / math.sqrt(linear.in_features))
 
 
 def test_attention_timm_draws_every_projection_from_trunc_normal():
@@ -97,8 +80,8 @@ def test_mlp_jax_uses_xavier_kernels_and_tiny_normal_biases():
     mlp = Mlp(DIM, hidden_dim=HIDDEN, weight_init="jax", key=KEY)
     _assert_xavier(mlp.fc1.weight, DIM, HIDDEN)
     _assert_xavier(mlp.fc2.weight, HIDDEN, DIM)
-    _assert_mlp_bias(mlp.fc1.bias)
-    _assert_mlp_bias(mlp.fc2.bias)
+    assert_normal(mlp.fc1.bias, 1e-6)
+    assert_normal(mlp.fc2.bias, 1e-6)
 
 
 def test_fused_swiglu_jax_draws_each_input_projection_with_its_own_fans():
@@ -107,7 +90,7 @@ def test_fused_swiglu_jax_draws_each_input_projection_with_its_own_fans():
     for block in np.split(np.asarray(ffn.w12.weight), 2, axis=0):
         _assert_xavier(block, DIM, hidden)
     _assert_xavier(ffn.w3.weight, hidden, DIM)
-    _assert_mlp_bias(ffn.w12.bias)
+    assert_normal(ffn.w12.bias, 1e-6)
 
 
 def test_attention_torch_mha_matches_multihead_attention_reset():
@@ -174,11 +157,7 @@ def test_schemes_keep_tree_structure_shapes_and_dtypes(weight_init):
 def test_jax_conv_draws_lecun_normal_with_zero_bias():
     conv = eqx.nn.Conv(2, 3, DIM, kernel_size=8, stride=8, key=KEY)
     redrawn = init_conv(conv, "jax", key=KEY)
-    std = math.sqrt(1.0 / (3 * 8 * 8))
-    weight = np.asarray(redrawn.weight)
-    np.testing.assert_allclose(_std(weight), std, rtol=STD_RTOL)
-    assert np.abs(weight).max() <= 2 * std / LECUN_TRUNCATED_STD * (1 + 1e-6)
-    assert np.abs(weight).max() > 2 * std
+    assert_lecun_normal(redrawn.weight, 3 * 8 * 8)
     np.testing.assert_array_equal(redrawn.bias, 0.0)
 
 
@@ -201,9 +180,7 @@ def test_conv_keeps_the_pytorch_default_outside_jax(weight_init):
 )
 def test_trunc_normal_conv_draws_normal_002_with_zero_bias(conv):
     redrawn = init_conv(conv, "trunc_normal", key=KEY)
-    weight = np.asarray(redrawn.weight)
-    np.testing.assert_allclose(_std(weight), 0.02, rtol=STD_RTOL)
-    assert np.mean(np.abs(weight) > 2 * 0.02) > 0.03
+    assert_normal(redrawn.weight, 0.02)
     np.testing.assert_array_equal(redrawn.bias, 0.0)
 
 
@@ -228,9 +205,7 @@ def test_trunc_normal_linear_matches_timm_for_every_role(role):
 )
 def test_torchvision_mobilenet_conv_uses_kaiming_normal_over_fan_out(conv, fan_out):
     redrawn = init_conv(conv, "torchvision_mobilenet", key=KEY)
-    np.testing.assert_allclose(
-        _std(redrawn.weight), math.sqrt(2.0 / fan_out), rtol=STD_RTOL
-    )
+    assert_normal(redrawn.weight, math.sqrt(2.0 / fan_out))
     np.testing.assert_array_equal(redrawn.bias, 0.0)
 
 
@@ -238,7 +213,7 @@ def test_torchvision_mobilenet_linear_draws_normal_001_with_zero_bias():
     linear = init_linear(
         eqx.nn.Linear(DIM, HIDDEN, key=KEY), "torchvision_mobilenet", "head", key=KEY
     )
-    np.testing.assert_allclose(_std(linear.weight), 0.01, rtol=STD_RTOL)
+    assert_normal(linear.weight, 0.01)
     np.testing.assert_array_equal(linear.bias, 0.0)
 
 
@@ -267,7 +242,7 @@ def test_init_weights_redraws_every_layer_from_its_own_key():
         redrawn["mlp"].fc2,
     ]
     for layer in layers:
-        np.testing.assert_allclose(_std(layer.weight), 0.02, rtol=0.1)
+        assert_normal(layer.weight, 0.02)
         np.testing.assert_array_equal(layer.bias, 0.0)
     # Same-shaped layers draw from different keys.
     assert not np.array_equal(layers[0].weight, layers[1].weight)
@@ -279,6 +254,26 @@ def test_init_weights_timm_keeps_convolutions_at_the_default_draw():
     redrawn = init_weights((conv, eqx.nn.Linear(DIM, HIDDEN, key=KEY)), "timm", key=KEY)
     assert redrawn[0] is conv
     _assert_timm(redrawn[1])
+
+
+@pytest.mark.parametrize("use_bias", [True, False])
+@pytest.mark.parametrize("role", ["qkv", "proj", "mlp", "head"])
+@pytest.mark.parametrize("weight_init", get_args(WeightInit))
+def test_make_linear_matches_redrawing_a_built_linear(weight_init, role, use_bias):
+    built = make_linear(
+        DIM, 3 * DIM, weight_init, role, use_bias=use_bias, key=KEY, chunks=3
+    )
+    redrawn = init_linear(
+        eqx.nn.Linear(DIM, 3 * DIM, use_bias=use_bias, key=KEY),
+        weight_init,
+        role,
+        key=KEY,
+        chunks=3,
+    )
+    assert jax.tree.structure(built) == jax.tree.structure(redrawn)
+    for leaf, expected in zip(jax.tree.leaves(built), jax.tree.leaves(redrawn)):
+        assert isinstance(leaf, jax.Array)
+        np.testing.assert_array_equal(leaf, expected)
 
 
 def test_masked_key_attention_takes_the_scheme():
@@ -328,7 +323,7 @@ def test_block_ffn_kwargs_scheme_overrides_the_block_scheme_for_the_ffn():
     )
     _assert_timm(block.attn.qkv)
     _assert_xavier(block.mlp.fc1.weight, DIM, 4 * DIM)
-    _assert_mlp_bias(block.mlp.fc1.bias)
+    assert_normal(block.mlp.fc1.bias, 1e-6)
 
 
 def test_chunk_builder_passes_the_scheme_to_every_block():
@@ -357,5 +352,5 @@ def test_chunk_builder_passes_the_scheme_to_every_block():
     )
     for block in chunk.blocks:
         _assert_xavier(block.mlp.fc1.weight, DIM, HIDDEN)
-        _assert_mlp_bias(block.mlp.fc1.bias)
+        assert_normal(block.mlp.fc1.bias, 1e-6)
         np.testing.assert_array_equal(block.attn.qkv.bias, 0.0)

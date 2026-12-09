@@ -14,7 +14,10 @@ adapter and distillation presets, and model-specific fine-tuning plans for the E
 - `DenseProbe(backbone, head, *, feature_spec)`: Equinox module returning class-first patch logits
   `(classes, grid_h, grid_w)` for one example [dense.py:DenseProbe]
 - `make_dense_probe(backbone, *, in_features, out_features, key, feature_spec, head=None) -> DenseProbe`: replaces the
-  backbone head with an identity when one resolves and attaches a pointwise `LinearHead` [dense.py:make_dense_probe]
+  backbone head with an identity when one resolves and attaches a pointwise `LinearHead`, by default
+  `weight_init="normal_0.01"` with a zero bias, the init of the DINOv2 and DINOv3 linear segmentation heads (mmseg
+  v0.27.0 `decode_head.py` lines 72-73; dinov3 @ 6876159 `eval/segmentation/models/heads/linear_head.py` lines 32-33),
+  without their BatchNorm or dropout [dense.py:make_dense_probe]
 - `dense_feature_adapter(in_features, out_features, *, key, config=None) -> DenseFeatureAdapter`
   [dense.py:dense_feature_adapter]
 - `dense_distillation_config(*, layers=("25%", "50%", "75%", "100%"), normalize_features=True)`: dense

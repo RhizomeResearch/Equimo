@@ -233,9 +233,14 @@ class AudioSpectrogramTransformer(eqx.Module):
         inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
+        apply_norm: bool = False,
         **kwargs,
     ) -> tuple[Float[Array, "seqlen dim"], ...]:
-        """Return selected native token outputs after transformer blocks."""
+        """Return selected token outputs, optionally after the final norm.
+
+        With ``apply_norm`` every output goes through the final ``norm``, as
+        ``VisionTransformer.intermediate_features(apply_norm=True)`` does.
+        """
 
         total = count_chunk_blocks(self.blocks)
         wanted = intermediate_indices(
@@ -262,7 +267,10 @@ class AudioSpectrogramTransformer(eqx.Module):
                     indices=local_indices,
                     **kwargs,
                 )
-                outputs.extend(chunk_outputs)
+                outputs.extend(
+                    jax.vmap(self.norm)(output) if apply_norm else output
+                    for output in chunk_outputs
+                )
             else:
                 x = blk(x, inference=inference, key=key_block, **kwargs)
             offset += n_blocks

@@ -26,7 +26,11 @@ from .config import (
 from .heads import AttentionPoolingClassifierHead, DenseFeatureAdapter, MLPHead
 from .inspection import make_trainable_report
 from .labels import make_labeled_param_info_tree
-from .masks import make_trainable_filter, resolve_trainable_paths
+from .masks import (
+    NEVER_TRAINABLE_TAGS,
+    make_trainable_filter,
+    resolve_trainable_paths,
+)
 from .paths import is_path_prefix
 from .peft import _common
 from .peft.adapters import AdapterFusion, BottleneckAdapter
@@ -54,7 +58,7 @@ def prepare_finetune(
     """Partition a model and attach labels/reports for external optimizers."""
 
     trainable_paths = resolve_trainable_paths(model, trainable, tagger=tagger)
-    model = _run_trained_prompt_bases_in_call_mode(
+    model = _run_fully_trained_prompt_bases_in_call_mode(
         model, trainable_paths, tagger=tagger
     )
     trainable_mask = make_trainable_filter(model, trainable, tagger=tagger)
@@ -86,31 +90,43 @@ def prepare_finetune(
     )
 
 
-def _run_trained_prompt_bases_in_call_mode(
+def _run_fully_trained_prompt_bases_in_call_mode(
     model: PyTree,
     trainable_paths: frozenset[Path],
     *,
     tagger: Tagger | None,
 ) -> PyTree:
-    # PromptConfig(base_mode="auto") runs a frozen patch base in inference
-    # mode, as VPT does, but cannot see which base leaves this plan trains.
-    # The head runs outside the base. VPT's "prompt+bias" trains the encoder
-    # biases with the encoder still in eval mode (KMnP/vpt @ 4410440
-    # src/models/vit_models.py:108-111, vit_prompt/vit.py:89-100), so bias
-    # leaves keep "auto". VPT keeps every prompted encoder in eval mode
-    # (cls+prompt included, vit_models.py:132); running other trained base
-    # leaves in the call's mode is Meristax's choice, so their dropout runs.
-    kept_in_inference = {
+    # VPT keeps a prompted encoder in eval mode whatever else trains, biases
+    # and the class token included (KMnP/vpt @ 4410440
+    # src/models/vit_prompt/vit.py:89-100), as it does for partial-k
+    # (src/models/vit_models.py:33-38,173-174); only end2end fine-tuning, which
+    # has no prompts, trains the encoder in train mode. Meristax treats a plan
+    # that trains the whole base as that end2end case. PromptedModel applies the
+    # head, and AST's head_norm (tagged as a norm, but the LayerNorm of the
+    # reference mlp_head), after the base; buffers never train, and
+    # full_ft_llrd's frozen patch projection runs no dropout, so none of them
+    # decides the mode.
+    prompted = [
+        (path, module)
+        for path, module in iter_wrappers(model, PromptedModel)
+        if module.config.base_mode == "auto"
+    ]
+    if not prompted:
+        return model
+    trainable_base_candidates = [
         info.path
         for info in iter_param_infos(model, tagger=tagger)
-        if "head" in info.tags or "bias" in info.tags
-    }
-    trained_base_paths = trainable_paths - kept_in_inference
-    for path, module in iter_wrappers(model, PromptedModel):
-        if module.config.base_mode != "auto":
-            continue
+        if info.tags.isdisjoint({"head", "embedding.patch", *NEVER_TRAINABLE_TAGS})
+    ]
+    for path, module in prompted:
         base_path = (*path, "base")
-        if any(is_path_prefix(base_path, p) for p in trained_base_paths):
+        base_leaves = {
+            leaf_path
+            for leaf_path in trainable_base_candidates
+            if is_path_prefix(base_path, leaf_path)
+            and not is_path_prefix((*base_path, "head_norm"), leaf_path)
+        }
+        if base_leaves and base_leaves <= trainable_paths:
             config = dataclasses.replace(module.config, base_mode="caller")
             model = eqx.tree_at(
                 lambda m, path=path: get_path(m, path),

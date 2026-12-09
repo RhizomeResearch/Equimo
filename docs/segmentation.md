@@ -104,12 +104,13 @@ eomt_prediction = eomt(photo, key=jr.PRNGKey(2)).final  # masks: (100, 128, 128)
 
 `PMT(backbone, num_classes, *, key, config=None, backbone_id="unbound", input_view="native", class_ontology=None)`
 freezes a ViT encoder and trains a `PlainMaskDecoder` that reads normalized tokens from the encoder blocks listed in
-`config.taps`. The backbone must be headless, use local RoPE (`use_local_pos_embed=True`, as DINOv3, EUPE and
-LingBot-Vision do), be built with `dynamic_img_size=True`, and have a square power-of-two patch of at least 8. As with
-EoMT, `vit5_*` encoders work; the decoder rotates only the patch tokens, as the reference does. `PMTConfig.small()`,
-`.base()` and `.large()` hold the published decoder sizes (Small is the default: width 384, six heads, taps
-`(2, 5, 8, 11)`, six blocks, 100 queries); their keyword arguments override fields, and `config.dim` must equal the
-backbone width.
+`config.taps`. The backbone must be headless, be built with `dynamic_img_size=True`, and have a square power-of-two
+patch of at least 8; local RoPE is optional. The decoder rotates only the patch tokens. It reuses the encoder's RoPE
+only when that is DINOv3's (DINOv3, EUPE, LingBot-Vision). Any other encoder, including a dynamic-size `vit5_*` and
+encoders with only a learned position embedding, gets the decoder's own theta-100 DINOv3 patch RoPE, as the reference
+does (tue-mps/pmt `image/models/pmt.py` lines 49-55 and 158-166 at 0e80372). `PMTConfig.small()`, `.base()` and
+`.large()` hold the published decoder sizes (Small is the default: width 384, six heads, taps `(2, 5, 8, 11)`, six
+blocks, 100 queries); their keyword arguments override fields, and `config.dim` must equal the backbone width.
 
 Build PMT through `eqx.nn.make_with_state`, which returns the model and its `eqx.nn.State`. The default GroupNorm
 decoder has an empty state, and the call takes or omits it; `norm_layer="batchnorm"` keeps running statistics in the

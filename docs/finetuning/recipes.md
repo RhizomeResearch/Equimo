@@ -30,7 +30,7 @@ recipe as a baseline, then drop to `prepare_finetune` and the [selectors](select
 | `audio.multilabel_tagging_head`, `audio.ctc_head`  | head                  | the new head                                                        | audio tagging, CTC                                   |
 | `language.lora_encoder`, `language.prefix_encoder` | model                 | LoRA on attention, or prefixes                                      | text-encoder PEFT                                    |
 | `language.projection_head`                         | `ProjectionHead`      | the new head                                                        | text embeddings                                      |
-| `vision.make_dense_probe`                          | `DenseProbe`          | a per-patch linear head                                             | segmentation probing ([dense probe](dense_probe.md)) |
+| `vision.make_dense_probe`                          | `DenseProbe`          | a per-patch linear head (normal(0.01), zero bias)                   | segmentation probing ([dense probe](dense_probe.md)) |
 | `vision.dense_feature_adapter`                     | `DenseFeatureAdapter` | the adapter                                                         | dense feature projection                             |
 | `vision.dense_distillation_config`                 | config                | n/a: four-tap feature distillation preset                           | dense-task distillation                              |
 | `vision.eomt_full_finetune(model)`                 | `FineTunePlan`        | the EoMT system except unused backbone leaves, LLRD 0.8             | [EoMT segmentation](eomt.md)                         |

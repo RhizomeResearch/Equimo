@@ -67,7 +67,9 @@ def _reference_name(name: str) -> str:
     return "decoder." + re.sub(r"upscale\[(\d+)\]", r"upscale.\1", name)
 
 
-def _load_decoder(fixture) -> tuple[PlainMaskDecoder, eqx.nn.State]:
+def _load_decoder(
+    fixture, *, decoder_rope: bool = False
+) -> tuple[PlainMaskDecoder, eqx.nn.State]:
     config = PMTConfig.small(
         dim=8,
         num_heads=2,
@@ -82,6 +84,7 @@ def _load_decoder(fixture) -> tuple[PlainMaskDecoder, eqx.nn.State]:
         num_classes=3,
         num_prefix_tokens=2,
         patch_size=(8, 8),
+        decoder_rope=decoder_rope,
         key=jr.PRNGKey(1),
     )
     consumed = set()
@@ -158,13 +161,17 @@ def test_author_sync_batchnorm_training_statistics():
             )
 
 
+# The fixture's RoPE is the reference's decoder-owned module
+# (models/qualify_pmt.py), so a decoder that owns its RoPE must reproduce the
+# fixture from features that carry no encoder rotary.
+@pytest.mark.parametrize("decoder_rope", [False, True])
 @pytest.mark.parametrize("masked", [True, False])
-def test_author_decoder_numerical_parity(masked: bool):
+def test_author_decoder_numerical_parity(masked: bool, decoder_rope: bool):
     provenance = json.loads(REFERENCE.with_suffix(".json").read_text())
     assert provenance["author_revision"] == "0e803722aa5737a242b383dec1b90c2c66b86baa"
     mode = "masked" if masked else "unmasked"
     with np.load(REFERENCE) as fixture:
-        decoder, state = _load_decoder(fixture)
+        decoder, state = _load_decoder(fixture, decoder_rope=decoder_rope)
         decoder = eqx.tree_at(lambda model: model.masked_attention, decoder, masked)
         levels = tuple(jnp.asarray(fixture[f"level.{index}"]) for index in range(2))
         cos = jnp.asarray(fixture["rope.cos"])
@@ -174,6 +181,11 @@ def test_author_decoder_numerical_parity(masked: bool):
             cos=jnp.concatenate((jnp.ones((2, 4)), cos)),
             layout="split_half",
         )
+        if decoder.rope is not None:
+            own = decoder.rope.get_factors(H=2, W=3)
+            np.testing.assert_allclose(own.cos, cos, atol=1e-6)
+            np.testing.assert_allclose(own.sin, sin, atol=1e-6)
+            rotary = None
         features = PMTFeatures(
             levels=levels,
             rotary=rotary,

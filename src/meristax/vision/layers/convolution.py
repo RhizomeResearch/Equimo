@@ -768,6 +768,12 @@ class MBConv(eqx.Module):
     ``kernel_size // 2`` also pads before it, which shifts every output by one
     input pixel.
 
+    LowFormer's MBConv has no squeeze-and-excite. ``se=True`` adds torchvision's
+    MobileNetV3 one (``torchvision/models/mobilenetv3.py`` at v0.20.1, lines
+    81-97): on the activated depthwise (or fused) output, squeezing to
+    ``make_divisible(mid_channels // 4, 8)`` channels with a ReLU, gated by a
+    hard sigmoid.
+
     References:
         [1]: Nottebaum, M., Dunnhofer, M., & Micheloni, C. (2024). LowFormer:
         Hardware Efficient Design for Convolutional Transformer Backbones (No.
@@ -903,8 +909,6 @@ class MBConv(eqx.Module):
             else None
         )
 
-        # NOTE: I am separating act from the convblock because if SE blocks are
-        # requested, they are applied before the act.
         pre_pw_act = act_layer[0] if self.fused else act_layer[1]
         self.pre_pw_act = pre_pw_act if pre_pw_act is not None else eqx.nn.Identity()
 
@@ -923,10 +927,8 @@ class MBConv(eqx.Module):
         )
         self.se_conv = (
             SEModule(
-                in_channels=mid_channels,
-                rd_ratio=1.0,
-                rd_divisor=4,
-                use_norm=False,
+                mid_channels,
+                rd_channels=make_divisible(mid_channels // 4, 8),
                 act_layer="hard_sigmoid",
                 key=key_se,
             )
@@ -960,10 +962,11 @@ class MBConv(eqx.Module):
             out = self.inverted_conv(x, inference=inference, key=key_inverted)
             out = self.depth_conv(out, inference=inference, key=key_depth)
 
+        out = self.pre_pw_act(out)
         if self.se_conv is not None:
             out = self.se_conv(out)
 
-        out = self.point_conv(self.pre_pw_act(out), inference=inference, key=key_point)
+        out = self.point_conv(out, inference=inference, key=key_point)
 
         if self.residual:
             out = self.drop_path(x, self.ls(out), inference=inference, key=key_droppath)
@@ -2762,8 +2765,7 @@ class ATConvBlock(eqx.Module):
         self.residual = residual
 
         hidden_features = int(channels * exp_rate)
-        # NOTE: slightly different from the original paper
-        glu_hidden_features = 32 * round(int(2 * hidden_features / 3) / 32)
+        glu_hidden_features = int(2 * hidden_features / 3)
 
         self.token_mixer = ATConv(
             channels,

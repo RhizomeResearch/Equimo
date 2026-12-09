@@ -1,4 +1,5 @@
 from collections.abc import Callable, Sequence
+from typing import ClassVar
 
 import equinox as eqx
 import jax
@@ -10,7 +11,6 @@ from meristax.core._prng import fold_in_for_mode, split_for_mode, split_optional
 from meristax.core.layers._registry import ClassDecorator
 from meristax.core.layers.dropout import DropPathAdd, split_drop_path
 from meristax.core.layers.generic import BlockChunk
-from meristax.core.layers.norm import get_norm
 
 from .attention import (
     Attention,
@@ -22,6 +22,7 @@ from .mlp import Mlp, _call_mlp
 from .registry import (
     _register_family,
     _resolve_from_registry,
+    get_layer,
     register_layer,
 )
 
@@ -30,6 +31,32 @@ _ATTN_BLOCK_REGISTRY: dict[str, type[eqx.Module]] = {}
 # architectures/tabpfn_v3.py lines 1705-1710), so torch adds the float32 machine
 # epsilon for float32 and lower-precision inputs.
 _NORM_EPS = float(jnp.finfo(jnp.float32).eps)
+
+
+@register_layer()
+class TabularRMSNorm(eqx.nn.RMSNorm):
+    """RMSNorm with a scale and no shift, as PyTorch's ``nn.RMSNorm``.
+
+    TabPFN v3 normalizes with ``_DtypeMatchingRMSNorm``, an ``nn.RMSNorm``,
+    which has no bias (tabpfn 10.3.0, ``architectures/tabpfn_v3.py`` lines
+    521-537). Checkpoints saved by earlier Meristax versions, the published
+    TabPFN archives included, store an always-zero ``bias`` after ``weight``;
+    ``load_weights`` reads them and drops it (see
+    :mod:`meristax._legacy_layouts`).
+
+    It is registered with the tabular layers only, so that what
+    ``meristax.core.layers.get_norm`` resolves does not depend on whether
+    ``meristax.tabular`` was imported.
+    """
+
+    _legacy_stored_leaves: ClassVar[tuple[str, ...]] = ("bias",)
+
+    def __init__(self, dim: int, eps: float = _NORM_EPS) -> None:
+        super().__init__(dim, eps=eps, use_bias=False)
+
+    def _legacy_stored_value(self, name: str) -> Array:
+        assert self.weight is not None
+        return jnp.zeros_like(self.weight)
 
 
 def register_attn_block(
@@ -92,11 +119,11 @@ class CrossAttentionBlock(eqx.Module):
         use_softmax_scaling: bool = False,
         scaling_mlp_hidden_dim: int = 64,
         act_layer: str | Callable = "exactgelu",
-        norm_layer: str | type[eqx.Module] = "rmsnorm",
+        norm_layer: str | type[eqx.Module] = "tabularrmsnorm",
         eps: float = _NORM_EPS,
     ) -> None:
         key_attn, key_mlp, key_scaling = jr.split(key, 3)
-        norm_layer = get_norm(norm_layer)
+        norm_layer = get_layer(norm_layer)
         head_dim = dim // num_heads
         scaling = (
             SoftmaxScaling(
@@ -173,11 +200,11 @@ class AttentionBlock(eqx.Module):
         mlp_ratio: float = 2.0,
         drop_path: float | list[float] = 0.0,
         act_layer: str | Callable = "exactgelu",
-        norm_layer: str | type[eqx.Module] = "rmsnorm",
+        norm_layer: str | type[eqx.Module] = "tabularrmsnorm",
         eps: float = _NORM_EPS,
     ) -> None:
         key_attn, key_mlp = jr.split(key, 2)
-        norm_layer = get_norm(norm_layer)
+        norm_layer = get_layer(norm_layer)
         self.attn = Attention(dim, num_heads, key=key_attn)
         self.mlp = _mlp(dim, mlp_ratio, act_layer, key=key_mlp)
         self.norm = norm_layer(dim, eps=eps)
@@ -274,11 +301,11 @@ class InContextAttentionBlock(eqx.Module):
         scaling_mlp_hidden_dim: int = 64,
         num_kv_heads_test: int | None = 1,
         act_layer: str | Callable = "exactgelu",
-        norm_layer: str | type[eqx.Module] = "rmsnorm",
+        norm_layer: str | type[eqx.Module] = "tabularrmsnorm",
         eps: float = _NORM_EPS,
     ) -> None:
         key_attn, key_mlp, key_scaling = jr.split(key, 3)
-        norm_layer = get_norm(norm_layer)
+        norm_layer = get_layer(norm_layer)
         head_dim = dim // num_heads
         scaling = (
             SoftmaxScaling(
@@ -355,7 +382,7 @@ class InducedAttentionBlock(eqx.Module):
         drop_path: float | list[float] = 0.0,
         scaling_mlp_hidden_dim: int = 64,
         act_layer: str | Callable = "exactgelu",
-        norm_layer: str | type[eqx.Module] = "rmsnorm",
+        norm_layer: str | type[eqx.Module] = "tabularrmsnorm",
         eps: float = _NORM_EPS,
     ) -> None:
         key_attn1, key_attn2, key_inducing = jr.split(key, 3)
@@ -426,7 +453,7 @@ class FeatureDistributionEncoder(eqx.Module):
         drop_path: float | Sequence[float] = 0.0,
         scaling_mlp_hidden_dim: int = 64,
         act_layer: str | Callable = "exactgelu",
-        norm_layer: str | type[eqx.Module] = "rmsnorm",
+        norm_layer: str | type[eqx.Module] = "tabularrmsnorm",
         eps: float = _NORM_EPS,
     ) -> None:
         self.blocks = BlockChunk(
@@ -495,7 +522,7 @@ class ColumnAggregator(eqx.Module):
         use_rope: bool = True,
         rope_base: float = 100_000.0,
         act_layer: str | Callable = "exactgelu",
-        norm_layer: str | type[eqx.Module] = "rmsnorm",
+        norm_layer: str | type[eqx.Module] = "tabularrmsnorm",
         eps: float = _NORM_EPS,
     ) -> None:
         if depth < 1:
@@ -536,7 +563,7 @@ class ColumnAggregator(eqx.Module):
             if use_rope
             else None
         )
-        self.norm = get_norm(norm_layer)(dim, eps=eps)
+        self.norm = get_layer(norm_layer)(dim, eps=eps)
         self.num_cls_tokens = num_cls_tokens
 
     def _row(

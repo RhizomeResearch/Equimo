@@ -5,10 +5,10 @@ Repository-specific reference for `Meristax` (`meristax`, Python 3.12–3.14 mul
 ## Blueprints, Specs, And Docs
 
 - **Codebase map & invariants:** Read [src/meristax/EGM.md](src/meristax/EGM.md) for package topology (`core`, `vision`,
-  `language`, `audio`, `tabular`, `timeseries`, `finetune`, `conversion`), global invariants, and links to all 26
-  per-directory `EGM.md` contracts. Read the target directory's `EGM.md` (including its `## Verification` command)
-  before modifying code in it. Note that `models/` holds maintainer conversion and reference-generation scripts, not the
-  installed package.
+  `language`, `audio`, `tabular`, `timeseries`, `finetune`, `conversion`), global invariants, and links (directly or
+  through each package's contract) to the other 25 per-directory `EGM.md` contracts. Read the target directory's
+  `EGM.md` (including its `## Verification` command) before modifying code in it. Note that `models/` holds maintainer
+  conversion and reference-generation scripts, not the installed package.
 - **Design specs & references:** Authoritative specs live under [docs/designs/SITEMAP.md](docs/designs/SITEMAP.md).
   Mutate existing `docs/designs/0X-*.md` specs in place when behavior evolves—changes to `docs/designs/` require prior
   approval. See [docs/testing.md](docs/testing.md) and [tests/data/README.md](tests/data/README.md) for test tiers and
@@ -36,9 +36,10 @@ Repository-specific reference for `Meristax` (`meristax`, Python 3.12–3.14 mul
   through `jax.lax.stop_gradient`. Removing a previously stored trailing leaf requires listing it in
   `_legacy_stored_leaves` ([src/meristax/EGM.md](src/meristax/EGM.md)).
 - **Low-precision (`bfloat16`) numerics:** Compute numerically sensitive ops (attention logits, softmax, norms, scan
-  exponents, pooling accumulators) in at least `float32` and cast back to the input dtype. Pass masks to softmax via
-  `where` (not `-inf` fills) so fully masked rows return zeros; token attention uses `jax.nn.softmax`, while other
-  softmaxes and classification losses use `meristax.core.ops`
+  exponents, pooling accumulators) in at least `float32` and cast back to the input dtype; for a matmul such as
+  attention logits, pass `preferred_element_type=jnp.float32` so a bfloat16 product is accumulated in float32, not
+  rounded and then cast. Pass masks to softmax via `where` (not `-inf` fills) so fully masked rows return zeros; token
+  attention uses `jax.nn.softmax`, while other softmaxes and classification losses use `meristax.core.ops`
   ([src/meristax/core/ops/EGM.md](src/meristax/core/ops/EGM.md)). Switch opt-in cuDNN attention via
   `meristax.core.layers.with_attention_implementation`
   ([src/meristax/core/layers/EGM.md](src/meristax/core/layers/EGM.md)).

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -15,7 +16,6 @@ import jax.random as jr
 from meristax.core._prng import (
     default_key_for_mode,
     site_key,
-    split_for_mode,
     split_optional_key,
 )
 from meristax.core.intermediates import intermediate_indices
@@ -53,18 +53,23 @@ class PromptConfig:
     under ``TrainableSpec(mode="peft")``, and for token-embedding (text) bases,
     whose soft-prompt and P-Tuning v2 references keep the frozen encoder's
     dropout. In inference mode the base skips its dropout, drop-path and
-    train-time coordinate augmentation (RoPE shift, jitter and rescale). Base
-    leaves trained without a wrapper are chosen outside the model:
-    ``prepare_finetune`` switches ``"auto"`` to ``"caller"`` when its
-    ``TrainableSpec`` trains base leaves other than the head and biases
-    (``norm``, ``head_plus_norm``, ``partial``, ``full``, ...); pass
-    ``"caller"`` when partitioning without it. Bias-only training (``bias``
-    mode, ``train_bias``, BitFit) keeps the base in inference, as VPT's
-    ``prompt+bias`` transfer keeps its encoder in eval mode. VPT keeps every
-    prompted encoder in eval mode, including when it trains the class token
-    (``cls+prompt``); the switch for other base leaves is Meristax's own, so
-    their dropout and drop-path run. Pass ``base_mode="inference"`` to keep
-    VPT's eval-mode encoder for them too.
+    train-time coordinate augmentation (RoPE shift, jitter and rescale).
+
+    VPT keeps a prompted encoder in eval mode whatever else trains with the
+    prompts (``prompt+bias``, ``cls+prompt``), as it does for its
+    ``partial-k`` baseline; only ``end2end`` fine-tuning, which has no
+    prompts, trains the encoder in train mode. A patch base under ``"auto"``
+    therefore stays in inference while ``prepare_finetune`` trains part of
+    it (``bias``, ``norm``, ``head_plus_norm``, ``partial``, BitFit,
+    ``train_norm``, or ``mode="full"`` with ``freeze`` targets, ...).
+    ``prepare_finetune`` switches ``"auto"`` to ``"caller"``, Meristax's
+    counterpart of ``end2end``, only when its plan trains the whole base:
+    every base leaf except the head (with AST's ``head_norm``), which runs
+    outside the base, and the patch embedding, which ``full_ft_llrd`` may
+    freeze and which runs no dropout. ``TrainableSpec(mode="full")`` and
+    ``full_ft_llrd`` do. Pass ``"caller"`` to run a partly trained base's
+    dropout and drop-path, or when partitioning a fully trained base without
+    ``prepare_finetune``.
     """
 
     num_tokens: int = 10
@@ -353,9 +358,10 @@ def _prompt_count(model: PyTree, config: PromptConfig) -> int:
 def _num_layers(model: PyTree) -> int:
     """Transformer layers of a prompted base, with block chunks unrolled."""
 
-    if hasattr(model, "_num_block_layers"):
-        return model._num_block_layers()
-    return _num_token_layers(model.blocks)
+    return sum(
+        len(block.blocks or ()) if isinstance(block, BlockChunk) else 1
+        for block in model.blocks
+    )
 
 
 def _infer_dim(model: PyTree) -> int:
@@ -378,11 +384,11 @@ def _init_prompts(
     key: jax.Array,
 ) -> tuple[jax.Array, ...]:
     init = config.init
+    fan_in = _patch_fan_in(model)
     if init == "auto":
-        init = "normal" if _patch_fan_in(model) is None else "vpt_xavier_uniform"
+        init = "normal" if fan_in is None else "vpt_xavier_uniform"
     shape = (config.num_tokens, dim)
     if init == "vpt_xavier_uniform":
-        fan_in = _patch_fan_in(model)
         if fan_in is None:
             raise ValueError(
                 "init='vpt_xavier_uniform' needs a base whose patch_embed has a "
@@ -453,7 +459,7 @@ def _meristax_vit_features(
     base_inference = _base_inference(config, model, inference)
     # The split follows the call's mode, not the base's, so the prompt key and
     # its dropout masks are the same whichever mode the base runs in. Without
-    # dropout to draw, no prompt key keeps ``_run_blocks`` from splitting one.
+    # dropout to draw, no prompt key keeps ``features`` from splitting one.
     if key is None or inference is True:
         model_key = default_key_for_mode(key, inference=base_inference)
         prompt_key = None
@@ -465,16 +471,6 @@ def _meristax_vit_features(
         for block in model.blocks:
             if isinstance(block, BlockChunk):
                 _check_chunk_runs_layer_by_layer(block)
-    mask = kwargs.pop("mask", None)
-    key_pos = split_for_mode(
-        model_key, len(model.blocks) + 1, inference=base_inference
-    )[0]
-    prepared = model._prepare_tokens(
-        x,
-        key=key_pos,
-        mask=mask,
-        inference=base_inference,
-    )
 
     def inject_prompt(
         tokens,
@@ -485,48 +481,22 @@ def _meristax_vit_features(
         layer_key,
         layer_inference,
     ):
-        # ``_run_blocks`` passes the base's mode; prompt dropout follows the call.
+        # ``features`` passes the base's mode; prompt dropout follows the call.
         del height, width, layer_inference
         if layer_outputs is not None and index > 0:
             layer_outputs.append(tokens)
-        rotary_needs_prompt = rotary is not None and (
-            index == 0 or rotary.sequence_length != tokens.shape[0]
+        rows = tokens.shape[0]
+        tokens = _prompt_layer_input(
+            tokens, prompts, config, index, layer_key, inference=inference
         )
-        if config.depth == "shallow":
-            prompt = prompts[0].astype(tokens.dtype)
-            if index == 0:
-                prompt = _prompt_for_layer(
-                    prompts,
-                    config,
-                    0,
-                    tokens,
-                    layer_key,
-                    inference=inference,
-                )
-                tokens = _insert_prompt(tokens, prompt, config)
-            if rotary_needs_prompt:
-                rotary = _insert_prompt_rotary(rotary, prompt, config)
-            return tokens, rotary
-
-        prompt = _prompt_for_layer(
-            prompts,
-            config,
-            index,
-            tokens,
-            layer_key,
-            inference=inference,
-        )
-        tokens = (
-            _insert_prompt(tokens, prompt, config)
-            if index == 0
-            else _replace_prompt(tokens, prompt, config)
-        )
-        if rotary_needs_prompt:
-            rotary = _insert_prompt_rotary(rotary, prompt, config)
+        # In training, ViT redraws its rotary factors for every block chunk
+        # (RoPE augmentation) without the prompt rows, which then come back.
+        if rotary is not None and (index == 0 or rotary.sequence_length != rows):
+            rotary = _insert_prompt_rotary(rotary, config)
         return tokens, rotary
 
-    x = model._run_blocks(
-        prepared,
+    x = model.features(
+        x,
         key=model_key,
         inference=base_inference,
         token_transform=inject_prompt,
@@ -569,7 +539,7 @@ def _simple_token_features(
         if hasattr(model, "pos_embed"):
             x = x + model.pos_embed[: x.shape[0]]
     num_blocks = len(model.blocks)
-    num_prompt_keys = max(_num_token_layers(model.blocks), 1)
+    num_prompt_keys = max(_num_layers(model), 1)
     # Split in the call's mode so the prompt keys do not depend on the base's.
     subkeys = split_optional_key(key, num_prompt_keys + num_blocks, inference=inference)
     prompt_keys = subkeys[:num_prompt_keys]
@@ -589,13 +559,6 @@ def _simple_token_features(
     if hasattr(model, "norm") and not _norms_in_forward_features(model):
         x = _map_tokens(model.norm, x)
     return x
-
-
-def _num_token_layers(blocks) -> int:
-    return sum(
-        len(block.blocks or ()) if isinstance(block, BlockChunk) else 1
-        for block in blocks
-    )
 
 
 def _token_layers(blocks, block_keys, *, inference: bool | None) -> list[tuple]:
@@ -640,41 +603,14 @@ def _run_prompted_blocks(
     layer_outputs: list[jax.Array] | None = None,
 ) -> jax.Array:
     if not layers:
-        prompt = _prompt_for_layer(
-            prompts,
-            config,
-            0,
-            x,
-            prompt_keys[0],
-            inference=inference,
+        return _prompt_layer_input(
+            x, prompts, config, 0, prompt_keys[0], inference=inference
         )
-        return _insert_prompt(x, prompt, config)
-
-    if config.depth == "shallow":
-        prompt = _prompt_for_layer(
-            prompts,
-            config,
-            0,
-            x,
-            prompt_keys[0],
-            inference=inference,
-        )
-        x = _insert_prompt(x, prompt, config)
 
     for index, (block, block_key) in enumerate(layers):
-        if _uses_deep_prompts(config):
-            prompt = _prompt_for_layer(
-                prompts,
-                config,
-                index,
-                x,
-                prompt_keys[index],
-                inference=inference,
-            )
-            if index == 0:
-                x = _insert_prompt(x, prompt, config)
-            else:
-                x = _replace_prompt(x, prompt, config)
+        x = _prompt_layer_input(
+            x, prompts, config, index, prompt_keys[index], inference=inference
+        )
         x = _common.call_with_mode(
             block,
             x,
@@ -684,6 +620,32 @@ def _run_prompted_blocks(
         if layer_outputs is not None:
             layer_outputs.append(x)
     return x
+
+
+def _prompt_layer_input(
+    x: jax.Array,
+    prompts: tuple[jax.Array, ...],
+    config: PromptConfig,
+    index: int,
+    prompt_key: jax.Array | None,
+    *,
+    inference: bool | None,
+) -> jax.Array:
+    """The tokens transformer layer ``index`` reads, prompts in place.
+
+    Every depth inserts its first prompt before the first layer; deep prompts
+    then replace the previous layer's prompt outputs before every later layer
+    (KMnP/vpt src/models/vit_prompt/vit.py:109-124 at 4410440).
+    """
+
+    if index > 0 and not _uses_deep_prompts(config):
+        return x
+    prompt = _prompt_for_layer(
+        prompts, config, index, x, prompt_key, inference=inference
+    )
+    if index == 0:
+        return _insert_prompt(x, prompt, config)
+    return _replace_prompt(x, prompt, config)
 
 
 def _prompt_for_layer(
@@ -712,21 +674,10 @@ def _insert_prompt(x: jax.Array, prompt: jax.Array, config: PromptConfig) -> jax
     return jnp.concatenate([x[:1], prompt, x[1:]], axis=0)
 
 
-def _insert_prompt_rotary(
-    rotary: RotaryFactors | None,
-    prompt: jax.Array,
-    config: PromptConfig,
-) -> RotaryFactors | None:
-    if rotary is None:
-        return None
-
-    prompt_rows = prompt.shape[0]
+def _insert_prompt_rotary(rotary: RotaryFactors, config: PromptConfig) -> RotaryFactors:
+    # Prompts carry no position, so their rows rotate by the identity.
     insert_at = 0 if _prepends_before_all(config) else 1
-    return insert_rotary_identity(
-        rotary,
-        index=insert_at,
-        count=prompt_rows,
-    )
+    return insert_rotary_identity(rotary, index=insert_at, count=config.num_tokens)
 
 
 def _replace_prompt(x: jax.Array, prompt: jax.Array, config: PromptConfig) -> jax.Array:
@@ -739,7 +690,13 @@ def _replace_prompt(x: jax.Array, prompt: jax.Array, config: PromptConfig) -> ja
 
 
 def _is_meristax_vit_like(model) -> bool:
-    return hasattr(model, "_prepare_tokens") and hasattr(model, "_run_blocks")
+    # ViT's documented ``features(..., token_transform=...)`` hook, which runs
+    # the base's own embedding, RoPE and blocks around the prompts.
+    features = getattr(model, "features", None)
+    return (
+        callable(features)
+        and "token_transform" in inspect.signature(features).parameters
+    )
 
 
 def _is_simple_token_model(model) -> bool:

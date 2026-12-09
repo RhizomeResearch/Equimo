@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import math
-
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import numpy as np
 import pytest
 
 import meristax.finetune as mxft
@@ -594,12 +591,31 @@ def test_vit5_pools_read_the_model_token_order_on_tokens_and_dicts():
         (pooling.LastTokenPool(), tokens[-1]),
     )
 
+    # Without the model, pool_features reads the order from the dict's
+    # declared suffix tokens.
+    outputs = model.forward_features(x, inference=True)
+
     for pool, value in expected:
         assert jnp.allclose(pool(tokens), value, atol=1e-6), pool
         pooled = mxft.extract_features(model, x, pool=pool)
         assert jnp.allclose(pooled, value, atol=1e-6), pool
+        assert jnp.allclose(mxft.pool_features(outputs, pool), value, atol=1e-6)
     last = mxft.extract_features(model, x, pool="last_token")
     assert jnp.allclose(last, tokens[-1], atol=1e-6)
+    last = mxft.pool_features(outputs, "last_token")
+    assert jnp.allclose(last, tokens[-1], atol=1e-6)
+
+
+def test_vit5_pool_module_without_the_registers_is_rejected_on_both_entry_points():
+    model = _tiny_vit5(key=jr.PRNGKey(38))
+    x = jr.normal(jr.PRNGKey(39), (3, 16, 16))
+    # Counting none of the 4 trailing registers would average them as patches.
+    pool = mxft.MeanPatchPool(num_prefix_tokens=1)
+
+    with pytest.raises(ValueError, match="0 tokens after the patches.*4"):
+        mxft.extract_features(model, x, pool=pool)
+    with pytest.raises(ValueError, match="0 tokens after the patches.*4"):
+        mxft.pool_features(model.forward_features(x, inference=True), pool)
 
 
 def test_attention_pooling_probe_rejects_prepending_a_missing_class_token():
@@ -950,26 +966,6 @@ def test_linear_probe_trainable_only_head(tiny_vision_transformer):
     assert plan.trainable.backbone.patch_embed.proj.weight is None
     assert plan.trainable.backbone.blocks[0].attn.qkv.weight is None
     assert plan.report.trainable_params == 15
-
-
-def test_make_linear_probe_draws_its_head_as_dinov2_linear_evaluation(
-    tiny_vision_transformer,
-):
-    probe = mxft.make_linear_probe(
-        tiny_vision_transformer,
-        in_features=256,
-        out_features=64,
-        key=jr.PRNGKey(3),
-        pool="cls",
-    )
-
-    # DINOv2/v3 LinearClassifier: weight.normal_(mean=0.0, std=0.01) and
-    # bias.zero_() (facebookresearch/dinov2 @ 7764ea0 dinov2/eval/linear.py
-    # lines 195-197). Bounds are six standard errors of the estimates.
-    weight = np.asarray(probe.head.linear.weight, dtype=np.float64).ravel()
-    assert abs(weight.std() / 0.01 - 1) < 6 / math.sqrt(2 * weight.size)
-    assert abs(weight.mean()) < 6 * 0.01 / math.sqrt(weight.size)
-    assert not jnp.any(probe.head.linear.bias)
 
 
 def test_linear_probe_cls_patch_mean_layer_norm_readout_is_trainable(

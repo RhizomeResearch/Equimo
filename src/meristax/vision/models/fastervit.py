@@ -14,7 +14,7 @@ from meristax.core.intermediates import intermediate_indices
 from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.ffn import get_ffn
-from meristax.core.layers.norm import get_norm
+from meristax.core.layers.norm import LayerNorm2d, get_norm
 from meristax.core.layers.weight_init import init_weights
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule, pool_sd, to_list
@@ -95,6 +95,36 @@ class TokenInitializer(eqx.Module):
         return ct
 
 
+class Downsample(eqx.Module):
+    """FasterViT stage downsampler: channel LayerNorm, then a stride-2 conv.
+
+    Halves the resolution and doubles the channels with a bias-free 3x3
+    convolution, as the reference ``Downsample`` (NVlabs/FasterViT
+    ``faster_vit.py`` lines 410-440 at 22154cc; timm's ``LayerNorm2d`` eps is
+    1e-6).
+    """
+
+    norm: LayerNorm2d
+    reduction: eqx.nn.Conv2d
+
+    def __init__(self, in_channels: int, *, key: PRNGKeyArray):
+        self.norm = LayerNorm2d(in_channels, eps=1e-6)
+        self.reduction = eqx.nn.Conv2d(
+            in_channels,
+            2 * in_channels,
+            kernel_size=3,
+            stride=2,
+            padding=1,
+            use_bias=False,
+            key=key,
+        )
+
+    def __call__(
+        self, x: Float[Array, "channels height width"], *args, **kwargs
+    ) -> Float[Array, "out_channels new_height new_width"]:
+        return self.reduction(self.norm(x))
+
+
 class BlockChunk(eqx.Module):
     """A chunk of processing blocks with optional downsampling and global tokenization.
 
@@ -121,7 +151,7 @@ class BlockChunk(eqx.Module):
         *,
         key: PRNGKeyArray,
         block: str | type[eqx.Module] = "hatblock",
-        downsampler: str | type[eqx.Module] = "convnormdownsampler",
+        downsampler: str | type[eqx.Module] = Downsample,
         downsampler_contains_dropout: bool = False,
         only_local: bool = False,
         hierarchy: bool = True,
@@ -148,7 +178,8 @@ class BlockChunk(eqx.Module):
         for i in range(depth):
             config = kwargs | {k: kwargs[k][i] for k in keys_to_spread}
             if block is DoubleConvBlock:
-                config = config | {"channels": config["dim"]}
+                # The reference ConvBlock keeps nn.Conv2d's default bias.
+                config = {"use_bias": True} | config | {"channels": config["dim"]}
                 config = {
                     k: v for k, v in config.items() if k in _DOUBLE_CONV_CONFIG_KEYS
                 }
@@ -168,9 +199,7 @@ class BlockChunk(eqx.Module):
             )
         self.blocks = tuple(blocks)
 
-        self.downsample = downsampler(
-            in_channels=kwargs.get("dim"), use_norm=False, key=key_ds
-        )
+        self.downsample = downsampler(in_channels=kwargs.get("dim"), key=key_ds)
 
         if (
             len(self.blocks)
@@ -252,14 +281,7 @@ class BlockChunk(eqx.Module):
         if self.is_hat:
             x = self.window_partition(x, self.window_size)
             for blk, key_block in zip(self.blocks, keys):
-                # Carrier tokens leave the block once per image, so every window
-                # shares the block's key. jax.vmap maps keyword arguments, so
-                # these stay positional.
-                x, ct = jax.vmap(
-                    blk,
-                    in_axes=(0, None, None, None),
-                    out_axes=(0, None),
-                )(x, ct, key_block, inference)
+                x, ct = blk(x, ct, key=key_block, inference=inference)
             x = self.window_reverse(x, self.window_size, h, w)
         else:
             for blk, key_block in zip(self.blocks, keys):
@@ -318,7 +340,7 @@ class FasterViT(eqx.Module):
         qk_norm: bool = False,
         attn_drop: float = 0.0,
         proj_drop: float = 0.0,
-        act_layer: str | Callable = "gelu",
+        act_layer: str | Callable = "exactgelu",
         attn_layer: str | type[eqx.Module] = "windowedattention",
         ffn_layer: str | type[eqx.Module] = "mlp",
         ffn_bias: bool = True,
@@ -379,9 +401,7 @@ class FasterViT(eqx.Module):
                 ffn_bias=ffn_bias,
                 norm_layer=norm_layer,
                 init_values=None if i < 2 and not ls_convblock else init_values,
-                downsampler="convnormdownsampler"
-                if i < len(depths) - 1
-                else eqx.nn.Identity,
+                downsampler=Downsample if i < len(depths) - 1 else eqx.nn.Identity,
                 only_local=not hat[i],
                 do_propagation=do_propagation,
                 key=block_subkeys[i],

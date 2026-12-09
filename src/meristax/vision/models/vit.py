@@ -410,6 +410,9 @@ class VisionTransformer(eqx.Module):
         key: PRNGKeyArray | None = None,
         mask: Int[Array, "embed_h embed_w"] | None = None,
         inference: bool | None = None,
+        *,
+        token_transform: Callable | None = None,
+        token_transform_key: PRNGKeyArray | None = None,
         **kwargs,
     ) -> Float[Array, "seqlen dim"]:
         """Extract features from input image.
@@ -420,6 +423,19 @@ class VisionTransformer(eqx.Module):
                 True disables dropout and drop-path.
             key: PRNG key for random operations
             mask: optional binary mask of the size of the input after patch embedding
+            token_transform: Optional hook
+                ``token_transform(tokens, rotary, layer_index, H, W, key,
+                inference) -> (tokens, rotary)`` called before every
+                transformer layer, block chunks unrolled, or once with
+                ``layer_index=0`` when the model has no blocks. ``tokens`` are
+                in the model's order and ``rotary`` holds the RoPE factors of
+                those rows (``None`` without RoPE); a hook that changes the
+                token count must return rotary factors for the new rows.
+                Prompt tuning (``meristax.finetune.PromptedModel``) inserts its
+                prompts through this hook, so it embeds and runs the blocks
+                exactly as this method does without one.
+            token_transform_key: Key split into one key per layer for
+                ``token_transform``; the hook gets ``None`` keys without it.
 
         Returns:
             Processed feature tensor
@@ -435,6 +451,8 @@ class VisionTransformer(eqx.Module):
             (x, H, W, rotary),
             key=key,
             inference=inference,
+            token_transform=token_transform,
+            token_transform_key=token_transform_key,
             **kwargs,
         )
 
@@ -692,14 +710,7 @@ class VisionTransformer(eqx.Module):
         )
         if not self.num_suffix_tokens:
             return factors
-        return RotaryFactors(
-            sin=self._to_token_order(factors.sin),
-            cos=self._to_token_order(factors.cos),
-            layout=factors.layout,
-            scale=None
-            if factors.scale is None
-            else self._to_token_order(factors.scale),
-        )
+        return jax.tree.map(self._to_token_order, factors)
 
     def prepare_tokens(
         self,
@@ -854,6 +865,10 @@ class VisionTransformer(eqx.Module):
                 - x_norm_cls_token: Normalized class token
                 - x_norm_reg_tokens: Normalized registration tokens
                 - x_norm_patchtokens: Normalized patch tokens
+                - x_norm_suffix_tokens: Normalized tokens after the patches,
+                  the ``feature_metadata`` ``suffix_tokens`` (ViT-5
+                  registers, which ``x_norm_reg_tokens`` also holds); empty
+                  for other layouts
                 - x_prenorm: Pre-normalized features
         """
         x = self.features(x, inference=inference, key=key, **kwargs)
@@ -870,6 +885,9 @@ class VisionTransformer(eqx.Module):
             "x_norm_cls_token": x_norm[0] if self.cls_token is not None else None,
             "x_norm_reg_tokens": reg_tokens,
             "x_norm_patchtokens": x_norm[self.num_prefix_tokens : patch_end],
+            # The dict entries have the same shapes in either register order,
+            # so pooling a dict without the model reads the order from here.
+            "x_norm_suffix_tokens": x_norm[patch_end:],
             "x_prenorm": x,
         }
 

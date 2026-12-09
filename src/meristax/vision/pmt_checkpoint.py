@@ -88,7 +88,7 @@ def _configuration(model: PMT, *, kind: str, base_digest: str) -> dict:
     groups = (
         model.head.lateral[0].norm.groups if config.norm_layer == "groupnorm" else None
     )
-    return {
+    configuration = {
         "schema": 1,
         "kind": kind,
         "architecture": asdict(config),
@@ -108,6 +108,17 @@ def _configuration(model: PMT, *, kind: str, base_digest: str) -> dict:
         "patch_size": model.head.patch_size,
         "positional_configuration": model.backbone._feature_position_configuration(),
     }
+    # Recorded only for a decoder-owned RoPE, so records of decoders that
+    # rotate with the encoder's rotary stay unchanged, and such an artifact
+    # cannot load into a decoder that rotates with its own RoPE.
+    rope = model.head.rope
+    if rope is not None:
+        configuration["decoder_rope"] = {
+            "base": rope.base,
+            "normalize_coords": rope.normalize_coords,
+            "rescale_coords": rope.rescale_coords,
+        }
+    return configuration
 
 
 def _recorded_configuration(

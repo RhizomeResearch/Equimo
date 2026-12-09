@@ -14,6 +14,7 @@ import pytest
 import meristax.finetune as mxft
 from finetune.fixtures import TinyVisionTransformer
 from meristax.serialization import inspect_checkpoint, load_weights, save_model
+from support.init_stats import assert_normal
 
 
 class SpatialTinyVisionTransformer(TinyVisionTransformer):
@@ -136,7 +137,7 @@ def _model_config(kind, spec, *, out_features=3):
             "in_features": 4,
             "out_features": out_features,
             "bias": True,
-            "weight_init": "trunc_normal_0.02",
+            "weight_init": "normal_0.01",
             "bias_init": 0.0,
         },
         "output_layout": "C" if kind == "linear_probe" else "CHW",
@@ -251,6 +252,32 @@ def test_dense_probe_rejects_incompatible_feature_specs(spec, message):
             key=jr.PRNGKey(4),
             feature_spec=spec,
         )
+
+
+@pytest.mark.parametrize(
+    "make_probe",
+    [mxft.make_linear_probe, mxft.vision.make_dense_probe],
+    ids=["linear", "dense"],
+)
+def test_probes_draw_their_head_as_dinov2_and_dinov3_linear_evaluation(make_probe):
+    probe = make_probe(
+        _backbone(jr.PRNGKey(3)),
+        in_features=256,
+        out_features=64,
+        key=jr.PRNGKey(4),
+        feature_spec=_token_spec(),
+    )
+
+    # Classifier: weight.normal_(mean=0.0, std=0.01) and bias.zero_()
+    # (facebookresearch/dinov2 @ 7764ea0 dinov2/eval/linear.py:195-197).
+    # Segmentation: DINOv2's BNHead keeps mmseg's conv_seg init Normal(std=0.01)
+    # with a zero bias (open-mmlab/mmsegmentation v0.27.0
+    # mmseg/models/decode_heads/decode_head.py:72-73; mmcv v1.5.0
+    # mmcv/cnn/utils/weight_init.py:134), as DINOv3's LinearHead does
+    # (facebookresearch/dinov3 @ 6876159
+    # dinov3/eval/segmentation/models/heads/linear_head.py:32-33).
+    assert_normal(probe.head.linear.weight, 0.01)
+    assert not jnp.any(probe.head.linear.bias)
 
 
 @pytest.mark.parametrize(
