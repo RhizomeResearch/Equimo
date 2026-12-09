@@ -1,9 +1,9 @@
 """Guard PyTree structure stability for checkpoint compatibility.
 
-``load_weights`` validates ``model_class`` (module.qualname) and
-``model_signature`` (sha256 over the ``jtu.keystr(path)`` and shape of every
-array leaf).  Any refactor that renames a class, renames a field, or nests
-existing fields under a new submodule silently breaks every saved checkpoint.
+Checkpoints record the registered ``architecture`` key that rebuilds a model
+and name each tensor by its leaf path; ``model_signature`` hashes those names
+and shapes. Any refactor that renames a registered key, renames a field, or
+nests existing fields under a new submodule breaks every saved checkpoint.
 
 This test pins both values for small, fixed-hyperparameter instances of every
 model (and structure-sensitive layer) so such breaks fail loudly, without
@@ -25,12 +25,10 @@ import pytest
 
 import meristax.audio.models as am
 import meristax.vision.models as mxvm
+from meristax.core.paths import named_arrays
 from meristax.language.models import CausalTextTransformer
-from meristax.serialization import (
-    _layout_for_signature,
-    _model_class,
-    _model_signature,
-)
+from meristax.registry import registered_key
+from meristax.serialization import _signature
 from meristax.tabular.models.tabpfn import TabPFN
 from meristax.timeseries.models.t0 import T0
 from meristax.vision.layers.attention import HATBlock
@@ -92,18 +90,6 @@ BUILDERS = {
         patch_size=4,
         depths=[1, 1, 2, 1],
         num_heads=[1, 2, 4, 8],
-        num_classes=10,
-        key=KEY,
-    ),
-    # One stage, so no PatchMerging: its layout is unchanged since before 2.8
-    # apart from the RoPE frequencies, unlike mlla_tiny's.
-    "mlla_one_stage": lambda: Mlla(
-        img_size=64,
-        in_channels=3,
-        dim=32,
-        patch_size=4,
-        depths=[1],
-        num_heads=[1],
         num_classes=10,
         key=KEY,
     ),
@@ -270,6 +256,15 @@ def _build(name):
     )
 
 
+def _architecture(model) -> list[str | None] | None:
+    key = registered_key(type(model))
+    return None if key is None else list(key)
+
+
+def _model_signature(model) -> str:
+    return _signature(named_arrays(model))
+
+
 def _load_goldens() -> dict:
     with open(GOLDEN_PATH) as f:
         return json.load(f)
@@ -284,40 +279,14 @@ def test_structure_signature_is_stable(name):
     )
     model = _build(name)
     expected = goldens[name]
-    assert _model_class(model) == expected["model_class"], (
-        f"{name}: model class changed — this breaks loading of every saved "
-        "checkpoint of this model."
+    assert _architecture(model) == expected["architecture"], (
+        f"{name}: registered architecture changed — this breaks rebuilding "
+        "every saved checkpoint of this model with from_pretrained."
     )
     assert _model_signature(model) == expected["model_signature"], (
         f"{name}: PyTree structure (array-leaf paths/shapes) changed — this "
         "breaks loading of every saved checkpoint of this model."
     )
-
-
-# Checkpoints written before Equimo 2.8 also stored values these models now
-# compute, such as RoPE frequencies; ``load_weights`` reads them through
-# ``meristax._legacy_layouts``.
-PRE_2_8_SIGNATURES = {
-    "hat_block": (
-        "sha256:46c8b66cf51e699439b3de91048aff5007efe93ba291a9744a4870ccf92f6a00"
-    ),
-    # Equimo 2.7.0's ``_model_signature`` of ``mlla_one_stage``.
-    "mlla_one_stage": (
-        "sha256:278c8ba2b783464dba151f4ec203950595ad526175a6f231e4b5ddfbaedfe081"
-    ),
-    "vit_tiny_rope_mode": (
-        "sha256:f83d08857438a53329124a9693d7dcfa40815babefc3b12b5dea62bec8599b4e"
-    ),
-    "vit_tiny_rope_period": (
-        "sha256:f83d08857438a53329124a9693d7dcfa40815babefc3b12b5dea62bec8599b4e"
-    ),
-}
-
-
-@pytest.mark.parametrize("name", sorted(PRE_2_8_SIGNATURES))
-def test_pre_2_8_signature_is_still_accepted(name):
-    model = _build(name)
-    assert _layout_for_signature(model, PRE_2_8_SIGNATURES[name]) is not model
 
 
 def test_goldens_have_no_stale_entries():
@@ -328,7 +297,7 @@ def test_goldens_have_no_stale_entries():
 if __name__ == "__main__":
     goldens = {
         name: {
-            "model_class": _model_class(model),
+            "architecture": _architecture(model),
             "model_signature": _model_signature(model),
         }
         for name, model in ((n, _build(n)) for n in sorted(BUILDERS))

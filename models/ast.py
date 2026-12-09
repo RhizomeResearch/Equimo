@@ -5,20 +5,31 @@ import sys
 from pathlib import Path
 
 if __name__ == "__main__":
-    script_dir = Path(__file__).resolve().parent
-    if sys.path and Path(sys.path[0]).resolve() == script_dir:
-        sys.path.pop(0)
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where this file would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+
+from dataclasses import asdict
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from models._conversion import (
+    Tolerance,
+    add_output_arguments,
+    pending_variants,
+    resolved_path,
+    save_converted,
+    to_numpy,
+    variant_config,
+)
 
 import meristax.audio.models as am
 from meristax.conversion.utils import stringify_name
-from meristax.serialization import save_model
 
-OUTPUT_DIR = Path(__file__).resolve().parent.parent / "tests" / "data"
+REFERENCE_DIR = Path(__file__).resolve().parent.parent / "tests" / "data"
+TOLERANCE = Tolerance(max_mean_absolute_error=5e-4)
 AST_MODULE = importlib.import_module("meristax.audio.models.ast")
 
 CHECKPOINTS = {
@@ -39,14 +50,10 @@ CHECKPOINTS = {
 }
 
 
-def _to_numpy(tensor):
-    return np.asarray(tensor.detach().cpu().numpy(), dtype=np.float32)
-
-
 def _state_array(state, name):
     if name not in state:
         raise KeyError(f"{name!r} not found in Hugging Face AST state dict.")
-    return _to_numpy(state[name])
+    return to_numpy(state[name]).astype(np.float32, copy=False)
 
 
 def _block_array(state, block_index: str, leaf: str):
@@ -138,11 +145,8 @@ def convert_hf_to_meristax(model, hf_model):
     return eqx.nn.inference_mode(eqx.combine(converted_tree, static), value=True)
 
 
-def compare(jax_array, torch_tensor) -> float:
-    return float(np.mean(np.abs(np.array(jax_array) - _to_numpy(torch_tensor))))
-
-
-def generate_reference(hf_model, input_values, path: Path) -> None:
+def generate_reference(hf_model, input_values, path: Path) -> dict[str, np.ndarray]:
+    """Save the upstream outputs of *input_values* to *path* and return them."""
     import torch
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -154,14 +158,14 @@ def generate_reference(hf_model, input_values, path: Path) -> None:
         ).last_hidden_state
         logits = hf_model(input_values=torch_x).logits
 
-    np.savez(
-        path,
-        input_values=input_values,
-        cls_token=_to_numpy(features[0, 0]),
-        dist_token=_to_numpy(features[0, 1]),
-        logits=_to_numpy(logits[0]),
-    )
+    reference = {
+        "cls_token": to_numpy(features[0, 0]),
+        "dist_token": to_numpy(features[0, 1]),
+        "logits": to_numpy(logits[0]),
+    }
+    np.savez(path, input_values=input_values, **reference)
     print(f"Saved AST reference to {path}")
+    return reference
 
 
 def parse_args(argv=None):
@@ -170,12 +174,13 @@ def parse_args(argv=None):
     )
     parser.add_argument("identifiers", nargs="*", choices=sorted(CHECKPOINTS))
     parser.add_argument("--references-only", action="store_true")
-    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
     parser.add_argument(
-        "--save-dir",
-        type=Path,
-        default=Path("~/.cache/meristax/ast").expanduser(),
+        "--reference-dir",
+        type=resolved_path,
+        default=REFERENCE_DIR,
+        help="Directory to write the reference arrays into.",
     )
+    add_output_arguments(parser)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--revision",
@@ -190,8 +195,8 @@ def parse_args(argv=None):
     args.identifiers = args.identifiers or sorted(CHECKPOINTS)
     if args.revision is not None and len(args.identifiers) != 1:
         parser.error("--revision requires exactly one identifier")
-    args.output_dir = args.output_dir.expanduser().resolve()
-    args.save_dir = args.save_dir.expanduser().resolve()
+    if not args.references_only:
+        args.identifiers = pending_variants(parser, args, args.identifiers)
     return args
 
 
@@ -202,13 +207,13 @@ def main(argv=None):
         revision = args.revision or info["revision"]
         print(
             f"{identifier}: model={info['hf_id']} revision={revision} "
-            f"seed={args.seed} output={args.output_dir / info['reference']}"
+            f"seed={args.seed} reference={args.reference_dir / info['reference']} "
+            f"output={args.output_dir / identifier}"
         )
     if args.dry_run:
         return
 
     try:
-        import torch
         from transformers import ASTForAudioClassification
     except ImportError as exc:
         raise ImportError("`torch` and `transformers` are required") from exc
@@ -224,7 +229,9 @@ def main(argv=None):
             info["hf_id"], revision=revision
         ).eval()
         input_values = rng.standard_normal(info["input_shape"]).astype(np.float32)
-        generate_reference(hf_model, input_values, args.output_dir / info["reference"])
+        expected = generate_reference(
+            hf_model, input_values, args.reference_dir / info["reference"]
+        )
 
         if args.references_only:
             continue
@@ -234,29 +241,34 @@ def main(argv=None):
         model = convert_hf_to_meristax(model, hf_model)
 
         jax_x = jnp.asarray(input_values)
-        torch_x = torch.from_numpy(input_values).unsqueeze(0)
-        with torch.no_grad():
-            hf_features = hf_model.audio_spectrogram_transformer(
-                input_values=torch_x
-            ).last_hidden_state
-            hf_logits = hf_model(input_values=torch_x).logits
 
-        fwd = model.forward_features(jax_x, key=key, inference=True)
-        cls_error = compare(fwd["x_norm_cls_token"], hf_features[0, 0])
-        dist_error = compare(fwd["x_norm_dist_token"], hf_features[0, 1])
-        logits_error = compare(model(jax_x, key=key, inference=True), hf_logits[0])
-        assert cls_error < 5e-4, f"cls token error: {cls_error:.2e}"
-        assert dist_error < 5e-4, f"dist token error: {dist_error:.2e}"
-        assert logits_error < 5e-4, f"logits error: {logits_error:.2e}"
+        def probe(model, jax_x=jax_x):
+            features = model.forward_features(jax_x, key=key, inference=True)
+            return {
+                "cls_token": features["x_norm_cls_token"],
+                "dist_token": features["x_norm_dist_token"],
+                "logits": model(jax_x, key=key, inference=True),
+            }
 
-        base_cfg, variant_cfg = AST_MODULE._AST_REGISTRY[identifier]
-        cfg = base_cfg | variant_cfg
-        save_model(
-            args.save_dir / identifier,
+        outputs = probe(model)
+        errors = {
+            name: TOLERANCE.check(actual, expected[name], f"{identifier}:{name}")
+            for name, actual in outputs.items()
+        }
+
+        save_converted(
+            args.output_dir,
+            identifier,
             model,
-            cfg,
-            torch_hub_cfg={"hf_model": info["hf_id"], "revision": revision},
-            compression=True,
+            variant_config(AST_MODULE._AST_REGISTRY, identifier),
+            provenance={
+                "upstream_repo": info["hf_id"],
+                "upstream_revision": revision,
+                "validation": errors,
+                "tolerance": asdict(TOLERANCE),
+            },
+            probe=probe,
+            outputs=outputs,
         )
 
 

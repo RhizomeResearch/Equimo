@@ -15,6 +15,7 @@ HELP_SCRIPTS = (
     "dinov2.py",
     "dinov3.py",
     "eupe.py",
+    "prefetch_reference_checkpoints.py",
     "sam31.py",
     "siglip2.py",
     "t0.py",
@@ -96,24 +97,51 @@ def test_convnext_disk_space_abort_exits_unsuccessfully(run_main, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("dry_run", [False, True])
-def test_convnext_skip_and_dry_run_exit_successfully(run_main, tmp_path, dry_run):
-    archive = tmp_path / "convnext_atto.tar.lz4"
-    if not dry_run:
-        archive.touch()
+def test_convnext_dry_run_writes_nothing(run_main, tmp_path):
     result = run_main(
-        "convnext.py",
-        "convnext_atto",
-        "--output-dir",
-        str(tmp_path),
-        *(["--dry-run"] if dry_run else []),
+        "convnext.py", "convnext_atto", "--output-dir", str(tmp_path), "--dry-run"
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    if not dry_run:
-        assert "skipped" in result.stdout
+    assert "output=" in result.stdout
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("skip_existing", [False, True])
+@pytest.mark.parametrize(
+    ("script", "variant", "args"),
+    [
+        ("convnext.py", "convnext_atto", ("convnext_atto",)),
+        (
+            "dinov2.py",
+            "dinov2_vits14",
+            ("dinov2_vits14", "--upstream-revision", "main"),
+        ),
+        ("ast.py", "ast_base_patch16_audioset_10_10_0_4593", ()),
+    ],
+)
+def test_an_existing_conversion_fails_before_any_work_unless_skipped(
+    run_main, tmp_path, script, variant, args, skip_existing
+):
+    (tmp_path / variant).mkdir()
+
+    result = run_main(
+        script,
+        *args,
+        "--output-dir",
+        str(tmp_path),
+        *(["--skip-existing"] if skip_existing else []),
+        "--dry-run",
+    )
+
+    if skip_existing:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"{variant}: skipped" in result.stdout
+        assert f"output={tmp_path / variant}" not in result.stdout
     else:
-        assert not archive.exists()
+        assert result.returncode == 2
+        assert str(tmp_path / variant) in result.stderr
+        assert "--skip-existing" in result.stderr
 
 
 @pytest.mark.parametrize("fail_first", [False, True])
@@ -163,8 +191,8 @@ def test_convnext_batch_exit_status_includes_conversion_failures(
 def test_convnext_validation_rejects_invalid_or_inaccurate_outputs(actual, expected):
     converter = load_script("convnext.py")
 
-    with pytest.raises((ValueError, AssertionError)):
-        converter.validate_outputs(actual, expected, "classifier")
+    with pytest.raises(ValueError, match="classifier"):
+        converter.TOLERANCE.check(actual, expected, "classifier")
 
 
 def test_convnext_validation_accepts_float32_roundoff():
@@ -172,7 +200,7 @@ def test_convnext_validation_accepts_float32_roundoff():
     expected = np.array([-2.0, 0.0, 2.0], dtype=np.float32)
     actual = expected + np.float32(1e-6)
 
-    metrics = converter.validate_outputs(actual, expected, "features")
+    metrics = converter.TOLERANCE.check(actual, expected, "features")
 
     assert 0 < metrics["mean_absolute_error"] <= metrics["max_absolute_error"] < 2e-6
 
@@ -290,12 +318,19 @@ def test_tips_dry_run_defaults_to_all_variants(run_main, tmp_path):
     assert result.stdout.count("checkpoint=") == 6
 
 
-def test_tips_text_dry_run_accepts_single_checkpoint(run_main, tmp_path):
+@pytest.mark.parametrize("pinned", [True, False])
+def test_tips_text_dry_run_checks_the_tokenizer_digest(
+    run_main, monkeypatch, tmp_path, pinned
+):
     source_dir = tmp_path / "tips-source"
     checkpoint = tmp_path / "text.npz"
+    tokenizer = tmp_path / "sentencepiece.model"
     output_dir = tmp_path / "output"
     source_dir.mkdir()
     checkpoint.touch()
+    tokenizer.touch()
+    digest = load_script("tips_text.py").TOKENIZER_SHA256 if pinned else "0" * 64
+    monkeypatch.setattr("models._conversion.sha256_file", lambda path: digest)
 
     result = run_main(
         "tips_text.py",
@@ -304,11 +339,17 @@ def test_tips_text_dry_run_accepts_single_checkpoint(run_main, tmp_path):
         str(source_dir),
         "--checkpoint",
         str(checkpoint),
+        "--tokenizer",
+        str(tokenizer),
         "--output-dir",
         str(output_dir),
         "--dry-run",
     )
 
+    if not pinned:
+        assert result.returncode == 2
+        assert f"got {digest}" in result.stderr
+        return
     assert result.returncode == 0, result.stderr
     assert f"checkpoint={checkpoint.resolve()}" in result.stdout
     assert f"output={(output_dir / 'tips_vitb14_hr_text').resolve()}" in result.stdout
@@ -407,7 +448,7 @@ def test_sam31_rejects_a_checkpoint_with_the_wrong_digest(run_main, tmp_path):
     checkpoint = tmp_path / "weights.pt"
     checkpoint.write_bytes(b"not the checkpoint")
 
-    with pytest.raises(ValueError, match="digest mismatch"):
+    with pytest.raises(ValueError, match="checksum mismatch"):
         run_main("sam31.py", "text", "--checkpoint", str(checkpoint))
 
 
@@ -450,7 +491,7 @@ def test_sam31_splits_packed_projections_with_the_module_index(sam31):
 
     conversion = sam31.classify_keys([key]).converted[key]
 
-    assert conversion.archive == "multiplex"
+    assert conversion.component == "multiplex"
     assert conversion.layout == "split_qkv"
     assert conversion.destinations == (
         "trunk.blocks.31.attn.q.weight",
@@ -460,14 +501,14 @@ def test_sam31_splits_packed_projections_with_the_module_index(sam31):
 
 
 def test_sam31_conversion_rules_name_parameters_of_the_models(sam31):
-    templates = {name: sam31.template_shapes(name) for name in sam31.ARCHIVES}
+    templates = {name: sam31.template_shapes(name) for name in sam31.COMPONENTS}
     keys = [rule.source.replace("{i}", "0").replace("{j}", "0") for rule in sam31.RULES]
 
     classification = sam31.classify_keys(keys)
 
     for key, conversion in classification.converted.items():
         for destination in conversion.destinations:
-            assert destination in templates[conversion.archive], key
+            assert destination in templates[conversion.component], key
 
 
 @pytest.mark.parametrize(
@@ -607,12 +648,12 @@ def test_dinov3_convnext_dry_run_accepts_local_checkpoint(run_main, tmp_path):
     assert "upstream_revision=73f4306" in result.stdout
 
 
-def test_ast_dry_run_uses_output_dir_and_revision(run_main, tmp_path):
+def test_ast_dry_run_uses_reference_dir_and_revision(run_main, tmp_path):
     result = run_main(
         "ast.py",
         "ast_base_patch16_speechcommands_v2_10_10_0_9812",
         "--references-only",
-        "--output-dir",
+        "--reference-dir",
         str(tmp_path),
         "--dry-run",
     )
@@ -625,12 +666,14 @@ def test_ast_dry_run_uses_output_dir_and_revision(run_main, tmp_path):
     )
 
 
-def test_t0_dry_run_uses_output_dir_and_pinned_revision(run_main, tmp_path):
+def test_t0_dry_run_uses_both_directories_and_pinned_revision(run_main, tmp_path):
     result = run_main(
         "t0.py",
         "--references-only",
-        "--output-dir",
+        "--reference-dir",
         str(tmp_path),
+        "--output-dir",
+        str(tmp_path / "converted"),
         "--dry-run",
     )
 
@@ -642,7 +685,7 @@ def test_t0_dry_run_uses_output_dir_and_pinned_revision(run_main, tmp_path):
         in result.stdout
     )
     assert str(tmp_path / "t0_alpha_reference.npz") in result.stdout
-    assert "t0_alpha.tar.lz4" in result.stdout
+    assert f"output={tmp_path / 'converted' / 't0_alpha'}" in result.stdout
 
 
 def test_tabpfn_dry_run_resolves_checkpoint(run_main, tmp_path):
@@ -661,6 +704,7 @@ def test_tabpfn_dry_run_resolves_checkpoint(run_main, tmp_path):
     assert result.returncode == 0, result.stderr
     assert f"checkpoint={checkpoint.resolve()}" in result.stdout
     assert "upstream_revision=e923ba9be85784206c9e2f43b0035c84d5fd5747" in result.stdout
+    assert f"output={tmp_path / 'tabpfn_v3_classifier_default'}" in result.stdout
 
 
 @pytest.mark.parametrize(

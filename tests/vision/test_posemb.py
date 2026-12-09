@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from meristax.core.layers.rotary import apply_rotary
+from meristax.core.paths import computed_value_settings
 from meristax.vision.layers.posemb import (
     CompositeVisionRoPE,
     DinoRoPE,
@@ -962,6 +963,49 @@ class TestCompositeVisionRoPE:
                 num_prefix_tokens=1,
                 num_registers=4,
             )
+
+
+# Computed tables
+
+
+@pytest.mark.parametrize(
+    ("make", "changed"),
+    [
+        (lambda **kw: RoPE((H, W, DIM), **kw), {"base": 100}),
+        (lambda **kw: DinoRoPE(DIM, num_heads=NUM_HEADS, **kw), {"base": 1000.0}),
+        (
+            lambda **kw: VisionRoPE("period", dim=DIM, num_heads=NUM_HEADS, **kw),
+            {"base": 1000.0},
+        ),
+        (lambda **kw: VisionRoPE("mode", dim=DIM, **kw), {"theta": 100.0}),
+        (
+            lambda seq_len=SEQLEN: PosEmbMLPSwinv1D(DIM, 2, seq_len, key=KEY),
+            {"seq_len": 16},
+        ),
+        (
+            lambda **kw: PosEmbMLPSwinv2D((4, 4), (4, 4), NUM_HEADS, 16, key=KEY, **kw),
+            {"no_log": True},
+        ),
+    ],
+    ids=[
+        "rope",
+        "dinorope",
+        "visionrope-period",
+        "visionrope-mode",
+        "swinv1",
+        "swinv2",
+    ],
+)
+def test_layers_with_equal_arrays_but_other_tables_report_other_settings(make, changed):
+    # Computed tables are not leaves, so identity hashes over arrays need
+    # these settings to tell such layers apart.
+    default, other = make(), make(**changed)
+    default_leaves = jax.tree.leaves(eqx.filter(default, eqx.is_array))
+    other_leaves = jax.tree.leaves(eqx.filter(other, eqx.is_array))
+    assert all(
+        jnp.array_equal(a, b) for a, b in zip(default_leaves, other_leaves, strict=True)
+    )
+    assert computed_value_settings(default) != computed_value_settings(other)
 
 
 # get_posemb

@@ -3,26 +3,35 @@
 
 from __future__ import annotations
 
-import os
 import sys
+from pathlib import Path
 
 if __name__ == "__main__":
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    if sys.path and os.path.abspath(sys.path[0]) == script_dir:
-        sys.path.pop(0)
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where ``models/ast.py`` would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 
 import argparse
-import dataclasses
-import hashlib
-from pathlib import Path
+from dataclasses import asdict
+from functools import partial
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from models._conversion import (
+    ROOT,
+    Tolerance,
+    add_output_arguments,
+    pending_variants,
+    resolved_path,
+    save_converted,
+    to_numpy,
+    variant_config,
+    verify_upstream,
+)
 
 from meristax.conversion.utils import stringify_name
-from meristax.serialization import save_model
 from meristax.timeseries.models.t0 import _T0_REGISTRY, T0
 
 IDENTIFIER = "t0_alpha"
@@ -30,18 +39,10 @@ MODEL_ID = "theforecastingcompany/t0-alpha"
 REVISION = "f8727c2357e0d81f1d9f56fe3aaac43068b5fc72"
 CHECKPOINT_SHA256 = "16c030d3fd70f06dc4238e9a8356e9b5a631d07f80f1bc76ba539991aed5897f"
 REFERENCE_PATH = Path("t0_alpha_reference.npz")
-DEFAULT_OUTPUT_DIR = Path("/tmp/meristax-references")
-DEFAULT_SAVE_DIR = Path("~/.cache/meristax/t0").expanduser()
-RTOL = 2e-4
-ATOL = 2e-4
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+# The fixture arrays the model takes, in argument order.
+FIXTURE_INPUTS = ("values", "mask", "group_ids", "variate_type")
+REFERENCE_DIR = ROOT / "tests" / "data"
+TOLERANCE = Tolerance(atol=2e-4, rtol=2e-4)
 
 
 def _checkpoint_name(name: str) -> str:
@@ -71,22 +72,14 @@ def _checkpoint_name(name: str) -> str:
     return name.replace("out_norm.w", "transformer.out_norm.scale")
 
 
-def _to_numpy(value) -> np.ndarray:
-    if hasattr(value, "detach"):
-        value = value.detach().cpu().numpy()
-    return np.asarray(value)
-
-
 def _model_config(torch_model) -> dict:
-    upstream = dataclasses.asdict(torch_model.config)
+    upstream = asdict(torch_model.config)
     if upstream.pop("scaler_use_arcsinh") is not True:
         raise ValueError(
             "T0-alpha must use the published arcsinh scaler configuration."
         )
-    upstream["quantile_levels"] = tuple(upstream["quantile_levels"])
-
-    base_cfg, variant_cfg = _T0_REGISTRY[IDENTIFIER]
-    expected = base_cfg | variant_cfg
+    upstream["quantile_levels"] = list(upstream["quantile_levels"])
+    expected = variant_config(_T0_REGISTRY, IDENTIFIER)
     if upstream != expected:
         raise ValueError(
             "Upstream T0-alpha configuration does not match Meristax's registered "
@@ -110,7 +103,7 @@ def convert_torch_to_meristax(model: T0, torch_model) -> T0:
                 f"No T0 checkpoint tensor maps to Meristax parameter {meristax_name!r}; "
                 f"expected {torch_name!r}."
             )
-        array = _to_numpy(state[torch_name])
+        array = to_numpy(state[torch_name])
         if array.dtype != np.float32:
             raise ValueError(
                 f"{torch_name}: expected float32 checkpoint data, got {array.dtype}."
@@ -128,7 +121,7 @@ def convert_torch_to_meristax(model: T0, torch_model) -> T0:
     if quantile_name not in state:
         raise KeyError(f"Missing T0 checkpoint tensor {quantile_name!r}.")
     np.testing.assert_array_equal(
-        _to_numpy(state[quantile_name]),
+        to_numpy(state[quantile_name]),
         np.asarray(model.quantile_levels, dtype=np.float32),
     )
     used.add(quantile_name)
@@ -159,47 +152,41 @@ def make_fixture(torch, TimeSeries, *, seed: int):
         torch.from_numpy(future),
     )
     arrays = {
-        "values": _to_numpy(series.variates),
-        "mask": _to_numpy(series.mask),
-        "group_ids": _to_numpy(series.group_ids),
-        "variate_type": _to_numpy(series.variate_type),
+        "values": to_numpy(series.variates),
+        "mask": to_numpy(series.mask),
+        "group_ids": to_numpy(series.group_ids),
+        "variate_type": to_numpy(series.variate_type),
     }
     return series, arrays
 
 
 def _assert_exact(name: str, jax_value, torch_value) -> None:
-    np.testing.assert_array_equal(_to_numpy(jax_value), _to_numpy(torch_value))
+    np.testing.assert_array_equal(to_numpy(jax_value), to_numpy(torch_value))
     print(f"{name}: exact")
 
 
-def _assert_close(name: str, jax_value, torch_value) -> None:
-    jax_array = _to_numpy(jax_value)
-    torch_array = _to_numpy(torch_value)
-    if jax_array.shape != torch_array.shape:
-        raise ValueError(
-            f"{name}: Meristax shape {jax_array.shape} != upstream {torch_array.shape}."
-        )
-    delta = np.abs(jax_array.astype(np.float64) - torch_array.astype(np.float64))
-    mae = float(np.mean(delta))
-    max_error = float(np.max(delta))
-    print(f"{name}: mae={mae:.3e} max={max_error:.3e}")
-    np.testing.assert_allclose(
-        jax_array,
-        torch_array,
-        rtol=RTOL,
-        atol=ATOL,
-        err_msg=name,
+def forward(model: T0, arrays: dict, *, seed: int):
+    """Run *model* on the fixture *arrays*."""
+    return model(
+        *(jnp.asarray(arrays[name]) for name in FIXTURE_INPUTS),
+        key=jax.random.PRNGKey(seed),
+        inference=True,
     )
 
 
-def validate_stages(model: T0, torch_model, series, arrays: dict, *, seed: int):
+def validate_stages(
+    model: T0, torch_model, series, arrays: dict, *, seed: int
+) -> dict[str, dict[str, float]]:
+    """Compare every stage of *model* with *torch_model*; return the errors.
+
+    Integer stages, the patches and attention masks, must match exactly.
+    """
     import torch
     from t0.mask import compute_patch_attention_mask
 
     key = jax.random.PRNGKey(seed)
     values, mask, group_ids, variate_type = (
-        jnp.asarray(arrays[name])
-        for name in ("values", "mask", "group_ids", "variate_type")
+        jnp.asarray(arrays[name]) for name in FIXTURE_INPUTS
     )
     jax_patches = model._patch(values, mask, group_ids, variate_type)
 
@@ -234,7 +221,7 @@ def validate_stages(model: T0, torch_model, series, arrays: dict, *, seed: int):
             torch_mask_patches,
             torch_type_patches,
         )
-    _assert_close("patch encoder", jax_x, torch_x)
+    validation = {"patch encoder": TOLERANCE.check(jax_x, torch_x, "patch encoder")}
 
     jax_time_mask, jax_group_mask = model._masks(
         jax_patches[2],
@@ -283,14 +270,15 @@ def validate_stages(model: T0, torch_model, series, arrays: dict, *, seed: int):
         zip(jax_blocks, torch_blocks, strict=True)
     ):
         attention_type = model.blocks[0].blocks[index].attention_type
-        _assert_close(
-            f"transformer block {index:02d} ({attention_type})", jax_block, torch_block
-        )
+        label = f"transformer block {index:02d} ({attention_type})"
+        validation[label] = TOLERANCE.check(jax_block, torch_block, label)
 
     jax_norm = model.out_norm(jax_blocks[-1])
     with torch.inference_mode():
         torch_norm = torch_model.transformer.out_norm(torch_blocks[-1])
-    _assert_close("transformer output norm", jax_norm, torch_norm)
+    validation["transformer output norm"] = TOLERANCE.check(
+        jax_norm, torch_norm, "transformer output norm"
+    )
 
     jax_decoded = model.decoder(jax_norm, key=key, inference=True).reshape(
         *jax_norm.shape[:-1],
@@ -303,8 +291,7 @@ def validate_stages(model: T0, torch_model, series, arrays: dict, *, seed: int):
             (torch_model.patch_size, torch_model.head.n_quantiles),
         )
         torch_quantiles = torch_model.head(torch_decoded)
-        torch_output = torch_model(series)
-    _assert_close("decoder", jax_decoded, torch_decoded)
+    validation["decoder"] = TOLERANCE.check(jax_decoded, torch_decoded, "decoder")
 
     first = jax_decoded[..., :1]
     jax_quantiles = jnp.concatenate(
@@ -314,25 +301,15 @@ def validate_stages(model: T0, torch_model, series, arrays: dict, *, seed: int):
         ),
         axis=-1,
     )
-    _assert_close("quantile head", jax_quantiles, torch_quantiles)
-    _assert_close(
-        "public backbone forward",
-        model(
-            values,
-            mask,
-            group_ids,
-            variate_type,
-            key=key,
-            inference=True,
-        ),
-        torch_output,
+    validation["quantile head"] = TOLERANCE.check(
+        jax_quantiles, torch_quantiles, "quantile head"
     )
-    return torch_output
+    return validation
 
 
 def save_reference(path: Path, arrays: dict, output) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, **arrays, output=_to_numpy(output))
+    np.savez(path, **arrays, output=to_numpy(output))
     print(f"Saved T0-alpha reference to {path}")
 
 
@@ -342,8 +319,13 @@ def parse_args(argv=None):
     )
     parser.add_argument("--model-id", default=MODEL_ID)
     parser.add_argument("--revision", default=REVISION)
-    parser.add_argument("--save-dir", type=Path, default=DEFAULT_SAVE_DIR)
-    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    add_output_arguments(parser)
+    parser.add_argument(
+        "--reference-dir",
+        type=resolved_path,
+        default=REFERENCE_DIR,
+        help="Directory to write the reference arrays into.",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--checkpoint-sha256", default=CHECKPOINT_SHA256)
     parser.add_argument("--references-only", action="store_true")
@@ -353,19 +335,18 @@ def parse_args(argv=None):
         help="Print resolved work without importing Torch or accessing the Hub.",
     )
     args = parser.parse_args(argv)
-    args.save_dir = args.save_dir.expanduser().resolve()
-    args.output_dir = args.output_dir.expanduser().resolve()
+    if not args.references_only and not pending_variants(parser, args, [IDENTIFIER]):
+        parser.exit()
     return args
 
 
 def main(argv=None):
     args = parse_args(argv)
-    reference_path = args.output_dir / REFERENCE_PATH
-    archive_path = args.save_dir / f"{IDENTIFIER}.tar.lz4"
+    reference_path = args.reference_dir / REFERENCE_PATH
     print(
         f"{IDENTIFIER}: model={args.model_id} revision={args.revision} "
         f"checkpoint_sha256={args.checkpoint_sha256} seed={args.seed} "
-        f"reference={reference_path} archive={archive_path}"
+        f"reference={reference_path} output={args.output_dir / IDENTIFIER}"
     )
     if args.dry_run:
         return
@@ -396,17 +377,7 @@ def main(argv=None):
             "with `hf auth login` or HF_TOKEN before running this script."
         ) from exc
 
-    checkpoint_path = snapshot / "model.safetensors"
-    checkpoint_sha256 = _sha256(checkpoint_path)
-    print(f"Source checkpoint SHA-256: {checkpoint_sha256}")
-    if (
-        args.checkpoint_sha256 is not None
-        and checkpoint_sha256 != args.checkpoint_sha256
-    ):
-        raise ValueError(
-            "T0-alpha checkpoint checksum mismatch: "
-            f"expected {args.checkpoint_sha256}, got {checkpoint_sha256}."
-        )
+    verify_upstream(snapshot / "model.safetensors", args.checkpoint_sha256)
 
     torch_model = T0Forecaster.from_pretrained(str(snapshot)).cpu().eval()
     model_config = _model_config(torch_model)
@@ -422,26 +393,30 @@ def main(argv=None):
     with jax.default_device(cpu):
         model = T0(**model_config, key=jax.random.PRNGKey(args.seed))
         model = convert_torch_to_meristax(model, torch_model)
-        official_output = validate_stages(
-            model,
-            torch_model,
-            series,
-            arrays,
-            seed=args.seed,
+        validation = validate_stages(model, torch_model, series, arrays, seed=args.seed)
+        probe = partial(forward, arrays=arrays, seed=args.seed)
+        outputs = probe(model)
+        validation["public backbone forward"] = TOLERANCE.check(
+            outputs, official_output, "public backbone forward"
         )
-        saved_path = save_model(
-            args.save_dir / IDENTIFIER,
+        save_converted(
+            args.output_dir,
+            IDENTIFIER,
             model,
             model_config,
-            torch_hub_cfg={
-                "hf_model": args.model_id,
-                "revision": args.revision,
-                "checkpoint_sha256": checkpoint_sha256,
+            provenance={
+                "upstream_repo": args.model_id,
+                "upstream_revision": args.revision,
+                "checkpoint": "model.safetensors",
+                "checkpoint_sha256": args.checkpoint_sha256,
+                "torch_version": torch.__version__,
+                "validation": validation,
+                "tolerance": asdict(TOLERANCE),
             },
-            compression=True,
+            probe=probe,
+            outputs=outputs,
         )
 
-    print(f"Native archive SHA-256: {_sha256(saved_path)}")
     save_reference(reference_path, arrays, official_output)
 
 

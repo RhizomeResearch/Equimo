@@ -15,7 +15,7 @@
   },
   "fixtures": {
     "ast_base_patch16_audioset_10_10_0_4593_reference.npz": {
-      "generator": "uv run python models/ast.py ast_base_patch16_audioset_10_10_0_4593 --references-only --output-dir /tmp/equimo-references",
+      "generator": "uv run python models/ast.py ast_base_patch16_audioset_10_10_0_4593 --references-only --reference-dir /tmp/equimo-references",
       "identifier": "ast_base_patch16_audioset_10_10_0_4593",
       "upstream": {
         "repository": "MIT/ast-finetuned-audioset-10-10-0.4593",
@@ -34,7 +34,7 @@
       }
     },
     "ast_base_patch16_speechcommands_v2_10_10_0_9812_reference.npz": {
-      "generator": "uv run python models/ast.py ast_base_patch16_speechcommands_v2_10_10_0_9812 --references-only --output-dir /tmp/equimo-references",
+      "generator": "uv run python models/ast.py ast_base_patch16_speechcommands_v2_10_10_0_9812 --references-only --reference-dir /tmp/equimo-references",
       "identifier": "ast_base_patch16_speechcommands_v2_10_10_0_9812",
       "upstream": {
         "repository": "MIT/ast-finetuned-speech-commands-v2",
@@ -442,7 +442,8 @@
       }
     },
     "lingbot_vits16_reference.npz": {
-      "generator": "uv run --with omegaconf python models/qualify_lingbot.py --variant small --precision float32 --quick --fixture-dir tests/data --author-dir /path/to/author --source-dir /path/to/source-checkpoints --archive-dir /path/to/converted --output-dir /tmp/equimo-references",
+      "generator": "uv run --with omegaconf python models/qualify_lingbot.py --variant small --precision float32 --quick --fixture-dir tests/data --author-dir /path/to/author --source-dir /path/to/source-checkpoints --converted-dir /path/to/converted --output-dir /tmp/equimo-references",
+      "identifier": "lingbot_vits16",
       "upstream": {
         "repository": "robbyant/lingbot-vision-vit-small",
         "revision": "127cbcec380de0bcd55bdc1b1fad3819850a6514",
@@ -494,7 +495,7 @@
       }
     },
     "t0_alpha_reference.npz": {
-      "generator": "uv run --group reference python models/t0.py --references-only --revision f8727c2357e0d81f1d9f56fe3aaac43068b5fc72 --checkpoint-sha256 16c030d3fd70f06dc4238e9a8356e9b5a631d07f80f1bc76ba539991aed5897f --output-dir /tmp/equimo-references",
+      "generator": "uv run --group reference python models/t0.py --references-only --revision f8727c2357e0d81f1d9f56fe3aaac43068b5fc72 --checkpoint-sha256 16c030d3fd70f06dc4238e9a8356e9b5a631d07f80f1bc76ba539991aed5897f --reference-dir /tmp/equimo-references",
       "identifier": "t0_alpha",
       "upstream": {
         "repository": "theforecastingcompany/t0-alpha",
@@ -522,7 +523,7 @@
       }
     },
     "tabpfn_v3_classifier_default_reference.npz": {
-      "generator": "uv run python models/tabpfn3.py tabpfn_v3_classifier_default --references-only --checkpoint /path/to/tabpfn-v3-classifier-v3_default.ckpt --output-dir /tmp/meristax-references",
+      "generator": "uv run python models/tabpfn3.py tabpfn_v3_classifier_default --references-only --checkpoint /path/to/tabpfn-v3-classifier-v3_default.ckpt --reference-dir /tmp/meristax-references",
       "identifier": "tabpfn_v3_classifier_default",
       "upstream": {
         "repository": "Prior-Labs/tabpfn_3",
@@ -557,7 +558,7 @@
       }
     },
     "tabpfn_v3_regressor_default_reference.npz": {
-      "generator": "uv run python models/tabpfn3.py tabpfn_v3_regressor_default --references-only --checkpoint /path/to/tabpfn-v3-regressor-v3_default.ckpt --output-dir /tmp/meristax-references",
+      "generator": "uv run python models/tabpfn3.py tabpfn_v3_regressor_default --references-only --checkpoint /path/to/tabpfn-v3-regressor-v3_default.ckpt --reference-dir /tmp/meristax-references",
       "identifier": "tabpfn_v3_regressor_default",
       "upstream": {
         "repository": "Prior-Labs/tabpfn_3",

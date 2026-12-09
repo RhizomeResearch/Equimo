@@ -6,7 +6,7 @@ in a temporary directory where ``docs/`` links to the repository's, so ``docs/as
 
 - ``docs-test:network`` downloads pretrained weights; it runs only when ``MERISTAX_DOCS_NETWORK=1``.
 - ``docs-test:requires=<module>[,<module>...]`` runs only when every module is importable.
-- ``docs-test:skip`` never runs (fragments, accelerator-only code).
+- ``docs-test:skip`` never runs (fragments, accelerator-only code, Hub uploads).
 
 Later blocks must not depend on a block that can be skipped.
 """

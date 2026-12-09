@@ -1,4 +1,7 @@
-"""Convert the SAM 3.1 multiplex checkpoint to Meristax archives.
+"""Convert the SAM 3.1 multiplex checkpoint to Meristax checkpoint directories.
+
+The checkpoint holds two components, each its own Meristax model: the
+``multiplex`` vision model and the ``text`` encoder.
 
 Every key either converts to named Meristax parameters, is computed by Meristax and
 dropped, or is unused and dropped. A key outside those lists is an error. The
@@ -10,24 +13,103 @@ reference fixtures through :func:`apply_state`.
 from __future__ import annotations
 
 import argparse
-import hashlib
+import importlib
 import re
 import sys
-import tempfile
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any, NamedTuple
 
 if __name__ == "__main__":
-    script_dir = Path(__file__).resolve().parent
-    if sys.path and Path(sys.path[0]).resolve() == script_dir:
-        sys.path.pop(0)
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where ``models/ast.py`` would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 
 import numpy as np
+from models._conversion import (
+    add_output_arguments,
+    existing_directory,
+    existing_file,
+    pending_variants,
+    save_converted,
+    variant_config,
+    verify_upstream,
+)
 
+UPSTREAM_REPO = "facebook/sam3.1"
+# The commit of UPSTREAM_REPO whose CHECKPOINT_NAME has CHECKPOINT_SHA256.
+UPSTREAM_REVISION = "daa63191845a41281374e725f4c9e51c7a824460"
 CHECKPOINT_NAME = "sam3.1_multiplex.pt"
 CHECKPOINT_SHA256 = "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6"
-ARCHIVES = {"multiplex": "sam31_multiplex", "text": "sam31_text"}
+
+
+def _probe_multiplex(model: Any, config: Mapping[str, Any]) -> Any:
+    # Through the detector, interactive and tracker heads, not the trunk only,
+    # so that a setting of any head that the configuration misstates shows.
+    import jax.numpy as jnp
+    import jax.random as jr
+
+    from meristax.vision.models.sam3 import ConceptPrompt, InteractivePrompt
+
+    size = config["img_size"]
+    features = model.encode_image(
+        jr.normal(jr.PRNGKey(0), (config["in_channels"], size, size))
+    )
+    concept = ConceptPrompt.create(
+        text_features=jr.normal(jr.PRNGKey(1), (4, config["dim"])),
+        boxes=jnp.asarray([[0.5, 0.5, 0.2, 0.2]]),
+        points=jnp.asarray([[0.3, 0.6]]),
+        dim=config["dim"],
+    )
+    interactive = InteractivePrompt.create(
+        points=jnp.asarray([[size / 2, size / 3]]),
+        # The mask prompt is four times the resolution of the feature grid.
+        mask_size=4 * (size // config["patch_size"]),
+    )
+    return (
+        model.detect(features, concept),
+        model.predict_interactive(features, interactive),
+        model.propagate(model.tracker.empty_state(1), features, jnp.asarray(0)),
+    )
+
+
+def _probe_text(model: Any, config: Mapping[str, Any]) -> Any:
+    import jax.numpy as jnp
+
+    length = config["context_length"]
+    tokens = jnp.arange(length) % config["vocab_size"]
+    return model(tokens, jnp.zeros(length, dtype=bool))
+
+
+class Component(NamedTuple):
+    """The variant one component of the checkpoint converts to."""
+
+    variant: str
+    # The module defining the variant's factory, named after it, and registry.
+    module: str
+    registry: str
+    # Runs the variant's model on a fixed input sized by its configuration.
+    probe: Callable[[Any, Mapping[str, Any]], Any]
+
+    def factory_and_registry(self) -> tuple[Callable[..., Any], Mapping]:
+        module = importlib.import_module(self.module)
+        return getattr(module, self.variant), getattr(module, self.registry)
+
+
+COMPONENTS = {
+    "multiplex": Component(
+        "sam31_multiplex",
+        "meristax.vision.models.sam3.model",
+        "_SAM3_REGISTRY",
+        _probe_multiplex,
+    ),
+    "text": Component(
+        "sam31_text",
+        "meristax.language.models",
+        "_CAUSAL_TEXT_REGISTRY",
+        _probe_text,
+    ),
+}
 
 VISION = "detector.backbone.vision_backbone"
 TEXT = "detector.backbone.language_backbone"
@@ -73,11 +155,11 @@ class Rule(NamedTuple):
     pattern: re.Pattern[str]
     destinations: tuple[str, ...]
     layout: str
-    archive: str
+    component: str
 
 
 class Conversion(NamedTuple):
-    archive: str
+    component: str
     destinations: tuple[str, ...]
     layout: str
 
@@ -92,7 +174,7 @@ def _rule(
     source: str,
     destinations: str | tuple[str, ...],
     layout: str = "copy",
-    archive: str = "multiplex",
+    component: str = "multiplex",
 ) -> Rule:
     """Map one checkpoint key, where ``{i}`` and ``{j}`` stand for module indices."""
     if isinstance(destinations, str):
@@ -100,12 +182,12 @@ def _rule(
     pattern = re.compile(
         re.escape(source).replace(r"\{i\}", r"(\d+)").replace(r"\{j\}", r"(\d+)")
     )
-    return Rule(source, pattern, destinations, layout, archive)
+    return Rule(source, pattern, destinations, layout, component)
 
 
-def _linear(source: str, destination: str, archive: str = "multiplex") -> list[Rule]:
+def _linear(source: str, destination: str, component: str = "multiplex") -> list[Rule]:
     return [
-        _rule(f"{source}.{leaf}", f"{destination}.{leaf}", archive=archive)
+        _rule(f"{source}.{leaf}", f"{destination}.{leaf}", component=component)
         for leaf in ("weight", "bias")
     ]
 
@@ -168,16 +250,22 @@ def _text_rules() -> list[Rule]:
     block = encoder + ".transformer.resblocks.{i}"
     target = "transformer.blocks.{i}"
     return [
-        _rule(f"{encoder}.positional_embedding", "position_embedding", archive="text"),
+        _rule(
+            f"{encoder}.positional_embedding", "position_embedding", component="text"
+        ),
         _rule(
             f"{encoder}.token_embedding.weight",
             "token_embedding.weight",
-            archive="text",
+            component="text",
         ),
         _rule(
-            f"{block}.attn.in_proj_weight", f"{target}.attn.qkv.weight", archive="text"
+            f"{block}.attn.in_proj_weight",
+            f"{target}.attn.qkv.weight",
+            component="text",
         ),
-        _rule(f"{block}.attn.in_proj_bias", f"{target}.attn.qkv.bias", archive="text"),
+        _rule(
+            f"{block}.attn.in_proj_bias", f"{target}.attn.qkv.bias", component="text"
+        ),
         *_linear(f"{encoder}.ln_final", "ln_final", "text"),
         *_linear(f"{TEXT}.resizer", "projection", "text"),
         *_linear(f"{block}.attn.out_proj", f"{target}.attn.proj", "text"),
@@ -509,7 +597,7 @@ def _conversion_for(key: str) -> Conversion | None:
             _fill_indices(destination, match.groups())
             for destination in rule.destinations
         )
-        return Conversion(rule.archive, destinations, rule.layout)
+        return Conversion(rule.component, destinations, rule.layout)
     return None
 
 
@@ -538,12 +626,12 @@ def check_destinations(
     classification: Classification,
     source_shapes: Mapping[str, Shape],
     template_shapes: Mapping[str, Shape],
-    archive: str,
+    component: str,
 ) -> list[str]:
     """Check converted shapes and return the template parameters with no source."""
     covered: set[str] = set()
     for key, conversion in classification.converted.items():
-        if conversion.archive != archive:
+        if conversion.component != component:
             continue
         expected = LAYOUTS[conversion.layout](source_shapes[key])
         for destination in conversion.destinations:
@@ -570,14 +658,14 @@ CONVERTERS: dict[str, Callable[[np.ndarray], np.ndarray]] = {
 
 
 def convert_state(
-    state: Mapping[str, np.ndarray], archive: str
+    state: Mapping[str, np.ndarray], component: str
 ) -> dict[str, np.ndarray]:
-    """Return each Meristax parameter of ``archive`` from a checkpoint's arrays."""
+    """Return each Meristax parameter of ``component`` from a checkpoint's arrays."""
     converted: dict[str, np.ndarray] = {}
     stacked: dict[str, list[tuple[int, np.ndarray]]] = {}
     classification = classify_keys(state)
     for key, conversion in classification.converted.items():
-        if conversion.archive != archive:
+        if conversion.component != component:
             continue
         array = np.asarray(state[key])
         if conversion.layout == "split_qkv":
@@ -599,8 +687,8 @@ def convert_state(
     return converted
 
 
-def apply_state(model: Any, state: Mapping[str, np.ndarray], archive: str) -> Any:
-    """Return ``model`` with the parameters ``state`` provides for ``archive``.
+def apply_state(model: Any, state: Mapping[str, np.ndarray], component: str) -> Any:
+    """Return ``model`` with the parameters ``state`` provides for ``component``.
 
     Parameters without a source keep their values; ``check_destinations`` and
     the conversion test decide which of those are acceptable.
@@ -610,7 +698,7 @@ def apply_state(model: Any, state: Mapping[str, np.ndarray], archive: str) -> An
 
     from meristax.conversion.utils import stringify_name
 
-    converted = convert_state(state, archive)
+    converted = convert_state(state, component)
 
     def replace(path: Any, leaf: Any) -> Any:
         array = converted.pop(stringify_name(path), None)
@@ -652,22 +740,9 @@ def report_classification(
     return 0
 
 
-def sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def load_source(path: Path) -> dict[str, Any]:
     """Return the checkpoint's tensors after checking the file's digest."""
-    actual_digest = sha256_file(path)
-    if actual_digest != CHECKPOINT_SHA256:
-        raise ValueError(
-            f"Source checkpoint digest mismatch: expected {CHECKPOINT_SHA256}, "
-            f"got {actual_digest}."
-        )
+    verify_upstream(path, CHECKPOINT_SHA256)
     try:
         import torch
     except ImportError as error:
@@ -686,16 +761,14 @@ def load_source(path: Path) -> dict[str, Any]:
     return state
 
 
-def template_shapes(variant: str) -> dict[str, Shape]:
+def template_shapes(component: str) -> dict[str, Shape]:
     """Return the parameter shapes of one Meristax model without allocating it."""
     import equinox as eqx
     import jax
 
     from meristax.conversion.utils import stringify_name
-    from meristax.language import sam31_text
-    from meristax.vision.models.sam3 import sam31_multiplex
 
-    factory = {"multiplex": sam31_multiplex, "text": sam31_text}[variant]
+    factory, _ = COMPONENTS[component].factory_and_registry()
     leaves = jax.tree_util.tree_flatten_with_path(eqx.filter_eval_shape(factory))[0]
     return {
         stringify_name(path): tuple(leaf.shape)
@@ -706,21 +779,17 @@ def template_shapes(variant: str) -> dict[str, Shape]:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Convert the SAM 3.1 checkpoint to an Meristax archive."
+        description="Convert one component of the SAM 3.1 checkpoint to Meristax."
     )
-    parser.add_argument("variant", choices=sorted(ARCHIVES))
+    parser.add_argument("component", choices=sorted(COMPONENTS))
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--checkpoint", type=Path)
+    source.add_argument("--checkpoint", type=existing_file)
     source.add_argument(
         "--source-dir",
-        type=Path,
+        type=existing_directory,
         help=f"Directory containing {CHECKPOINT_NAME}.",
     )
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        default=Path("~/.cache/meristax/sam31").expanduser(),
-    )
+    add_output_arguments(parser)
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -730,73 +799,54 @@ def parse_args() -> argparse.Namespace:
 
     if args.checkpoint is None:
         args.checkpoint = args.source_dir / CHECKPOINT_NAME
-    args.checkpoint = args.checkpoint.expanduser().resolve()
-    args.output_dir = args.output_dir.expanduser().resolve()
-    if not args.checkpoint.is_file():
-        parser.error(f"checkpoint does not exist: {args.checkpoint}")
+        if not args.checkpoint.is_file():
+            parser.error(f"checkpoint does not exist: {args.checkpoint}")
+    args.variants = pending_variants(parser, args, [COMPONENTS[args.component].variant])
     return args
 
 
-def _variant_model_and_config(variant: str) -> tuple[Any, dict[str, Any]]:
-    """Build the Meristax model of ``variant`` and return it with its configuration."""
-    from meristax.language import sam31_text
-    from meristax.language.models import _CAUSAL_TEXT_REGISTRY
-    from meristax.vision.models.sam3 import sam31_multiplex
-    from meristax.vision.models.sam3.model import _SAM3_REGISTRY
-
-    factory, registry = {
-        "multiplex": (sam31_multiplex, _SAM3_REGISTRY),
-        "text": (sam31_text, _CAUSAL_TEXT_REGISTRY),
-    }[variant]
-    base, variant_config = registry[ARCHIVES[variant]]
-    return factory(), base | variant_config
-
-
-def write_archive(
-    variant: str,
+def write_checkpoint(
+    component: str,
     state: Mapping[str, Any],
     classification: Classification,
     output_dir: Path,
 ) -> Path:
-    """Write ``variant``'s archive and check that it reads back identically."""
-    import equinox as eqx
-    import jax
-    import jax.numpy as jnp
-
-    from meristax.serialization import load_weights, save_model
-
-    model, config = _variant_model_and_config(variant)
+    """Write ``component`` as the checkpoint directory of its variant."""
+    spec = COMPONENTS[component]
+    factory, registry = spec.factory_and_registry()
     model = apply_state(
-        model, {name: np.asarray(state[name]) for name in state}, variant
+        factory(), {name: np.asarray(state[name]) for name in state}, component
     )
-    identifier = ARCHIVES[variant]
-    record = {
-        "source": "facebook/sam3.1",
-        "checkpoint": CHECKPOINT_NAME,
-        "checkpoint_sha256": CHECKPOINT_SHA256,
-        "converted": len(classification.converted),
-        "computed": len(classification.computed),
-        "unused": len(classification.unused),
-    }
-    with tempfile.TemporaryDirectory(dir=output_dir) as temporary:
-        path = save_model(Path(temporary) / identifier, model, config, record)
-        restored = load_weights(model, path=path)
-        same = jax.tree.map(
-            lambda a, b: bool(jnp.array_equal(a, b)),
-            eqx.filter(restored, eqx.is_array),
-            eqx.filter(model, eqx.is_array),
-        )
-        if not all(jax.tree.leaves(same)):
-            raise ValueError(f"{identifier}: the archive does not read back equal.")
-        destination = output_dir / path.name
-        path.replace(destination)
-    return destination
+    config = variant_config(registry, spec.variant)
+
+    def probe(model: Any) -> Any:
+        return spec.probe(model, config)
+
+    return save_converted(
+        output_dir,
+        spec.variant,
+        model,
+        config,
+        provenance={
+            "upstream_repo": UPSTREAM_REPO,
+            "upstream_revision": UPSTREAM_REVISION,
+            "checkpoint": CHECKPOINT_NAME,
+            "checkpoint_sha256": CHECKPOINT_SHA256,
+            "converted": len(classification.converted),
+            "computed": len(classification.computed),
+            "unused": len(classification.unused),
+        },
+        probe=probe,
+        outputs=probe(model),
+    )
 
 
 def main() -> int:
     args = parse_args()
+    if not args.variants:
+        return 0
     print(f"checkpoint={args.checkpoint}")
-    print(f"output={args.output_dir / ARCHIVES[args.variant]}")
+    print(f"output={args.output_dir / COMPONENTS[args.component].variant}")
     if args.dry_run:
         return 0
 
@@ -804,15 +854,13 @@ def main() -> int:
     source_shapes = {name: tuple(value.shape) for name, value in state.items()}
     classification = classify_keys(source_shapes)
     missing_sources = check_destinations(
-        classification, source_shapes, template_shapes(args.variant), args.variant
+        classification, source_shapes, template_shapes(args.component), args.component
     )
     status = report_classification(classification, missing_sources)
     if status != 0:
         return status
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    print(
-        f"wrote={write_archive(args.variant, state, classification, args.output_dir)}"
-    )
+    path = write_checkpoint(args.component, state, classification, args.output_dir)
+    print(f"wrote={path}")
     return 0
 
 

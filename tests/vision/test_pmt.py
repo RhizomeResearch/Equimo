@@ -19,7 +19,6 @@ from meristax.finetune import extract_features
 from meristax.finetune.vision import pmt_head_finetune
 from meristax.utils import nearest_power_of_2_divisor
 from meristax.vision import pmt_checkpoint
-from meristax.vision._encoder_identity import encoder_array_digest
 from meristax.vision.models import PMT, PlainMaskDecoder, PMTConfig, VisionTransformer
 from meristax.vision.models import vit as vit_models
 from meristax.vision.models.eomt import anneal_mask_state
@@ -483,7 +482,7 @@ def test_decoder_owns_a_dinov3_rope_unless_the_encoder_has_one(
     restored, _, _ = load_pmt_decoder(save_pmt_decoder(tmp_path / "own", model), model)
     assert restored.head.rope == model.head.rope
     reused = eqx.tree_at(lambda pmt: pmt.head.rope, model, None)
-    with pytest.raises(ValueError, match="configuration"):
+    with pytest.raises(ValueError, match=r"expected_model_config at decoder_rope\."):
         load_pmt_decoder(save_pmt_decoder(tmp_path / "reused", reused), model)
 
 
@@ -509,9 +508,12 @@ def test_encoders_differing_only_in_rope_periods_are_distinct(tmp_path: Path):
         other.backbone.local_pos_embed.patch_rope.freqs,
         model.backbone.local_pos_embed.patch_rope.freqs,
     )
+    assert other.backbone_digest != model.backbone_digest
     with pytest.raises(ValueError, match="encoder"):
         other.decode(model.encode(image), key=jr.PRNGKey(18))
-    with pytest.raises(ValueError, match="base identity"):
+    with pytest.raises(
+        ValueError, match=r"expected_model_config at base_digest, decoder_rope\."
+    ):
         load_pmt_decoder(decoder, other)
 
 
@@ -780,7 +782,7 @@ def test_native_checkpoints_and_exact_base_rejection(tmp_path: Path, norm: str):
     np.testing.assert_array_equal(
         original_output[0].final.mask_logits, decoded[0].final.mask_logits
     )
-    with pytest.raises(ValueError, match="base identity"):
+    with pytest.raises(ValueError, match=r"expected_model_config at base_digest\."):
         load_pmt_decoder(
             decoder,
             random_template,
@@ -803,12 +805,49 @@ def test_native_checkpoints_and_exact_base_rejection(tmp_path: Path, norm: str):
         backbone_id="tiny-base",
         class_ontology=("a", "b", "c"),
     )
-    with pytest.raises(ValueError, match="configuration"):
+    with pytest.raises(ValueError, match=r"expected_model_config at class_ontology\."):
         load_pmt_decoder(
             decoder,
             wrong_ontology,
             state=ontology_state if norm == "batchnorm" else None,
         )
+
+
+def test_checkpoints_hold_state_exactly_when_the_pmt_is_stateful(tmp_path: Path):
+    stateless, empty_state = _model()
+    batchnorm, batchnorm_state = _model(norm="batchnorm")
+    assert not jtu.tree_leaves(empty_state)
+
+    # The empty state make_with_state returns for a stateless PMT round-trips
+    # as no state at all.
+    path = save_pmt_checkpoint(tmp_path / "stateless", stateless, state=empty_state)
+    template, template_state = _model(seed=99)
+    _, loaded_state, _ = load_pmt_checkpoint(path, template, state=template_state)
+    assert loaded_state is None
+    with pytest.raises(ValueError, match="cannot contain model state"):
+        save_pmt_checkpoint(tmp_path / "extra", stateless, state=batchnorm_state)
+    with pytest.raises(ValueError, match="cannot contain model state"):
+        load_pmt_checkpoint(path, template, state=batchnorm_state)
+
+    for save in (save_pmt_checkpoint, save_pmt_decoder):
+        with pytest.raises(ValueError, match="pass state="):
+            save(tmp_path / save.__name__, batchnorm)
+    path = save_pmt_checkpoint(tmp_path / "batchnorm", batchnorm, state=batchnorm_state)
+    for load in (load_pmt_checkpoint, load_pmt_decoder):
+        with pytest.raises(ValueError, match="pass state="):
+            load(path, batchnorm)
+
+
+def test_full_checkpoints_reject_encoders_unlike_their_recorded_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    model, _ = _model()
+    with monkeypatch.context() as patch:
+        patch.setattr(pmt_checkpoint, "_base_digest", lambda _: "0" * 64)
+        path = save_pmt_checkpoint(tmp_path / "model", model)
+
+    with pytest.raises(ValueError, match="do not match the base_digest"):
+        load_pmt_checkpoint(path, _model()[0])
 
 
 def test_native_checkpoints_accept_str_paths(tmp_path: Path):
@@ -820,77 +859,11 @@ def test_native_checkpoints_accept_str_paths(tmp_path: Path):
     restored, _, _ = load_pmt_checkpoint(str(full), template)
     restored_decoder, _, _ = load_pmt_decoder(str(decoder), _model()[0])
 
-    assert full == tmp_path / "full.tar.lz4"
-    assert decoder == tmp_path / "decoder.tar.lz4"
+    assert full == tmp_path / "full"
+    assert decoder == tmp_path / "decoder"
     assert restored.backbone_digest == model.backbone_digest
     np.testing.assert_array_equal(restored.head.queries, model.head.queries)
     assert restored_decoder.backbone_digest == model.backbone_digest
-
-
-class _StoredFreqs(eqx.Module):
-    """``VisionRoPE`` as encoders before Equimo 2.8 held it."""
-
-    freqs: jax.Array
-
-
-_POSITIONS_BEFORE_COMPUTED_ROPE = (
-    ("global.type", "LearnedPosEmbed"),
-    ("local.type", "CompositeVisionRoPE"),
-    ("global.embed_size", "2"),
-    ("global.antialias", "False"),
-    ("local.strategy", "period"),
-    ("local.normalize_coords", "separate"),
-    ("local.shift_coords", "None"),
-    ("local.jitter_coords", "None"),
-    ("local.rescale_coords", "None"),
-    ("local.dtype", "float32"),
-)
-
-
-@pytest.mark.parametrize("kind", ["full", "decoder"])
-def test_artifacts_bound_to_encoder_with_stored_rope_frequencies_load(
-    tmp_path: Path, monkeypatch, kind: str
-):
-    model, _ = _model()
-    old_backbone = eqx.tree_at(
-        lambda backbone: backbone.local_pos_embed.patch_rope,
-        model.backbone,
-        _StoredFreqs(model.backbone.local_pos_embed.patch_rope.freqs),
-    )
-    # Equimo before 2.8 stored the frequencies and recorded this positional
-    # configuration, which the stored layout cannot compute.
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            pmt_checkpoint,
-            "_base_digest",
-            lambda _: encoder_array_digest(old_backbone),
-        )
-        patch.setattr(
-            VisionTransformer,
-            "_feature_position_configuration",
-            lambda _: _POSITIONS_BEFORE_COMPUTED_ROPE,
-        )
-        if kind == "full":
-            old_model = eqx.tree_at(lambda pmt: pmt.backbone, model, old_backbone)
-            path = save_pmt_checkpoint(tmp_path / kind, old_model)
-        else:
-            path = save_pmt_decoder(tmp_path / kind, model)
-
-    if kind == "full":
-        template, _ = _model(seed=99)
-        restored, _, _ = load_pmt_checkpoint(path, template)
-        assert restored.backbone_digest == model.backbone_digest
-    else:
-        template, _ = eqx.nn.make_with_state(PMT)(
-            model.backbone,
-            3,
-            key=jr.PRNGKey(5),
-            config=model.head.config,
-            backbone_id="tiny-base",
-        )
-        restored, _, _ = load_pmt_decoder(path, template)
-
-    np.testing.assert_array_equal(restored.head.queries, model.head.queries)
 
 
 def test_batchnorm_collective_axes_are_bound_to_checkpoints(tmp_path: Path):
@@ -900,7 +873,7 @@ def test_batchnorm_collective_axes_are_bound_to_checkpoints(tmp_path: Path):
     template, template_state = _model(norm="batchnorm", norm_kwargs=synchronized)
     load_pmt_checkpoint(path, template, state=template_state)
     default, default_state = _model(norm="batchnorm")
-    with pytest.raises(ValueError, match="configuration"):
+    with pytest.raises(ValueError, match=r"expected_model_config at architecture\."):
         load_pmt_checkpoint(path, default, state=default_state)
 
 

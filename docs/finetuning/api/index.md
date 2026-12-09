@@ -2,7 +2,7 @@
 
 # `meristax.finetune` API reference
 
-This reference covers all 275 names exported by `meristax.finetune.__all__`. Signatures and defaults are generated from
+This reference covers all 276 names exported by `meristax.finetune.__all__`. Signatures and defaults are generated from
 the installed source objects. See the [fine-tuning overview](../index.md) for task-oriented guides.
 
 ## [Configs and plans](configs-plans.md)
@@ -35,7 +35,7 @@ Model soups, task vectors, and modern model-merging methods. (23 symbols)
 
 ## [Serialization](serialization.md)
 
-Fine-tuning bundle and delta persistence helpers. (6 symbols)
+Fine-tuning bundle and delta persistence helpers. (7 symbols)
 
 ## [Modality and integration namespaces](integrations.md)
 

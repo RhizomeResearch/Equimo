@@ -596,14 +596,16 @@ fingerprint, group table, optimizer settings), and
 bundle before returning the state. Both require the keyword-only `model_checkpoint_id`: an identifier you choose for the
 model-parameter artifact this optimizer state belongs to. Restore fails unless the identifier matches, so a resumed run
 cannot pair optimizer moments with the wrong weights. Auxinax compares the string; it does not compute or verify it. A
-content digest of the saved model or delta archive is a convenient choice:
+content digest of the saved delta is a convenient choice: its `adapter_config.json` records the SHA-256 of every tensor
+file, so the digest of that one file identifies the whole bundle.
 
 ```python docs-test:requires=auxinax,optax
 import hashlib
 from pathlib import Path
 
-mxft.save_delta(finetuned, "adapter.eqft", base_model=model, spec=lora_spec, method="lora")
-model_checkpoint_id = "sha256:" + hashlib.sha256(Path("adapter.eqft").read_bytes()).hexdigest()
+mxft.save_delta(finetuned, "adapter", base_model=model, spec=lora_spec, method="lora")
+document = Path("adapter", "adapter_config.json").read_bytes()
+model_checkpoint_id = "sha256:" + hashlib.sha256(document).hexdigest()
 
 checkpoint = axft.make_state_checkpoint(
     optim,
@@ -613,7 +615,7 @@ checkpoint = axft.make_state_checkpoint(
 )
 
 # Resume: reload the model, rebuild the same plan and optimizer, then restore the state.
-resumed_model = mxft.load_delta(model, "adapter.eqft")
+resumed_model = mxft.load_delta(model, "adapter")
 resumed_plan = mxft.prepare_finetune(resumed_model, trainable=lora_spec, labels=mxft.LLRDConfig(decay=0.8))
 resumed_optim = axft.adamw_from_plan(
     resumed_plan,

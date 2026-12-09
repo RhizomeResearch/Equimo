@@ -7,7 +7,9 @@ coverage expands beyond the representative vision, audio, and tabular entries.
 from dataclasses import dataclass
 from difflib import get_close_matches
 from importlib import import_module
-from typing import Any, Literal
+from typing import Any, Literal, Self
+
+from meristax import _hub
 
 MetadataStatus = Literal["complete", "experimental", "unavailable"]
 ShapeDimension = int | str
@@ -43,14 +45,46 @@ class ModelInput:
 
 @dataclass(frozen=True)
 class PretrainedWeights:
-    """Existing checkpoint availability for a variant."""
+    """Where the published checkpoint of a variant lives, if it has one.
 
-    available: bool
+    ``identifier`` is what ``meristax.from_pretrained`` accepts, and
+    ``repo_id`` and ``subfolder`` locate the checkpoint on the Hugging Face
+    Hub. All fields are ``None`` for a variant this release publishes no
+    weights for.
+    """
+
     identifier: str | None
+    repo_id: str | None = None
+    subfolder: str | None = None
+    license: str | None = None
+
+    @classmethod
+    def from_manifest(cls, identifier: str) -> Self:
+        """Describe the checkpoint this release publishes as *identifier*."""
+        entry = _hub.load_manifest()["models"].get(identifier)
+        if entry is None:
+            return cls(identifier=None)
+        return cls(
+            identifier=identifier,
+            repo_id=entry["repo_id"],
+            subfolder=entry["subfolder"],
+            license=entry["license"],
+        )
+
+    @property
+    def available(self) -> bool:
+        """Whether this release publishes the checkpoint."""
+        return self.identifier is not None
 
     def to_dict(self) -> dict[str, object]:
         """Return JSON-compatible checkpoint metadata."""
-        return {"available": self.available, "identifier": self.identifier}
+        return {
+            "available": self.available,
+            "identifier": self.identifier,
+            "repo_id": self.repo_id,
+            "subfolder": self.subfolder,
+            "license": self.license,
+        }
 
 
 @dataclass(frozen=True)

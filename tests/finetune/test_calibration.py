@@ -276,11 +276,15 @@ def _artifacts():
 
 
 def test_calibration_artifact_codec_roundtrip(tmp_path):
-    path = tmp_path / "calibration.eqft"
+    path = tmp_path / "calibration"
     artifacts = _artifacts()
     mxft.save_calibration_artifacts(path, artifacts)
     loaded = mxft.load_calibration_artifacts(path)
 
+    assert sorted(p.name for p in path.iterdir()) == [
+        "calibration.json",
+        "calibration.safetensors",
+    ]
     assert tuple(loaded) == ("a", "b")
     for logical_id in artifacts:
         expected = artifacts[logical_id]
@@ -304,13 +308,16 @@ def test_calibration_artifact_codec_roundtrip(tmp_path):
 
 
 def test_calibration_reader_enforces_array_limit(tmp_path, monkeypatch):
-    path = tmp_path / "calibration.eqft"
+    path = tmp_path / "calibration"
     mxft.save_calibration_artifacts(path, _artifacts())
     monkeypatch.setattr(
-        "meristax.finetune.serialization.eqx.tree_deserialise_leaves",
+        serialization,
+        "read_tensors",
         lambda *args, **kwargs: pytest.fail("Array allocation started"),
     )
-    with pytest.raises(mxft.FineTuneBundleError, match="allocation"):
+    with pytest.raises(
+        mxft.FineTuneBundleError, match=r"CheckpointLimits\.max_total_array_bytes="
+    ):
         mxft.load_calibration_artifacts(
             path,
             limits=replace(CheckpointLimits(), max_total_array_bytes=1),
@@ -367,9 +374,7 @@ def test_artifact_codec_rejects_mixed_or_duplicate_identity(
     tmp_path, mutation, message
 ):
     with pytest.raises(ValueError, match=message):
-        mxft.save_calibration_artifacts(
-            tmp_path / "invalid.eqft", mutation(_artifacts())
-        )
+        mxft.save_calibration_artifacts(tmp_path / "invalid", mutation(_artifacts()))
 
 
 def test_regmean_rejects_wrong_artifact_kind():
@@ -389,18 +394,30 @@ def test_calibration_artifacts_reject_non_finite_statistics(tmp_path, value):
     )
 
     with pytest.raises(ValueError, match="finite"):
-        mxft.save_calibration_artifacts(tmp_path / "invalid.eqft", artifacts)
+        mxft.save_calibration_artifacts(tmp_path / "invalid", artifacts)
 
 
-def test_failed_calibration_save_preserves_existing_file(tmp_path, monkeypatch):
-    path = tmp_path / "calibration.eqft"
-    path.write_bytes(b"existing calibration")
+def test_failed_calibration_save_preserves_existing_artifacts(tmp_path, monkeypatch):
+    path = tmp_path / "calibration"
+    mxft.save_calibration_artifacts(path, _artifacts())
+    before = (path / "calibration.safetensors").read_bytes()
 
-    def fail_serialization(*args, **kwargs):
-        raise RuntimeError("serialization failed")
+    def fail_write(*args, **kwargs):
+        raise RuntimeError("write failed")
 
-    monkeypatch.setattr(serialization.eqx, "tree_serialise_leaves", fail_serialization)
-    with pytest.raises(RuntimeError, match="serialization failed"):
+    monkeypatch.setattr(serialization, "write_safetensors", fail_write)
+    with pytest.raises(RuntimeError, match="write failed"):
         mxft.save_calibration_artifacts(path, _artifacts())
 
-    assert path.read_bytes() == b"existing calibration"
+    assert (path / "calibration.safetensors").read_bytes() == before
+
+
+def test_calibration_reader_rejects_a_fine_tuning_bundle(tmp_path):
+    path = tmp_path / "bundle"
+    mxft.save_finetune_bundle(path, mxft.FineTuneBundle(method="lora"))
+    (path / "adapter_config.json").rename(path / "calibration.json")
+
+    with pytest.raises(
+        mxft.FineTuneBundleError, match="instead of 'meristax.finetune.calibration'"
+    ):
+        mxft.load_calibration_artifacts(path)

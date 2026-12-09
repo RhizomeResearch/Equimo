@@ -31,7 +31,7 @@ def test_rank_masked_lora_delta_roundtrip(tmp_path, tiny_vision_transformer):
         ),
         key=jr.PRNGKey(0),
     )
-    path = tmp_path / "rank_mask.eqft"
+    path = tmp_path / "rank_mask"
 
     mxft.save_delta(model, path, base_model=tiny_vision_transformer)
     loaded = mxft.load_delta(tiny_vision_transformer, path)

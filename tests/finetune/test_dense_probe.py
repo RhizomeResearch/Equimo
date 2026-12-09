@@ -403,18 +403,13 @@ def test_probe_explicit_two_block_update_changes_only_selected_subtrees(factory)
     )
 
 
-# Compression is a save_model option independent of the probe kind, so each kind
-# covers one archive format.
 @pytest.mark.parametrize(
-    ("kind", "factory", "compression"),
-    (
-        ("linear_probe", _classification_probe, False),
-        ("dense_probe", _dense_probe, True),
-    ),
+    ("kind", "factory"),
+    (("linear_probe", _classification_probe), ("dense_probe", _dense_probe)),
 )
 @pytest.mark.parametrize("selection", ("head", "last_two_blocks"))
 def test_probe_checkpoint_roundtrip_before_and_after_update(
-    tmp_path, kind, factory, compression, selection
+    tmp_path, kind, factory, selection
 ):
     original = factory(jr.PRNGKey(13))
     spec = original.feature_spec
@@ -434,7 +429,9 @@ def test_probe_checkpoint_roundtrip_before_and_after_update(
         tmp_path / "base", original.backbone, {"backbone": config["backbone"]}
     )
     config.update(
-        base_checkpoint_sha256=hashlib.sha256(base_path.read_bytes()).hexdigest(),
+        base_checkpoint_sha256=hashlib.sha256(
+            (base_path / "model.safetensors").read_bytes()
+        ).hexdigest(),
         trainability_report=plan.report.to_dict(),
         evaluated_parameter_view="optimizer",
     )
@@ -442,7 +439,7 @@ def test_probe_checkpoint_roundtrip_before_and_after_update(
 
     for name, model in (("initialized", original), ("trained", trained)):
         path = tmp_path / name
-        saved = save_model(path, model, config, compression=compression)
+        saved = save_model(path, model, config)
         inspected = inspect_checkpoint(
             saved,
             model=model,
@@ -456,8 +453,7 @@ def test_probe_checkpoint_roundtrip_before_and_after_update(
             expected_model_config=config,
         )
 
-        assert inspected.verified is True
-        assert inspected.model_class is not None
+        assert inspected.model_config == config
         assert not jnp.array_equal(template_logits, model(_input()))
         assert jnp.array_equal(loaded(_input()), model(_input()))
         assert loaded.head.linear.in_features == 4
@@ -473,9 +469,9 @@ def test_probe_checkpoint_roundtrip_before_and_after_update(
             )
 
     changed_config = _model_config(kind, spec, out_features=4)
-    with pytest.raises(ValueError, match="model_config mismatch"):
+    with pytest.raises(ValueError, match="does not match expected_model_config"):
         inspect_checkpoint(
-            tmp_path / ("initialized.tar.lz4" if compression else "initialized"),
+            tmp_path / "initialized",
             model=original,
             expected_model_config=changed_config,
         )

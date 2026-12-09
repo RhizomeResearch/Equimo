@@ -84,13 +84,12 @@ holds only a docstring; import subpackages explicitly (`meristax.vision.models`,
 
 ### Encoder identity (`_encoder_identity.py`)
 
-- `encoder_array_digest(encoder, *, legacy_layout=False) -> str`: SHA-256 over every array leaf's path, shape, dtype,
-  and bytes, plus the static fields of modules that compute values from their configuration (RoPE and Swin position
-  embeddings), so encoders that differ only in RoPE settings get different digests, and a nonzero `num_suffix_tokens`
-  (ViT-5's trailing registers), so the same arrays in another token order get another digest while encoders without
-  suffix tokens keep their digests; used for PMT `backbone_digest` and checkpoint binding. `legacy_layout=True` instead
-  hashes the values `meristax._legacy_layouts` re-inserts, as encoders before Equimo 2.8 stored them.
-  `[_encoder_identity.py:encoder_array_digest]`, `[../_legacy_layouts.py:computed_value_settings]`
+- `encoder_array_digest(encoder) -> str`: SHA-256 over every array leaf's path, shape, dtype and contiguous bytes
+  (hashed without an extra copy), plus the static fields of modules that compute tables from their configuration (RoPE
+  and Swin position embeddings), so encoders that differ only in RoPE settings get different digests, and a nonzero
+  `num_suffix_tokens` (ViT-5's trailing registers), so the same arrays in another token order get another digest while
+  encoders without suffix tokens keep their digests; used for the PMT `backbone_digest` and `base_digest`.
+  `[_encoder_identity.py:encoder_array_digest]`, `[../core/paths.py:computed_value_settings]`
 
 ## Invariants
 
@@ -121,17 +120,19 @@ holds only a docstring; import subpackages explicitly (`meristax.vision.models`,
   probabilities become exactly zero at the end step rather than when the float32 quotient reaches one.
   `_query_attention_mask` keeps a mask only when `uniform < probability`, so probability zero never keeps a mask.
   `[segmentation.py:_anneal_mask_probabilities]`, `[segmentation.py:_query_attention_mask]`
-- PMT checkpoints: BatchNorm PMT models require a complete `eqx.nn.State`; stateless models reject a nonempty state; the
-  mask state length must equal the decoder depth. Loading compares the recorded architecture configuration (schema,
-  `kind`, PMT config, group count, masked attention, `backbone_id`, `input_view`, `class_ontology`, feature endpoint,
-  prefix tokens, patch size, positional configuration, and, only for a decoder-owned RoPE, `decoder_rope` (`base`,
-  `normalize_coords`, `rescale_coords`)) with the template and raises on mismatch. `[pmt_checkpoint.py:_check_state]`,
-  `[pmt_checkpoint.py:_mask_state]`, `[pmt_checkpoint.py:_configuration]`, `[pmt_checkpoint.py:_check_configuration]`
-- Full checkpoints verify the loaded encoder digest against the recorded `base_digest`; decoder-only artifacts require a
-  bound `backbone_id` (not `"unbound"`) and the template's current encoder digest must match the recorded one. A
-  recorded digest that matches the encoder's pre-2.8 layout is accepted too. `[pmt_checkpoint.py:load_pmt_checkpoint]`,
-  `[pmt_checkpoint.py:save_pmt_decoder]`, `[pmt_checkpoint.py:load_pmt_decoder]`,
-  `[pmt_checkpoint.py:_matching_base_digest]`
+- PMT checkpoints: BatchNorm PMT requires its `eqx.nn.State` and raises `pass state=` without it; a stateless PMT takes
+  `None` or the empty state and rejects a nonempty one; the mask state length must equal the decoder depth.
+  `[pmt_checkpoint.py:_model_state]`, `[pmt_checkpoint.py:_mask_state]`
+- Loading builds the expected `model_config` from the template (`[pmt_checkpoint.py:_configuration]`: `kind`,
+  `base_digest`, PMT config, group count, masked attention, `backbone_id`, `input_view`, `class_ontology`, feature
+  endpoint, prefix tokens, patch size, positional configuration, and, only for a decoder-owned RoPE, `decoder_rope`) and
+  passes it as `load_weights(expected_model_config=)`, the only configuration check, which names the differing keys
+  before any tensor is read. `[pmt_checkpoint.py:_load]`
+- Full loads read the recorded `base_digest` through `inspect_checkpoint`, require the loaded encoder digest to equal it
+  (`do not match the base_digest recorded in config.json`), and set `backbone_digest` to it. Decoder-only artifacts
+  require a bound `backbone_id` (not `"unbound"`) and the template's encoder digest.
+  `[pmt_checkpoint.py:load_pmt_checkpoint]`, `[pmt_checkpoint.py:save_pmt_decoder]`,
+  `[pmt_checkpoint.py:load_pmt_decoder]`
 - `encoder_array_digest` pulls arrays to the host and must run outside traced functions.
   `[_encoder_identity.py:encoder_array_digest]`
 - Global conventions for the subtree: modules are unbatched, forward endpoints take `key: PRNGKeyArray | None = None`
@@ -141,12 +142,10 @@ holds only a docstring; import subpackages explicitly (`meristax.vision.models`,
 ## Side Effects
 
 - `load_image` reads the image file from disk. `[io.py:load_image]`
-- `save_pmt_checkpoint` and `save_pmt_decoder` write checkpoints through `meristax.serialization.save_model`, which
-  appends `.tar.lz4` by default, so the returned path can differ from `path`. The loaders read `metadata.json` and
-  weights through `inspect_checkpoint`, `_resolve_weights_dir`, and `load_weights` with optional `CheckpointLimits`; an
-  archive is extracted into a sibling `<archive>.extracted/` directory, so loading can write to disk.
-  `[pmt_checkpoint.py:save_pmt_checkpoint]`, `[pmt_checkpoint.py:_recorded_configuration]`,
-  `[../serialization.py:save_model]`, `[../serialization.py:_decompress_archive]`
+- `save_pmt_checkpoint` and `save_pmt_decoder` write a checkpoint directory at exactly `path` through
+  `meristax.serialization.save_model` (`config.json`, `model.safetensors`, and `state.safetensors` for BatchNorm PMT).
+  Loading reads through `inspect_checkpoint` and `load_weights` with optional `CheckpointLimits` and writes nothing.
+  `[pmt_checkpoint.py:save_pmt_checkpoint]`, `[../serialization.py:save_model]`
 - `encoder_array_digest` transfers every array to the host with `jax.device_get`.
   `[_encoder_identity.py:encoder_array_digest]`
 - Importing `meristax.vision.models` or `meristax.vision.layers` mutates the global model and layer registries (see the

@@ -13,7 +13,7 @@ from meristax.core.layers import (
 from meristax.core.layers.attention import AttentionBlock, _fused_attention
 from meristax.core.layers.norm import LayerScale
 from meristax.core.layers.rotary import RotaryFactors
-from meristax.serialization import _model_signature
+from meristax.core.paths import named_arrays
 from meristax.tabular.layers.attention import InContextAttention
 from meristax.tabular.models import TabPFN
 from meristax.vision.models import VisionTransformer
@@ -554,7 +554,11 @@ def test_attention_implementation_switches_modules_and_keeps_parameters():
     cross = CrossAttention(8, 2, key=KEY)
     switched = with_attention_implementation(cross, "cudnn")
     assert (cross.implementation, switched.implementation) == ("xla", "cudnn")
-    assert _model_signature(switched) == _model_signature(cross)
+    stored_shapes = [
+        {name: leaf.shape for name, leaf in named_arrays(module).items()}
+        for module in (switched, cross)
+    ]
+    assert stored_shapes[0] == stored_shapes[1]
     with pytest.raises(ValueError, match="implementation must be one of"):
         CrossAttention(8, 2, implementation="flash", key=KEY)
     with pytest.raises(ValueError, match="divisible by num_heads"):

@@ -675,10 +675,7 @@ _T0_REGISTRY = {
     "t0_alpha": (_T0_BASE_CFG, {}),
 }
 
-_T0_PRETRAINED_IDENTIFIERS = {
-    "t0": "t0_alpha",
-    "t0_alpha": "t0_alpha",
-}
+_T0_PRETRAINED_IDENTIFIERS = {"t0": "t0_alpha"}
 
 
 def _catalog_model_variants():
@@ -729,7 +726,7 @@ def _catalog_model_variants():
                     description="Per-cell target, historical, or future role.",
                 ),
             ),
-            pretrained=PretrainedWeights(available=True, identifier=variant),
+            pretrained=PretrainedWeights.from_manifest(variant),
             provenance=ModelProvenance(
                 conversion="models/t0.py",
                 reference=(
@@ -767,7 +764,6 @@ def _build_t0(
         pretrained=pretrained,
         inference_mode=inference_mode,
         key=key,
-        pretrained_variants=frozenset(_T0_PRETRAINED_IDENTIFIERS),
         pretrained_identifiers=_T0_PRETRAINED_IDENTIFIERS,
         pretrained_label="T0",
         allow_pretrained_overrides=False,

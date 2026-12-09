@@ -333,6 +333,15 @@ def _check_base_is_free(model: PyTree, path: Path, own: type | None) -> None:
     )
 
 
+def metadata_strings(
+    metadata: Mapping[Any, Any] | Iterable[tuple[Any, Any]],
+) -> dict[str, str]:
+    """Return a wrapper's metadata, a mapping or ``(key, value)`` pairs, as strings."""
+
+    items = metadata.items() if isinstance(metadata, Mapping) else metadata
+    return {str(key): str(value) for key, value in items}
+
+
 def target_spec_to_dict(target: TargetSpec) -> dict[str, Any]:
     """Return *target* as plain data, with callables recorded by name."""
 

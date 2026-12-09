@@ -1,0 +1,1118 @@
+# What models/hub_publish.py publishes to the RhizomeResearch organization on the Hugging Face Hub.
+#
+# [families.<id>] is what the repositories of one model family share: the text of their model cards, their license
+# (a Hub license id, or "other" with a license_name; license_file is the snapshot in LICENSES/pretrained/ that becomes
+# each repository's LICENSE, and license_url the current upstream terms), the attribution notice their NOTICE ends
+# with, their pipeline tag, extra tags, and the collection they join. An optional license_note follows the card's
+# license notice, and optional usage lines follow its loading snippet, whose variables are named after the
+# subfolders. Every variant of a family starts with "<id>_".
+#
+# [repositories.<name>] is the model repository RhizomeResearch/<name>, named after its variant in kebab case. It holds
+# either one checkpoint at its root (`variant`) or one per subfolder (`components`), names the upstream `base_model`,
+# and may override its family's `pipeline_tag`.
+#
+# [collections] describes each collection a family joins. [tokenizers.<name>] is the repository file the manifest pins
+# for a tokenizer. [datasets.<name>] is the dataset repository RhizomeResearch/<name>, whose license and notice are its
+# family's.
+
+[collections]
+"Vision — DINOv2 & DINOv3" = "Self-supervised DINOv2 and DINOv3 vision backbones, converted for Meristax (JAX/Equinox)."
+"Vision — SigLIP 2 & TIPS" = "SigLIP 2 image encoders and TIPS image-text encoders, converted for Meristax (JAX/Equinox)."
+"Vision — SAM 3.1" = "SAM 3.1 promptable segmentation, converted for Meristax (JAX/Equinox)."
+"Vision — ConvNeXt V1 & V2" = "ConvNeXt and ConvNeXt V2 classifiers and backbones from timm, converted for Meristax (JAX/Equinox)."
+"Vision — EUPE & LingBot-Vision" = "EUPE and LingBot-Vision encoders for dense and general perception, converted for Meristax (JAX/Equinox)."
+"Audio (AST)" = "Audio Spectrogram Transformer classifiers, converted for Meristax (JAX/Equinox)."
+"Tabular (TabPFN v3)" = "TabPFN-3 in-context tabular classifiers and regressors, converted for Meristax (JAX/Equinox)."
+"Time Series (T0)" = "The T0 probabilistic time-series forecasting model, converted for Meristax (JAX/Equinox)."
+
+[families.ast]
+name = "AST"
+description = """\
+AST (Audio Spectrogram Transformer) is the first convolution-free, purely attention-based audio classifier: it cuts a \
+128-bin log-Mel spectrogram into overlapping 16×16 patches and models them with a Vision Transformer initialized from \
+ImageNet weights. These checkpoints are MIT's releases fine-tuned on AudioSet (527 sound classes) and Speech Commands \
+V2 (35 keywords)."""
+source = "https://github.com/YuanGongND/ast"
+paper = "https://arxiv.org/abs/2104.01778"
+citation = '''
+@inproceedings{gong21b_interspeech,
+  author={Yuan Gong and Yu-An Chung and James Glass},
+  title={{AST: Audio Spectrogram Transformer}},
+  year=2021,
+  booktitle={Proc. Interspeech 2021},
+  pages={571--575},
+  doi={10.21437/Interspeech.2021-698}
+}'''
+license = "bsd-3-clause"
+license_title = "BSD 3-Clause"
+license_file = "ast-BSD-3-Clause.txt"
+license_url = "https://github.com/YuanGongND/ast/blob/master/LICENSE"
+notice = '''
+AST
+Copyright (c) 2021, Yuan Gong
+Source: https://github.com/YuanGongND/ast'''
+pipeline_tag = "audio-classification"
+tags = ["ast", "audio-spectrogram-transformer"]
+collection = "Audio (AST)"
+
+[families.convnext]
+name = "ConvNeXt"
+description = """\
+ConvNeXt is a pure convolutional network modernized with Vision Transformer design choices (large-kernel depthwise \
+convolutions, inverted bottlenecks, LayerNorm and GELU) that competes with Transformers on image classification. These \
+classifiers come from timm (PyTorch Image Models): Meta's original ImageNet-1k and ImageNet-22k models, and timm's \
+smaller atto to nano models, some with ImageNet-12k heads."""
+source = "https://github.com/facebookresearch/ConvNeXt"
+paper = "https://arxiv.org/abs/2201.03545"
+citation = '''
+@Article{liu2022convnet,
+  author  = {Zhuang Liu and Hanzi Mao and Chao-Yuan Wu and Christoph Feichtenhofer and Trevor Darrell and Saining Xie},
+  title   = {A ConvNet for the 2020s},
+  journal = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  year    = {2022},
+}
+
+@misc{rw2019timm,
+  author = {Ross Wightman},
+  title = {PyTorch Image Models},
+  year = {2019},
+  publisher = {GitHub},
+  journal = {GitHub repository},
+  doi = {10.5281/zenodo.4414861},
+  howpublished = {\url{https://github.com/huggingface/pytorch-image-models}}
+}'''
+license = "apache-2.0"
+license_title = "Apache 2.0"
+license_file = "convnext-Apache-2.0.txt"
+license_url = "https://huggingface.co/timm/convnext_atto.d2_in1k"
+notice = '''
+ConvNeXt
+Checkpoints from timm (PyTorch Image Models), released under the Apache License 2.0
+Source: https://github.com/huggingface/pytorch-image-models
+Architecture: https://github.com/facebookresearch/ConvNeXt'''
+pipeline_tag = "image-classification"
+tags = ["convnext", "timm"]
+collection = "Vision — ConvNeXt V1 & V2"
+
+[families.convnextv2]
+name = "ConvNeXt V2"
+description = """\
+ConvNeXt V2 adds Global Response Normalization (GRN) to ConvNeXt and pretrains it as a fully convolutional masked \
+autoencoder (FCMAE). These checkpoints, released by Meta and packaged by timm, are the self-supervised FCMAE encoders \
+(without a classification head) and their ImageNet-1k classifiers, fine-tuned directly or after ImageNet-22k \
+fine-tuning."""
+source = "https://github.com/facebookresearch/ConvNeXt-V2"
+paper = "https://arxiv.org/abs/2301.00808"
+citation = '''
+@article{Woo2023ConvNeXtV2,
+  title={ConvNeXt V2: Co-designing and Scaling ConvNets with Masked Autoencoders},
+  author={Sanghyun Woo, Shoubhik Debnath, Ronghang Hu, Xinlei Chen, Zhuang Liu, In So Kweon and Saining Xie},
+  year={2023},
+  journal={arXiv preprint arXiv:2301.00808},
+}'''
+license = "cc-by-nc-4.0"
+license_title = "Creative Commons Attribution NonCommercial 4.0 International"
+license_file = "convnextv2-CC-BY-NC-4.0.txt"
+license_url = "https://github.com/facebookresearch/ConvNeXt-V2/blob/main/LICENSE"
+notice = '''
+ConvNeXt V2
+Copyright (c) Meta Platforms, Inc. and affiliates.
+Source: https://github.com/facebookresearch/ConvNeXt-V2 (checkpoints packaged by timm)
+
+The model weights are licensed under CC BY-NC 4.0, for noncommercial use only.
+The MIT license that LICENSE also reproduces covers the upstream source code and
+does not apply to the weights.'''
+pipeline_tag = "image-classification"
+tags = ["convnextv2", "timm"]
+collection = "Vision — ConvNeXt V1 & V2"
+
+[families.dinov2]
+name = "DINOv2"
+description = """\
+DINOv2 trains Vision Transformers with self-supervised self-distillation on 142M curated images, giving \
+general-purpose features that work frozen for classification, retrieval, segmentation and depth estimation. Variants \
+with registers (`_reg`) add the register tokens of *Vision Transformers Need Registers*, which remove high-norm \
+artifacts from the feature maps."""
+source = "https://github.com/facebookresearch/dinov2"
+paper = "https://arxiv.org/abs/2304.07193"
+citation = '''
+@misc{oquab2023dinov2,
+  title={DINOv2: Learning Robust Visual Features without Supervision},
+  author={Oquab, Maxime and Darcet, Timothée and Moutakanni, Theo and Vo, Huy V. and Szafraniec, Marc and Khalidov, Vasil and Fernandez, Pierre and Haziza, Daniel and Massa, Francisco and El-Nouby, Alaaeldin and Howes, Russell and Huang, Po-Yao and Xu, Hu and Sharma, Vasu and Li, Shang-Wen and Galuba, Wojciech and Rabbat, Mike and Assran, Mido and Ballas, Nicolas and Synnaeve, Gabriel and Misra, Ishan and Jegou, Herve and Mairal, Julien and Labatut, Patrick and Joulin, Armand and Bojanowski, Piotr},
+  journal={arXiv:2304.07193},
+  year={2023}
+}
+
+@misc{darcet2023vitneedreg,
+  title={Vision Transformers Need Registers},
+  author={Darcet, Timothée and Oquab, Maxime and Mairal, Julien and Bojanowski, Piotr},
+  journal={arXiv:2309.16588},
+  year={2023}
+}'''
+license = "apache-2.0"
+license_title = "Apache 2.0"
+license_file = "dinov2-Apache-2.0.txt"
+license_url = "https://github.com/facebookresearch/dinov2/blob/main/LICENSE"
+notice = '''
+DINOv2
+Copyright (c) Meta Platforms, Inc. and affiliates.
+Source: https://github.com/facebookresearch/dinov2'''
+pipeline_tag = "image-feature-extraction"
+tags = ["dinov2", "self-supervised"]
+collection = "Vision — DINOv2 & DINOv3"
+
+[families.dinov3]
+name = "DINOv3"
+description = """\
+DINOv3 scales self-supervised DINO training to a 7B-parameter Vision Transformer and distills it into a family of \
+smaller ViT and ConvNeXt backbones, with Gram anchoring to keep dense features sharp at high resolution. The \
+LVD-1689M models are trained on curated web images, the SAT-493M models on satellite imagery."""
+source = "https://github.com/facebookresearch/dinov3"
+paper = "https://arxiv.org/abs/2508.10104"
+citation = '''
+@misc{simeoni2025dinov3,
+  title={{DINOv3}},
+  author={Sim{\'e}oni, Oriane and Vo, Huy V. and Seitzer, Maximilian and Baldassarre, Federico and Oquab, Maxime and Jose, Cijo and Khalidov, Vasil and Szafraniec, Marc and Yi, Seungeun and Ramamonjisoa, Micha{\"e}l and Massa, Francisco and Haziza, Daniel and Wehrstedt, Luca and Wang, Jianyuan and Darcet, Timoth{\'e}e and Moutakanni, Th{\'e}o and Sentana, Leonel and Roberts, Claire and Vedaldi, Andrea and Tolan, Jamie and Brandt, John and Couprie, Camille and Mairal, Julien and J{\'e}gou, Herv{\'e} and Labatut, Patrick and Bojanowski, Piotr},
+  year={2025},
+  eprint={2508.10104},
+  archivePrefix={arXiv},
+  primaryClass={cs.CV},
+  url={https://arxiv.org/abs/2508.10104},
+}'''
+license = "other"
+license_name = "dinov3-license"
+license_title = "DINOv3 License"
+license_file = "dinov3-License.md"
+license_url = "https://github.com/facebookresearch/dinov3/blob/main/LICENSE.md"
+notice = '''
+DINOv3
+Copyright (c) Meta Platforms, Inc. and affiliates.
+Source: https://github.com/facebookresearch/dinov3
+
+The DINOv3 License requires publications that use these materials to
+acknowledge them (section 1.b.ii) and uses to comply with trade control laws
+(section 1.b.iii).'''
+pipeline_tag = "image-feature-extraction"
+tags = ["dinov3", "self-supervised"]
+collection = "Vision — DINOv2 & DINOv3"
+
+[families.eupe]
+name = "EUPE"
+description = """\
+EUPE (Efficient Universal Perception Encoder) is a family of compact ViT and ConvNeXt image encoders from Meta, \
+trained with a distillation recipe that yields one universal encoder for image understanding, dense prediction and \
+vision-language modeling. These checkpoints are backbones without a classification head."""
+source = "https://github.com/facebookresearch/EUPE"
+paper = "https://arxiv.org/abs/2603.22387"
+citation = '''
+@misc{zhu2026eupe,
+  title={Efficient Universal Perception Encoder},
+  author={Zhu, Chenchen and Suri, Saksham and Jose, Cijo and Oquab, Maxime and Szafraniec, Marc and Wen, Wei and Xiong, Yunyang and Labatut, Patrick and Bojanowski, Piotr and Krishnamoorthi, Raghuraman and Chandra, Vikas},
+  year={2026},
+  eprint={2603.22387},
+  archivePrefix={arXiv},
+  primaryClass={cs.CV},
+  url={https://arxiv.org/abs/2603.22387},
+}'''
+license = "other"
+license_name = "fair-noncommercial-research-license"
+license_title = "FAIR Noncommercial Research License v1"
+license_file = "eupe-FAIR-Noncommercial-Research-License.md"
+license_url = "https://github.com/facebookresearch/EUPE/blob/main/LICENSE.md"
+notice = '''
+EUPE
+Copyright (c) Meta Platforms, Inc. and affiliates.
+Source: https://github.com/facebookresearch/EUPE
+
+The FAIR Noncommercial Research License permits noncommercial research uses
+only (section 1.b.i) and requires publications that use these materials to
+acknowledge them (section 1.b.iii).'''
+pipeline_tag = "image-feature-extraction"
+tags = ["eupe"]
+collection = "Vision — EUPE & LingBot-Vision"
+
+[families.lingbot]
+name = "LingBot-Vision"
+description = """\
+LingBot-Vision is a family of self-supervised Vision Transformer backbones for dense spatial perception, from ViT-S/16 \
+up to a 1.1B-parameter ViT-g/16. The ViT-g/16 teacher is pretrained with masked boundary modeling, a boundary-centric \
+objective that yields spatially structured patch features while keeping strong semantics, and the smaller backbones \
+are distilled from it."""
+source = "https://github.com/robbyant/lingbot-vision"
+paper = "https://arxiv.org/abs/2607.05247"
+citation = '''
+@article{lingbot-vision2026,
+  title={Vision Pretraining for Dense Spatial Perception},
+  author={Fu, Zelin and Tan, Bin and Sun, Changjiang and Liu, Shaohui and Zheng, Kecheng and Xu, Yinghao and Zhu, Xing and Shen, Yujun and Xue, Nan},
+  journal={arXiv preprint arXiv:2607.05247},
+  year={2026}
+}'''
+license = "apache-2.0"
+license_title = "Apache 2.0"
+license_file = "lingbot-vision-Apache-2.0.txt"
+license_url = "https://github.com/robbyant/lingbot-vision/blob/main/LICENSE"
+notice = '''
+LingBot-Vision
+Copyright 2026 LingBot-Vision Contributors
+Source: https://github.com/robbyant/lingbot-vision'''
+pipeline_tag = "image-feature-extraction"
+tags = ["lingbot-vision", "self-supervised"]
+collection = "Vision — EUPE & LingBot-Vision"
+
+[families.sam31]
+name = "SAM 3.1"
+description = """\
+SAM 3 is a unified foundation model for promptable segmentation in images and videos: it detects, segments and tracks \
+objects from text prompts or from visual prompts such as points, boxes and masks. SAM 3.1 adds Object Multiplex, a \
+shared-memory approach to joint multi-object tracking. Meristax splits the checkpoint into the vision model \
+(`multiplex/`) and the text encoder (`text/`)."""
+source = "https://github.com/facebookresearch/sam3"
+paper = "https://arxiv.org/abs/2511.16719"
+citation = '''
+@misc{carion2025sam3segmentconcepts,
+      title={SAM 3: Segment Anything with Concepts},
+      author={Nicolas Carion and Laura Gustafson and Yuan-Ting Hu and Shoubhik Debnath and Ronghang Hu and Didac Suris and Chaitanya Ryali and Kalyan Vasudev Alwala and Haitham Khedr and Andrew Huang and Jie Lei and Tengyu Ma and Baishan Guo and Arpit Kalla and Markus Marks and Joseph Greer and Meng Wang and Peize Sun and Roman Rädle and Triantafyllos Afouras and Effrosyni Mavroudi and Katherine Xu and Tsung-Han Wu and Yu Zhou and Liliane Momeni and Rishi Hazra and Shuangrui Ding and Sagar Vaze and Francois Porcher and Feng Li and Siyuan Li and Aishwarya Kamath and Ho Kei Cheng and Piotr Dollár and Nikhila Ravi and Kate Saenko and Pengchuan Zhang and Christoph Feichtenhofer},
+      year={2025},
+      eprint={2511.16719},
+      archivePrefix={arXiv},
+      primaryClass={cs.CV},
+      url={https://arxiv.org/abs/2511.16719},
+}'''
+license = "other"
+license_name = "sam-license"
+license_title = "SAM License"
+license_file = "sam-License.md"
+license_url = "https://github.com/facebookresearch/sam3/blob/main/LICENSE"
+notice = '''
+SAM 3.1
+Copyright (c) Meta Platforms, Inc. and affiliates. All Rights Reserved.
+Source: https://github.com/facebookresearch/sam3
+Checkpoint: facebook/sam3.1, sam3.1_multiplex.pt
+
+These materials remain SAM Materials under the SAM License. The license
+requires a copy of it to accompany any distribution (see LICENSE), publications
+that use the materials to acknowledge them (section 1.b.ii), and uses to comply
+with trade controls (sections 1.b.iii and 1.b.v).'''
+pipeline_tag = "mask-generation"
+tags = ["sam3", "segmentation"]
+collection = "Vision — SAM 3.1"
+usage = '''
+# Text prompts are tokenized by the CLIP tokenizer (needs the `clip` extra).
+from meristax.language import ClipBpeTokenizer
+from meristax.vision.models.sam3 import encode_concept
+
+prompt = encode_concept(text, ClipBpeTokenizer(), "yellow school bus")'''
+
+[families.siglip2]
+name = "SigLIP 2"
+description = """\
+SigLIP 2 extends the sigmoid-loss image-text pretraining of SigLIP with captioning-based pretraining, \
+self-distillation and masked prediction, improving semantic understanding, localization and dense features. These \
+checkpoints are the image encoders of Google's SigLIP 2 models, at several sizes, patch sizes and resolutions."""
+source = "https://github.com/google-research/big_vision"
+paper = "https://arxiv.org/abs/2502.14786"
+citation = '''
+@misc{tschannen2025siglip2multilingualvisionlanguage,
+      title={SigLIP 2: Multilingual Vision-Language Encoders with Improved Semantic Understanding, Localization, and Dense Features},
+      author={Michael Tschannen and Alexey Gritsenko and Xiao Wang and Muhammad Ferjad Naeem and Ibrahim Alabdulmohsin and Nikhil Parthasarathy and Talfan Evans and Lucas Beyer and Ye Xia and Basil Mustafa and Olivier Hénaff and Jeremiah Harmsen and Andreas Steiner and Xiaohua Zhai},
+      year={2025},
+      eprint={2502.14786},
+      archivePrefix={arXiv},
+      primaryClass={cs.CV},
+      url={https://arxiv.org/abs/2502.14786},
+}'''
+license = "apache-2.0"
+license_title = "Apache 2.0"
+license_file = "siglip2-Apache-2.0.txt"
+license_url = "https://huggingface.co/google/siglip2-base-patch16-256"
+notice = '''
+SigLIP 2
+Google, released under the Apache License 2.0
+Source: https://github.com/google-research/big_vision'''
+pipeline_tag = "image-feature-extraction"
+tags = ["siglip2"]
+collection = "Vision — SigLIP 2 & TIPS"
+
+[families.t0]
+name = "T0"
+description = """\
+T0 is The Forecasting Company's transformer-based time-series foundation model: it produces probabilistic \
+multi-horizon forecasts and natively operates on multiple covariates. `t0-alpha` is the first public iteration of the \
+model. Meristax's T0 support is experimental."""
+source = "https://github.com/theforecastingcompany/tfc-t0"
+paper = "https://arxiv.org/abs/2609.24559"
+citation = '''
+@article{meyer2026t0,
+  title   = {$t_0$: A Time-Series Foundation Model for Forecasting with Context},
+  author  = {Meyer, Lucas and Sole, Claudio and Xiang, Huikan and Li, Nicolas and Franceschino, Lucas and Quera-Bofarull, Arnau and Scholl, Maarten P. and Fainberg, Joachim and N{\'e}giar, Geoffrey},
+  journal = {arXiv preprint arXiv:2609.24559},
+  year    = {2026},
+  url     = {https://arxiv.org/abs/2609.24559},
+}'''
+license = "apache-2.0"
+license_title = "Apache 2.0"
+license_file = "t0-alpha-Apache-2.0.txt"
+license_url = "https://github.com/theforecastingcompany/tfc-t0/blob/main/LICENSE"
+notice = '''
+T0-alpha
+Copyright 2026 The Forecasting Company
+Source: https://huggingface.co/theforecastingcompany/t0-alpha'''
+pipeline_tag = "time-series-forecasting"
+tags = ["t0", "forecasting"]
+collection = "Time Series (T0)"
+
+[families.tabpfn]
+name = "TabPFN-3"
+description = """\
+TabPFN-3 is Prior Labs' transformer-based tabular foundation model: it solves classification and regression on a new \
+table by in-context learning, in a single forward pass without gradient training. These are its classifier and \
+regressor checkpoints, including variants specialized for binary, multiclass, out-of-distribution, medium-size and \
+time-series data."""
+source = "https://github.com/PriorLabs/TabPFN"
+paper = "https://arxiv.org/abs/2605.13986"
+citation = '''
+@misc{grinsztajn2026tabpfn3technicalreport,
+      title={TabPFN-3: Technical Report},
+      author={Léo Grinsztajn and Klemens Flöge and Oscar Key and Felix Birkel and Philipp Jund and Brendan Roof and Mihir Manium and Shi Bin Hoo and Magnus Bühler and Anurag Garg and Dominik Safaric and Jake Robertson and Benjamin Jäger and Simone Alessi and Adrian Hayler and Vladyslav Moroshan and Lennart Purucker and Philipp Singer and Alan Arazi and Julien Siems and Jan Hendrik Metzen and Georg Grab and Nick Erickson and Siyuan Guo and Eliott Kalfon and Simon Bing and David Salinas and Clara Cornu and Lilly Charlotte Wehrhahn and Diana Kriuchkova and Kursat Kaya and Lydia Sidhoum and Marie Salmon and Jerry Chen and Madelon Hulsebos and Yann LeCun and Samuel Müller and Bernhard Schölkopf and Sauraj Gambhir and Noah Hollmann and Frank Hutter},
+      year={2026},
+      eprint={2605.13986},
+      archivePrefix={arXiv},
+      primaryClass={cs.LG},
+      url={https://arxiv.org/abs/2605.13986},
+}'''
+license = "other"
+license_name = "tabpfn-3-license-v1.0"
+license_title = "TABPFN-3 License v1.0"
+license_file = "tabpfn-3-License-v1.0.txt"
+license_url = "https://huggingface.co/Prior-Labs/tabpfn_3/blob/main/LICENSE"
+notice = '''
+TabPFN-3
+
+The upstream license requires the following notice to accompany a distribution:
+
+The TABPFN-3 Model is licensed by Prior Labs GmbH under the TABPFN-3
+Non-Commercial License.
+Copyright © Prior Labs GmbH 2026.
+THE SERVICES ARE PROVIDED FREE OF CHARGE: COMPANY SHALL NOT BE LIABLE FOR
+DAMAGES RESULTING FROM SLIGHT NEGLIGENCE. LIABILITY FOR GROSS NEGLIGENCE AND
+INTENTIONAL MISCONDUCT REMAINS UNAFFECTED.
+
+These converted checkpoints are derivatives of the TABPFN-3 Model. They are not
+an official Prior Labs product and are not represented as endorsed, approved,
+or validated by Prior Labs.'''
+pipeline_tag = "tabular-classification"
+tags = ["tabpfn", "in-context-learning"]
+collection = "Tabular (TabPFN v3)"
+
+[families.tips]
+name = "TIPS"
+description = """\
+TIPS (Text-Image Pretraining with Spatial Awareness) is a family of image-text encoders from Google DeepMind for \
+general-purpose vision and multimodal use, with particularly strong spatial (dense) image features. Each repository \
+pairs a TIPS image encoder (`vision/`) with its text encoder (`text/`, which also holds the SentencePiece \
+tokenizer)."""
+source = "https://github.com/google-deepmind/tips"
+paper = "https://arxiv.org/abs/2410.16512"
+citation = '''
+@InProceedings{tips_v1_paper,
+    Title={{TIPS: Text-Image Pretraining with Spatial Awareness}},
+    Author={Maninis, Kevis-Kokitsi and Chen, Kaifeng and Ghosh, Soham and Karpur, Arjun and Chen, Koert and Xia, Ye and Cao, Bingyi and Salz, Daniel and Han, Guangxing and Dlabal, Jan and Gnanapragasam, Dan and Seyedhosseini, Mojtaba and Zhou, Howard and Araujo, Andr\'e},
+    Booktitle={ICLR},
+    year={2025},
+}'''
+license = "apache-2.0"
+license_title = "Apache 2.0"
+license_file = "tips-Apache-2.0.txt"
+license_url = "https://huggingface.co/google/tipsv1-b14"
+notice = '''
+TIPS
+Copyright 2025 DeepMind Technologies Limited
+Source: https://github.com/google-deepmind/tips
+
+The TIPS checkpoints and tokenizer, including text/sentencepiece.model, are
+published under the Apache License 2.0, as the google/tipsv1-* repositories
+declare. The upstream source states that it is not an official Google product.'''
+pipeline_tag = "zero-shot-image-classification"
+tags = ["tips", "image-text"]
+collection = "Vision — SigLIP 2 & TIPS"
+license_note = """\
+These files follow the Apache 2.0 license the [`google/tipsv1-*`](https://huggingface.co/google/tipsv1-b14) \
+repositories declare for the TIPS checkpoints. The \
+[TIPS README](https://github.com/google-deepmind/tips/blob/main/README.md#license-and-disclaimer) licenses software \
+under Apache 2.0 and other materials under CC BY 4.0."""
+usage = '''
+# The text encoder reads SentencePiece token IDs (needs the `language` extra).
+import jax
+from meristax.language import SentencePieceTokenizer
+
+tokenizer = SentencePieceTokenizer(identifier="sentencepiece_tips")
+ids, padding = tokenizer.encode(["a photo of a dog"], max_length=64)
+embeddings = jax.vmap(lambda i, m: text(i, m, inference=True))(ids, padding)'''
+
+[tokenizers.sentencepiece_tips]
+repository = "tips-vitb14-hr"
+file = "text/sentencepiece.model"
+
+[datasets.meristax-test-fixtures]
+family = "sam31"
+description = """\
+Reference fixtures too large for the Meristax source repository, which its tests download at a pinned commit and \
+verify by SHA-256. `sam31/sam31_video_reference.safetensors` holds a video clip's preprocessed frames with the \
+float32 SAM 3.1 reference's decision trace and per-frame masks, generated by `models/sam31_reference.py`."""
+
+[repositories.ast-base-patch16-audioset-10-10-0-4593]
+family = "ast"
+variant = "ast_base_patch16_audioset_10_10_0_4593"
+base_model = "MIT/ast-finetuned-audioset-10-10-0.4593"
+
+[repositories.ast-base-patch16-speechcommands-v2-10-10-0-9812]
+family = "ast"
+variant = "ast_base_patch16_speechcommands_v2_10_10_0_9812"
+base_model = "MIT/ast-finetuned-speech-commands-v2"
+
+[repositories.convnext-atto]
+family = "convnext"
+variant = "convnext_atto"
+base_model = "timm/convnext_atto.d2_in1k"
+
+[repositories.convnext-atto-ols]
+family = "convnext"
+variant = "convnext_atto_ols"
+base_model = "timm/convnext_atto_ols.a2_in1k"
+
+[repositories.convnext-base]
+family = "convnext"
+variant = "convnext_base"
+base_model = "timm/convnext_base.fb_in1k"
+
+[repositories.convnext-base-fb-in22k]
+family = "convnext"
+variant = "convnext_base_fb_in22k"
+base_model = "timm/convnext_base.fb_in22k"
+
+[repositories.convnext-base-fb-in22k-ft-in1k]
+family = "convnext"
+variant = "convnext_base_fb_in22k_ft_in1k"
+base_model = "timm/convnext_base.fb_in22k_ft_in1k"
+
+[repositories.convnext-base-fb-in22k-ft-in1k-384]
+family = "convnext"
+variant = "convnext_base_fb_in22k_ft_in1k_384"
+base_model = "timm/convnext_base.fb_in22k_ft_in1k_384"
+
+[repositories.convnext-femto]
+family = "convnext"
+variant = "convnext_femto"
+base_model = "timm/convnext_femto.d1_in1k"
+
+[repositories.convnext-femto-ols]
+family = "convnext"
+variant = "convnext_femto_ols"
+base_model = "timm/convnext_femto_ols.d1_in1k"
+
+[repositories.convnext-large]
+family = "convnext"
+variant = "convnext_large"
+base_model = "timm/convnext_large.fb_in1k"
+
+[repositories.convnext-large-fb-in22k]
+family = "convnext"
+variant = "convnext_large_fb_in22k"
+base_model = "timm/convnext_large.fb_in22k"
+
+[repositories.convnext-large-fb-in22k-ft-in1k]
+family = "convnext"
+variant = "convnext_large_fb_in22k_ft_in1k"
+base_model = "timm/convnext_large.fb_in22k_ft_in1k"
+
+[repositories.convnext-large-fb-in22k-ft-in1k-384]
+family = "convnext"
+variant = "convnext_large_fb_in22k_ft_in1k_384"
+base_model = "timm/convnext_large.fb_in22k_ft_in1k_384"
+
+[repositories.convnext-nano]
+family = "convnext"
+variant = "convnext_nano"
+base_model = "timm/convnext_nano.d1h_in1k"
+
+[repositories.convnext-nano-in12k]
+family = "convnext"
+variant = "convnext_nano_in12k"
+base_model = "timm/convnext_nano.in12k"
+
+[repositories.convnext-nano-in12k-ft-in1k]
+family = "convnext"
+variant = "convnext_nano_in12k_ft_in1k"
+base_model = "timm/convnext_nano.in12k_ft_in1k"
+
+[repositories.convnext-nano-ols]
+family = "convnext"
+variant = "convnext_nano_ols"
+base_model = "timm/convnext_nano_ols.d1h_in1k"
+
+[repositories.convnext-nano-r384-ad-in12k]
+family = "convnext"
+variant = "convnext_nano_r384_ad_in12k"
+base_model = "timm/convnext_nano.r384_ad_in12k"
+
+[repositories.convnext-nano-r384-in12k]
+family = "convnext"
+variant = "convnext_nano_r384_in12k"
+base_model = "timm/convnext_nano.r384_in12k"
+
+[repositories.convnext-nano-r384-in12k-ft-in1k]
+family = "convnext"
+variant = "convnext_nano_r384_in12k_ft_in1k"
+base_model = "timm/convnext_nano.r384_in12k_ft_in1k"
+
+[repositories.convnext-pico]
+family = "convnext"
+variant = "convnext_pico"
+base_model = "timm/convnext_pico.d1_in1k"
+
+[repositories.convnext-pico-ols]
+family = "convnext"
+variant = "convnext_pico_ols"
+base_model = "timm/convnext_pico_ols.d1_in1k"
+
+[repositories.convnext-small]
+family = "convnext"
+variant = "convnext_small"
+base_model = "timm/convnext_small.fb_in1k"
+
+[repositories.convnext-small-fb-in22k]
+family = "convnext"
+variant = "convnext_small_fb_in22k"
+base_model = "timm/convnext_small.fb_in22k"
+
+[repositories.convnext-small-fb-in22k-ft-in1k]
+family = "convnext"
+variant = "convnext_small_fb_in22k_ft_in1k"
+base_model = "timm/convnext_small.fb_in22k_ft_in1k"
+
+[repositories.convnext-small-fb-in22k-ft-in1k-384]
+family = "convnext"
+variant = "convnext_small_fb_in22k_ft_in1k_384"
+base_model = "timm/convnext_small.fb_in22k_ft_in1k_384"
+
+[repositories.convnext-small-in12k]
+family = "convnext"
+variant = "convnext_small_in12k"
+base_model = "timm/convnext_small.in12k"
+
+[repositories.convnext-small-in12k-ft-in1k]
+family = "convnext"
+variant = "convnext_small_in12k_ft_in1k"
+base_model = "timm/convnext_small.in12k_ft_in1k"
+
+[repositories.convnext-small-in12k-ft-in1k-384]
+family = "convnext"
+variant = "convnext_small_in12k_ft_in1k_384"
+base_model = "timm/convnext_small.in12k_ft_in1k_384"
+
+[repositories.convnext-tiny]
+family = "convnext"
+variant = "convnext_tiny"
+base_model = "timm/convnext_tiny.fb_in1k"
+
+[repositories.convnext-tiny-fb-in22k]
+family = "convnext"
+variant = "convnext_tiny_fb_in22k"
+base_model = "timm/convnext_tiny.fb_in22k"
+
+[repositories.convnext-tiny-fb-in22k-ft-in1k]
+family = "convnext"
+variant = "convnext_tiny_fb_in22k_ft_in1k"
+base_model = "timm/convnext_tiny.fb_in22k_ft_in1k"
+
+[repositories.convnext-tiny-fb-in22k-ft-in1k-384]
+family = "convnext"
+variant = "convnext_tiny_fb_in22k_ft_in1k_384"
+base_model = "timm/convnext_tiny.fb_in22k_ft_in1k_384"
+
+[repositories.convnext-tiny-in12k]
+family = "convnext"
+variant = "convnext_tiny_in12k"
+base_model = "timm/convnext_tiny.in12k"
+
+[repositories.convnext-tiny-in12k-ft-in1k]
+family = "convnext"
+variant = "convnext_tiny_in12k_ft_in1k"
+base_model = "timm/convnext_tiny.in12k_ft_in1k"
+
+[repositories.convnext-tiny-in12k-ft-in1k-384]
+family = "convnext"
+variant = "convnext_tiny_in12k_ft_in1k_384"
+base_model = "timm/convnext_tiny.in12k_ft_in1k_384"
+
+[repositories.convnext-xlarge]
+family = "convnext"
+variant = "convnext_xlarge"
+base_model = "timm/convnext_xlarge.fb_in22k_ft_in1k"
+
+[repositories.convnext-xlarge-fb-in22k]
+family = "convnext"
+variant = "convnext_xlarge_fb_in22k"
+base_model = "timm/convnext_xlarge.fb_in22k"
+
+[repositories.convnext-xlarge-fb-in22k-ft-in1k-384]
+family = "convnext"
+variant = "convnext_xlarge_fb_in22k_ft_in1k_384"
+base_model = "timm/convnext_xlarge.fb_in22k_ft_in1k_384"
+
+[repositories.convnext-zepto-rms]
+family = "convnext"
+variant = "convnext_zepto_rms"
+base_model = "timm/convnext_zepto_rms.ra4_e3600_r224_in1k"
+
+[repositories.convnext-zepto-rms-ols]
+family = "convnext"
+variant = "convnext_zepto_rms_ols"
+base_model = "timm/convnext_zepto_rms_ols.ra4_e3600_r224_in1k"
+
+[repositories.convnextv2-atto]
+family = "convnextv2"
+variant = "convnextv2_atto"
+base_model = "timm/convnextv2_atto.fcmae_ft_in1k"
+
+[repositories.convnextv2-atto-fcmae]
+family = "convnextv2"
+variant = "convnextv2_atto_fcmae"
+base_model = "timm/convnextv2_atto.fcmae"
+pipeline_tag = "image-feature-extraction"
+
+[repositories.convnextv2-base]
+family = "convnextv2"
+variant = "convnextv2_base"
+base_model = "timm/convnextv2_base.fcmae_ft_in1k"
+
+[repositories.convnextv2-base-fcmae]
+family = "convnextv2"
+variant = "convnextv2_base_fcmae"
+base_model = "timm/convnextv2_base.fcmae"
+pipeline_tag = "image-feature-extraction"
+
+[repositories.convnextv2-base-fcmae-ft-in22k-in1k]
+family = "convnextv2"
+variant = "convnextv2_base_fcmae_ft_in22k_in1k"
+base_model = "timm/convnextv2_base.fcmae_ft_in22k_in1k"
+
+[repositories.convnextv2-base-fcmae-ft-in22k-in1k-384]
+family = "convnextv2"
+variant = "convnextv2_base_fcmae_ft_in22k_in1k_384"
+base_model = "timm/convnextv2_base.fcmae_ft_in22k_in1k_384"
+
+[repositories.convnextv2-femto]
+family = "convnextv2"
+variant = "convnextv2_femto"
+base_model = "timm/convnextv2_femto.fcmae_ft_in1k"
+
+[repositories.convnextv2-femto-fcmae]
+family = "convnextv2"
+variant = "convnextv2_femto_fcmae"
+base_model = "timm/convnextv2_femto.fcmae"
+pipeline_tag = "image-feature-extraction"
+
+[repositories.convnextv2-huge]
+family = "convnextv2"
+variant = "convnextv2_huge"
+base_model = "timm/convnextv2_huge.fcmae_ft_in1k"
+
+[repositories.convnextv2-huge-fcmae]
+family = "convnextv2"
+variant = "convnextv2_huge_fcmae"
+base_model = "timm/convnextv2_huge.fcmae"
+pipeline_tag = "image-feature-extraction"
+
+[repositories.convnextv2-huge-fcmae-ft-in22k-in1k-384]
+family = "convnextv2"
+variant = "convnextv2_huge_fcmae_ft_in22k_in1k_384"
+base_model = "timm/convnextv2_huge.fcmae_ft_in22k_in1k_384"
+
+[repositories.convnextv2-huge-fcmae-ft-in22k-in1k-512]
+family = "convnextv2"
+variant = "convnextv2_huge_fcmae_ft_in22k_in1k_512"
+base_model = "timm/convnextv2_huge.fcmae_ft_in22k_in1k_512"
+
+[repositories.convnextv2-large]
+family = "convnextv2"
+variant = "convnextv2_large"
+base_model = "timm/convnextv2_large.fcmae_ft_in1k"
+
+[repositories.convnextv2-large-fcmae]
+family = "convnextv2"
+variant = "convnextv2_large_fcmae"
+base_model = "timm/convnextv2_large.fcmae"
+pipeline_tag = "image-feature-extraction"
+
+[repositories.convnextv2-large-fcmae-ft-in22k-in1k]
+family = "convnextv2"
+variant = "convnextv2_large_fcmae_ft_in22k_in1k"
+base_model = "timm/convnextv2_large.fcmae_ft_in22k_in1k"
+
+[repositories.convnextv2-large-fcmae-ft-in22k-in1k-384]
+family = "convnextv2"
+variant = "convnextv2_large_fcmae_ft_in22k_in1k_384"
+base_model = "timm/convnextv2_large.fcmae_ft_in22k_in1k_384"
+
+[repositories.convnextv2-nano]
+family = "convnextv2"
+variant = "convnextv2_nano"
+base_model = "timm/convnextv2_nano.fcmae_ft_in1k"
+
+[repositories.convnextv2-nano-fcmae]
+family = "convnextv2"
+variant = "convnextv2_nano_fcmae"
+base_model = "timm/convnextv2_nano.fcmae"
+pipeline_tag = "image-feature-extraction"
+
+[repositories.convnextv2-nano-fcmae-ft-in22k-in1k]
+family = "convnextv2"
+variant = "convnextv2_nano_fcmae_ft_in22k_in1k"
+base_model = "timm/convnextv2_nano.fcmae_ft_in22k_in1k"
+
+[repositories.convnextv2-nano-fcmae-ft-in22k-in1k-384]
+family = "convnextv2"
+variant = "convnextv2_nano_fcmae_ft_in22k_in1k_384"
+base_model = "timm/convnextv2_nano.fcmae_ft_in22k_in1k_384"
+
+[repositories.convnextv2-pico]
+family = "convnextv2"
+variant = "convnextv2_pico"
+base_model = "timm/convnextv2_pico.fcmae_ft_in1k"
+
+[repositories.convnextv2-pico-fcmae]
+family = "convnextv2"
+variant = "convnextv2_pico_fcmae"
+base_model = "timm/convnextv2_pico.fcmae"
+pipeline_tag = "image-feature-extraction"
+
+[repositories.convnextv2-tiny]
+family = "convnextv2"
+variant = "convnextv2_tiny"
+base_model = "timm/convnextv2_tiny.fcmae_ft_in1k"
+
+[repositories.convnextv2-tiny-fcmae]
+family = "convnextv2"
+variant = "convnextv2_tiny_fcmae"
+base_model = "timm/convnextv2_tiny.fcmae"
+pipeline_tag = "image-feature-extraction"
+
+[repositories.convnextv2-tiny-fcmae-ft-in22k-in1k]
+family = "convnextv2"
+variant = "convnextv2_tiny_fcmae_ft_in22k_in1k"
+base_model = "timm/convnextv2_tiny.fcmae_ft_in22k_in1k"
+
+[repositories.convnextv2-tiny-fcmae-ft-in22k-in1k-384]
+family = "convnextv2"
+variant = "convnextv2_tiny_fcmae_ft_in22k_in1k_384"
+base_model = "timm/convnextv2_tiny.fcmae_ft_in22k_in1k_384"
+
+[repositories.dinov2-vitb14]
+family = "dinov2"
+variant = "dinov2_vitb14"
+base_model = "facebook/dinov2-base"
+
+[repositories.dinov2-vitb14-reg]
+family = "dinov2"
+variant = "dinov2_vitb14_reg"
+base_model = "facebook/dinov2-with-registers-base"
+
+[repositories.dinov2-vitg14]
+family = "dinov2"
+variant = "dinov2_vitg14"
+base_model = "facebook/dinov2-giant"
+
+[repositories.dinov2-vitg14-reg]
+family = "dinov2"
+variant = "dinov2_vitg14_reg"
+base_model = "facebook/dinov2-with-registers-giant"
+
+[repositories.dinov2-vitl14]
+family = "dinov2"
+variant = "dinov2_vitl14"
+base_model = "facebook/dinov2-large"
+
+[repositories.dinov2-vitl14-reg]
+family = "dinov2"
+variant = "dinov2_vitl14_reg"
+base_model = "facebook/dinov2-with-registers-large"
+
+[repositories.dinov2-vits14]
+family = "dinov2"
+variant = "dinov2_vits14"
+base_model = "facebook/dinov2-small"
+
+[repositories.dinov2-vits14-reg]
+family = "dinov2"
+variant = "dinov2_vits14_reg"
+base_model = "facebook/dinov2-with-registers-small"
+
+[repositories.dinov3-convnext-base-pretrain-lvd1689m]
+family = "dinov3"
+variant = "dinov3_convnext_base_pretrain_lvd1689m"
+base_model = "facebook/dinov3-convnext-base-pretrain-lvd1689m"
+
+[repositories.dinov3-convnext-large-pretrain-lvd1689m]
+family = "dinov3"
+variant = "dinov3_convnext_large_pretrain_lvd1689m"
+base_model = "facebook/dinov3-convnext-large-pretrain-lvd1689m"
+
+[repositories.dinov3-convnext-small-pretrain-lvd1689m]
+family = "dinov3"
+variant = "dinov3_convnext_small_pretrain_lvd1689m"
+base_model = "facebook/dinov3-convnext-small-pretrain-lvd1689m"
+
+[repositories.dinov3-convnext-tiny-pretrain-lvd1689m]
+family = "dinov3"
+variant = "dinov3_convnext_tiny_pretrain_lvd1689m"
+base_model = "facebook/dinov3-convnext-tiny-pretrain-lvd1689m"
+
+[repositories.dinov3-vit7b16-pretrain-lvd1689m]
+family = "dinov3"
+variant = "dinov3_vit7b16_pretrain_lvd1689m"
+base_model = "facebook/dinov3-vit7b16-pretrain-lvd1689m"
+
+[repositories.dinov3-vit7b16-pretrain-sat493m]
+family = "dinov3"
+variant = "dinov3_vit7b16_pretrain_sat493m"
+base_model = "facebook/dinov3-vit7b16-pretrain-sat493m"
+
+[repositories.dinov3-vitb16-pretrain-lvd1689m]
+family = "dinov3"
+variant = "dinov3_vitb16_pretrain_lvd1689m"
+base_model = "facebook/dinov3-vitb16-pretrain-lvd1689m"
+
+[repositories.dinov3-vith16plus-pretrain-lvd1689m]
+family = "dinov3"
+variant = "dinov3_vith16plus_pretrain_lvd1689m"
+base_model = "facebook/dinov3-vith16plus-pretrain-lvd1689m"
+
+[repositories.dinov3-vitl16-pretrain-lvd1689m]
+family = "dinov3"
+variant = "dinov3_vitl16_pretrain_lvd1689m"
+base_model = "facebook/dinov3-vitl16-pretrain-lvd1689m"
+
+[repositories.dinov3-vitl16-pretrain-sat493m]
+family = "dinov3"
+variant = "dinov3_vitl16_pretrain_sat493m"
+base_model = "facebook/dinov3-vitl16-pretrain-sat493m"
+
+[repositories.dinov3-vits16-pretrain-lvd1689m]
+family = "dinov3"
+variant = "dinov3_vits16_pretrain_lvd1689m"
+base_model = "facebook/dinov3-vits16-pretrain-lvd1689m"
+
+[repositories.dinov3-vits16plus-pretrain-lvd1689m]
+family = "dinov3"
+variant = "dinov3_vits16plus_pretrain_lvd1689m"
+base_model = "facebook/dinov3-vits16plus-pretrain-lvd1689m"
+
+[repositories.eupe-convnext-base]
+family = "eupe"
+variant = "eupe_convnext_base"
+base_model = "facebook/EUPE-ConvNeXt-B"
+
+[repositories.eupe-convnext-small]
+family = "eupe"
+variant = "eupe_convnext_small"
+base_model = "facebook/EUPE-ConvNeXt-S"
+
+[repositories.eupe-convnext-tiny]
+family = "eupe"
+variant = "eupe_convnext_tiny"
+base_model = "facebook/EUPE-ConvNeXt-T"
+
+[repositories.eupe-vitb16]
+family = "eupe"
+variant = "eupe_vitb16"
+base_model = "facebook/EUPE-ViT-B"
+
+[repositories.eupe-vits16]
+family = "eupe"
+variant = "eupe_vits16"
+base_model = "facebook/EUPE-ViT-S"
+
+[repositories.eupe-vitt16]
+family = "eupe"
+variant = "eupe_vitt16"
+base_model = "facebook/EUPE-ViT-T"
+
+[repositories.lingbot-vitb16]
+family = "lingbot"
+variant = "lingbot_vitb16"
+base_model = "robbyant/lingbot-vision-vit-base"
+
+[repositories.lingbot-vitg16]
+family = "lingbot"
+variant = "lingbot_vitg16"
+base_model = "robbyant/lingbot-vision-vit-giant"
+
+[repositories.lingbot-vitl16]
+family = "lingbot"
+variant = "lingbot_vitl16"
+base_model = "robbyant/lingbot-vision-vit-large"
+
+[repositories.lingbot-vits16]
+family = "lingbot"
+variant = "lingbot_vits16"
+base_model = "robbyant/lingbot-vision-vit-small"
+
+[repositories."sam3.1"]
+family = "sam31"
+components = { multiplex = "sam31_multiplex", text = "sam31_text" }
+base_model = "facebook/sam3.1"
+
+[repositories.siglip2-vitb16-224]
+family = "siglip2"
+variant = "siglip2_vitb16_224"
+base_model = "google/siglip2-base-patch16-224"
+
+[repositories.siglip2-vitb16-256]
+family = "siglip2"
+variant = "siglip2_vitb16_256"
+base_model = "google/siglip2-base-patch16-256"
+
+[repositories.siglip2-vitb16-384]
+family = "siglip2"
+variant = "siglip2_vitb16_384"
+base_model = "google/siglip2-base-patch16-384"
+
+[repositories.siglip2-vitb16-512]
+family = "siglip2"
+variant = "siglip2_vitb16_512"
+base_model = "google/siglip2-base-patch16-512"
+
+[repositories.siglip2-vitb32-256]
+family = "siglip2"
+variant = "siglip2_vitb32_256"
+base_model = "google/siglip2-base-patch32-256"
+
+[repositories.siglip2-vitgiantopt16-256]
+family = "siglip2"
+variant = "siglip2_vitgiantopt16_256"
+base_model = "google/siglip2-giant-opt-patch16-256"
+
+[repositories.siglip2-vitgiantopt16-384]
+family = "siglip2"
+variant = "siglip2_vitgiantopt16_384"
+base_model = "google/siglip2-giant-opt-patch16-384"
+
+[repositories.siglip2-vitl16-256]
+family = "siglip2"
+variant = "siglip2_vitl16_256"
+base_model = "google/siglip2-large-patch16-256"
+
+[repositories.siglip2-vitl16-384]
+family = "siglip2"
+variant = "siglip2_vitl16_384"
+base_model = "google/siglip2-large-patch16-384"
+
+[repositories.siglip2-vitl16-512]
+family = "siglip2"
+variant = "siglip2_vitl16_512"
+base_model = "google/siglip2-large-patch16-512"
+
+[repositories.siglip2-vitso400m14-224]
+family = "siglip2"
+variant = "siglip2_vitso400m14_224"
+base_model = "google/siglip2-so400m-patch14-224"
+
+[repositories.siglip2-vitso400m14-378]
+family = "siglip2"
+variant = "siglip2_vitso400m14_378"
+base_model = "google/siglip2-so400m-patch14-384"
+
+[repositories.siglip2-vitso400m16-256]
+family = "siglip2"
+variant = "siglip2_vitso400m16_256"
+base_model = "google/siglip2-so400m-patch16-256"
+
+[repositories.siglip2-vitso400m16-384]
+family = "siglip2"
+variant = "siglip2_vitso400m16_384"
+base_model = "google/siglip2-so400m-patch16-384"
+
+[repositories.siglip2-vitso400m16-512]
+family = "siglip2"
+variant = "siglip2_vitso400m16_512"
+base_model = "google/siglip2-so400m-patch16-512"
+
+[repositories.t0-alpha]
+family = "t0"
+variant = "t0_alpha"
+base_model = "theforecastingcompany/t0-alpha"
+
+[repositories.tabpfn-v3-classifier-binary]
+family = "tabpfn"
+variant = "tabpfn_v3_classifier_binary"
+base_model = "Prior-Labs/tabpfn_3"
+
+[repositories.tabpfn-v3-classifier-default]
+family = "tabpfn"
+variant = "tabpfn_v3_classifier_default"
+base_model = "Prior-Labs/tabpfn_3"
+
+[repositories.tabpfn-v3-classifier-multiclass]
+family = "tabpfn"
+variant = "tabpfn_v3_classifier_multiclass"
+base_model = "Prior-Labs/tabpfn_3"
+
+[repositories.tabpfn-v3-classifier-ood]
+family = "tabpfn"
+variant = "tabpfn_v3_classifier_ood"
+base_model = "Prior-Labs/tabpfn_3"
+
+[repositories.tabpfn-v3-regressor-default]
+family = "tabpfn"
+variant = "tabpfn_v3_regressor_default"
+base_model = "Prior-Labs/tabpfn_3"
+pipeline_tag = "tabular-regression"
+
+[repositories.tabpfn-v3-regressor-mediumdata]
+family = "tabpfn"
+variant = "tabpfn_v3_regressor_mediumdata"
+base_model = "Prior-Labs/tabpfn_3"
+pipeline_tag = "tabular-regression"
+
+[repositories.tabpfn-v3-regressor-ood]
+family = "tabpfn"
+variant = "tabpfn_v3_regressor_ood"
+base_model = "Prior-Labs/tabpfn_3"
+pipeline_tag = "tabular-regression"
+
+[repositories.tabpfn-v3-regressor-timeseries]
+family = "tabpfn"
+variant = "tabpfn_v3_regressor_timeseries"
+base_model = "Prior-Labs/tabpfn_3"
+pipeline_tag = "tabular-regression"
+
+[repositories.tips-vitb14-hr]
+family = "tips"
+components = { vision = "tips_vitb14_hr", text = "tips_vitb14_hr_text" }
+base_model = "google/tipsv1-b14"
+
+[repositories.tips-vitg14-hr]
+family = "tips"
+components = { vision = "tips_vitg14_hr", text = "tips_vitg14_hr_text" }
+base_model = "google/tipsv1-g14"
+
+[repositories.tips-vitg14-lr]
+family = "tips"
+components = { vision = "tips_vitg14_lr", text = "tips_vitg14_lr_text" }
+base_model = "google/tipsv1-g14-lowres"
+
+[repositories.tips-vitl14-hr]
+family = "tips"
+components = { vision = "tips_vitl14_hr", text = "tips_vitl14_hr_text" }
+base_model = "google/tipsv1-l14"
+
+[repositories.tips-vits14-hr]
+family = "tips"
+components = { vision = "tips_vits14_hr", text = "tips_vits14_hr_text" }
+base_model = "google/tipsv1-s14"
+
+[repositories.tips-vitso400m14-hr]
+family = "tips"
+components = { vision = "tips_vitso400m14_hr", text = "tips_vitso400m14_hr_text" }
+base_model = "google/tipsv1-so400m14"

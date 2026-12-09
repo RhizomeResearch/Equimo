@@ -11,6 +11,7 @@ Fine-tuning bundle and delta persistence helpers.
 - [`load_calibration_artifacts`](#meristax-finetune-load-calibration-artifacts)
 - [`load_delta`](#meristax-finetune-load-delta)
 - [`load_finetune_bundle`](#meristax-finetune-load-finetune-bundle)
+- [`push_bundle_to_hub`](#meristax-finetune-push-bundle-to-hub)
 - [`save_calibration_artifacts`](#meristax-finetune-save-calibration-artifacts)
 - [`save_delta`](#meristax-finetune-save-delta)
 - [`save_finetune_bundle`](#meristax-finetune-save-finetune-bundle)
@@ -27,7 +28,10 @@ meristax.finetune.load_calibration_artifacts(path: 'str | os.PathLike[str]', *, 
 
 Defined in `meristax.finetune.serialization`.
 
-> Load and validate calibration artifacts with optional reader limits.
+> Load and validate the calibration artifacts saved in the directory *path*.
+>
+> Raises: FileNotFoundError: If *path* holds no `calibration.json`. FineTuneBundleError: If the artifacts are malformed,
+> corrupted or exceed *limits*.
 
 <!-- meristax.finetune:load_delta -->
 
@@ -36,14 +40,22 @@ Defined in `meristax.finetune.serialization`.
 ## `load_delta`
 
 ```python
-meristax.finetune.load_delta(base_model: 'PyTree', path_or_bundle: 'str | os.PathLike[str] | FineTuneBundle', *, limits: 'CheckpointLimits | None' = None) -> 'PyTree'
+meristax.finetune.load_delta(base_model: 'PyTree', path_or_bundle: 'str | os.PathLike[str] | FineTuneBundle', *, state: 'eqx.nn.State | None' = None, limits: 'CheckpointLimits | None' = None) -> 'PyTree | tuple[PyTree, eqx.nn.State]'
 ```
 
 Defined in `meristax.finetune.serialization`.
 
-> Load a delta bundle into a compatible base model.
+> Apply a delta bundle, or the bundle directory saved at a path, to *base_model*.
 >
-> `limits` bounds archive members and tensor allocation for file inputs.
+> Args: base_model: The model the bundle was trained on. path_or_bundle: The bundle, or the directory it was saved to.
+> state: The `eqx.nn.State` of a stateful *base_model*, as `eqx.nn.make_with_state` returns it, to receive the state the
+> bundle stores (see :func:`save_delta`). It is not modified. limits: Bounds on the files and tensors read from a bundle
+> directory.
+>
+> Returns: The adapted model, and with *state* the stored state bound to it.
+>
+> Raises: FineTuneBundleError: If the bundle is malformed, exceeds *limits*, was saved for another architecture or base
+> checkpoint, or stores no `eqx.nn.State` matching *state*.
 
 <!-- meristax.finetune:load_finetune_bundle -->
 
@@ -57,7 +69,49 @@ meristax.finetune.load_finetune_bundle(path: 'str | os.PathLike[str]', base_mode
 
 Defined in `meristax.finetune.serialization`.
 
-> Load a bounded bundle, or apply it when `base_model` is provided.
+> Load the bundle directory at *path*, or apply it when *base_model* is given.
+>
+> The JSON document and every `safetensors` header are checked against each other and against *limits* before any array
+> is read, and each tensor file against the SHA-256 the document records as it is read.
+>
+> Raises: FileNotFoundError: If *path* holds no `adapter_config.json`. FineTuneBundleError: If the bundle is malformed,
+> corrupted or exceeds *limits*.
+
+<!-- meristax.finetune:push_bundle_to_hub -->
+
+<a id="meristax-finetune-push-bundle-to-hub"></a>
+
+## `push_bundle_to_hub`
+
+```python
+meristax.finetune.push_bundle_to_hub(repo_id: 'str', path_or_bundle: 'str | os.PathLike[str] | FineTuneBundle', *, base_model: 'str | None' = None, subfolder: 'str | None' = None, private: 'bool | None' = None, token: 'str | None' = None, commit_message: 'str' = 'Upload Meristax fine-tuning bundle', card_metadata: 'dict[str, Any] | None' = None, limits: 'CheckpointLimits | None' = None) -> 'str'
+```
+
+Defined in `meristax.finetune.serialization`.
+
+> Upload a fine-tuning bundle to a Hub model repository in one commit.
+>
+> A saved bundle directory is checked as :func:`load_finetune_bundle` checks it, and its files are uploaded as they are;
+> their SHA-256, which the upload computes anyway, must match the document's. A :class:`FineTuneBundle` is first saved
+> into a temporary directory; set `TMPDIR` to a disk-backed directory when the default one is in memory and the bundle
+> is large. The repository is created when missing, and the commit replaces the bundle already at the target folder.
+>
+> Args: repo_id: The Hub model repository, `"org/name"`. path_or_bundle: The bundle, as :func:`save_delta` returns it,
+> or the directory it was saved to. base_model: The Hub repository of the model the bundle adapts, such as
+> `"RhizomeResearch/dinov3-vitl16-pretrain-lvd1689m"`. The model card links it as `base_model` and loads it in its usage
+> example. subfolder: Upload into this directory of the repository instead of its root. private: Visibility of a
+> repository this call creates; `None` uses the Hub's default. An existing repository keeps its own. token: Hugging Face
+> token; `None` uses the logged-in user or `HF_TOKEN`. commit_message: The message of the upload commit. card_metadata:
+> More front matter for the `README.md` a root upload writes (`license`, `tags`, ...). The card always sets
+> `library_name: meristax` and starts its tags with `jax`, `equinox`, `meristax` and the bundle's method. limits: Bounds
+> on the saved bundle's files and tensors.
+>
+> Returns: The commit SHA, which pins this upload as a revision.
+>
+> Raises: ValueError: If *subfolder* is given with *base_model* or *card_metadata*, since a subfolder upload writes no
+> card, if a saved tensor file changed after its save, or if the target folder holds a Meristax model checkpoint, whose
+> `state.safetensors` the bundle would replace. FineTuneBundleError: If the saved bundle is malformed or exceeds
+> *limits*.
 
 <!-- meristax.finetune:save_calibration_artifacts -->
 
@@ -71,7 +125,12 @@ meristax.finetune.save_calibration_artifacts(path: 'str | os.PathLike[str]', art
 
 Defined in `meristax.finetune.serialization`.
 
-> Write a validated set of calibration artifacts using the safe array codec.
+> Validate *artifacts* and write them to the directory *path*, replacing it atomically.
+>
+> The directory holds `calibration.json` and `calibration.safetensors`.
+>
+> Raises: ValueError: If the artifacts are inconsistent or hold a non-finite float, or *path* holds files that are not
+> part of calibration artifacts.
 
 <!-- meristax.finetune:save_delta -->
 
@@ -80,12 +139,12 @@ Defined in `meristax.finetune.serialization`.
 ## `save_delta`
 
 ```python
-meristax.finetune.save_delta(model: 'PyTree', path: 'str | os.PathLike[str]', *, base_model: 'PyTree | None' = None, spec: 'Any | None' = None, method: 'str' = 'lora', metadata: 'dict[str, Any] | None' = None, model_state: 'Any | None' = None, recalibration_required: 'bool | None' = None, feature_spec: 'FeatureSpec | None' = None, tagger: 'Tagger | None' = None) -> 'FineTuneBundle'
+meristax.finetune.save_delta(model: 'PyTree', path: 'str | os.PathLike[str]', *, base_model: 'PyTree | None' = None, spec: 'Any | None' = None, method: 'str' = 'lora', metadata: 'dict[str, Any] | None' = None, model_state: 'eqx.nn.State | Mapping[str, Any] | None' = None, recalibration_required: 'bool | None' = None, feature_spec: 'FeatureSpec | None' = None, tagger: 'Tagger | None' = None, max_shard_bytes: 'int' = 4294967296) -> 'FineTuneBundle'
 ```
 
 Defined in `meristax.finetune.serialization`.
 
-> Save a method delta bundle and return the saved bundle.
+> Save a method delta bundle to the directory *path* and return it.
 >
 > The method's adapter parameters are always saved. *spec* selects which non-adapter leaves (head, norms, biases,
 > trained base weights) are also persisted as differences from *base_model*: a `FineTunePlan` selects the leaves of its
@@ -96,8 +155,13 @@ Defined in `meristax.finetune.serialization`.
 > norm, or bias cannot be told apart from an untouched one, so *spec* must be the `FineTunePlan` or `TrainableSpec` the
 > model was trained with and must select only adapter parameters; otherwise `ValueError` is raised instead of silently
 > storing adapters only. Pass `TrainableSpec(mode="peft", method_name=method, train_head=False)` to store adapters only
-> deliberately. Optimizers remain external. `model_state` must be a bundle-serializable snapshot when supplied;
-> otherwise use `recalibration_required=True` for exports whose state must be recalibrated before evaluation.
+> deliberately. Optimizers remain external. *path* is written as :func:`save_finetune_bundle` writes it, sharded past
+> *max_shard_bytes*, so *metadata* must hold only JSON values, with finite numbers, and arrays.
+>
+> *model_state* is the `eqx.nn.State` of a stateful *model*, such as the BatchNorm statistics `FineTunePlan.model_state`
+> carries: its arrays are stored under the path of their `eqx.nn.StateIndex` in *model*, and `load_delta(..., state=)`
+> binds them to another process's state. A mapping of JSON values and arrays is stored as it is. Without either, pass
+> `recalibration_required=True` for exports whose state must be recalibrated before evaluation.
 
 <!-- meristax.finetune:save_finetune_bundle -->
 
@@ -106,9 +170,19 @@ Defined in `meristax.finetune.serialization`.
 ## `save_finetune_bundle`
 
 ```python
-meristax.finetune.save_finetune_bundle(path: 'str | os.PathLike[str]', bundle: 'FineTuneBundle') -> 'FineTuneBundle'
+meristax.finetune.save_finetune_bundle(path: 'str | os.PathLike[str]', bundle: 'FineTuneBundle', *, max_shard_bytes: 'int' = 4294967296) -> 'FineTuneBundle'
 ```
 
 Defined in `meristax.finetune.serialization`.
 
-> Write a `FineTuneBundle` to disk and return it.
+> Write *bundle* to the directory *path*, replacing it atomically, and return it.
+>
+> The directory holds `adapter_config.json`, `adapter_model.safetensors` and, when `bundle.model_state` holds arrays,
+> `state.safetensors`. A tensor file larger than *max_shard_bytes* is split into numbered shards, such as
+> `adapter_model-00001-of-00002.safetensors`. Repeated saves of the same bundle are byte-identical.
+>
+> Raises: TypeError: If the bundle holds a value JSON and `safetensors` cannot represent, such as an Equinox module, a
+> complex array or an `eqx.nn.State`, which :func:`save_delta` names by its model. ValueError: If the bundle holds a
+> non-finite float, such as a `nan` metric in its metadata, or a dictionary key Meristax reserves, if *max_shard_bytes*
+> is not a positive integer, or if *path* holds files that are not part of a bundle, which a save never deletes.
+> FineTuneBundleError: If the bundle's schema is invalid.

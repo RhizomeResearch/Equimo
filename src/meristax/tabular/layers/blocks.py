@@ -1,5 +1,4 @@
 from collections.abc import Callable, Sequence
-from typing import ClassVar
 
 import equinox as eqx
 import jax
@@ -39,24 +38,15 @@ class TabularRMSNorm(eqx.nn.RMSNorm):
 
     TabPFN v3 normalizes with ``_DtypeMatchingRMSNorm``, an ``nn.RMSNorm``,
     which has no bias (tabpfn 10.3.0, ``architectures/tabpfn_v3.py`` lines
-    521-537). Checkpoints saved by earlier Meristax versions, the published
-    TabPFN archives included, store an always-zero ``bias`` after ``weight``;
-    ``load_weights`` reads them and drops it (see
-    :mod:`meristax._legacy_layouts`).
+    521-537).
 
     It is registered with the tabular layers only, so that what
     ``meristax.core.layers.get_norm`` resolves does not depend on whether
     ``meristax.tabular`` was imported.
     """
 
-    _legacy_stored_leaves: ClassVar[tuple[str, ...]] = ("bias",)
-
     def __init__(self, dim: int, eps: float = _NORM_EPS) -> None:
         super().__init__(dim, eps=eps, use_bias=False)
-
-    def _legacy_stored_value(self, name: str) -> Array:
-        assert self.weight is not None
-        return jnp.zeros_like(self.weight)
 
 
 def register_attn_block(

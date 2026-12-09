@@ -3,14 +3,24 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
-import tempfile
 from pathlib import Path
+from typing import Any
 
 if __name__ == "__main__":
-    script_dir = Path(__file__).resolve().parent
-    if sys.path and Path(sys.path[0]).resolve() == script_dir:
-        sys.path.pop(0)
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where ``models/ast.py`` would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 
+from dataclasses import asdict
+from functools import partial
+
+from models._conversion import (
+    Tolerance,
+    add_output_arguments,
+    pending_variants,
+    save_converted,
+    variant_config,
+)
 
 # Meristax pretrained identifier -> conversion spec.
 #
@@ -492,9 +502,9 @@ VARIANTS: dict[str, dict] = {
 
 IMG_SIZE = 224
 _DEFAULT_MIN_FREE_GB = 5.0
-_MAX_MEAN_ERROR = 5e-4
-_ABSOLUTE_TOLERANCE = 5e-4
-_RELATIVE_TOLERANCE = 1e-4
+# Checked on both the pooled features and the classifier output; the DINOv3
+# ConvNeXt conversion uses it too.
+TOLERANCE = Tolerance(max_mean_absolute_error=5e-4, atol=5e-4, rtol=1e-4)
 
 # The one `_ols` variant whose stem has an activation
 # between the two convolutions (`stem_kwargs={"act_layer": "gelu"}` in
@@ -521,11 +531,7 @@ def parse_args():
         metavar="{variant|all}",
         help="One or more Meristax identifiers to convert, or 'all' for the full inventory.",
     )
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        default=Path("~/.cache/meristax/convnext").expanduser(),
-    )
+    add_output_arguments(parser)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--min-free-gb",
@@ -540,19 +546,8 @@ def parse_args():
         help="Validate inputs and print the resolved conversion work.",
     )
     args = parser.parse_args()
-    args.output_dir = args.output_dir.expanduser().resolve()
-
-    if "all" in args.targets:
-        args.targets = sorted(VARIANTS)
-    else:
-        seen = set()
-        deduped = []
-        for target in args.targets:
-            if target not in seen:
-                seen.add(target)
-                deduped.append(target)
-        args.targets = deduped
-
+    targets = sorted(VARIANTS) if "all" in args.targets else args.targets
+    args.targets = pending_variants(parser, args, dict.fromkeys(targets))
     return args
 
 
@@ -647,14 +642,24 @@ def conversion_config(entry: dict, depths: list[int], conv_mlp: bool):
     return replace_cfg, expand_cfg
 
 
-def archive_path(output_dir: Path, identifier: str) -> Path:
-    return output_dir / f"{identifier}.tar.lz4"
+def kept_output_bytes(output_dir: Path, identifiers: list[str]) -> int:
+    """The size of the checkpoint directories of *identifiers*."""
+    return sum(
+        path.stat().st_size
+        for identifier in identifiers
+        for path in (output_dir / identifier).rglob("*")
+        if path.is_file()
+    )
 
 
-def kept_output_bytes(output_dir: Path) -> int:
-    if not output_dir.is_dir():
-        return 0
-    return sum(p.stat().st_size for p in output_dir.glob("*.tar.lz4"))
+def _outputs(model, image, key) -> dict:
+    """The pooled features and classifier output the conversion is checked on."""
+    import jax.numpy as jnp
+
+    pooled = model.norm(
+        model.features(jnp.asarray(image), inference=True, key=key).mean((1, 2))
+    )
+    return {"features": pooled, "output": model.head(pooled)}
 
 
 def human_size(n: float) -> str:
@@ -692,41 +697,13 @@ def cleanup_timm_cache(timm_tag: str) -> int:
     return freed
 
 
-def validate_outputs(actual, expected, label: str) -> dict[str, float]:
-    """Check both average and elementwise float32 conversion parity."""
-    import numpy as np
-
-    actual, expected = np.asarray(actual), np.asarray(expected)
-    if actual.shape != expected.shape:
-        raise ValueError(f"{label}: shape mismatch {actual.shape} != {expected.shape}")
-    if not (np.isfinite(actual).all() and np.isfinite(expected).all()):
-        raise ValueError(f"{label}: non-finite outputs")
-    difference = np.abs(actual - expected)
-    metrics = {
-        "mean_absolute_error": float(difference.mean()),
-        "max_absolute_error": float(difference.max()),
-    }
-    if metrics["mean_absolute_error"] >= _MAX_MEAN_ERROR:
-        raise ValueError(f"{label}: conversion error {metrics}")
-    np.testing.assert_allclose(
-        actual,
-        expected,
-        atol=_ABSOLUTE_TOLERANCE,
-        rtol=_RELATIVE_TOLERANCE,
-        err_msg=label,
-    )
-    return metrics
-
-
 def convert_one(identifier: str, entry: dict, output_dir: Path, seed: int) -> float:
     """Convert one (variant, tag) pair end to end. Returns the pre-head
     feature error against the real torch model. Raises on any failure
     (missing/extra params, shape mismatch, error above threshold, ...).
     """
     try:
-        import equinox as eqx
         import jax
-        import jax.numpy as jnp
         import numpy as np
         import timm
         import torch
@@ -739,7 +716,6 @@ def convert_one(identifier: str, entry: dict, output_dir: Path, seed: int) -> fl
 
     import meristax.vision.models as mxvm
     from meristax.conversion.utils import convert_torch_to_equinox
-    from meristax.serialization import load_weights, save_model
     from meristax.vision.models.convnext import _CONVNEXT_REGISTRY
 
     base_variant = entry["base_variant"]
@@ -797,78 +773,59 @@ def convert_one(identifier: str, entry: dict, output_dir: Path, seed: int) -> fl
         model,
         replace_cfg,
         expand_cfg,
-        {},
-        [],
-        [],
         strict=True,
         source="custom",
         torch_model=torch_model,
         return_torch=True,
     )
-    model = eqx.nn.inference_mode(model, True)
     torch_model.eval()
 
     input_size = tuple(
         torch_model.pretrained_cfg.get("input_size", (3, IMG_SIZE, IMG_SIZE))
     )
-    validation = []
+    validation: list[dict[str, Any]] = []
     for validation_seed in (seed, seed + 1):
         arr = (
             np.random.default_rng(validation_seed)
             .standard_normal(input_size)
             .astype(np.float32)
         )
-        jax_arr = jnp.asarray(arr)
-        torch_arr = torch.from_numpy(arr).unsqueeze(0)
-        jax_features = model.features(jax_arr, inference=True, key=key)
-        jax_pooled = model.norm(jax_features.mean((1, 2)))
-        jax_output = model.head(jax_pooled)
+        probe = partial(_outputs, image=arr, key=key)
+        outputs = probe(model)
         with torch.no_grad():
-            torch_features = torch_model.forward_features(torch_arr)
-            torch_pooled = torch_model.forward_head(torch_features, pre_logits=True)
-            torch_output = torch_model.forward_head(torch_features)
-        metrics = {
-            "seed": validation_seed,
-            "input_size": list(input_size),
-            "features": validate_outputs(
-                jax_pooled, torch_pooled.squeeze(0).numpy(), "features"
-            ),
-            "output": validate_outputs(
-                jax_output, torch_output.squeeze(0).numpy(), "output"
-            ),
-        }
-        validation.append(metrics)
-        print("parity:", metrics, flush=True)
-
-    base_cfg, variant_cfg = _CONVNEXT_REGISTRY[base_variant]
-    output_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output_dir) as temporary:
-        path = save_model(
-            Path(temporary) / identifier,
-            model,
-            base_cfg | variant_cfg | model_kwargs,
+            torch_features = torch_model.forward_features(torch.from_numpy(arr)[None])
+            expected = {
+                "features": torch_model.forward_head(torch_features, pre_logits=True),
+                "output": torch_model.forward_head(torch_features),
+            }
+        validation.append(
             {
-                "source": "timm",
-                "timm_tag": timm_tag,
-                "upstream_revision": upstream_revision,
-                "timm_version": timm.__version__,
-                "torch_version": torch.__version__,
-                "act_layer": "exactgelu",
-                "pretrained_cfg": torch_model.pretrained_cfg,
-                "validation": validation,
-                "tolerances": {
-                    "mean_absolute_error": _MAX_MEAN_ERROR,
-                    "atol": _ABSOLUTE_TOLERANCE,
-                    "rtol": _RELATIVE_TOLERANCE,
+                "seed": validation_seed,
+                "input_size": list(input_size),
+                **{
+                    name: TOLERANCE.check(outputs[name], expected[name][0], name)
+                    for name in outputs
                 },
-            },
-            compression=True,
+            }
         )
-        restored = load_weights(model, path=path)
-        np.testing.assert_array_equal(
-            restored(jax_arr, key=key), jax_output, err_msg="archive round trip"
-        )
-        path.replace(archive_path(output_dir, identifier))
+
+    save_converted(
+        output_dir,
+        identifier,
+        model,
+        variant_config(_CONVNEXT_REGISTRY, base_variant, **model_kwargs),
+        provenance={
+            "upstream_repo": upstream_repo,
+            "upstream_revision": upstream_revision,
+            "timm_version": timm.__version__,
+            "torch_version": torch.__version__,
+            "pretrained_cfg": torch_model.pretrained_cfg,
+            "validation": validation,
+            "tolerance": asdict(TOLERANCE),
+        },
+        probe=probe,
+        outputs=outputs,
+    )
     return max(item["features"]["mean_absolute_error"] for item in validation)
 
 
@@ -886,8 +843,6 @@ def run_batch(
         -> delete that checkpoint's raw timm/HF cache,
         before moving on.
 
-    Resumable/idempotent: any identifier whose output archive already exists
-    is skipped rather than reconverted.
     Aborts cleanly (without starting the next conversion)
     if free disk space on `output_dir`'s filesystem drops below `min_free_gb`.
     """
@@ -897,15 +852,6 @@ def run_batch(
 
     for identifier in identifiers:
         entry = VARIANTS[identifier]
-        out_path = archive_path(output_dir, identifier)
-
-        if out_path.exists():
-            print(f"[skip] {identifier}: already converted -> {out_path}")
-            results.append(
-                {"identifier": identifier, "status": "skipped", "detail": str(out_path)}
-            )
-            continue
-
         free_bytes = shutil.disk_usage(output_dir).free
         if free_bytes < min_free_bytes:
             print(
@@ -937,11 +883,14 @@ def run_batch(
                     f"freed {human_size(freed)}"
                 )
 
-        print(
-            f"  cumulative kept output size: {human_size(kept_output_bytes(output_dir))}"
-        )
+        kept = kept_output_bytes(output_dir, _converted(results))
+        print(f"  cumulative kept output size: {human_size(kept)}")
 
     return results
+
+
+def _converted(results: list[dict]) -> list[str]:
+    return [result["identifier"] for result in results if result["status"] == "ok"]
 
 
 def main() -> int:
@@ -953,7 +902,7 @@ def main() -> int:
             f"{identifier}: base_variant={entry['base_variant']} "
             f"timm_tag={entry['timm_tag']} num_classes={entry['num_classes']} "
             f"is_ols={entry['is_ols']} v2={entry['v2']} seed={args.seed} "
-            f"output={archive_path(args.output_dir, identifier)}"
+            f"output={args.output_dir / identifier}"
         )
     if args.dry_run:
         return 0
@@ -963,8 +912,9 @@ def main() -> int:
     print("\n=== Summary ===")
     for r in results:
         print(f"{r['identifier']:45s} {r['status']:20s} {r['detail']}")
-    print(f"\nTotal kept output size: {human_size(kept_output_bytes(args.output_dir))}")
-    return int(any(r["status"] not in ("ok", "skipped") for r in results))
+    kept = kept_output_bytes(args.output_dir, _converted(results))
+    print(f"\nTotal kept output size: {human_size(kept)}")
+    return int(any(r["status"] != "ok" for r in results))
 
 
 if __name__ == "__main__":

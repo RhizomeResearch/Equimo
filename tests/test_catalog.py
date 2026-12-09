@@ -8,15 +8,17 @@ from pathlib import Path
 import jax.numpy as jnp
 import pytest
 
-from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
+from meristax import _hub
 from meristax.catalog import (
     ModelVariant,
+    PretrainedWeights,
     _load_catalog,
     _resolve_model,
     create_model,
     list_models,
     model_info,
 )
+from support.hub import use_manifest
 
 KEY_RE = re.compile(r"^[a-z0-9_]+/[a-z0-9][a-z0-9_-]*$")
 FIELD_NAMES = ("inputs", "pretrained", "provenance", "notes")
@@ -42,8 +44,8 @@ def validate_descriptor(descriptor: ModelVariant) -> None:
         assert len(item.shape) == len(item.axes), (descriptor.key, item.name)
         assert item.name not in input_names, (descriptor.key, item.name)
         input_names.add(item.name)
-    assert descriptor.pretrained.available == (
-        descriptor.pretrained.identifier is not None
+    assert (descriptor.pretrained.identifier is None) == (
+        descriptor.pretrained.repo_id is None
     )
     statuses = dict(descriptor.field_status)
     assert tuple(statuses) == FIELD_NAMES
@@ -65,6 +67,24 @@ EXPECTED_KEYS = (
 )
 
 
+@pytest.fixture
+def published_catalog(monkeypatch):
+    """Publish the checkpoint of every catalog variant, as a release does."""
+
+    use_manifest(
+        monkeypatch,
+        {
+            key.partition("/")[2]: {
+                "repo_id": f"RhizomeResearch/{key.partition('/')[2]}",
+                "subfolder": None,
+                "license": "other",
+            }
+            for key in EXPECTED_KEYS
+        },
+    )
+
+
+@pytest.mark.usefixtures("published_catalog")
 def test_catalog_is_deterministic_and_filterable():
     assert tuple(item.key for item in list_models()) == EXPECTED_KEYS
     assert tuple(item.key for item in list_models(pretrained=True)) == EXPECTED_KEYS
@@ -77,6 +97,7 @@ def test_catalog_is_deterministic_and_filterable():
     )
 
 
+@pytest.mark.usefixtures("published_catalog")
 def test_representative_descriptors_are_complete_and_serializable():
     expected_registry_keys = {
         "audio": "ast",
@@ -100,6 +121,46 @@ def test_representative_descriptors_are_complete_and_serializable():
         serialized = json.dumps(descriptor.to_dict())
         assert "callable" not in serialized
         assert "Array" not in serialized
+
+
+def test_pretrained_weights_locate_the_checkpoint_the_manifest_publishes(
+    monkeypatch,
+):
+    entry = {
+        "repo_id": "RhizomeResearch/tabpfn-v3-classifier-default",
+        "subfolder": "weights",
+        "license": "other",
+    }
+    use_manifest(monkeypatch, {"tabpfn_v3_classifier_default": entry})
+
+    pretrained = model_info("tabular/tabpfn_v3_classifier_default").pretrained
+
+    assert pretrained == PretrainedWeights(
+        identifier="tabpfn_v3_classifier_default",
+        repo_id="RhizomeResearch/tabpfn-v3-classifier-default",
+        subfolder="weights",
+        license="other",
+    )
+    assert pretrained.to_dict() == {
+        "available": True,
+        "identifier": "tabpfn_v3_classifier_default",
+        "repo_id": "RhizomeResearch/tabpfn-v3-classifier-default",
+        "subfolder": "weights",
+        "license": "other",
+    }
+
+
+def test_variants_without_published_weights_are_described_as_unavailable(
+    monkeypatch,
+):
+    use_manifest(monkeypatch)
+
+    assert list_models(pretrained=True) == ()
+    assert tuple(item.key for item in list_models(pretrained=False)) == EXPECTED_KEYS
+    for descriptor in list_models():
+        validate_descriptor(descriptor)
+        assert descriptor.pretrained == PretrainedWeights(identifier=None)
+        assert descriptor.pretrained.to_dict()["available"] is False
 
 
 def test_catalog_derives_input_shape_from_modality_registry(monkeypatch):
@@ -189,6 +250,7 @@ def test_query_does_not_import_conversion_only_dependencies():
     assert "meristax.conversion" not in set(sys.modules) - before
 
 
+@pytest.mark.usefixtures("published_catalog")
 def test_pretrained_docs_catalog_block_matches_covered_identifiers():
     page = (ROOT / "docs" / "pretrained.md").read_text()
     match = re.search(
@@ -206,9 +268,8 @@ def test_pretrained_docs_catalog_block_matches_covered_identifiers():
     assert documented == expected
 
 
-def test_pretrained_docs_list_every_pinned_identifier():
+def test_pretrained_docs_list_every_published_identifier():
     page = (ROOT / "docs" / "pretrained.md").read_text()
     documented = set(re.findall(r"`([a-z0-9_]+)`", page))
-    assert set(PRETRAINED_ARCHIVE_SHA256) <= documented, sorted(
-        set(PRETRAINED_ARCHIVE_SHA256) - documented
-    )
+    published = set(_hub.load_manifest()["models"])
+    assert published <= documented, sorted(published - documented)

@@ -73,9 +73,12 @@ VPT, P-Tuning v2), and BitFit.
   [lora.py:apply_lora_rank_pattern]
 - `architecture_hash(model) -> str` (SHA-256 over inexact-leaf paths, shapes, dtypes) and `lora_config_to_dict`, which
   records every `TargetSpec` field, `expected_logical_ids` included [lora.py:architecture_hash]
-  [lora.py:lora_config_to_dict] [\_common.py:target_spec_to_dict]. `matches_architecture_hash(expected, model) -> bool`
-  also accepts the hash of the model's older layout (see `meristax._legacy_layouts`); it is module-level only, outside
-  `lora.__all__` [lora.py:matches_architecture_hash]
+  [lora.py:lora_config_to_dict] [\_common.py:target_spec_to_dict].
+  `check_architecture_hash(base_model, bundle, method_name)` raises `FineTuneBundleError` when a recorded hash differs
+  from the base model's and skips bundles built by hand without one; it is module-level only, outside `lora.__all__`
+  [lora.py:check_architecture_hash]. `hash_inexact_pytree` hashes a contiguous byte view of each leaf's host copy
+  [\_compat.py:hash_inexact_pytree], and `_common.metadata_strings` converts wrapper metadata
+  [\_common.py:metadata_strings]
 
 ### Other methods
 
@@ -305,10 +308,10 @@ VPT, P-Tuning v2), and BitFit.
 - PiSSA with `freeze_residual` stores `-scaling * B0 @ A0` in `base_weight_delta`; `strip_lora` and the loader undo or
   reapply it [lora.py:\_pissa_prepare] [lora.py:strip_lora] [lora.py:load_lora_delta]
 - Delta loading: `load_lora_delta` and `load_adapter_delta` raise `FineTuneBundleError` on a wrong `bundle.method`, on a
-  non-empty `architecture_hash` that `matches_architecture_hash(expected, base_model)` rejects, and (LoRA) on base
-  weight or bias shape mismatch. The stored hash is computed on the stripped model; hashes recorded before Equimo 2.8,
-  which also covered values Meristax now computes such as RoPE frequencies, still match [lora.py:load_lora_delta]
-  [lora.py:extract_lora_delta] [lora.py:matches_architecture_hash] [adapters.py:load_adapter_delta]
+  non-empty `architecture_hash` that differs from the base model's (`check_architecture_hash`), on a missing entry field
+  (`load_lora_delta` indexes every field its extractor writes), and (LoRA) on base weight or bias shape mismatch. The
+  stored hash is computed on the stripped model [lora.py:load_lora_delta] [lora.py:extract_lora_delta]
+  [lora.py:check_architecture_hash] [adapters.py:load_adapter_delta]
 - Adapter banks: more than one active adapter requires `allow_multiple_active=True`; `missing_adapter_policy` is `error`
   or `ignore`; `add_adapter` raises `ValueError` for an empty name, parallel placement, a block already wrapped in
   `ParallelAdapterBlock`, duplicate names, and banks that already have fusion [adapters.py:\_normalize_active_adapter]

@@ -1,93 +1,21 @@
+%repository
 Meristax pretrained materials
 Copyright 2024-2026 Clément Poiret and Meristax contributors
 
-This repository contains pretrained model and tokenizer artifacts converted or
-republished for use with Meristax. Each family remains subject to the applicable
-license in LICENSES/pretrained/. Each snapshot has a checked date in README.md
-and may become outdated; users must check the current upstream terms
-before use.
+This repository holds materials of the following upstream work:
+%name
 
-TabPFN-3
---------
+Meristax (https://github.com/RhizomeResearch/meristax) converted them to its
+JAX/Equinox parameter layout and safetensors format. They are not an official
+release of the upstream authors, and no endorsement by them is implied.
 
-The upstream license requires the following notice to accompany a distribution:
+Upstream license (a copy is in LICENSE):
+%license_title
 
-The TABPFN-3 Model is licensed by Prior Labs GmbH under the TABPFN-3
-Non-Commercial License.
-Copyright © Prior Labs GmbH 2026.
-THE SERVICES ARE PROVIDED FREE OF CHARGE: COMPANY SHALL NOT BE LIABLE FOR
-DAMAGES RESULTING FROM SLIGHT NEGLIGENCE. LIABILITY FOR GROSS NEGLIGENCE AND
-INTENTIONAL MISCONDUCT REMAINS UNAFFECTED.
+The upstream terms can change; check the current version before use:
+%license_url
 
-Meristax's TabPFN-3 archives are derivatives: upstream checkpoint parameters were
-converted to Meristax's JAX/Equinox parameter layout and archive format. They are
-not an official Prior Labs product and are not represented as endorsed,
-approved, or validated by Prior Labs.
+Upstream attribution
+--------------------
 
-TIPS
-----
-
-TIPS checkpoint and tokenizer materials are
-Copyright 2025 DeepMind Technologies Limited and are made available under the Creative Commons
-Attribution 4.0 International License. This includes the converted `tips_`
-checkpoint archives and `models/tokenizers/sentencepiece_tips.model`.
-
-Meristax converted the upstream checkpoint parameters to its JAX/Equinox
-parameter layout and archive format. The upstream source is
-https://github.com/google-deepmind/tips and states that it is not an official
-Google product. No endorsement by the upstream authors is implied.
-
-T0-alpha
---------
-
-The T0-alpha checkpoint is Copyright 2026 The Forecasting Company and is
-provided under the Apache License 2.0. Meristax converted its parameters to the
-JAX/Equinox layout and archive format.
-
-LingBot-Vision
--------------
-
-Copyright 2026 LingBot-Vision Contributors
-Source: https://github.com/robbyant/lingbot-vision
-License: Apache-2.0; see LICENSES/pretrained/lingbot-vision-Apache-2.0.txt.
-
-Meristax converts the upstream Small, Base, Large, and Giant checkpoint
-parameters to its JAX/Equinox layout and archive format. The converted archives
-retain the upstream checkpoint license. No endorsement by the upstream authors
-is implied.
-
-Other converted checkpoints
----------------------------
-
-The AST, DINOv2, DINOv3, EUPE, and SigLIP 2 archives likewise convert or
-repackage upstream parameters. Their BSD, Apache, DINOv3, FAIR Noncommercial,
-and Apache terms respectively are reproduced in LICENSES/pretrained/. Consult
-the current upstream license links in README.md for all applicable conditions.
-
-ConvNeXt and ConvNeXt V2
------------------------
-
-The 40 ConvNeXt V1 checkpoints were converted from timm and retain their
-upstream Apache License 2.0 terms. The 26 ConvNeXt V2 checkpoints are
-Copyright (c) Meta Platforms, Inc. and affiliates and retain the Creative
-Commons Attribution-NonCommercial 4.0 International terms for model weights.
-The V2 repository's MIT software license does not apply to its model weights.
-
-Meristax converted the parameters to its JAX/Equinox layout and archive format.
-Each archive records its timm tag, upstream Hugging Face commit, preprocessing
-configuration, and numerical conversion checks. Sources and bundled licenses
-are linked in README.md. No endorsement by the upstream authors is implied.
-
-SAM 3.1
--------
-
-Copyright (c) Meta Platforms, Inc. and affiliates. All Rights Reserved.
-Source: https://github.com/facebookresearch/sam3
-Checkpoint: facebook/sam3.1, sam3.1_multiplex.pt
-License: SAM License; see LICENSES/pretrained/sam-License.md and
-models/default/sam31/sam-License.md.
-
-Meristax converted the checkpoint's vision and text parameters to its
-JAX/Equinox layout and archive format, as sam31_multiplex and sam31_text. The
-converted archives remain SAM Materials under the SAM License. They are not an
-official Meta product, and no endorsement by Meta is implied.
+%notice

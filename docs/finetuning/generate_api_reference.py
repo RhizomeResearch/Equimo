@@ -86,6 +86,7 @@ MODULE_GROUPS = {
     "meristax.finetune.labels": "selectors-tags",
     "meristax.finetune.masks": "selectors-tags",
     "meristax.finetune.tags": "selectors-tags",
+    "meristax.core.paths": "selectors-tags",
     "meristax.core.tags": "selectors-tags",
     "meristax.finetune.heads": "heads-pooling",
     "meristax.finetune.pooling": "heads-pooling",

@@ -340,14 +340,15 @@ auto-imports every module and merges each module's `__all__` into the package na
   `[lowformer.py:LowFormer]`, `[reduceformer.py:ReduceFormer]`
 - `FasterViT` HAT blocks split one key per window, as the reference's timm `DropPath` draws per window row
   (NVlabs/FasterViT `faster_vit.py` lines 83-87 and 690-691 at 22154cc). `[../layers/attention.py:HATBlock]`
-- Only ConvNeXt variants listed in `PRETRAINED_ARCHIVE_SHA256` accept `pretrained=True`; `_build_convnext` passes them
-  as `pretrained_variants`. The tagged in12k, in22k and fcmae variants, `dinov3_convnext_*_pretrain_lvd1689m`, and
-  `eupe_convnext_*` store `act_layer="exactgelu"` in their registry entries (the DINOv3 and EUPE backbones share
-  `_HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG` with `num_classes=0`), so they use exact GELU with or without `pretrained`.
-  With `pretrained=True`, the other `convnext_*` and `convnextv2_*` variants default `act_layer="exactgelu"`, and
-  `convnext_zepto_rms_ols` also gets `exactgelu` in its default `stem_kwargs`. A caller override wins in every case.
-  `[convnext.py:_CONVNEXT_TAGGED_VARIANTS]`, `[convnext.py:_HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG]`,
-  `[convnext.py:_CONVNEXT_REGISTRY]`, `[convnext.py:_CONVNEXT_PRETRAINED_VARIANTS]`, `[convnext.py:_build_convnext]`
+- ConvNeXt variants accept `pretrained=True` exactly when the release manifest publishes them
+  [../../core/factory.py:build_model_variant]. The tagged in12k, in22k and fcmae variants,
+  `dinov3_convnext_*_pretrain_lvd1689m`, and `eupe_convnext_*` store `act_layer="exactgelu"` in their registry entries
+  (the DINOv3 and EUPE backbones share `_HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG` with `num_classes=0`), so they use exact
+  GELU with or without `pretrained`. With `pretrained=True`, the other `convnext_*` and `convnextv2_*` variants default
+  `act_layer="exactgelu"`, and `convnext_zepto_rms_ols` also gets `exactgelu` in its default `stem_kwargs`. A caller
+  override wins in every case. `[convnext.py:_CONVNEXT_TAGGED_VARIANTS]`,
+  `[convnext.py:_HEADLESS_EXACTGELU_CONVNEXT_BASE_CFG]`, `[convnext.py:_CONVNEXT_REGISTRY]`,
+  `[convnext.py:_build_convnext]`
 
 ## Side Effects
 
@@ -355,11 +356,11 @@ auto-imports every module and merges each module's `__all__` into the package na
   module-level config registries such as the ConvNeXt tagged-variant loop. `[__init__.py:__all__]`,
   `[convnext.py:_CONVNEXT_REGISTRY]`
 - Factories with `pretrained=True` delegate to `build_model_variant`. It raises `ValueError` before construction for a
-  variant without a published archive (every MobileNetV3, LowFormer, ReduceFormer, AttNet, DEQ and IFormer variant, plus
-  plain `vit_*` and `vit5_*`), and otherwise downloads and deserializes the checkpoint through
-  `meristax.serialization.load_weights` (network and file IO). The ViT, MobileNetV3, LowFormer, ReduceFormer, AttNet,
-  DEQ and IFormer builders pass `pretrained_label` so the error names the family. `[vit.py:_build_vit]`,
-  `[convnext.py:_build_convnext]`
+  variant the release manifest does not publish (every MobileNetV3, LowFormer, ReduceFormer, AttNet, DEQ and IFormer
+  variant, plus plain `vit_*` and `vit5_*`), and otherwise traces the model and streams the pinned checkpoint from the
+  Hugging Face cache through `meristax.serialization` (network and file IO). The ViT, MobileNetV3, LowFormer,
+  ReduceFormer, AttNet, DEQ and IFormer builders pass `pretrained_label` so the error names the family.
+  `[vit.py:_build_vit]`, `[convnext.py:_build_convnext]`
 - `ReferenceBatchNorm` updates running statistics in `eqx.nn.State` during training and performs `lax.psum` over its
   `axis_name`. `[pmd.py:ReferenceBatchNorm]`
 - EoMT and PMT spend PRNG keys sampling stochastic query attention masks whenever masked attention is enabled.

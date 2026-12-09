@@ -1517,7 +1517,7 @@ def _catalog_model_variants():
                     ),
                 ),
             ),
-            pretrained=PretrainedWeights(available=True, identifier=variant),
+            pretrained=PretrainedWeights.from_manifest(variant),
             provenance=ModelProvenance(
                 conversion="models/torch_models.py",
                 reference=(
@@ -1548,14 +1548,17 @@ def _build_vit(
 
     Args:
         variant: A key in :data:`_VIT_REGISTRY`.
-        pretrained: If ``True``, download and deserialise the pretrained
-            checkpoint from the default repository.
-        inference_mode: Passed to :func:`meristax.serialization.load_weights` when
-            *pretrained* is ``True``.  Defaults to ``True``.
+        pretrained: If ``True``, load the weights this release publishes for
+            *variant*.
+        inference_mode: Return the pretrained model in inference mode.
+            Defaults to ``True``.
         key: PRNG key for parameter initialisation.  Defaults to
-            ``PRNGKey(42)`` when ``None``.
-        **overrides: Extra keyword arguments merged into the model config,
-            overriding stored defaults (e.g. ``num_classes=10``).
+            ``PRNGKey(meristax.core.factory.DEFAULT_SEED)`` when ``None``.
+        **overrides: The loading options of
+            :func:`meristax.core.factory.build_model_variant` (``dtype``,
+            ``device``, ``ignore_mismatched_head``, ``verify``, ``revision``,
+            ``limits``), and extra keyword arguments merged into the model
+            config, overriding stored defaults (e.g. ``num_classes=10``).
 
     Returns:
         A :class:`VisionTransformer` instance.

@@ -182,26 +182,28 @@ Mask-free evaluation changes the evaluation path; validate it for the trained ch
 
 ## Checkpoints
 
-`meristax.vision.pmt_checkpoint` saves either a full archive (encoder, decoder, normalization state, and mask schedule
-state) or a decoder-only archive. Decoder-only archives are bound to the exact encoder digest (arrays and RoPE settings;
-a decoder that owns its RoPE also records it, so artifacts from a decoder that reused a non-DINOv3 encoder RoPE do not
-load into it), feature and positional configuration, input view, and ordered class ontology, so give the model a
-descriptive `backbone_id` and a `class_ontology` before saving one. Both loaders take a template of the same
+`meristax.vision.pmt_checkpoint` saves either a full checkpoint (encoder, decoder, normalization state, and mask
+schedule state) or a decoder-only checkpoint, each a checkpoint directory with `config.json`, `model.safetensors` and,
+for a BatchNorm PMT, `state.safetensors`. Decoder-only checkpoints are bound to the exact encoder digest (arrays and
+RoPE settings; a decoder that owns its RoPE also records it, so artifacts from a decoder that reused a non-DINOv3
+encoder RoPE do not load into it), feature and positional configuration, input view, and ordered class ontology, so give
+the model a descriptive `backbone_id` and a `class_ontology` before saving one. Both loaders take a template of the same
 architecture, return `(model, state, mask_state)`, and use the bounded checkpoint reader; pass `limits=` for a stricter
-local budget.
+local budget. A stateless PMT may pass the empty state that `eqx.nn.make_with_state` returns. A template that does not
+match raises `ValueError` naming the recorded settings that differ, before any tensor is read.
 
 ```python
-full_archive = save_pmt_checkpoint(Path("pmt_full"), bn_model, state=state, mask_state=mask_state)
+full_path = save_pmt_checkpoint(Path("pmt_full"), bn_model, state=state, mask_state=mask_state)
 template, template_state = eqx.nn.make_with_state(mxvm.PMT)(
     backbone, 5, key=jr.PRNGKey(8), config=bn_config, backbone_id="tiny-vit"
 )
-restored, restored_state, restored_mask_state = load_pmt_checkpoint(full_archive, template, state=template_state)
+restored, restored_state, restored_mask_state = load_pmt_checkpoint(full_path, template, state=template_state)
 
 ontology = ("road", "sidewalk", "building", "vegetation", "sky")
 named = mxvm.PMT(backbone, 5, key=jr.PRNGKey(1), config=config, backbone_id="tiny-vit", class_ontology=ontology)
-decoder_archive = save_pmt_decoder(Path("pmt_decoder"), named)
+decoder_path = save_pmt_decoder(Path("pmt_decoder"), named)
 matching = mxvm.PMT(backbone, 5, key=jr.PRNGKey(9), config=config, backbone_id="tiny-vit", class_ontology=ontology)
-restored_decoder, _, _ = load_pmt_decoder(decoder_archive, matching)
+restored_decoder, _, _ = load_pmt_decoder(decoder_path, matching)
 ```
 
 ## Reference

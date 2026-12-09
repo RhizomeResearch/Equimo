@@ -10,9 +10,10 @@ import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 import pytest
+from huggingface_hub import try_to_load_from_cache
 
 import meristax.vision.models as mxvm
-from meristax.serialization import load_weights
+from meristax import _hub
 from meristax.vision.layers.attention import PartialFormerBlock
 from meristax.vision.models.mlla import Mlla
 from meristax.vision.models.partialformer import PartialFormer
@@ -20,6 +21,7 @@ from meristax.vision.models.shvit import BasicBlock as SHViTBlock
 from meristax.vision.models.vit import dinov3_vits16_pretrain_lvd1689m
 from support.init_stats import assert_lecun_normal, assert_normal, assert_uniform
 from support.parameters import num_parameters
+from support.reference_cache import require_cached_variant
 
 # Helpers
 
@@ -1395,36 +1397,28 @@ def test_lingbot_vits16_rectangular_features():
 
 @pytest.mark.live_reference_parity
 def test_lingbot_vits16_matches_pinned_reference():
-    directory = Path(
-        os.environ.get("MERISTAX_LINGBOT_ARCHIVE_DIR", "~/.cache/meristax/lingbot")
-    ).expanduser()
-    archive = directory / "lingbot_vits16.tar.lz4"
-    if not archive.is_file():
-        pytest.skip("converted LingBot-Vision Small checkpoint is not cached locally")
+    require_cached_variant("lingbot_vits16")
+    entry = _hub.load_manifest()["models"]["lingbot_vits16"]
 
-    record = json.loads((directory / "lingbot_vits16.conversion.json").read_text())
     data_dir = Path(__file__).parents[1] / "data"
     reference_path = data_dir / "lingbot_vits16_reference.npz"
     provenance = json.loads((data_dir / "reference_provenance.json").read_text())[
         "fixtures"
     ][reference_path.name]
-    assert record["source_code_revision"] == provenance["author_code_revision"]
-    assert record["source_checkpoint_revision"] == provenance["upstream"]["revision"]
-    assert (
-        record["source_checkpoint_sha256"]
-        == provenance["upstream"]["checkpoint_sha256"]
+    model = mxvm.lingbot_vits16(pretrained=True)
+    # The published checkpoint is the re-export of the archive the fixture was
+    # generated from. That archive recorded no upstream revision or checksum,
+    # so the archive digest is what ties it to the fixture's upstream pin.
+    config = try_to_load_from_cache(
+        entry["repo_id"], "config.json", revision=entry["revision"]
     )
-    assert record["converted_archive_sha256"] == provenance["converted_archive_sha256"]
+    published = json.loads(Path(config).read_text())["provenance"]
+    assert published["equimo_archive_sha256"] == provenance["converted_archive_sha256"]
+    assert published["upstream_repo"] == provenance["upstream"]["repository"]
     with (
         jax.default_matmul_precision("highest"),
         np.load(reference_path, allow_pickle=False) as reference,
     ):
-        model = load_weights(
-            mxvm.lingbot_vits16(),
-            path=archive,
-            expected_sha256=provenance["converted_archive_sha256"],
-            expected_model_config=record["model_config"],
-        )
         image = jnp.asarray(reference["input"])
         key = jr.PRNGKey(42)
         output = model.forward_features(image, key=key, inference=True)

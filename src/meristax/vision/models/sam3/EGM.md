@@ -292,9 +292,10 @@ for the published configuration in bfloat16 (`G = 72`, `S = 16`, `dim = 256`, ab
 - Run:
   `devenv shell -- uv run pytest tests/vision/test_sam3.py tests/vision/test_sam3_tracker.py tests/vision/test_sam3_tiny_reference.py tests/vision/test_sam3_video.py -q`
 - Full-weight parity: `devenv shell -- uv run pytest -m reference_parity tests/vision/test_sam3_reference.py -q`. It
-  needs the converted archives in `~/.cache/meristax/sam31`, and skips without them unless
-  `MERISTAX_REQUIRE_REFERENCE_CACHE=1` makes a missing archive fail; the video tests also need the hosted video fixture.
-  Locally, the placeholder-token test also needs the `clip` extra (`uv sync --extra clip`) or it skips. On CPU the file
-  peaks at about 14 GiB RSS, and the two 48-frame video tests dominate the run time (each took 50 to 70 minutes on a
-  loaded 8-core machine).
+  needs the published `sam31_multiplex` and `sam31_text` checkpoints in the Hugging Face cache
+  (`models/prefetch_reference_checkpoints.py`), and skips without them unless `MERISTAX_REQUIRE_REFERENCE_CACHE=1` makes
+  a missing checkpoint fail; the video tests also need the pinned video fixture from
+  `RhizomeResearch/meristax-test-fixtures`. Locally, the placeholder-token test also needs the `clip` extra
+  (`uv sync --extra clip`) or it skips. On CPU the file peaks at about 14 GiB RSS, and the two 48-frame video tests
+  dominate the run time (each took 50 to 70 minutes on a loaded 8-core machine).
 - cuDNN attention needs a CUDA machine; see "Environment and Commands" in `AGENTS.md` for running the GPU-only tests.

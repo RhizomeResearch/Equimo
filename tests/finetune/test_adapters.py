@@ -167,7 +167,7 @@ def test_adapter_delta_roundtrip(tmp_path, tiny_vision_transformer):
     )
     adapted = eqx.tree_at(lambda m: m.blocks[0].mlp.adapters[0], adapted, adapter)
     x = jnp.ones((2, 3))
-    path = tmp_path / "adapter.eqft"
+    path = tmp_path / "adapter"
 
     mxft.save_delta(adapted, path, base_model=tiny_vision_transformer, method="adapter")
     loaded = mxft.load_delta(tiny_vision_transformer, path)
@@ -189,7 +189,7 @@ def test_adapter_pre_norm_delta_roundtrip(tmp_path, tiny_vision_transformer):
         mxft.AdapterConfig(bottleneck=3, placement="after_mlp", pre_norm=True),
         key=jr.PRNGKey(0),
     )
-    path = tmp_path / "adapter_pre_norm.eqft"
+    path = tmp_path / "adapter_pre_norm"
 
     mxft.save_delta(adapted, path, base_model=tiny_vision_transformer, method="adapter")
     loaded = mxft.load_delta(tiny_vision_transformer, path)
@@ -399,7 +399,7 @@ def test_adapter_fusion_delta_roundtrip(
         fused,
         jnp.ones_like(fused.blocks[0].mlp.adapter_fusion.query.weight) * 0.1,
     )
-    path = tmp_path / "adapter_fusion.eqft"
+    path = tmp_path / "adapter_fusion"
 
     mxft.save_delta(trained, path, base_model=tiny_vision_transformer, method="adapter")
     loaded = mxft.load_delta(tiny_vision_transformer, path)

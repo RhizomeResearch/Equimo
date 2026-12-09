@@ -64,10 +64,11 @@ def test_stable_release_metadata_and_documents_are_present():
         "LICENSES/pretrained/siglip2-Apache-2.0.txt",
         "LICENSES/pretrained/t0-alpha-Apache-2.0.txt",
         "LICENSES/pretrained/tabpfn-3-License-v1.0.txt",
-        "LICENSES/pretrained/tips-CC-BY-4.0.txt",
+        "LICENSES/pretrained/tips-Apache-2.0.txt",
         "LICENSES/tfc-t0-APACHE-2.0.txt",
         "models/huggingface/NOTICE",
         "models/huggingface/README.md",
+        "models/huggingface/repositories.toml",
         "NOTICE",
     ):
         assert (root / relative_path).is_file()

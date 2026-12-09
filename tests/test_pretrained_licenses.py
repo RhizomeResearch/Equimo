@@ -1,22 +1,23 @@
-"""Check that published pretrained families have bundled license materials."""
+"""Check that every published pretrained family has bundled license materials
+that agree with the Hub repositories it is published to."""
 
 import re
 import tomllib
 from pathlib import Path
 
 from cases.pretrained_cases import PRETRAINED_FAMILY_PREFIXES
-from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
+from support.publisher import CATALOG
 
 ROOT = Path(__file__).parents[1]
 INDEX = ROOT / "LICENSES" / "pretrained" / "README.md"
-HUB_CARD = ROOT / "models" / "huggingface" / "README.md"
 TABLE_START = "<!-- pretrained-license-table:begin -->"
 TABLE_END = "<!-- pretrained-license-table:end -->"
 SNAPSHOT_LINK = re.compile(r"\[snapshot\]\(([^)]+)\)")
+CURRENT_LICENSE_LINK = re.compile(r"\[[^]]+\]\(([^)]+)\)")
 
 
-def _license_rows(path: Path) -> dict[str, list[str]]:
-    table = path.read_text().split(TABLE_START, 1)[1].split(TABLE_END, 1)[0]
+def _license_rows() -> dict[str, list[str]]:
+    table = INDEX.read_text().split(TABLE_START, 1)[1].split(TABLE_END, 1)[0]
     rows = {}
     for line in table.splitlines():
         if not line.startswith("|"):
@@ -31,25 +32,28 @@ def _license_rows(path: Path) -> dict[str, list[str]]:
 
 
 def test_pretrained_families_have_packaged_license_snapshots():
-    index_rows = _license_rows(INDEX)
-    hub_rows = _license_rows(HUB_CARD)
-    assert set(index_rows) == set(hub_rows) == set(PRETRAINED_FAMILY_PREFIXES)
+    repositories = CATALOG.repositories.values()
+    families = {repository.family.id: repository.family for repository in repositories}
+    variants = [v for r in repositories for v in r.components.values()]
+    rows = _license_rows()
+    assert set(rows) == set(families) == set(PRETRAINED_FAMILY_PREFIXES)
 
     declared_files = set(
         tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["license-files"]
     )
-    for family, prefix in PRETRAINED_FAMILY_PREFIXES.items():
-        count = sum(name.startswith(prefix) for name in PRETRAINED_ARCHIVE_SHA256)
-        assert count > 0
-        index_row = index_rows[family]
-        hub_row = hub_rows[family]
-        for row in (index_row, hub_row):
-            assert row[1] == f"`{prefix}`"
-            assert int(row[2]) == count
+    for name, prefix in PRETRAINED_FAMILY_PREFIXES.items():
+        row, family = rows[name], families[name]
+        assert row[1] == f"`{prefix}`"
+        assert int(row[2]) == sum(variant.startswith(prefix) for variant in variants)
+        assert row[3] == family.license_title
 
-        snapshot = SNAPSHOT_LINK.fullmatch(index_row[4])
+        snapshot = SNAPSHOT_LINK.fullmatch(row[4])
         assert snapshot is not None
+        assert snapshot.group(1) == family.license_file
         relative_path = f"LICENSES/pretrained/{snapshot.group(1)}"
         assert (ROOT / relative_path).is_file()
         assert relative_path in declared_files
-        assert hub_row[4] == f"[snapshot]({relative_path})"
+
+        current = CURRENT_LICENSE_LINK.fullmatch(row[6])
+        assert current is not None
+        assert current.group(1) == family.license_url

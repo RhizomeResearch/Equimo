@@ -113,10 +113,10 @@ buckets for each test row, a discretized predictive distribution. Bucket `i` cov
 `regressor.regression_borders` gives the `num_buckets + 1` fixed TabPFN-3 borders;
 `meristax.tabular.layers.regression_borders(num_buckets)` gives the same array. Upstream builds them from the same
 spline and never learns them. Its checkpoints still store the spline as a buffer, and all four TabPFN-3 regressor
-checkpoints match it bit for bit, so Meristax archives leave it out and recompute it. The borders live in standardized
-target space. Pass the training targets as `(y - y_mean) / y_std`, using the population standard deviation plus `1e-20`
-as upstream `TabPFNRegressor` does. Then map the borders back with `borders * y_std + y_mean` and decode with
-`bar_distribution_mean`, `bar_distribution_quantile` (`q=0.5` is the median), or `bar_distribution_mode`.
+checkpoints match it bit for bit, so Meristax checkpoints leave it out and recompute it. The borders live in
+standardized target space. Pass the training targets as `(y - y_mean) / y_std`, using the population standard deviation
+plus `1e-20` as upstream `TabPFNRegressor` does. Then map the borders back with `borders * y_std + y_mean` and decode
+with `bar_distribution_mean`, `bar_distribution_quantile` (`q=0.5` is the median), or `bar_distribution_mode`.
 
 ```python
 from meristax.tabular.layers import bar_distribution_mean, bar_distribution_quantile
@@ -174,7 +174,8 @@ print(last_block[0].shape)  # (12, 32)
 ## Pretrained checkpoints
 
 Every factory lives in `meristax.tabular.models` and builds the same architecture (`dim=128`, depths `(3, 3, 24)`, 4 CLS
-tokens). `pretrained=True` downloads the matching Meristax archive; the names mirror the Prior Labs TabPFN-3 release.
+tokens). `pretrained=True` downloads the matching Meristax checkpoint from its `RhizomeResearch` Hub repository; the
+names mirror the Prior Labs TabPFN-3 release.
 
 | Factory                           | Task           | Checkpoint                                                   |
 | --------------------------------- | -------------- | ------------------------------------------------------------ |
@@ -219,8 +220,8 @@ print(bucket_logits.shape)  # (4, 5000)
 ## License
 
 The pretrained TabPFN-3 weights are released by Prior Labs under the TABPFN-3 License v1.0, a non-commercial license
-that requires an attribution notice to accompany any distribution. Meristax's archives are converted derivatives and are
-not an official Prior Labs product. Read the bundled
+that requires an attribution notice to accompany any distribution. Meristax's checkpoints are converted derivatives and
+are not an official Prior Labs product. Read the bundled
 [license snapshot](../LICENSES/pretrained/tabpfn-3-License-v1.0.txt) and the notice and current upstream terms in the
 [pretrained-model license index](../LICENSES/pretrained/README.md#tabpfn-3) before using them. The Meristax code itself
 is MIT-licensed.

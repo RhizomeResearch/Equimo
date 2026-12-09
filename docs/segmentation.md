@@ -184,9 +184,12 @@ outputs, bn_state = jax.vmap(
 
 `meristax.vision.pmt_checkpoint` saves and restores PMT models. `save_pmt_checkpoint` writes the encoder, decoder,
 normalization state and mask schedule; `save_pmt_decoder` writes only the decoder, bound to the exact encoder digest,
-`backbone_id`, input view and class ontology, so it loads only onto the same encoder. Both return the path written
-(`.tar.lz4` appended to the path you pass, a `str` or `os.PathLike`), and the loaders take a template model and return
-`(model, state, mask_state)`:
+`backbone_id`, input view and class ontology, so it loads only onto the same encoder. Both write a checkpoint directory
+at exactly the path you pass (a `str` or `os.PathLike`): `config.json`, `model.safetensors` and, for a BatchNorm PMT,
+`state.safetensors`. The loaders take a template model and return `(model, state, mask_state)`. A template that does not
+match raises `ValueError` naming the recorded settings that differ, before any tensor is read; `kind` means the
+checkpoint needs the other loader (`load_pmt_checkpoint` for full checkpoints, `load_pmt_decoder` for decoder-only
+ones).
 
 ```python
 from pathlib import Path

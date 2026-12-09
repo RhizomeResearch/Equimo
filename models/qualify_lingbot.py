@@ -8,20 +8,23 @@ import subprocess
 import sys
 from pathlib import Path
 
-if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
-    sys.path.pop(0)
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+if __name__ == "__main__":
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where ``models/ast.py`` would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from models.lingbot import SOURCE_REVISION, VARIANTS, sha256_file
+from models._conversion import checkpoint_digests, variant_config, verify_upstream
+from models.lingbot import SOURCE_REVISION, VARIANTS
 
 import meristax.vision.models as vision_models
-from meristax._io import atomic_file
-from meristax.serialization import load_weights
+from meristax._io import atomic_file, sha256_file
+from meristax.serialization import inspect_checkpoint, load_weights
 from meristax.vision.layers.posemb import VisionRoPE
+from meristax.vision.models.vit import _VIT_REGISTRY
 
 TAPS = {
     "small": (2, 5, 8, 11),
@@ -92,46 +95,41 @@ def compare_variant(
     *,
     author_dir: Path,
     source_dir: Path,
-    archive_dir: Path,
+    converted_dir: Path,
     shapes: tuple[tuple[int, int], ...],
     precision: str,
     fixture_dir: Path | None = None,
 ) -> dict:
     identifier, source_revision, expected_digest = VARIANTS[variant]
     checkpoint = source_dir / f"{variant}.pt"
-    if sha256_file(checkpoint) != expected_digest:
-        raise ValueError(f"{variant} source checkpoint digest mismatch.")
-    record_path = archive_dir / f"{identifier}.conversion.json"
-    record = json.loads(record_path.read_text())
+    verify_upstream(checkpoint, expected_digest)
+    converted = converted_dir / identifier
+    info = inspect_checkpoint(converted)
+    provenance = info.provenance
     if (
-        record["variant"] != identifier
-        or record["source_code_revision"] != SOURCE_REVISION
-        or record["source_checkpoint_revision"] != source_revision
-        or record["source_checkpoint_sha256"] != expected_digest
+        info.variant != identifier
+        or provenance["source_code_revision"] != SOURCE_REVISION
+        or provenance["upstream_revision"] != source_revision
+        or provenance["checkpoint_sha256"] != expected_digest
     ):
-        raise ValueError(f"{variant} conversion record identity mismatch.")
-    archive = archive_dir / f"{identifier}.tar.lz4"
-    if sha256_file(archive) != record["converted_archive_sha256"]:
-        raise ValueError(f"{variant} converted archive digest mismatch.")
+        raise ValueError(f"{variant} conversion provenance mismatch.")
 
     author, torch = _author_model(variant, author_dir, checkpoint)
     native = load_weights(
-        getattr(vision_models, identifier)(),
-        path=archive,
-        expected_sha256=record["converted_archive_sha256"],
-        expected_model_config=record["model_config"],
+        eqx.filter_eval_shape(getattr(vision_models, identifier)),
+        path=converted,
+        expected_model_config=variant_config(_VIT_REGISTRY, identifier),
     )
     if precision == "float64":
         author = author.double()
         jax.config.update("jax_enable_x64", True)
-        architecture = record["model_config"]["architecture"]
-        rope_config = architecture["local_pos_embed_config_patch"]
+        rope_config = info.model_config["local_pos_embed_config_patch"]
         # The author checkpoint stores float32 periods; computing them in
         # float32 keeps exactly those values in the float64 model.
         rope = VisionRoPE(
             "period",
             dim=native.dim,
-            num_heads=architecture["num_heads"],
+            num_heads=info.model_config["num_heads"],
             base=rope_config["base"],
             normalize_coords=rope_config["normalize_coords"],
             rescale_coords=rope_config["rescale_coords"],
@@ -246,7 +244,7 @@ def compare_variant(
         "author_code_revision": SOURCE_REVISION,
         "source_checkpoint_revision": source_revision,
         "source_checkpoint_sha256": expected_digest,
-        "converted_archive_sha256": record["converted_archive_sha256"],
+        "checkpoint_sha256": checkpoint_digests(converted),
         "tolerance": {"atol": ATOL, "rtol": RTOL},
         "evaluation_precision": precision,
         "checkpoint_weight_precision": "float32",
@@ -276,7 +274,12 @@ def main() -> None:
     parser.add_argument("--variant", choices=tuple(VARIANTS), required=True)
     parser.add_argument("--author-dir", type=Path, required=True)
     parser.add_argument("--source-dir", type=Path, required=True)
-    parser.add_argument("--archive-dir", type=Path, required=True)
+    parser.add_argument(
+        "--converted-dir",
+        type=Path,
+        required=True,
+        help="Directory holding the checkpoint directories models/lingbot.py wrote.",
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--fixture-dir", type=Path)
@@ -290,7 +293,7 @@ def main() -> None:
         args.variant,
         author_dir=args.author_dir,
         source_dir=args.source_dir,
-        archive_dir=args.archive_dir,
+        converted_dir=args.converted_dir,
         shapes=shapes,
         precision=args.precision,
         fixture_dir=args.fixture_dir,

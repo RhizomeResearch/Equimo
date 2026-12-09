@@ -110,7 +110,7 @@ model_config = {
     "output_layout": "CHW",
     "plan_fingerprint": head_and_blocks.report.plan_fingerprint,
 }
-archive = save_model(Path("dense_probe"), tuned, model_config)  # writes dense_probe.tar.lz4
+path = save_model(Path("dense_probe"), tuned, model_config)  # the dense_probe/ directory
 
 # Rebuild the same wrapper and static configuration, then load the arrays into it.
 template = mxft.vision.make_dense_probe(
@@ -120,7 +120,7 @@ template = mxft.vision.make_dense_probe(
     key=jr.PRNGKey(11),
     feature_spec=spatial_features,
 )
-restored = load_weights(template, path=archive, expected_model_config=model_config)
+restored = load_weights(template, path=path, expected_model_config=model_config)
 assert jnp.allclose(restored(image), tuned(image))
 
 restored_plan = mxft.prepare_finetune(
@@ -133,7 +133,7 @@ restored_plan = mxft.prepare_finetune(
 mxft.validate_plan(restored_plan, expected_fingerprint=model_config["plan_fingerprint"])
 ```
 
-`expected_model_config` makes `load_weights` raise `ValueError` when the archive was recorded with a different
+`expected_model_config` makes `load_weights` raise `ValueError` when the checkpoint was recorded with a different
 configuration, such as other head dimensions, feature extraction, or output layout. Validate the rebuilt plan against
 the recorded fingerprint before an optimizer takes ownership of its parameters. See [Serialization](serialization.md)
-for archive integrity and limits, and [Checkpoints](../checkpoints.md) for the full-model format.
+for bundle integrity and limits, and [Checkpoints](../checkpoints.md) for the full-model format.

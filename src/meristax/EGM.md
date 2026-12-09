@@ -4,9 +4,11 @@
 
 `meristax` is the installable package of a JAX/Equinox research library for multimodal models. The package root holds
 the infrastructure that every modality shares: a modality-scoped model-class registry, an experimental model-variant
-catalog, digest-pinned checkpoint save/download/load with resource limits, and general model and visualization helpers.
-`__init__.py` defines only `__version__`, so callers import from submodules (`meristax.serialization`,
-`meristax.vision.models`, ...).
+catalog, `safetensors` checkpoint directories with digest-pinned Hugging Face Hub downloads and resource limits, and
+general model and visualization helpers. `__init__.py` defines `__version__` and lazily exports `from_pretrained` and
+`from_pretrained_with_state` through module `__getattr__`, so `import meristax` imports neither JAX nor
+`huggingface_hub`; everything else is imported from submodules (`meristax.serialization`, `meristax.vision.models`,
+...).
 
 The subpackages layer as follows:
 
@@ -22,8 +24,11 @@ The subpackages layer as follows:
   directory.
 
 Pretrained loading always flows the same way: a modality factory calls `core/factory.py:build_model_variant`. That
-function rejects variants outside its pretrained allow-list (by default, those with a pinned archive digest), then calls
-`serialization.py:load_weights`, which downloads into `~/.cache/meristax/` when needed.
+function accepts a variant only when `[_hub_manifest.json]` publishes it, traces the model with `eqx.filter_eval_shape`,
+and calls `[serialization.py:_load_built]`, which resolves the variant only through `[_hub.py:pinned_source]` (never a
+local path) and reads the files `[_hub.py:fetch_checkpoint]` puts in the Hugging Face cache. `models/hub_publish.py`
+(maintainer script, outside the package) publishes staged checkpoints to the repositories
+`models/huggingface/repositories.toml` lists and is the only writer of `_hub_manifest.json`.
 
 ## Local Interface & Invariants
 
@@ -40,53 +45,67 @@ function rejects variants outside its pretrained allow-list (by default, those w
   `model_info(key)` and `create_model(key, **kwargs)`. Variants come from the `_catalog_model_variants()` hooks of the
   modules listed in `[catalog.py:_CATALOG_PROVIDERS]` (ViT, AST, TabPFN, T0).
 - `[serialization.py:save_model]`:
-  `save_model(path, model, model_config, torch_hub_cfg=None, timm_cfg=None, compression=True) -> Path` writes a
-  deterministic `.tar.lz4` archive, or a directory when `compression=False`. `save_model`, `load_weights`, and
-  `inspect_checkpoint` accept `str | os.PathLike[str]` paths. `save_model` converts its path to `Path` itself,
-  `[serialization.py:_resolve_weights_dir]` converts it for `load_weights`, and `[serialization.py:_inspect_checkpoint]`
-  for `inspect_checkpoint`; the helpers below them take `Path`. `CheckpointInfo.path` is the caller's path as a `Path`.
-- `[serialization.py:download]`:
-  `download(identifier, repository, timeout=60, expected_sha256=None, *, limits=None) -> Path` fetches
-  `{repository}/{model}/{identifier}.tar.lz4` into the cache, where `{model}` is the identifier's first `_`-separated
-  segment.
-- `[serialization.py:inspect_checkpoint]`: returns a `[serialization.py:CheckpointInfo]` (format, version, weights
-  digest, model class and signature, Meristax version, verified/legacy flags) without loading weights.
-- `[serialization.py:load_weights]`: loads a checkpoint (by identifier from `repository`, which defaults to
-  `DEFAULT_REPOSITORY_URL`, or by local path) into a model template, with optional expected digests, expected config and
-  `CheckpointLimits`. It returns `eqx.nn.inference_mode(model, inference_mode)` (default `inference_mode=True`), so the
-  flag is set in both directions.
-- `[serialization.py:DEFAULT_REPOSITORY_URL]`: the Hugging Face `poiretclement/equimo` repository, pinned to
-  `[_pretrained.py:DEFAULT_REPOSITORY_REVISION]`.
+  `save_model(path, model, model_config, *, state=None, variant=None, provenance=None, input_spec=None, max_shard_bytes=DEFAULT_MAX_SHARD_BYTES) -> Path`
+  writes a checkpoint directory at exactly `path`: `config.json`, `model.safetensors` (or `model-0000i-of-0000N` shards
+  past `max_shard_bytes` with `model.safetensors.index.json`) and, for models with `eqx.nn.StateIndex` leaves,
+  `state.safetensors`. Every array leaf is stored under its path name (`[core/paths.py:named_arrays]`); static fields,
+  computed tables and non-array leaves are configuration and are not stored. `state=` is required exactly when the model
+  holds `StateIndex` leaves.
+- `[serialization.py:load_weights]`:
+  `load_weights(model, source=None, *, path=None, subfolder=None, revision=None, state=None, inference_mode=True, dtype=None, device=None, strict=True, ignore_mismatched_head=False, ignore_state=False, verify=None, expected_sha256=None, expected_model_config=None, limits=None)`
+  fills a model template (concrete or `eqx.filter_eval_shape`-traced) from a published variant, a Hub `org/name`
+  repository or a local directory (`path=` forces a local one). It returns the model, or `(model, state)` when `state=`
+  is given (typed by overloads), after `eqx.nn.inference_mode(model, inference_mode)`. Options are checked before any
+  fetch, and the model and state are matched against the headers before any tensor is read. `expected_model_config`
+  mismatches name the differing top-level keys (`[serialization.py:_require_model_config]`).
+- `[serialization.py:from_pretrained]` and `[serialization.py:from_pretrained_with_state]`: build the registered
+  `architecture` from `config.json`'s `model_config` (plus `**config_overrides`) under `eqx.filter_eval_shape`, then
+  load into it with the same options as `load_weights`; the second returns `(model, state)` for stateful checkpoints.
+- `[serialization.py:inspect_checkpoint]`:
+  `inspect_checkpoint(path, *, model=None, state=None, expected_model_config=None, limits=None) -> CheckpointInfo`
+  validates a local directory's documents and headers, and optionally a model and state against them, without reading
+  tensors. `[serialization.py:CheckpointInfo]` reports `architecture`, `modality`, `variant`, `model_config`,
+  `input_spec`, `provenance`, `has_state`, `model_signature`, `meristax_version`, `weight_files` and
+  `total_weight_bytes`, the on-disk size of its weight and state files (`[serialization.py:_file_bytes]`).
+- `[serialization.py:push_to_hub]`: saves with the `save_model` options into a `tempfile.TemporaryDirectory()` and
+  uploads it through `[_hub.py:push_artifact_to_hub]` (root uploads also write the card from
+  `[_hub.py:render_model_card]`); returns the commit SHA.
+- `[serialization.py:DEFAULT_MAX_SHARD_BYTES]`: 4 GiB.
 - `[utils.py]`: `normalize`, `make_divisible`, `make_2tuple`, `to_list`, `nearest_power_of_2_divisor`,
   `make_drop_path_schedule`, `pool_sd` (jitted token pooling), `count_params`, `cost_analysis`, `PCAVisualizer` and
   `plot_image_and_feature_map`. `[utils.py:normalize]`, `[utils.py:count_params]`, `[utils.py:cost_analysis]`,
   `[utils.py:PCAVisualizer]` and `[utils.py:plot_image_and_feature_map]` have no importers elsewhere in the package and
   are for direct use; modules across the package import the others.
 - Private modules that other packages import:
-  - `[_checkpoint_limits.py:CheckpointLimits]`, `resolve_limits`, `LimitedReader`, `array_template` and
-    `scan_array_stream` are used by `serialization.py` and `finetune/serialization.py`, and the
-    `[_checkpoint_limits.py:SeekableReader]` protocol types the stream those functions read. `vision/pmt_checkpoint.py`
-    imports only `CheckpointLimits` and `[_checkpoint_limits.py:resolve_limits]`.
-  - `[_io.py:atomic_file]`, `sha256_file`, `sha256_stream`, `validate_sha256`, `read_limited` and `copy_limited` are
-    used by `serialization.py` and `finetune/serialization.py`. `serialization.py` also uses `[_io.py:atomic_directory]`
-    and `[_io.py:file_lock]`. Downloads of archives (`serialization.download`) and tokenizers (`language/tokenizers.py`)
-    share the cache-trust helpers: `[_io.py:response_sha256]` reads the server's digest, `[_io.py:copy_response]`
-    streams a body under a byte limit while hashing it, `[_io.py:require_sha256]` raises the
-    `<label> checksum mismatch: expected X, got Y.` error, and `[_io.py:verify_cached_file]`,
-    `[_io.py:read_sha256_record]`, `[_io.py:write_sha256_record]` and `[_io.py:sha256_record_path]` check and keep the
-    `.sha256` record beside a cached file.
-  - `[_pretrained.py:PRETRAINED_ARCHIVE_SHA256]` maps 136 pretrained identifiers to archive digests. It is used by
-    `serialization.download`, `core/factory.py` (the default pretrained allow-list) and `vision/models/convnext.py`.
-    `[_pretrained.py:PRETRAINED_TOKENIZER_SHA256]` maps tokenizer identifiers to file digests for
-    `language/tokenizers.py`. `[_pretrained.py:pinned_sha256]` looks a digest up only for the default repository (a
-    trailing `/` ignored), for `serialization.py` and `language/tokenizers.py`.
-    `[_pretrained.py:DEFAULT_REPOSITORY_REVISION]` is used by `serialization.py` and `language/tokenizers.py`.
-  - `[_legacy_layouts.py:legacy_leaves_with_path]`, `legacy_layout` and `restore_layout` describe older layouts: values
-    computed since Equimo 2.8 (such as RoPE frequencies) and the always-zero norm `bias` that TabPFN checkpoints stored
-    before Meristax 3.0 (`meristax.tabular.layers.TabularRMSNorm`). `serialization.py` imports all three.
-    `finetune/peft/_compat.py` (bundle hashes) and `vision/_encoder_identity.py` (PMT encoder digests) import
-    `legacy_leaves_with_path` and `[_legacy_layouts.py:computed_value_settings]`, and `finetune/serialization.py`
-    imports `[_legacy_layouts.py:is_legacy_stored_leaf]`.
+  - `[_checkpoint_limits.py]` holds only `CheckpointLimits` (`max_file_bytes`, `max_shard_count`, `max_metadata_bytes`,
+    `max_tensor_count`, `max_tensor_rank`, `max_tensor_dimension`, `max_tensor_bytes`, `max_total_array_bytes`),
+    `DEFAULT_CHECKPOINT_LIMITS` and `resolve_limits`. `serialization.py`, `_safetensors.py`, `finetune/serialization.py`
+    and `vision/pmt_checkpoint.py` use it.
+  - `[_safetensors.py]`: `read_safetensors_header` (bounded, validates offsets tile the data section exactly),
+    `read_tensors` (one handle, one tensor at a time; with `expected_digest` it hashes the whole file as it reads, so
+    the bytes checked are the bytes used), `read_exact` (64-byte-aligned host buffers),
+    `write_safetensors(path, tensors, metadata, *, digest=None)`, `require_storable_dtype`, `plan_shards` (validates
+    `max_shard_bytes`), `shard_name` and `tensor_bytes`. `serialization.py` and `finetune/serialization.py` use it.
+  - `[_io.py]`: `sha256_file` (`hashlib.file_digest`), `read_verified`, `require_digest` (SHA-256, or a git blob SHA-1
+    for small git-stored Hub files), `new_digest`, `validate_sha256`, `require_sha256`, the `.sha256` record helpers
+    (`sha256_record_path`, `read_sha256_record`, `write_sha256_record`, `verify_cached_file`, which returns
+    `"recorded"`, `"hashed"` or `None` for a stale file), `response_sha256` and `copy_response` for tokenizer `url=`
+    downloads, `atomic_file`, `atomic_directory`, `canonical_json`, `unique_json_object`, `parse_json_object`,
+    `parse_document`, `require_fields`, `preview`, `require_replaceable`, `read_limited` and `copy_limited`.
+  - `[_hub.py]`: the checkpoint file names (`CHECKPOINT_CONFIG`, `CHECKPOINT_TENSORS`, `CHECKPOINT_INDEX`,
+    `CHECKPOINT_STATE`, which `serialization.py` uses), `CHECKPOINT_PATTERNS` (the glob patterns of the only files
+    fetched, overwritten by `save_model` or deleted by a push) and `CHECKPOINT_FILE`; `tensor_file_patterns`,
+    `file_matcher` and `BUNDLE_PATTERNS` for `finetune/serialization.py`; `load_manifest`; `resolve_source` (in order:
+    an existing local path, a published variant, a manifest repository and subfolder, any `org/name` repository);
+    `pinned_source` for factories; `local_source`; `fetch_checkpoint(source, limits) -> FetchedCheckpoint`;
+    `download_single_file` for tokenizers; `resolve_verify_mode` and `hashes_on_load`; `render_card`,
+    `render_model_card` and `require_root_card`; `push_artifact_to_hub(repo_id, files, *, kind, digests=None, ...)` for
+    checkpoints and bundles; `not_published` and `describe` for messages. `huggingface_hub` is imported lazily
+    (`[_hub.py:_huggingface_hub]`).
+  - `[_hub_manifest.json]`:
+    `{schema_version, models: {variant: {repo_id, subfolder, revision, license, files: {path: sha256}, total_weight_bytes, ...}}, tokenizers: {name: {repo_id, revision, files}}}`,
+    read by `catalog.py` (`PretrainedWeights.from_manifest`), `core/factory.py` (the allow-list) and
+    `language/tokenizers.py`.
 
 ### Invariants
 
@@ -98,103 +117,69 @@ function rejects variants outside its pretrained allow-list (by default, those w
   identifiers, which prevents path traversal and URL injection.
 - `[catalog.py:_load_catalog]` raises `ValueError` on duplicate keys. `[catalog.py:_resolve_model]` accepts an exact key
   or a unique bare variant name, and otherwise raises `ValueError` with suggestions.
-- Checkpoint format (`[serialization.py:_CHECKPOINT_FORMAT]`, `[serialization.py:_LEGACY_CHECKPOINT_FORMAT]`,
-  `[serialization.py:_CHECKPOINT_FORMAT_VERSION]`):
-  - an archive holds exactly `metadata.json` and `weights.eqx`, written with format `meristax.model.checkpoint` version
-    1 and `meristax_version`; readers also accept legacy `equimo.model.checkpoint` version 1 archives (with
-    `equimo_version` and `equimo.<subpath>` mapped to `meristax.<subpath>` in
-    `[serialization.py:_model_class_matches]`); `[serialization.py:_write_deterministic_archive]` writes them in that
-    order, but extraction does not check the order (`[serialization.py:_extract_model_archive]`);
-  - unexpected, duplicate, non-file, oversized and truncated members are rejected
-    (`[serialization.py:_extract_model_archive]`);
-  - the archive is read through one open handle, and each read hashes the bytes it consumes: the pass that extracts it,
-    or, when the sentinel of an existing extraction matches the archive's size and modification time, one read that also
-    applies a lowered expanded-byte limit, after which the sentinel's digest must equal the hash for the extraction to
-    be reused. The archive is thus hashed once per load, except when such a sentinel's digest differs from the hash, in
-    which case the extracting pass reads and hashes it again. A trusted digest (`expected_sha256`, the pinned one, or
-    the one the download or its checksum record verified; `load_weights` passes one, `inspect_checkpoint` none) must
-    match each hash before the extraction is committed or reused, so the bytes extracted are the bytes verified;
-    otherwise it raises `ValueError` (`Checkpoint archive checksum mismatch`) and leaves no extraction
-    (`[serialization.py:_decompress_archive]`, `[serialization.py:_OpenArchive]`);
-  - `inspect_checkpoint` rejects schema-less v2-alpha (legacy) checkpoints unless `allow_legacy=True`, while
-    `load_weights` always allows them and emits a `RuntimeWarning` when neither the weights nor the archive checksum
-    could be verified (`[serialization.py:_inspect_checkpoint_directory]`, `[serialization.py:load_weights]`);
-  - a supplied model must match the recorded class (`module.qualname`, allowing `equimo.<subpath>` →
-    `meristax.<subpath>` only for legacy `equimo.model.checkpoint` archives) and either its own signature or that of its
-    older layout (`sha256:` over the array keypaths and shapes in PyTree traversal order; `sort_keys=True` orders only
-    the keys inside each entry) (`[serialization.py:_model_class]`, `[serialization.py:_model_class_matches]`,
-    `[serialization.py:_model_signature]`);
-  - older checkpoints also stored values that modules no longer store (classes naming them in `_legacy_stored_leaves`:
-    RoPE frequencies computed since Equimo 2.8, and TabPFN's always-zero norm bias). A class that defines
-    `_legacy_stored_value(name)` supplies through it the stored value of every name in its `_legacy_stored_leaves` (for
-    attributes it no longer holds); otherwise `[_legacy_layouts.py:_computed_value]` reads the attribute.
-    `legacy_layout` expands every legacy module at once, so a model mixing modules from different eras would need
-    per-era layouts; no current model does. The `ValueError` advises loading with the version that saved the checkpoint.
-    When the signature (versioned) or the weight stream (schema-less) matches that older layout, `load_weights` reads it
-    through `[_legacy_layouts.py:legacy_layout]` and drops the values, raising `ValueError` unless each stored value
-    passes `np.allclose` against the computed one with `rtol = atol = 4 * finfo(dtype).eps` (exact match for
-    non-floating dtypes) (`[serialization.py:_layout_for_signature]`, `[serialization.py:_layout_for_stream]`,
-    `[_legacy_layouts.py:restore_layout]`). `inspect_checkpoint` accepts the older layout too but compares no values, so
-    it can succeed on a checkpoint that `load_weights` rejects. The computed values, which `restore_layout` compares
-    against and older bundle and PMT hashes include, are recomputed on the CPU backend when one is available (the
-    published checkpoints match its results bit for bit), otherwise on the default device
-    (`[_legacy_layouts.py:_stored_value]`). Current bundle and PMT hashes cover the static fields of those modules
-    instead (`[_legacy_layouts.py:computed_value_settings]`).
-- Download trust (`[serialization.py:download]`):
-  - the expected archive digest is `expected_sha256` if given, otherwise the pinned `PRETRAINED_ARCHIVE_SHA256` entry
-    for the default repository, otherwise the SHA-256 the server sends, read by `[_io.py:response_sha256]` from an
-    `X-Linked-Etag` on any redirect or the final response (Hugging Face sends it on the redirect to its CDN, whose own
-    `ETag` is another 64-digit hash), then from the final response's `ETag`;
-  - a mismatch raises `ValueError` (`[_io.py:require_sha256]`), and leaves an existing cached archive and its record
-    untouched;
-  - when none of the three yields a digest (another `repository` or an unpinned identifier, and no SHA-256 ETag), it
-    raises `ValueError` before reading the body;
-  - a cached archive is checked by `[_io.py:verify_cached_file]`: one that does not match `expected_sha256` or the
-    pinned digest is downloaded again, so a wrong `expected_sha256` for a good cache costs a full download (or a network
-    error offline) before the mismatch is raised. Without either digest it must match its `.sha256` record: a mismatch
-    raises `ValueError` (`Cached file checksum mismatch ... Delete the file to download it again.`), and a missing
-    record raises `ValueError`
-    (`No trusted SHA-256 digest for cached file ... Pass expected_sha256 or delete the file to download it again.`);
-  - a trailing `/` on `repository` is ignored;
-  - size is capped at `min(64 GiB, limits.max_archive_bytes)`, checked against both `Content-Length` and the streamed
-    byte count;
-  - TLS verification is always on.
-- `[_checkpoint_limits.py:CheckpointLimits]` fields must be positive `int`s. `[_checkpoint_limits.py:scan_array_stream]`
-  accepts only NPY header versions 1-3 and rejects Fortran order, object, structured and subarray dtypes, dtype kinds
-  outside `biufcV` (such as datetime and string), and void dtypes other than 1 or 2 bytes wide. It enforces tensor
-  count, header byte, rank, dimension, per-tensor and total byte limits, and requires every stored array to match the
-  template's shape and dtype with no trailing data.
+- Checkpoint format (`[serialization.py:_FORMAT]`, `[serialization.py:_FORMAT_VERSION]`,
+  `[serialization.py:_CONFIG_FIELDS]`):
+  - `config.json` is canonical JSON with exactly the `_CONFIG_FIELDS` fields (format `meristax.checkpoint`, version 1);
+    `has_state` is true exactly when `state.safetensors` exists and the model has `StateIndex` leaves;
+  - each weight file's `safetensors` metadata holds `format`, `format_version`, `model_signature` (`sha256:` over the
+    sorted tensor names and shapes, not dtypes, so a bfloat16 copy keeps its signature; `[serialization.py:_signature]`
+    over `[core/paths.py:named_arrays]`), `config_sha256` (binding it to its `config.json`) and `architecture`, plus
+    `shard_index` and `shard_count` for shards; `state.safetensors` holds `state_signature` and `config_sha256`
+    (`[serialization.py:_check_weight_headers]`, `[serialization.py:_check_file_metadata]`);
+  - shards are `model-0000i-of-0000N.safetensors`, and the index lists exactly the tensors each holds;
+  - writes are byte-identical for the same model and metadata, with the data section 8-byte aligned
+    (`[_safetensors.py:write_safetensors]`);
+  - a file path raises `FileNotFoundError` saying `.tar.lz4` archives of earlier versions are no longer read, and a
+    directory without `config.json` raises `FileNotFoundError` (`[serialization.py:_open]`);
+  - limits are checked against file sizes and headers before any tensor is read, and for repositories the manifest does
+    not pin, against the sizes the Hub states before anything is downloaded (`[_hub.py:_check_sizes]`); header bytes and
+    file size are re-checked when tensors are read;
+  - `load_weights` matches tensors to the template by name: missing or unexpected names and shape mismatches raise
+    unless `strict=False` (missing and unexpected names only) or `ignore_mismatched_head=True` (tensors tagged `head`
+    keep the template's values) (`[serialization.py:_match]`); a supplied `state=` must be an `eqx.nn.State`
+    (`[core/paths.py:_state_entries]` raises `TypeError`);
+  - modules whose tables follow from static configuration declare `_has_computed_tables`; bundle, LoRA and PMT identity
+    hashes cover their static fields through `[core/paths.py:computed_value_settings]`.
+- Download trust (`[_hub.py:fetch_checkpoint]`, `[_hub.py:_download]`):
+  - a published variant or manifest repository without `revision=` is fetched at the pinned 40-character commit and
+    checked against the pinned SHA-256 of every file; any other Hub source, or an explicit `revision=`, is checked
+    against the digests the Hub states (`[_hub.py:_hub_inventory]`), and a `.safetensors` file without an LFS SHA-256 is
+    refused;
+  - each `.safetensors` file is hashed in full when first downloaded, and afterwards trusted through its `.sha256`
+    record while size and mtime match (`[_io.py:verify_cached_file]`); a stale file is downloaded again once, then
+    raises `ValueError` (with `local_files_only=True`, which the hosted test fixture's download passes, it raises
+    `LocalEntryNotFoundError` instead);
+  - `verify=`/`MERISTAX_VERIFY` (`auto`, `fast`, `strict`; explicit argument first) decide whether a load hashes the
+    bytes it reads again: `strict` always, `auto` up to `STRICT_VERIFY_MAX_BYTES` (1 GiB) of weights, `fast` never;
+    files the same load just downloaded are not hashed twice (`[serialization.py:_open_source]`);
+  - JSON documents are always read whole and checked against their digest; `expected_sha256` (a digest for
+    `model.safetensors`, or a mapping by file name) adds digests, and names files the checkpoint lacks raise
+    `ValueError`.
+- `[_checkpoint_limits.py:CheckpointLimits]` fields must be positive `int`s. `[_safetensors.py:read_safetensors_header]`
+  enforces metadata byte, tensor count, rank, dimension and per-tensor byte limits, accepts only the dtypes in
+  `SAFETENSORS_DTYPES`, rejects duplicate JSON keys, and requires the tensor offsets to tile the data section exactly.
 - `[_io.py:validate_sha256]` requires exactly 64 hex characters. `[_io.py:read_limited]` and `[_io.py:copy_limited]`
   raise `ValueError` past `max_bytes`.
-- `[serialization.py:load_weights]` stages the weights in a spooled temporary file and re-hashes them, raising
-  `ValueError` if the bytes changed during loading.
-- `[serialization.py:_resolve_weights_dir]` raises `ValueError` when both or neither of `identifier` and `path` are
-  given, and when `expected_sha256` is combined with a directory or a path whose name does not end in `.tar.lz4`.
+- `[serialization.py:save_model]` refuses a path that exists and is not a directory, or a directory holding files other
+  than checkpoint files (`[_io.py:require_replaceable]`); it refuses `state=` for a model without `StateIndex` leaves
+  and requires it for one with them.
 - `[utils.py:pool_sd]` raises `ValueError` for an unknown `pool_type`, and for `cls_patch_mean` without prefix tokens.
   `[utils.py:PCAVisualizer]` and `[utils.py:plot_image_and_feature_map]` raise `ImportError` without the `extras` extra.
 
 ### Side effects
 
-- `[serialization.py:download]` makes a GET request to `repository` (HTTPS by default) and writes
-  `~/.cache/meristax/{model}/{identifier}.tar.lz4` for the default repository, and
-  `~/.cache/meristax/{model}/{sha256(repository)[:16]}/{identifier}.tar.lz4` for any other, plus a JSON `.sha256` record
-  (`{sha256, size, mtime_ns}`). The record is written from the staged file, after the checksum passes and before the
-  archive is renamed into place, and writing it first deletes the cached file it replaces
-  (`[_io.py:write_sha256_record]`). An interruption before that point leaves any cached archive and its old record
-  untouched; one after it leaves a record without a file, and the next call downloads again. Either way no cached file
-  sits beside a record of another file. `[_io.py:verify_cached_file]` rewrites the record only when a verified file has
-  none, its recorded size and modification time no longer match, or it is in the older plain-hex format, which records
-  neither and is rewritten as JSON after the file is re-hashed (`[_io.py:read_sha256_record]`). It warns if the cache is
-  read-only.
-- `[serialization.py:_decompress_archive]` extracts to a sibling `<archive>.extracted/` directory with a `.complete`
-  sentinel recording the archive's `archive_size`, `archive_mtime_ns`, and `archive_sha256`, under a file lock on
-  `<archive>.extracted.lock`. `[serialization.py:_inspect_checkpoint]` calls it too, so `inspect_checkpoint` on an
-  archive writes those files beside it.
-- `[_io.py:atomic_file]`/`[_io.py:atomic_directory]` write through hidden temporaries in the target's parent directory
-  and commit with `os.replace`. `[serialization.py:save_model]` uses `atomic_directory` when `compression=False`. With
-  `compression=True` it first writes `weights.eqx` and `metadata.json` to a system `tempfile.TemporaryDirectory()`, and
-  only the final archive goes through `atomic_file`. `[_io.py:file_lock]` creates lock files and uses `flock` on POSIX
-  or `msvcrt.locking` on Windows.
+- `[_hub.py:fetch_checkpoint]` and `[_hub.py:download_single_file]` download through `huggingface_hub.hf_hub_download`
+  into the Hugging Face cache (`HF_HOME`, `HF_HUB_OFFLINE` and `HF_TOKEN` apply) and keep a JSON `.sha256` record
+  (`{sha256, size, mtime_ns}`) beside each verified file, written by atomic same-directory replace
+  (`[_io.py:write_sha256_record]`). `verify_cached_file` rewrites the record only when it is missing or stale, and warns
+  if the cache is read-only. A file that no longer matches its pinned digest is downloaded again with
+  `force_download=True`.
+- `[serialization.py:save_model]` writes through `[_io.py:atomic_directory]`, a hidden temporary directory beside `path`
+  committed with `os.replace`, replacing only a missing, empty or checkpoint-only directory.
+- `[serialization.py:push_to_hub]` stages in `tempfile.TemporaryDirectory()` (honours `TMPDIR`), creates the repository
+  when missing, and deletes stale checkpoint files at its target folder in the same commit; it refuses a folder that
+  holds a fine-tuning bundle. `[_hub.py:push_artifact_to_hub]` lists the folder and runs that check before hashing any
+  file or creating the repository, so a refused push creates nothing.
 - `[serialization.py]` logs through `loguru`.
 - `[registry.py:register_model]` mutates the global `_MODEL_REGISTRY`. `[registry.py:_import_builtin_models]`, called by
   `get_model_cls`, imports the modality `models` packages, which register their classes.
@@ -250,18 +235,24 @@ function rejects variants outside its pretrained allow-list (by default, those w
   `core/layers/_registry.py` (tabular has its own implementation, `[tabular/layers/registry.py:_register_module]` and
   `[tabular/layers/registry.py:_resolve_from_registry]`), and models through `[registry.py:register_model]`. Registering
   a duplicate name raises unless `force=True`.
-- Pretrained weights load only through `[serialization.py:load_weights]`, with digest pinning and `CheckpointLimits`.
-  `finetune` bundles use their own format (`manifest.json` plus `arrays.eqx`, also never pickled) and the same limit and
-  I/O helpers ([./finetune/EGM.md](./finetune/EGM.md)).
+- Pretrained weights load only through `[serialization.py:load_weights]` and `from_pretrained`, with digest pinning and
+  `CheckpointLimits`; nothing is unpickled. `finetune` bundles and calibration artifacts use the same layout (a JSON
+  document beside named `safetensors` files) and the same limit and I/O helpers
+  ([./finetune/EGM.md](./finetune/EGM.md)).
+- Tensor names are PyTree paths (`[core/paths.py:tensor_name]`), so renaming or reshaping an array leaf changes the
+  checkpoint signature and breaks every published checkpoint of that model until it is re-converted and republished.
 
 ## Global Side Effects
 
-- Network: by default the Hugging Face repository `poiretclement/equimo` at a pinned revision, for model archives
-  (`[serialization.py:download]`) and tokenizer files (`language/tokenizers.py`). The `repository=` arguments and the
-  tokenizer `url=` reach any host, and `[language/tokenizers.py:SentencePieceTokenizer.download]` accepts `http://`.
-  `conversion` may also call `torch.hub` or `timm`.
-- Disk: the cache under `~/.cache/meristax/` (archives, sidecars, extracted directories, lock files, tokenizers), plus
-  checkpoints and bundles written by `save_model`, `vision/pmt_checkpoint.py` and `finetune/serialization.py`.
+- Network: Hugging Face repositories under `RhizomeResearch` at the commits `_hub_manifest.json` pins, for checkpoints
+  (`[_hub.py:fetch_checkpoint]`) and the TIPS tokenizer (`[_hub.py:download_single_file]`). `from_pretrained` and
+  `load_weights` also read any `org/name` repository, and `push_to_hub` and `finetune.push_bundle_to_hub` upload. The
+  tokenizer `url=` reaches any host (lazy `httpx`, following redirects), and
+  `[language/tokenizers.py:SentencePieceTokenizer.download]` accepts `http://`. `conversion` may also call `torch.hub`
+  or `timm`.
+- Disk: the Hugging Face cache (checkpoints, the TIPS tokenizer and their `.sha256` records),
+  `~/.cache/meristax/tokenizers/` for `url=` tokenizers, plus checkpoints and bundles written by `save_model`,
+  `vision/pmt_checkpoint.py` and `finetune/serialization.py`.
 - Import-time global state: importing `meristax.language` (`[language/__init__.py:__all__]`), or the `models` and
   `layers` subpackages of the other modalities, fills the layer registries and the root model registry. The other
   modality package roots register nothing.
@@ -277,4 +268,5 @@ function rejects variants outside its pretrained allow-list (by default, those w
 
 - Run: `devenv shell -- uv run pytest -q`
 - Focused root-module tests:
-  `devenv shell -- uv run pytest tests/test_serialization.py tests/test_registry.py tests/test_checkpoint_expectations.py tests/test_checkpoint_signature_stability.py tests/test_catalog.py tests/test_pretrained_coverage.py -q`
+  `devenv shell -- uv run pytest tests/test_serialization.py tests/test_stateful_serialization.py tests/test_hub_manifest.py tests/test_registry.py tests/test_checkpoint_expectations.py tests/test_checkpoint_signature_stability.py tests/test_catalog.py tests/test_pretrained_coverage.py -q`
+- Publishing (offline): `devenv shell -- uv run python models/hub_publish.py --staging <dir> --dry-run`

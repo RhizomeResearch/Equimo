@@ -195,10 +195,17 @@ print(features.shape)  # (2, 32, 256)
 
 ### `SentencePieceTokenizer` (TIPS)
 
-`SentencePieceTokenizer(identifier=None, url=None, path=None, repository=DEFAULT_TOKENIZER_REPOSITORY, expected_sha256=None)`
-loads a SentencePiece model from one of three sources (first match wins): a Meristax tokenizer `identifier` such as
-`"sentencepiece_tips"`, an `http(s)://` `url`, or a local `path` (`str` or `os.PathLike`). Downloads are cached under
-`~/.cache/meristax/tokenizers/` and verified against a pinned or supplied SHA-256 digest.
+`SentencePieceTokenizer(identifier=None, url=None, path=None, expected_sha256=None)` loads a SentencePiece model from
+exactly one source:
+
+- `identifier`, a tokenizer this release publishes, such as `"sentencepiece_tips"` (`text/sentencepiece.model` of
+  `RhizomeResearch/tips-vitb14-hr`). It is downloaded into the Hugging Face cache at the pinned commit and checked
+  against the pinned SHA-256; `expected_sha256` is rejected with it.
+- `url`, an `http(s)://` file cached under `~/.cache/meristax/tokenizers/` and checked against `expected_sha256`, else
+  against the SHA-256 the server sends as its ETag.
+- `path`, a local file (`str` or `os.PathLike`), checked against `expected_sha256` when given.
+
+Tokenizer files are limited to 64 MiB, and the bytes loaded are the bytes checked.
 
 `encode(input_text, max_length=64, lowercase=True)` tokenizes a list of strings without adding BOS/EOS tokens, pads or
 truncates to `max_length` with id `0`, and returns integer ids and an integer mask where `1` marks padding, matching
@@ -215,10 +222,10 @@ print(ids.shape, padding.shape)  # (2, 64) (2, 64)
 ## TIPS text encoders
 
 [TIPS](https://github.com/google-deepmind/tips) pairs each image tower in `meristax.vision.models` (`tips_vits14_hr`,
-`tips_vitb14_hr`, ...) with a text tower. The text towers are published as `TextTransformerEncoder` archives but have no
-factory function: build the encoder with the configuration below, then load the archive with
-`meristax.serialization.load_weights(model, identifier=...)`. Every TIPS text tower uses `vocab_size=32000`,
-`scale_sqrt_depth=True`, `act_layer="relu"`, and the `"sentencepiece_tips"` tokenizer.
+`tips_vitb14_hr`, ...) with a text tower. The text towers are published as `TextTransformerEncoder` checkpoints, in the
+`text/` folder of each `RhizomeResearch/tips-*` repository, but have no factory function: `meristax.from_pretrained`
+builds the encoder from the configuration its `config.json` records (below) and loads it. Every TIPS text tower uses
+`vocab_size=32000`, `scale_sqrt_depth=True`, `act_layer="relu"`, and the `"sentencepiece_tips"` tokenizer.
 
 | Weights identifier         | Image tower           | `dim` | `num_heads` | `depth` | `mlp_ratio`   | `temperature`          |
 | -------------------------- | --------------------- | ----: | ----------: | ------: | ------------- | ---------------------- |
@@ -229,31 +236,17 @@ factory function: build the encoder with the configuration below, then load the 
 | `tips_vitg14_hr_text`      | `tips_vitg14_hr`      |  1536 |          24 |      12 | `4.0`         | `0.003517505945637822` |
 | `tips_vitg14_lr_text`      | `tips_vitg14_lr`      |  1536 |          24 |      12 | `4.0`         | `0.003806645981967449` |
 
-`load_weights` checks the archive's structural signature against the model you pass, so the configuration must match the
-table. The TIPS weights are under CC BY 4.0; see the
-[pretrained-model license index](../LICENSES/pretrained/README.md#tips).
+To load a text tower into an encoder you built, pass it to `meristax.serialization.load_weights(model, identifier)`,
+which matches every tensor by name and shape, so the configuration must match the table. The TIPS weights are under CC
+BY 4.0; see the [pretrained-model license index](../LICENSES/pretrained/README.md#tips).
 
 ```python docs-test:network
-import jax.random as jr
+import meristax
 
-from meristax.language import TextTransformerEncoder
-from meristax.serialization import load_weights
-
-text_encoder = TextTransformerEncoder(
-    dim=768,
-    mlp_ratio=4.0,
-    depth=12,
-    num_heads=12,
-    vocab_size=32000,
-    scale_sqrt_depth=True,
-    act_layer="relu",
-    temperature=0.00397537462413311,
-    key=jr.PRNGKey(0),
-)
-text_encoder = load_weights(text_encoder, identifier="tips_vitb14_hr_text")
+text_encoder = meristax.from_pretrained("tips_vitb14_hr_text")
 ```
 
-The random-init configuration is identical, so you can check shapes offline with the same constructor:
+To build a text tower with random weights, for example to check shapes offline, use the table's configuration:
 
 ```python
 tips_s_text = TextTransformerEncoder(
@@ -284,11 +277,10 @@ tokens.
 ```python docs-test:network docs-test:requires=tensorflow,tensorflow_text,PIL,matplotlib,sklearn
 import jax
 import jax.numpy as jnp
-import jax.random as jr
 
+import meristax
 import meristax.vision.models as mxvm
-from meristax.language import SentencePieceTokenizer, TextTransformerEncoder
-from meristax.serialization import load_weights
+from meristax.language import SentencePieceTokenizer
 from meristax.utils import PCAVisualizer, normalize, plot_image_and_feature_map
 from meristax.vision.io import load_image
 
@@ -297,18 +289,7 @@ image = load_image(image_path, size=448)
 captions = ["A baby discovering happiness", "A computer"]
 
 image_encoder = mxvm.tips_vits14_hr(pretrained=True)
-text_encoder = TextTransformerEncoder(
-    dim=384,
-    mlp_ratio=4.0,
-    depth=12,
-    num_heads=6,
-    vocab_size=32000,
-    scale_sqrt_depth=True,
-    act_layer="relu",
-    temperature=0.005497702397406101,
-    key=jr.PRNGKey(0),
-)
-text_encoder = load_weights(text_encoder, identifier="tips_vits14_hr_text")
+text_encoder = meristax.from_pretrained("tips_vits14_hr_text")
 
 ids, padding = SentencePieceTokenizer(identifier="sentencepiece_tips").encode(
     captions, max_length=64
@@ -343,5 +324,5 @@ The saved figure looks like this:
 
 SigLIP 2 checkpoints in Meristax are vision towers only (`siglip2_*` in [the vision guide](vision.md)); no SigLIP 2 text
 encoder is provided. Text encoders with pretrained weights are therefore the six TIPS towers above and `sam31_text`. For
-saving, loading, and verifying archives, see [checkpoints](checkpoints.md); for the full list of pretrained identifiers,
-see [pretrained models](pretrained.md).
+saving, loading, and verifying checkpoints, see [checkpoints](checkpoints.md); for the full list of pretrained
+identifiers, see [pretrained models](pretrained.md).

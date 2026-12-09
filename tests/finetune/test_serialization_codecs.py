@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-import tarfile
 from dataclasses import replace
 from typing import get_args
 
 import jax
 import jax.numpy as jnp
 import jax.random as jr
-import lz4.frame
 import pytest
 
 import meristax.finetune as mxft
@@ -108,7 +106,7 @@ def test_unsupported_method_errors_remain_stable(
             "'adapter', 'prompt', 'prefix', 'scale_shift', 'ia3', or 'vera'\\.$"
         ),
     ):
-        mxft.save_delta(tiny_vision_transformer, tmp_path / "bad.eqft", method="other")
+        mxft.save_delta(tiny_vision_transformer, tmp_path / "bad", method="other")
 
     bundle = mxft.FineTuneBundle(method="other", schema_version=1)
     with pytest.raises(
@@ -160,7 +158,7 @@ def test_codec_schema1_roundtrip_behavior_matrix(
         assert codec.is_merged(changed) is True
         assert codec.is_mergeable(changed) is (method == "dora")
 
-    path = tmp_path / f"{method}.eqft"
+    path = tmp_path / method
     adapters_only = mxft.TrainableSpec(
         mode="peft", method_name=method, train_head=False
     )
@@ -179,18 +177,11 @@ def test_codec_schema1_roundtrip_behavior_matrix(
         atol=1e-6,
     )
 
-    with (
-        lz4.frame.open(path, "rb") as archive,
-        tarfile.open(fileobj=archive, mode="r") as tar,
-    ):
-        assert set(tar.getnames()) == {"manifest.json", "arrays.eqx"}
-        manifest_file = tar.extractfile("manifest.json")
-        assert manifest_file is not None
-        manifest = json.loads(manifest_file.read().decode())
-    assert manifest["format"] == "meristax.finetune.bundle"
-    assert manifest["format_version"] == 1
-    assert manifest["bundle"]["method"] == method
-    assert manifest["bundle"]["schema_version"] == 1
+    document = json.loads((path / "adapter_config.json").read_text())
+    assert document["format"] == "meristax.finetune.bundle"
+    assert document["format_version"] == 1
+    assert document["method"] == method
+    assert document["schema_version"] == 1
 
 
 @pytest.mark.parametrize("method", METHODS)
@@ -216,7 +207,7 @@ def test_save_delta_with_base_model_and_no_spec_roundtrips_every_method(
     trained = plan.combine(
         jax.tree_util.tree_map(lambda p, g: p - 0.1 * g, plan.trainable, grads)
     )
-    path = tmp_path / f"{method}.eqft"
+    path = tmp_path / method
 
     mxft.save_delta(trained, path, base_model=tiny_vision_transformer, method=method)
     loaded = mxft.load_delta(tiny_vision_transformer, path)
@@ -226,12 +217,12 @@ def test_save_delta_with_base_model_and_no_spec_roundtrips_every_method(
 
 def test_save_delta_accepts_os_pathlike(tmp_path, tiny_vision_transformer):
     model = _apply_method("lora", tiny_vision_transformer)
-    path = tmp_path / "lora.eqft"
+    path = tmp_path / "lora"
 
     mxft.save_delta(model, FsPath(path), base_model=tiny_vision_transformer)
     loaded = mxft.load_finetune_bundle(FsPath(path))
 
-    assert path.is_file()
+    assert (path / "adapter_config.json").is_file()
     assert loaded.method == "lora"
 
 
@@ -278,7 +269,7 @@ def test_lora_codec_preserves_inexact_base_checkpoint_rule(
     assert codec.can_infer_exact_base_checkpoint(model) is False
     bundle = mxft.save_delta(
         model,
-        tmp_path / "pissa.eqft",
+        tmp_path / "pissa",
         spec=mxft.TrainableSpec(mode="peft", train_head=False),
     )
     assert bundle.base_checkpoint_id is None
@@ -342,7 +333,7 @@ FEATURE_SPECS = (
 
 @pytest.mark.parametrize("feature_spec", FEATURE_SPECS)
 def test_feature_spec_codec_roundtrips_supported_contract(feature_spec, tmp_path):
-    path = tmp_path / "feature-spec.eqft"
+    path = tmp_path / "feature-spec"
     bundle = mxft.FineTuneBundle(method="lora", feature_spec=feature_spec)
 
     mxft.save_finetune_bundle(path, bundle)
@@ -372,26 +363,6 @@ def test_feature_spec_codec_rejects_unknown_versions_fields_and_values(
         serialization._feature_spec_from_payload(payload)
 
 
-def test_feature_spec_codec_reads_version_1_with_new_defaults():
-    original = mxft.FeatureSpec(
-        "features",
-        "BNC",
-        "patches",
-        "mean_patch",
-        preprocessing_fingerprint="sha256:legacy",
-    )
-    payload = serialization._feature_spec_to_payload(original)
-    payload["version"] = 1
-    del payload["value"]["endpoint_options"]
-    del payload["value"]["return_metadata"]
-
-    restored = serialization._feature_spec_from_payload(payload)
-
-    assert restored == original
-    assert restored.endpoint_options is None
-    assert restored.return_metadata is False
-
-
 def test_save_delta_carries_feature_spec_and_preprocessing_lineage(
     tmp_path, tiny_vision_transformer
 ):
@@ -413,11 +384,11 @@ def test_save_delta_carries_feature_spec_and_preprocessing_lineage(
 
     saved = mxft.save_delta(
         model,
-        tmp_path / "with-feature-spec.eqft",
+        tmp_path / "with-feature-spec",
         base_model=tiny_vision_transformer,
         feature_spec=feature_spec,
     )
-    loaded = mxft.load_finetune_bundle(tmp_path / "with-feature-spec.eqft")
+    loaded = mxft.load_finetune_bundle(tmp_path / "with-feature-spec")
 
     assert saved.feature_spec == feature_spec
     assert loaded.feature_spec == feature_spec
@@ -439,4 +410,4 @@ def test_feature_spec_codec_rejects_lineage_fingerprint_mismatch(tmp_path):
     )
 
     with pytest.raises(mxft.FineTuneBundleError, match="bundle lineage"):
-        mxft.save_finetune_bundle(tmp_path / "mismatch.eqft", bundle)
+        mxft.save_finetune_bundle(tmp_path / "mismatch", bundle)

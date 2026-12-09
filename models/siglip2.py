@@ -1,39 +1,43 @@
+"""Convert the SigLIP 2 giant-opt checkpoint published for timm."""
+
 import argparse
 import sys
 from pathlib import Path
 
 if __name__ == "__main__":
-    script_dir = Path(__file__).resolve().parent
-    if sys.path and Path(sys.path[0]).resolve() == script_dir:
-        sys.path.pop(0)
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where ``models/ast.py`` would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+
+from dataclasses import asdict
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+from models._conversion import (
+    Tolerance,
+    add_output_arguments,
+    existing_file,
+    pending_variants,
+    save_converted,
+    variant_config,
+    vit_conversion_config,
+)
 
 import meristax.vision.models as mxvm
 from meristax.conversion.utils import convert_torch_to_equinox
-from meristax.serialization import load_weights, save_model
+from meristax.vision.models.vit import _VIT_REGISTRY
 
 VARIANT = "siglip2_vitgiantopt16_384"
 TIMM_MODEL = "vit_giantopt_patch16_siglip_gap_384.v2_webli"
-
-
-def compare(j, t) -> float:
-    j = np.array(j)
-    t = t.squeeze().detach().numpy()
-    return float(np.mean(np.abs(j - t)))
+TOLERANCE = Tolerance(max_mean_absolute_error=1e-5)
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description="Convert a SigLIP2 checkpoint.")
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("variant", nargs="?", default=VARIANT, choices=[VARIANT])
-    parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        default=Path("~/.cache/meristax").expanduser(),
-    )
+    parser.add_argument("--checkpoint", type=existing_file, required=True)
+    add_output_arguments(parser)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--upstream-revision",
@@ -46,15 +50,14 @@ def parse_args(argv=None):
         help="Validate inputs and print resolved work without importing Torch/timm.",
     )
     args = parser.parse_args(argv)
-    args.checkpoint = args.checkpoint.expanduser().resolve()
-    args.output_dir = args.output_dir.expanduser().resolve()
-    if not args.checkpoint.is_file():
-        parser.error(f"checkpoint does not exist: {args.checkpoint}")
+    args.variants = pending_variants(parser, args, [args.variant])
     return args
 
 
 def main(argv=None):
     args = parse_args(argv)
+    if not args.variants:
+        return
     print(
         f"{args.variant}: model={TIMM_MODEL} "
         f"upstream_revision={args.upstream_revision} "
@@ -71,94 +74,50 @@ def main(argv=None):
         raise ImportError("`torch` and `timm` are required") from exc
 
     key = jax.random.PRNGKey(args.seed)
-    siglip2_config = {
-        "img_size": 384,
-        "in_channels": 3,
-        "dim": 1536,
-        "patch_size": 16,
-        "num_heads": [16],
-        "depths": [40],
-        "mlp_ratio": 4,
-        "num_classes": 0,
-        "use_mask_token": False,
-        "reg_tokens": 0,
-        "class_token": False,
-        "no_embed_class": True,
-        "init_values": None,
-        "eps": 1e-6,
-        "dynamic_img_size": False,
-        # "act_layer": "exactgelu",
-        "act_layer": "gelu",
-    }
-
-    siglip2 = mxvm.VisionTransformer(
-        **siglip2_config,
-        key=key,
-    )
-
-    torch_model = create_model(
-        TIMM_MODEL,
-        pretrained=False,
-        checkpoint_path=str(args.checkpoint),
-    ).eval()
-
+    model_config = variant_config(_VIT_REGISTRY, args.variant)
     print(f"Converting {args.variant}...")
-
-    replace_cfg = {
-        "blocks.0.blocks": "blocks",
-        ".prenorm.": ".norm1.",
-        ".norm.": ".norm2.",
-    }
-    expand_cfg = {"patch_embed.proj.bias": ["after", 2]}
-    squeeze_cfg = {
-        "pos_embed": 0,
-        "cls_token": 0,
-        "register_tokens": 0,
-    }
-    whitelist = []
-
-    siglip2, torch_model = convert_torch_to_equinox(
-        siglip2,
-        replace_cfg,
-        expand_cfg,
-        squeeze_cfg,
-        whitelist,
+    model, torch_model = convert_torch_to_equinox(
+        getattr(mxvm, args.variant)(key=key),
+        *vit_conversion_config(),
         strict=True,
         source="custom",
-        torch_model=torch_model,
+        torch_model=create_model(
+            TIMM_MODEL, pretrained=False, checkpoint_path=str(args.checkpoint)
+        ),
         return_torch=True,
     )
 
-    arr = (
+    size = model_config["img_size"]
+    image = (
         np.random.default_rng(args.seed)
-        .standard_normal((3, siglip2_config["img_size"], siglip2_config["img_size"]))
+        .standard_normal((3, size, size))
         .astype(np.float32)
     )
-    jax_arr = jnp.array(arr)
-    torch_arr = torch.tensor(arr).unsqueeze(0).float()
+    with torch.no_grad():
+        expected = torch_model.forward_features(torch.from_numpy(image)[None])[0]
+    del torch_model
 
-    assert (
-        compare(
-            jax.vmap(siglip2.norm)(siglip2.features(jax_arr, key)),
-            torch_model.forward_features(torch_arr),
-        )
-        < 1e-5
-    )
+    def features(model):
+        return jax.vmap(model.norm)(model.features(jnp.asarray(image), inference=True))
 
-    save_model(
-        args.output_dir / args.variant,
-        siglip2,
-        siglip2_config,
-        torch_hub_cfg={
-            "checkpoint": str(args.checkpoint),
+    outputs = features(model)
+    errors = TOLERANCE.check(outputs, expected, args.variant)
+
+    save_converted(
+        args.output_dir,
+        args.variant,
+        model,
+        model_config,
+        provenance={
+            "upstream_repo": f"timm/{TIMM_MODEL}",
             "upstream_revision": args.upstream_revision,
+            "checkpoint": args.checkpoint.name,
+            "torch_version": torch.__version__,
+            "validation": errors,
+            "tolerance": asdict(TOLERANCE),
         },
-        compression=True,
-    )
-
-    _ = load_weights(
-        mxvm.VisionTransformer(**siglip2_config, key=key),
-        path=args.output_dir / f"{args.variant}.tar.lz4",
+        probe=features,
+        outputs=outputs,
     )
 
 

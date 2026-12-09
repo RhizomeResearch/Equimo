@@ -1,9 +1,9 @@
 # Pretrained Models
 
 Meristax publishes converted weights for vision, language, audio, tabular, and time-series models. This page lists every
-pinned checkpoint identifier with the factory that loads it and its license, then explains how loading works: the
-Hugging Face repository, digest pinning, the local cache, tokenizer files, and the experimental model catalog. Use it to
-find the right factory for a checkpoint, or to load weights that have no factory.
+published checkpoint identifier with the factory that loads it and its license, then explains how loading works: the
+Hugging Face repositories, commit and digest pinning, the cache, tokenizer files, and the experimental model catalog.
+Use it to find the right factory for a checkpoint, or to load weights that have no factory.
 
 ## Licenses
 
@@ -28,12 +28,34 @@ classifier = mxvm.convnext_atto(pretrained=True)
 fcmae_backbone = mxvm.convnextv2_atto_fcmae(pretrained=True)
 ```
 
-A factory builds the model from its registered configuration, then calls
-`meristax.serialization.load_weights(model, identifier=...)`. Keyword overrides are applied before loading, so overrides
-that keep parameter shapes (for example `dynamic_img_size=True` on a ViT) work with `pretrained=True`, while overrides
-that change shapes fail when the checkpoint is checked against the model. The SAM 3.1, `sam31_text`, and T0 factories
-reject every override when `pretrained=True`. `pretrained=True` on a variant without published weights raises
-`ValueError` before the model is built or anything is downloaded.
+With `pretrained=True` a factory traces its model with `eqx.filter_eval_shape`, so no random weights are allocated, and
+loads the checkpoint files this release pins. Keyword overrides are applied first, so overrides that keep parameter
+shapes (for example `dynamic_img_size=True` on a ViT) work as is, while overrides that change shapes fail when the
+checkpoint is matched against the model, unless the changed leaves are a head and you pass
+`ignore_mismatched_head=True`. The SAM 3.1, `sam31_text`, and T0 factories reject every override when `pretrained=True`.
+`pretrained=True` on a variant without published weights raises `ValueError` before the model is built or anything is
+downloaded:
+
+```text
+ValueError: Pretrained weights for 'convnext_tiny' are not published in this release of Meristax 3.0.0. ...
+```
+
+Every pretrained factory also takes the loading options of `load_weights` ([checkpoints](checkpoints.md)): `dtype=`
+(floating leaves are cast while they stream in), `device=` (a device or a sharding), `verify=`, `revision=`, `limits=`
+and `ignore_mismatched_head=`. They are valid only with `pretrained=True`.
+
+```python docs-test:network
+import jax
+import jax.numpy as jnp
+
+import meristax.vision.models as mxvm
+
+# A 10-class head on the ImageNet backbone; the head keeps its fresh initialization.
+classifier = mxvm.convnext_tiny(pretrained=True, num_classes=10, ignore_mismatched_head=True)
+
+# Load straight to bfloat16 on the first device, never holding float32 weights there.
+large = mxvm.dinov2_vitl14_reg(pretrained=True, dtype=jnp.bfloat16, device=jax.devices()[0])
+```
 
 Loading returns the model in inference mode (`eqx.nn.inference_mode(model, True)`); pass `inference_mode=False` to the
 factory to keep training defaults for layers that read their own `inference` field. The
@@ -110,7 +132,7 @@ Vision, `meristax.vision.models` (`VisionTransformer`), [Apache 2.0](../LICENSES
 ### TIPS
 
 Vision image encoders in `meristax.vision.models` (`VisionTransformer`) and paired text encoders for
-`meristax.language.TextTransformerEncoder`, [CC BY 4.0](../LICENSES/pretrained/tips-CC-BY-4.0.txt).
+`meristax.language.TextTransformerEncoder`, [Apache 2.0](../LICENSES/pretrained/tips-Apache-2.0.txt).
 [Paper](https://arxiv.org/abs/2410.16512).
 
 | Identifier            | Description                           |
@@ -122,9 +144,10 @@ Vision image encoders in `meristax.vision.models` (`VisionTransformer`) and pair
 | `tips_vits14_hr`      | TIPS ViT-S/14 high-res (448×448)      |
 | `tips_vitso400m14_hr` | TIPS ViT-SO400M/14 high-res (448×448) |
 
-The text encoders have no factory; build a `TextTransformerEncoder` with the configuration below and load it with
-`load_weights` ([next section](#load-weights-without-a-factory)). All six use `vocab_size=32000`,
-`scale_sqrt_depth=True`, and `act_layer="relu"`, and pair with the image encoder whose identifier they extend.
+The text encoders have no factory; load them with `meristax.from_pretrained`
+([next section](#load-weights-without-a-factory)), which builds a `TextTransformerEncoder` with the configuration below.
+All six use `vocab_size=32000`, `scale_sqrt_depth=True`, and `act_layer="relu"`, and pair with the image encoder whose
+identifier they extend.
 
 | Identifier                 | `dim` | `num_heads` | `depth` | `mlp_ratio`   | `temperature`          |
 | -------------------------- | ----: | ----------: | ------: | ------------- | ---------------------- |
@@ -172,8 +195,8 @@ Identifiers follow timm's checkpoint tags. A plain size identifier (`convnext_ti
 classifier; `_ols` selects the overlapping-convolution stem; `_in12k` and `_fb_in22k` heads have 11,821 and 21,841
 classes; `_ft_in1k` checkpoints are fine-tuned to ImageNet-1k (1,000 classes), and a trailing `_384` or an `_r384` tag
 marks 384-pixel training. Each factory selects its checkpoint's class count, and every pretrained ConvNeXt factory uses
-exact GELU. Each archive records the upstream preprocessing configuration and the measured conversion parity in its
-`metadata.json`.
+exact GELU. Each checkpoint records its upstream source and the measured conversion parity in the `provenance` of its
+`config.json`.
 
 | Size      | Identifiers                                                                                                                                                                                                       |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -260,74 +283,46 @@ Time series (experimental), `meristax.timeseries.models` (`T0`),
 
 ## Load Weights Without a Factory
 
-`meristax.serialization.load_weights(model, identifier=...)` loads a published checkpoint into any model template whose
-class and array shapes match it. The TIPS text encoders use this path:
+`meristax.from_pretrained(identifier)` builds any published checkpoint from the class and configuration its
+`config.json` records, then loads it. The TIPS text encoders use this path:
 
 ```python docs-test:network
-import jax.random as jr
+import meristax
 
-from meristax.language import TextTransformerEncoder
-from meristax.serialization import load_weights
-
-text_encoder = TextTransformerEncoder(
-    dim=384,
-    mlp_ratio=4.0,
-    depth=12,
-    num_heads=6,
-    vocab_size=32000,
-    scale_sqrt_depth=True,
-    act_layer="relu",
-    temperature=0.005497702397406101,
-    key=jr.PRNGKey(0),
-)
-text_encoder = load_weights(text_encoder, identifier="tips_vits14_hr_text")
+text_encoder = meristax.from_pretrained("tips_vits14_hr_text")
 ```
 
-The [language guide](language.md) pairs it with `tips_vits14_hr` for zero-shot classification. The same call loads a
-factory-backed identifier into a model you built yourself, and [checkpoints](checkpoints.md) covers local paths,
-expected digests, and resource limits.
+The [language guide](language.md) pairs it with `tips_vits14_hr` for zero-shot classification. To load a checkpoint into
+a model you built yourself, pass that model to `meristax.serialization.load_weights(model, identifier)`;
+[checkpoints](checkpoints.md) covers local directories, Hub repositories, expected digests, and resource limits.
 
-## Repository, Digest Pinning, and Cache
+## Hub Repositories, Pinning, and Cache
 
-Published archives live in the Hugging Face repository
-[`poiretclement/equimo`](https://huggingface.co/poiretclement/equimo/tree/8add307d131813078a1707eaa0923b32eac7ba27/models/default)
-(the name predates the rename to Meristax). Meristax downloads from one pinned revision of it:
-`meristax.serialization.DEFAULT_REPOSITORY_URL` resolves files at `DEFAULT_REPOSITORY_REVISION`, so a published
-identifier always refers to the same bytes. The archive for an identifier is
-`{repository}/{prefix}/{identifier}.tar.lz4`, where `prefix` is the identifier's first `_`-separated segment
-(`dinov2_vits14_reg` lives in `dinov2/`).
+Checkpoints are published under the Hugging Face organization
+[`RhizomeResearch`](https://huggingface.co/RhizomeResearch), one ungated repository per variant named after it in kebab
+case (`dinov2_vits14_reg` is
+[`RhizomeResearch/dinov2-vits14-reg`](https://huggingface.co/RhizomeResearch/dinov2-vits14-reg)). SAM 3.1
+(`RhizomeResearch/sam3.1`) and each TIPS model (`RhizomeResearch/tips-vits14-hr`, ...) keep their components in
+subfolders: `multiplex/` and `text/` for SAM 3.1, `vision/` and `text/` for TIPS. Each repository carries the upstream
+`LICENSE`, a `NOTICE`, and a model card linking the upstream model.
 
-```python
-from meristax.serialization import DEFAULT_REPOSITORY_REVISION, DEFAULT_REPOSITORY_URL
+The installed package pins every published checkpoint in `meristax/_hub_manifest.json`: its repository, subfolder, a
+40-character commit, and the SHA-256 of each file. An identifier, or its repository without `revision=`, therefore
+always loads the same bytes, and a cached file that no longer matches is downloaded again. Pass `revision=` to load
+another commit, verified against the SHA-256 the Hub records.
 
-print(DEFAULT_REPOSITORY_URL)
-print(DEFAULT_REPOSITORY_REVISION)
-```
-
-Every identifier on this page has a SHA-256 digest pinned in the installed package. A download from the default
-repository must match it, and a cached archive that does not match is downloaded again. For another `repository=`, pass
-`expected_sha256=`, or the download falls back to the SHA-256 the server sends as an ETag and fails when there is none.
-
-Downloads are cached under `~/.cache/meristax/`:
-
-| Path                                                         | Contents                                                                           |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| `~/.cache/meristax/{prefix}/{identifier}.tar.lz4`            | Archive from the default repository                                                |
-| `~/.cache/meristax/{prefix}/{identifier}.tar.lz4.sha256`     | Digest record checked before the archive is reused                                 |
-| `~/.cache/meristax/{prefix}/{identifier}.tar.lz4.extracted/` | Extracted `metadata.json` and `weights.eqx`, reused while the archive is unchanged |
-| `~/.cache/meristax/{prefix}/{repository hash}/...`           | Archives from another `repository=`, keyed by a hash of its URL                    |
-| `~/.cache/meristax/tokenizers/{url hash}/{file}`             | Tokenizer files                                                                    |
-
-Once an archive is cached, loading it again needs no network. To force a fresh download, delete the archive and its
-`.sha256` record. Upgrading from Equimo does not migrate `~/.cache/equimo/`; see the
-[v3 migration guide](migration-v3.md).
+Files are cached in the Hugging Face cache (`~/.cache/huggingface/hub`, or `HF_HOME`), shared with other libraries.
+`HF_HUB_OFFLINE=1` loads cached checkpoints without any network access. Each `.safetensors` file has a `.sha256` record
+beside it, written once the download is verified; `verify=` and `MERISTAX_VERIFY` choose how cached files are checked
+again ([checkpoints](checkpoints.md#hub-downloads-and-verification)). The `.tar.lz4` archives that earlier versions
+cached under `~/.cache/meristax/` and `~/.cache/equimo/` are no longer read and can be deleted.
 
 ## Tokenizer Files
 
-`meristax.language.SentencePieceTokenizer(identifier="sentencepiece_tips")` downloads the TIPS SentencePiece model from
-the same pinned revision, checked against a pinned digest, and caches it under `~/.cache/meristax/tokenizers/`. It
-requires the `language` extra. The CLIP tokenizer, `ClipBpeTokenizer`, ships its vocabulary in the package and downloads
-nothing.
+`meristax.language.SentencePieceTokenizer(identifier="sentencepiece_tips")` downloads the TIPS SentencePiece model
+(`text/sentencepiece.model` of `RhizomeResearch/tips-vitb14-hr`) at its pinned commit into the Hugging Face cache, and
+checks the bytes it loads against the pinned SHA-256. It requires the `language` extra. The CLIP tokenizer,
+`ClipBpeTokenizer`, ships its vocabulary in the package and downloads nothing.
 
 ```python docs-test:requires=tensorflow_text docs-test:network
 from meristax.language import SentencePieceTokenizer
@@ -350,7 +345,9 @@ vision_models = list_models(modality="vision", pretrained=True)
 info = model_info("vision/dinov2_vits14_reg")
 print(info.constructor)  # meristax.vision.models.vit.dinov2_vits14_reg
 print(info.inputs[0].shape, info.inputs[0].axes)  # (3, 518, 518) ('channels', 'height', 'width')
-print(info.to_dict()["pretrained"])  # {'available': True, 'identifier': 'dinov2_vits14_reg'}
+print(info.to_dict()["pretrained"])
+# {'available': True, 'identifier': 'dinov2_vits14_reg', 'repo_id': 'RhizomeResearch/dinov2-vits14-reg',
+#  'subfolder': None, 'license': 'apache-2.0'}
 
 model = create_model(info.key, img_size=56, depths=[1])  # random init, with overrides
 ```
@@ -371,4 +368,5 @@ The catalog API and its coverage are experimental: it covers one representative 
 
 <!-- model-catalog:end -->
 
-Every other identifier on this page loads through its factory or `load_weights` but has no catalog descriptor yet.
+Every other identifier on this page loads through its factory or `meristax.from_pretrained` but has no catalog
+descriptor yet.

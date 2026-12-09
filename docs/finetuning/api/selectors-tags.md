@@ -238,12 +238,12 @@ Defined in `meristax.finetune.masks`.
 meristax.finetune.path_to_str(path: 'Path') -> 'str'
 ```
 
-Defined in `meristax.finetune.paths`.
+Defined in `meristax.core.paths`.
 
 > Format a path as an unambiguous dot-separated string.
 >
-> Ordinary identifier-like paths keep their historical representation. Dots and backslashes inside string components are
-> escaped, while integer-looking string components use a `\s` prefix so they cannot be confused with sequence indices.
+> Identifier-like components are written as they are. Dots and backslashes inside string components are escaped, and
+> integer-looking string components get a `\s` prefix so they cannot be confused with sequence indices.
 
 <!-- meristax.finetune:resolve_target -->
 
@@ -283,8 +283,6 @@ Defined in `meristax.finetune.selectors`.
 meristax.finetune.str_to_path(path: 'str') -> 'Path'
 ```
 
-Defined in `meristax.finetune.paths`.
+Defined in `meristax.core.paths`.
 
 > Parse a path produced by :func:`path_to_str`.
->
-> Legacy unescaped paths remain supported.

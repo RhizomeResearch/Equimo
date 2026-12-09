@@ -646,7 +646,6 @@ def test_full_encoder_plan_gradients_and_reload(tmp_path):
         tmp_path / "eomt",
         model,
         model_config=checkpoint_config,
-        compression=False,
     )
     restored = load_weights(
         mask_free_eomt(_tiny_model(), terminal_state),

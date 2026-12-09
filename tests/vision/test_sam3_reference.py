@@ -1,7 +1,6 @@
 """SAM 3.1 full-weight checks on one real image, with decoded detections."""
 
 import json
-import os
 from pathlib import Path
 
 import equinox as eqx
@@ -14,6 +13,7 @@ from cases.sam3_cases import confirmed_transitions, to_bfloat16
 from meristax.language import ClipBpeTokenizer, sam31_text
 from meristax.vision.models.sam3 import ConceptPrompt, decode_concepts, sam31_multiplex
 from meristax.vision.models.sam3.video import Sam3VideoTracker
+from support.reference_cache import missing_reference, require_cached_variant
 
 DATA_DIR = Path(__file__).parents[1] / "data"
 FIXTURE = DATA_DIR / "sam31_image_reference.npz"
@@ -36,20 +36,10 @@ def reference():
         return {name: fixture[name] for name in fixture.files}
 
 
-def _require_archive(identifier: str) -> None:
-    archive = Path(f"~/.cache/meristax/sam31/{identifier}.tar.lz4").expanduser()
-    if archive.is_file():
-        return
-    message = f"Converted archive {archive} is not cached locally."
-    if os.environ.get("MERISTAX_REQUIRE_REFERENCE_CACHE") == "1":
-        pytest.fail(message)
-    pytest.skip(message)
-
-
 @pytest.fixture(scope="module")
 def models():
-    _require_archive("sam31_multiplex")
-    _require_archive("sam31_text")
+    require_cached_variant("sam31_multiplex")
+    require_cached_variant("sam31_text")
     return sam31_multiplex(pretrained=True), sam31_text(pretrained=True)
 
 
@@ -194,13 +184,11 @@ def test_bfloat16_detections_stay_close_to_float32(
 
 @pytest.fixture(scope="module")
 def video_reference():
-    archive = video_fixture.fixture_path()
-    if not archive.is_file():
-        message = f"Hosted video fixture {archive} is not cached locally."
-        if os.environ.get("MERISTAX_REQUIRE_REFERENCE_CACHE") == "1":
-            pytest.fail(message)
-        pytest.skip(message)
-    return video_fixture.load_fixture(video_fixture.download_fixture())
+    try:
+        path = video_fixture.download_fixture(local_files_only=True)
+    except video_fixture.FixtureUnavailable as error:
+        missing_reference(str(error))
+    return video_fixture.load_fixture(path)
 
 
 def _frames(reference, dtype=jnp.float32):

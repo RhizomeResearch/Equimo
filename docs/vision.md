@@ -90,20 +90,20 @@ follow the architecture: ConvNeXt and the other convolutional backbones return a
 ## Vision Transformer families
 
 Each family is a set of factories over `VisionTransformer`. Factories with weights take `pretrained=False` by default;
-`pretrained=True` downloads the checkpoint from Meristax's Hugging Face repository into `~/.cache/meristax/` (see
-[Checkpoints](checkpoints.md)). Any constructor argument can be overridden through keyword arguments, and `key=` sets
-the initialization key (default `PRNGKey(42)`). Random weights follow each family's reference: timm
-`trunc_normal_(std=0.02)` linears with zero biases for ViT, DINOv2, DINOv3, EUPE, LingBot-Vision and ViT-5, and the Flax
-recipe (`weight_init="jax"`: xavier-uniform kernels, a zero head and a `lecun_normal` patch convolution) for SigLIP2 and
-TIPS. Weights keep their upstream licenses; check the [pretrained-model license index](../LICENSES/pretrained/README.md)
-before using them.
+`pretrained=True` downloads the checkpoint from its `RhizomeResearch` Hugging Face repository into the Hugging Face
+cache (see [pretrained models](pretrained.md) and [checkpoints](checkpoints.md)). Any constructor argument can be
+overridden through keyword arguments, and `key=` sets the initialization key (default `PRNGKey(42)`). Random weights
+follow each family's reference: timm `trunc_normal_(std=0.02)` linears with zero biases for ViT, DINOv2, DINOv3, EUPE,
+LingBot-Vision and ViT-5, and the Flax recipe (`weight_init="jax"`: xavier-uniform kernels, a zero head and a
+`lecun_normal` patch convolution) for SigLIP2 and TIPS. Weights keep their upstream licenses; check the
+[pretrained-model license index](../LICENSES/pretrained/README.md) before using them.
 
 | Family                           | Factories                                                                                                                                                                                         | Native input                    | Prefix tokens      | Weights                        |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------ | ------------------------------ |
 | DINOv2                           | `dinov2_vit{s,b,l,g}14`, `dinov2_vit{s,b,l,g}14_reg`                                                                                                                                              | 518, fixed                      | class, 0 or 4 regs | Apache 2.0                     |
 | DINOv3 ViT (LVD-1689M, SAT-493M) | `dinov3_vit{s16,s16plus,b16,l16,h16plus,7b16}_pretrain_lvd1689m`, `dinov3_vit{l16,7b16}_pretrain_sat493m`                                                                                         | 224, any multiple of 16 (RoPE)  | class, 4 regs      | DINOv3 License                 |
 | SigLIP2 (vision tower)           | `siglip2_vitb16_{224,256,384,512}`, `siglip2_vitb32_256`, `siglip2_vitl16_{256,384,512}`, `siglip2_vitso400m14_{224,378}`, `siglip2_vitso400m16_{256,384,512}`, `siglip2_vitgiantopt16_{256,384}` | the suffix, fixed               | none               | Apache 2.0                     |
-| TIPS (vision tower)              | `tips_vit{s,b,l}14_hr`, `tips_vitso400m14_hr`, `tips_vitg14_{lr,hr}`                                                                                                                              | 448 (`hr`) or 224 (`lr`), fixed | class, 1 reg       | CC BY 4.0                      |
+| TIPS (vision tower)              | `tips_vit{s,b,l}14_hr`, `tips_vitso400m14_hr`, `tips_vitg14_{lr,hr}`                                                                                                                              | 448 (`hr`) or 224 (`lr`), fixed | class, 1 reg       | Apache 2.0                     |
 | EUPE                             | `eupe_vit{t,s,b}16`                                                                                                                                                                               | 224, any multiple of 16 (RoPE)  | class, 4 regs      | FAIR Noncommercial Research v1 |
 | LingBot-Vision                   | `lingbot_vit{s,b,l,g}16`                                                                                                                                                                          | 512, any multiple of 16 (RoPE)  | class, 4 regs      | Apache 2.0                     |
 | ViT-5                            | `vit5_{small,base,large,xlarge}`                                                                                                                                                                  | 224, fixed                      | class, 4 end regs  | no weights                     |
@@ -216,7 +216,7 @@ weights raises `ValueError` before any download, listing the supported variants:
 try:
     mxvm.convnext_xxlarge(pretrained=True)
 except ValueError as error:
-    assert "No pretrained weights are available for 'convnext_xxlarge'" in str(error)
+    assert "Pretrained weights for 'convnext_xxlarge' are not published" in str(error)
 ```
 
 The checkpoints use exact (erf) GELU. Variants with weights select it when `pretrained=True`, and the tagged, DINOv3 and

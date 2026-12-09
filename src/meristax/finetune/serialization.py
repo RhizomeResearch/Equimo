@@ -1,43 +1,67 @@
-"""Fine-tuning delta serialization."""
+"""Fine-tuning delta and calibration serialization.
+
+A fine-tuning bundle is a directory, local or in a Hugging Face Hub
+repository::
+
+    adapter_config.json             the bundle as JSON, naming its arrays
+    adapter_model.safetensors       its arrays
+    state.safetensors               the arrays of model_state, when it has any
+
+Calibration artifacts are a ``calibration.json`` beside a
+``calibration.safetensors``. A tensor file larger than ``max_shard_bytes``
+is split into numbered shards, such as ``adapter_model-00001-of-00002.safetensors``.
+Each array is named by :func:`meristax.core.paths.path_to_str` of its place
+in the JSON document, which refers to it by that name, so nothing is pickled
+or positional. The document records the SHA-256 of each tensor file, so a
+load rejects tensor files from another save and corrupted bytes.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
-import tarfile
+import re
 import tempfile
-import warnings
-from collections.abc import Callable, Mapping
-from dataclasses import replace
-from importlib import metadata as package_metadata
+from collections.abc import Callable, Generator, Iterator, Mapping
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass, replace
+from dataclasses import fields as dataclass_fields
+from functools import cached_property
 from pathlib import Path
-from typing import Any, BinaryIO, cast, get_args
+from typing import Any, get_args, overload
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import jax.tree_util as jtu
-import lz4.frame
 import numpy as np
 
-from meristax._checkpoint_limits import (
-    CheckpointLimits,
-    LimitedReader,
-    array_template,
-    resolve_limits,
-    scan_array_stream,
-)
+from meristax import __version__, _hub
+from meristax._checkpoint_limits import CheckpointLimits, limit_error, resolve_limits
 from meristax._io import (
-    atomic_file,
-    copy_limited,
-    read_limited,
-    sha256_file,
-    sha256_stream,
+    atomic_directory,
+    canonical_json,
+    parse_document,
+    preview,
+    read_verified,
+    require_fields,
+    require_replaceable,
     validate_sha256,
 )
-from meristax._legacy_layouts import is_legacy_stored_leaf
+from meristax._safetensors import (
+    DEFAULT_MAX_SHARD_BYTES,
+    SafetensorsHeader,
+    plan_shards,
+    read_safetensors_header,
+    read_tensors,
+    require_storable_dtype,
+    require_within_limits,
+    write_safetensors,
+)
+from meristax.core.paths import bind_state, state_arrays, state_index_paths
 
 from ._serialization_codecs import (
     DeltaCodec,
@@ -60,6 +84,7 @@ from .masks import NEVER_TRAINABLE_TAGS, resolve_trainable_paths
 from .paths import iter_param_leaves, key_path_to_path, path_to_str, str_to_path
 from .peft import PEFTConfig
 from .peft._common import (
+    metadata_strings,
     segments_from_entries,
     segments_to_entries,
     target_spec_to_dict,
@@ -92,6 +117,7 @@ from .peft.lora import (
     FourierFTConfig,
     LoRAConfig,
     architecture_hash,
+    check_architecture_hash,
     extract_lora_delta,
     iter_adalora_modules,
     iter_fourierft_modules,
@@ -99,7 +125,6 @@ from .peft.lora import (
     iter_lora_modules,
     iter_randlora_modules,
     load_lora_delta,
-    matches_architecture_hash,
     merge_lora,
     strip_lora,
 )
@@ -126,46 +151,105 @@ from .peft.scale_shift import (
 from .peft.vera import VeRAConfig, VeRALinear, strip_vera
 from .tags import Tagger, iter_param_infos
 
-_FORMAT = "meristax.finetune.bundle"
 _FORMAT_VERSION = 1
 _ARRAY_MARKER = "__meristax_finetune_array__"
 _TUPLE_MARKER = "__meristax_finetune_tuple__"
+_MARKERS = frozenset((_ARRAY_MARKER, _TUPLE_MARKER))
 _FEATURE_SPEC_CODEC = "meristax.finetune.FeatureSpec"
 _FEATURE_SPEC_CODEC_VERSION = 2
-_CALIBRATION_FORMAT = "meristax.finetune.calibration"
-_CALIBRATION_FORMAT_VERSION = 1
-_ARCHIVE_MEMBERS = frozenset(("manifest.json", "arrays.eqx"))
-_MAX_MANIFEST_BYTES = 16 * 1024 * 1024
-_MAX_ARRAY_BYTES = 64 * 1024 * 1024 * 1024
-_SPOOL_MEMORY_BYTES = 64 * 1024 * 1024
+# adapter_config.json names these FineTuneBundle fields after what they hold
+# for the base model and the adapter; the other fields keep their names.
+_DOCUMENT_NAMES = {
+    "base_model_name": "base_model",
+    "base_checkpoint_id": "base_digest",
+    "adapter_config": "peft_config",
+    "selector_spec": "trainable_spec",
+}
+_FIELD_NAMES = {name: field for field, name in _DOCUMENT_NAMES.items()}
 
 
-def _reader_limits(limits: CheckpointLimits | None) -> CheckpointLimits:
-    return resolve_limits(
-        limits,
-        max_metadata_bytes=_MAX_MANIFEST_BYTES,
-        max_member_bytes=_MAX_ARRAY_BYTES,
-    )
+@dataclass(frozen=True)
+class _Layout:
+    """An artifact directory: a JSON document and the ``safetensors`` files of its arrays.
 
+    The document holds ``format``, ``format_version``, ``files`` (the SHA-256
+    of each tensor file) and exactly ``fields``. Arrays go to the tensor file
+    ``tensors`` (a name without ``.safetensors``), except those under a field
+    named in ``field_tensors``, which go to that field's tensor file. A
+    field's file is written only when the field holds arrays, while
+    ``tensors`` always is, whole or in numbered shards.
+    """
 
-def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in result:
-            raise FineTuneBundleError(f"Duplicate manifest key {key!r}.")
-        result[key] = value
-    return result
+    format: str
+    label: str
+    writer: str
+    document: str
+    tensors: str
+    field_tensors: Mapping[str, str]
+    fields: frozenset[str]
 
+    def stem_for(self, field_name: str) -> str:
+        """The tensor file that stores the arrays of *field_name*."""
 
-def _scan_bundle_arrays(
-    stream: BinaryIO, template: dict[str, Any], limits: CheckpointLimits
-) -> None:
-    try:
-        scan_array_stream(
-            stream, limits, expected=array_template(jtu.tree_leaves(template))
+        return self.field_tensors.get(field_name, self.tensors)
+
+    @property
+    def stems(self) -> tuple[str, ...]:
+        return (self.tensors, *self.field_tensors.values())
+
+    @property
+    def tensor_patterns(self) -> tuple[str, ...]:
+        """Glob patterns of its tensor files, whole or sharded."""
+
+        return tuple(
+            name for stem in self.stems for name in _hub.tensor_file_patterns(stem)
         )
-    except ValueError as error:
-        raise FineTuneBundleError(str(error)) from error
+
+    @property
+    def patterns(self) -> tuple[str, ...]:
+        """Glob patterns of every file the directory may hold."""
+
+        return (self.document, *self.tensor_patterns)
+
+    @cached_property
+    def own_file(self) -> re.Pattern[str]:
+        return _hub.file_matcher(self.patterns)
+
+    @cached_property
+    def tensor_file(self) -> re.Pattern[str]:
+        return _hub.file_matcher(self.tensor_patterns)
+
+    @property
+    def metadata(self) -> dict[str, str]:
+        """The ``__metadata__`` of each of its tensor files."""
+
+        return {"format": self.format, "format_version": str(_FORMAT_VERSION)}
+
+
+_BUNDLE = _Layout(
+    format="meristax.finetune.bundle",
+    label="fine-tuning bundle",
+    writer="save_delta or save_finetune_bundle",
+    document=_hub.BUNDLE_DOCUMENT,
+    tensors=_hub.BUNDLE_TENSORS,
+    field_tensors={"model_state": _hub.BUNDLE_STATE},
+    fields=frozenset(
+        {
+            _DOCUMENT_NAMES.get(field.name, field.name)
+            for field in dataclass_fields(FineTuneBundle)
+        }
+        | {"has_state"}
+    ),
+)
+_CALIBRATION = _Layout(
+    format="meristax.finetune.calibration",
+    label="calibration directory",
+    writer="save_calibration_artifacts",
+    document="calibration.json",
+    tensors="calibration",
+    field_tensors={},
+    fields=frozenset({"artifacts"}),
+)
 
 
 def save_delta(
@@ -176,12 +260,13 @@ def save_delta(
     spec: Any | None = None,
     method: str = "lora",
     metadata: dict[str, Any] | None = None,
-    model_state: Any | None = None,
+    model_state: eqx.nn.State | Mapping[str, Any] | None = None,
     recalibration_required: bool | None = None,
     feature_spec: FeatureSpec | None = None,
     tagger: Tagger | None = None,
+    max_shard_bytes: int = DEFAULT_MAX_SHARD_BYTES,
 ) -> FineTuneBundle:
-    """Save a method delta bundle and return the saved bundle.
+    """Save a method delta bundle to the directory *path* and return it.
 
     The method's adapter parameters are always saved. *spec* selects which
     non-adapter leaves (head, norms, biases, trained base weights) are also
@@ -199,14 +284,24 @@ def save_delta(
     parameters; otherwise ``ValueError`` is raised instead of silently
     storing adapters only. Pass
     ``TrainableSpec(mode="peft", method_name=method, train_head=False)`` to
-    store adapters only deliberately. Optimizers remain external.
-    ``model_state`` must be a bundle-serializable snapshot when supplied;
-    otherwise use ``recalibration_required=True`` for exports whose
-    state must be recalibrated before evaluation.
+    store adapters only deliberately. Optimizers remain external. *path* is
+    written as :func:`save_finetune_bundle` writes it, sharded past
+    *max_shard_bytes*, so *metadata* must hold only JSON values, with finite
+    numbers, and arrays.
+
+    *model_state* is the ``eqx.nn.State`` of a stateful *model*, such as the
+    BatchNorm statistics ``FineTunePlan.model_state`` carries: its arrays are
+    stored under the path of their ``eqx.nn.StateIndex`` in *model*, and
+    ``load_delta(..., state=)`` binds them to another process's state. A
+    mapping of JSON values and arrays is stored as it is. Without either,
+    pass ``recalibration_required=True`` for exports whose state must be
+    recalibrated before evaluation.
     """
 
     if not isinstance(path, (str, os.PathLike)):
         raise TypeError("save_delta path must be a str or os.PathLike.")
+    if isinstance(model_state, eqx.nn.State):
+        model_state = state_arrays(state_index_paths(model), model_state)
     resolved_base_model = base_model
     resolved_spec = spec
 
@@ -237,19 +332,54 @@ def save_delta(
         recalibration_required=recalibration_required,
         tagger=tagger,
     )
-    save_finetune_bundle(path, bundle)
+    save_finetune_bundle(path, bundle, max_shard_bytes=max_shard_bytes)
     return bundle
+
+
+@overload
+def load_delta(
+    base_model: PyTree,
+    path_or_bundle: str | os.PathLike[str] | FineTuneBundle,
+    *,
+    state: None = None,
+    limits: CheckpointLimits | None = None,
+) -> PyTree: ...
+
+
+@overload
+def load_delta(
+    base_model: PyTree,
+    path_or_bundle: str | os.PathLike[str] | FineTuneBundle,
+    *,
+    state: eqx.nn.State,
+    limits: CheckpointLimits | None = None,
+) -> tuple[PyTree, eqx.nn.State]: ...
 
 
 def load_delta(
     base_model: PyTree,
     path_or_bundle: str | os.PathLike[str] | FineTuneBundle,
     *,
+    state: eqx.nn.State | None = None,
     limits: CheckpointLimits | None = None,
-) -> PyTree:
-    """Load a delta bundle into a compatible base model.
+) -> PyTree | tuple[PyTree, eqx.nn.State]:
+    """Apply a delta bundle, or the bundle directory saved at a path, to *base_model*.
 
-    ``limits`` bounds archive members and tensor allocation for file inputs.
+    Args:
+        base_model: The model the bundle was trained on.
+        path_or_bundle: The bundle, or the directory it was saved to.
+        state: The ``eqx.nn.State`` of a stateful *base_model*, as
+            ``eqx.nn.make_with_state`` returns it, to receive the state the
+            bundle stores (see :func:`save_delta`). It is not modified.
+        limits: Bounds on the files and tensors read from a bundle directory.
+
+    Returns:
+        The adapted model, and with *state* the stored state bound to it.
+
+    Raises:
+        FineTuneBundleError: If the bundle is malformed, exceeds *limits*,
+            was saved for another architecture or base checkpoint, or stores
+            no ``eqx.nn.State`` matching *state*.
     """
 
     bundle = (
@@ -258,105 +388,52 @@ def load_delta(
         else _read_bundle(path_or_bundle, limits=limits)
     )
     _check_schema(bundle)
-    _check_base_checkpoint(base_model, bundle)
     _check_bundle_lineage_consistency(bundle)
-    model = _codec_for_load(bundle.method).load(base_model, bundle)
-    return _apply_trainable_delta(model, bundle)
+    checked = _with_checked_entries(bundle)
+    # The method's loader checks the architecture first, which reports a
+    # mismatch more precisely than the base checkpoint hash below.
+    model = _codec_for_load(bundle.method).load(base_model, checked)
+    _check_base_checkpoint(base_model, bundle)
+    model = _apply_trainable_delta(model, checked)
+    if state is None:
+        return model
+    return model, _restore_model_state(model, bundle, state)
 
 
 def save_finetune_bundle(
-    path: str | os.PathLike[str], bundle: FineTuneBundle
+    path: str | os.PathLike[str],
+    bundle: FineTuneBundle,
+    *,
+    max_shard_bytes: int = DEFAULT_MAX_SHARD_BYTES,
 ) -> FineTuneBundle:
-    """Write a ``FineTuneBundle`` to disk and return it."""
+    """Write *bundle* to the directory *path*, replacing it atomically, and return it.
+
+    The directory holds ``adapter_config.json``, ``adapter_model.safetensors``
+    and, when ``bundle.model_state`` holds arrays, ``state.safetensors``. A
+    tensor file larger than *max_shard_bytes* is split into numbered shards,
+    such as ``adapter_model-00001-of-00002.safetensors``. Repeated saves of
+    the same bundle are byte-identical.
+
+    Raises:
+        TypeError: If the bundle holds a value JSON and ``safetensors`` cannot
+            represent, such as an Equinox module, a complex array or an
+            ``eqx.nn.State``, which :func:`save_delta` names by its model.
+        ValueError: If the bundle holds a non-finite float, such as a ``nan``
+            metric in its metadata, or a dictionary key Meristax reserves, if
+            *max_shard_bytes* is not a positive integer, or if *path* holds
+            files that are not part of a bundle, which a save never deletes.
+        FineTuneBundleError: If the bundle's schema is invalid.
+    """
 
     _check_schema(bundle)
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    manifest, arrays = _bundle_to_manifest(bundle)
-    _write_archive(path, manifest, arrays)
+    if isinstance(bundle.model_state, eqx.nn.State):
+        raise TypeError(
+            "bundle.model_state is an eqx.nn.State, whose arrays are named by the "
+            "StateIndex paths of a model; save it with save_delta(model, path, "
+            "model_state=state)."
+        )
+    _write_artifact(path, _BUNDLE, _bundle_fields(bundle), max_shard_bytes)
     return bundle
-
-
-def save_calibration_artifacts(
-    path: str | os.PathLike[str],
-    artifacts: Mapping[str, CalibrationArtifact],
-) -> dict[str, CalibrationArtifact]:
-    """Write a validated set of calibration artifacts using the safe array codec."""
-
-    from .calibration import validate_calibration_artifacts
-
-    validate_calibration_artifacts(artifacts)
-    resolved = dict(artifacts)
-    arrays: dict[str, Any] = {}
-    payload = {
-        logical_id: {
-            "kind": artifact.kind,
-            "base_checkpoint_hash": artifact.base_checkpoint_hash,
-            "logical_parameter_ids": artifact.logical_parameter_ids,
-            "statistics": artifact.statistics,
-            "sample_count": artifact.sample_count,
-            "data_fingerprint": artifact.data_fingerprint,
-            "accumulation_dtype": artifact.accumulation_dtype,
-            "distributed_reduction": artifact.distributed_reduction,
-        }
-        for logical_id, artifact in resolved.items()
-    }
-    manifest = {
-        "format": _CALIBRATION_FORMAT,
-        "format_version": _CALIBRATION_FORMAT_VERSION,
-        "artifacts": _encode_value(payload, arrays),
-    }
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _write_archive(path, manifest, arrays)
-    return resolved
-
-
-def load_calibration_artifacts(
-    path: str | os.PathLike[str],
-    *,
-    limits: CheckpointLimits | None = None,
-) -> dict[str, CalibrationArtifact]:
-    """Load and validate calibration artifacts with optional reader limits."""
-
-    from .calibration import validate_calibration_artifacts
-
-    path = Path(path)
-    limits = _reader_limits(limits)
-    manifest, arrays_data = _read_archive(path, label="Calibration file", limits=limits)
-    try:
-        if manifest.get("format") != _CALIBRATION_FORMAT:
-            raise FineTuneBundleError(
-                f"Unsupported calibration format {manifest.get('format')!r}."
-            )
-        if manifest.get("format_version") != _CALIBRATION_FORMAT_VERSION:
-            raise FineTuneBundleError(
-                "Unsupported calibration format_version="
-                f"{manifest.get('format_version')!r}; expected "
-                f"{_CALIBRATION_FORMAT_VERSION}."
-            )
-        encoded = manifest.get("artifacts")
-        templates: dict[str, Any] = {}
-        _collect_array_templates(encoded, templates)
-        _scan_bundle_arrays(arrays_data, templates, limits)
-        arrays = eqx.tree_deserialise_leaves(arrays_data, templates)
-        payload = _decode_value(encoded, arrays)
-    finally:
-        arrays_data.close()
-    if not isinstance(payload, dict):
-        raise FineTuneBundleError("Calibration artifact payload must be a dictionary.")
-    try:
-        artifacts = {
-            logical_id: CalibrationArtifact(**artifact)
-            for logical_id, artifact in payload.items()
-        }
-    except (TypeError, ValueError) as error:
-        raise FineTuneBundleError(
-            f"Invalid calibration artifact payload: {error}"
-        ) from error
-    validate_calibration_artifacts(artifacts)
-    return artifacts
 
 
 def load_finetune_bundle(
@@ -365,7 +442,17 @@ def load_finetune_bundle(
     *,
     limits: CheckpointLimits | None = None,
 ) -> FineTuneBundle | PyTree:
-    """Load a bounded bundle, or apply it when ``base_model`` is provided."""
+    """Load the bundle directory at *path*, or apply it when *base_model* is given.
+
+    The JSON document and every ``safetensors`` header are checked against
+    each other and against *limits* before any array is read, and each
+    tensor file against the SHA-256 the document records as it is read.
+
+    Raises:
+        FileNotFoundError: If *path* holds no ``adapter_config.json``.
+        FineTuneBundleError: If the bundle is malformed, corrupted or exceeds
+            *limits*.
+    """
 
     bundle = _read_bundle(path, limits=limits)
     if base_model is None:
@@ -373,185 +460,578 @@ def load_finetune_bundle(
     return load_delta(base_model, bundle)
 
 
+def push_bundle_to_hub(
+    repo_id: str,
+    path_or_bundle: str | os.PathLike[str] | FineTuneBundle,
+    *,
+    base_model: str | None = None,
+    subfolder: str | None = None,
+    private: bool | None = None,
+    token: str | None = None,
+    commit_message: str = "Upload Meristax fine-tuning bundle",
+    card_metadata: dict[str, Any] | None = None,
+    limits: CheckpointLimits | None = None,
+) -> str:
+    """Upload a fine-tuning bundle to a Hub model repository in one commit.
+
+    A saved bundle directory is checked as :func:`load_finetune_bundle`
+    checks it, and its files are uploaded as they are; their SHA-256, which
+    the upload computes anyway, must match the document's. A
+    :class:`FineTuneBundle` is first saved into a temporary
+    directory; set ``TMPDIR`` to a disk-backed directory when the default
+    one is in memory and the bundle is large. The repository is created
+    when missing, and the commit replaces the bundle already at the target
+    folder.
+
+    Args:
+        repo_id: The Hub model repository, ``"org/name"``.
+        path_or_bundle: The bundle, as :func:`save_delta` returns it, or the
+            directory it was saved to.
+        base_model: The Hub repository of the model the bundle adapts, such
+            as ``"RhizomeResearch/dinov3-vitl16-pretrain-lvd1689m"``. The
+            model card links it as ``base_model`` and loads it in its usage
+            example.
+        subfolder: Upload into this directory of the repository instead of
+            its root.
+        private: Visibility of a repository this call creates; ``None`` uses
+            the Hub's default. An existing repository keeps its own.
+        token: Hugging Face token; ``None`` uses the logged-in user or
+            ``HF_TOKEN``.
+        commit_message: The message of the upload commit.
+        card_metadata: More front matter for the ``README.md`` a root upload
+            writes (``license``, ``tags``, ...). The card always sets
+            ``library_name: meristax`` and starts its tags with ``jax``,
+            ``equinox``, ``meristax`` and the bundle's method.
+        limits: Bounds on the saved bundle's files and tensors.
+
+    Returns:
+        The commit SHA, which pins this upload as a revision.
+
+    Raises:
+        ValueError: If *subfolder* is given with *base_model* or
+            *card_metadata*, since a subfolder upload writes no card, if a
+            saved tensor file changed after its save, or if the target folder
+            holds a Meristax model checkpoint, whose ``state.safetensors`` the
+            bundle would replace.
+        FineTuneBundleError: If the saved bundle is malformed or exceeds
+            *limits*.
+    """
+
+    _hub.require_root_card(
+        subfolder, base_model=base_model, card_metadata=card_metadata
+    )
+    with ExitStack() as stack:
+        if isinstance(path_or_bundle, FineTuneBundle):
+            staging = stack.enter_context(
+                tempfile.TemporaryDirectory(prefix="meristax-push-")
+            )
+            directory = Path(staging) / "bundle"
+            save_finetune_bundle(directory, path_or_bundle)
+        else:
+            directory = Path(path_or_bundle)
+        saved = _open_artifact(directory, _BUNDLE, limits)
+        files: dict[str, Path | bytes] = {
+            file: directory / file for file in (_BUNDLE.document, *saved.headers)
+        }
+        if subfolder is None:
+            files["README.md"] = _bundle_card(
+                repo_id, saved.document["method"], base_model, card_metadata
+            ).encode()
+        return _hub.push_artifact_to_hub(
+            repo_id,
+            files,
+            kind="bundle",
+            digests=saved.digests,
+            subfolder=subfolder,
+            private=private,
+            token=token,
+            commit_message=commit_message,
+        )
+
+
+def save_calibration_artifacts(
+    path: str | os.PathLike[str],
+    artifacts: Mapping[str, CalibrationArtifact],
+) -> dict[str, CalibrationArtifact]:
+    """Validate *artifacts* and write them to the directory *path*, replacing it atomically.
+
+    The directory holds ``calibration.json`` and ``calibration.safetensors``.
+
+    Raises:
+        ValueError: If the artifacts are inconsistent or hold a non-finite
+            float, or *path* holds files that are not part of calibration
+            artifacts.
+    """
+
+    from .calibration import validate_calibration_artifacts
+
+    validate_calibration_artifacts(artifacts)
+    resolved = dict(artifacts)
+    payload = {
+        logical_id: _fields_of(artifact) for logical_id, artifact in resolved.items()
+    }
+    _write_artifact(path, _CALIBRATION, {"artifacts": payload})
+    return resolved
+
+
+def load_calibration_artifacts(
+    path: str | os.PathLike[str],
+    *,
+    limits: CheckpointLimits | None = None,
+) -> dict[str, CalibrationArtifact]:
+    """Load and validate the calibration artifacts saved in the directory *path*.
+
+    Raises:
+        FileNotFoundError: If *path* holds no ``calibration.json``.
+        FineTuneBundleError: If the artifacts are malformed, corrupted or
+            exceed *limits*.
+    """
+
+    from .calibration import validate_calibration_artifacts
+
+    payload = _read_artifact(path, _CALIBRATION, limits)["artifacts"]
+    if not isinstance(payload, dict):
+        raise FineTuneBundleError(
+            f"{_CALIBRATION.document} artifacts must be an object."
+        )
+    artifacts = {
+        logical_id: CalibrationArtifact(
+            **_require_fields(
+                artifact, CalibrationArtifact, f"Calibration artifact {logical_id!r}"
+            )
+        )
+        for logical_id, artifact in payload.items()
+    }
+    validate_calibration_artifacts(artifacts)
+    return artifacts
+
+
+@dataclass(frozen=True)
+class _Artifact:
+    """An artifact directory whose document, headers and limits have been checked.
+
+    ``document`` holds the fields as stored, arrays still referred to by name.
+    """
+
+    directory: Path
+    label: str
+    document: dict[str, Any]
+    headers: dict[str, SafetensorsHeader]
+    digests: dict[str, str]
+
+    def fields(self) -> dict[str, Any]:
+        """Read every tensor, checking each file's digest, and return the fields."""
+
+        tensors: dict[str, jax.Array] = {}
+        for file, header in self.headers.items():
+            tensors |= read_tensors(
+                self.directory / file,
+                header,
+                _adopt,
+                label=f"{self.label}: {file}",
+                expected_digest=self.digests[file],
+            )
+        return {
+            name: _decode_value(value, tensors) for name, value in self.document.items()
+        }
+
+
+def _adopt(array: np.ndarray) -> jax.Array:
+    # The buffer belongs to this load alone, so the device may adopt it
+    # instead of copying it.
+    return jax.device_put(array, may_alias=True)
+
+
 def _read_bundle(
     path: str | os.PathLike[str], *, limits: CheckpointLimits | None = None
 ) -> FineTuneBundle:
-    path = Path(path)
-    limits = _reader_limits(limits)
-    manifest, arrays_data = _read_archive(path, label="Delta file", limits=limits)
-    try:
-        bundle = _bundle_from_manifest(manifest, arrays_data, limits=limits)
-    finally:
-        arrays_data.close()
+    bundle = _bundle_from_fields(_read_artifact(path, _BUNDLE, limits))
     _check_schema(bundle)
     return bundle
 
 
-def _write_archive(
-    path: Path,
-    manifest: dict[str, Any],
-    arrays: dict[str, Any],
-) -> None:
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
-        manifest_path = tmp_path / "manifest.json"
-        arrays_path = tmp_path / "arrays.eqx"
-        eqx.tree_serialise_leaves(arrays_path, arrays)
-        manifest = {**manifest, "arrays_sha256": sha256_file(arrays_path)}
-        with manifest_path.open("w") as handle:
-            json.dump(manifest, handle, sort_keys=True)
+class _Entry(Mapping[str, Any]):
+    """A read-only view of a stored delta entry whose missing fields raise
+    ``FineTuneBundleError`` naming them, while other ``KeyError`` stay bugs."""
 
-        with (
-            atomic_file(path) as temporary,
-            lz4.frame.open(temporary, "wb") as archive,
-            tarfile.open(fileobj=archive, mode="w") as tar,
-        ):
-            tar.add(manifest_path, arcname="manifest.json")
-            tar.add(arrays_path, arcname="arrays.eqx")
+    def __init__(self, fields: Mapping[str, Any], label: str) -> None:
+        self._fields = fields
+        self._label = label
 
-
-def _read_archive(
-    path: Path,
-    *,
-    label: str,
-    limits: CheckpointLimits,
-) -> tuple[dict[str, Any], BinaryIO]:
-    if path.stat().st_size > limits.max_archive_bytes:
-        raise FineTuneBundleError(f"{label} exceeds its compressed byte limit.")
-    # Returned open to the caller, which closes it.
-    arrays_data = tempfile.SpooledTemporaryFile(  # noqa: SIM115
-        max_size=_SPOOL_MEMORY_BYTES, mode="w+b"
-    )
-    try:
-        names: set[str] = set()
-        manifest_payload = b""
-        with lz4.frame.open(path, "rb") as archive:
-            decoded = LimitedReader(archive, limits.max_expanded_bytes)
-            with tarfile.open(fileobj=cast(BinaryIO, decoded), mode="r|") as tar:
-                for member in tar:
-                    if member.name not in _ARCHIVE_MEMBERS:
-                        raise FineTuneBundleError(
-                            f"{label} {path!s} contains unexpected archive member "
-                            f"{member.name!r}."
-                        )
-                    if member.name in names:
-                        raise FineTuneBundleError(
-                            f"{label} {path!s} contains duplicate archive members."
-                        )
-                    if len(names) >= limits.max_member_count:
-                        raise FineTuneBundleError(
-                            f"{label} exceeds its member count limit."
-                        )
-                    if not member.isfile():
-                        raise FineTuneBundleError(
-                            f"{label} member {member.name!r} must be a regular file."
-                        )
-                    member_limit = (
-                        min(limits.max_metadata_bytes, limits.max_member_bytes)
-                        if member.name == "manifest.json"
-                        else limits.max_member_bytes
-                    )
-                    if member.size > member_limit:
-                        raise FineTuneBundleError(
-                            f"{label} {member.name} exceeds the "
-                            f"{member_limit}-byte size limit."
-                        )
-                    source = tar.extractfile(member)
-                    if source is None:
-                        raise FineTuneBundleError(
-                            f"{label} {member.name} could not be read."
-                        )
-                    if member.name == "manifest.json":
-                        manifest_payload = read_limited(
-                            source, member_limit, label=f"{label} manifest.json"
-                        )
-                        copied = len(manifest_payload)
-                    else:
-                        copied = copy_limited(
-                            source,
-                            arrays_data,
-                            member_limit,
-                            label=f"{label} arrays.eqx",
-                        )
-                    if copied != member.size:
-                        raise FineTuneBundleError(
-                            f"{label} {member.name} is truncated."
-                        )
-                    names.add(member.name)
-            decoded.drain()
-        missing = _ARCHIVE_MEMBERS - names
-        if missing:
-            raise FineTuneBundleError(
-                f"{label} {path!s} is missing: " + ", ".join(sorted(missing)) + "."
-            )
+    def __getitem__(self, name: str) -> Any:
         try:
-            manifest = json.loads(manifest_payload, object_pairs_hook=_unique_object)
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            value = self._fields[name]
+        except KeyError:
             raise FineTuneBundleError(
-                f"{label} manifest.json is not valid JSON: {error}"
-            ) from error
-        if not isinstance(manifest, dict):
-            raise FineTuneBundleError(f"{label} manifest must be a JSON object.")
-        expected_checksum = manifest.get("arrays_sha256")
-        if expected_checksum is None:
-            warnings.warn(
-                f"Loading a v2-alpha {label.lower()} without an arrays checksum.",
-                RuntimeWarning,
-                stacklevel=2,
-            )
-        elif not isinstance(expected_checksum, str):
-            raise FineTuneBundleError(f"{label} arrays_sha256 must be a string.")
-        else:
-            try:
-                expected_checksum = validate_sha256(
-                    expected_checksum, label=f"{label} arrays_sha256"
-                )
-            except ValueError as error:
-                raise FineTuneBundleError(str(error)) from error
-            actual_checksum = sha256_stream(arrays_data)
-            if actual_checksum != expected_checksum:
-                raise FineTuneBundleError(
-                    f"{label} arrays checksum mismatch: expected "
-                    f"{expected_checksum}, got {actual_checksum}."
-                )
-        arrays_data.seek(0)
-        return manifest, cast(BinaryIO, arrays_data)
-    except (EOFError, RuntimeError, tarfile.TarError, ValueError) as error:
-        arrays_data.close()
+                f"{self._label} lacks the field {name!r}; save the bundle again."
+            ) from None
+        if isinstance(value, Mapping):
+            return _Entry(value, f"{self._label}.{name}")
+        return value
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._fields
+
+    def get(self, key: object, default: Any = None, /) -> Any:
+        # Fields only some entry kinds carry are read with get.
+        return self[key] if isinstance(key, str) and key in self._fields else default
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._fields)
+
+    def __len__(self) -> int:
+        return len(self._fields)
+
+
+def _with_checked_entries(bundle: FineTuneBundle) -> FineTuneBundle:
+    """*bundle* with its delta entries read through :class:`_Entry` views."""
+
+    def checked(tree: Any, name: str) -> Any:
+        # Prompt and prefix deltas store no entries.
+        if not isinstance(tree, Mapping) or "entries" not in tree:
+            return tree
+        entries = [
+            _Entry(entry, f"{name}.entries.{index}")
+            for index, entry in enumerate(tree["entries"])
+        ]
+        return {**tree, "entries": entries}
+
+    return replace(
+        bundle,
+        adapter_config=checked(bundle.adapter_config, "peft_config"),
+        delta_tree=checked(bundle.delta_tree, "delta_tree"),
+    )
+
+
+def _restore_model_state(
+    model: PyTree, bundle: FineTuneBundle, state: eqx.nn.State
+) -> eqx.nn.State:
+    """Bind the state *bundle* stores, as :func:`save_delta` names it, to *model*."""
+
+    stored = bundle.model_state
+    if not isinstance(stored, Mapping) or not _holds_arrays(stored):
         raise FineTuneBundleError(
-            f"Invalid {label.lower()} {path!s}: {error}"
-        ) from error
-    except BaseException:
-        arrays_data.close()
+            "The bundle stores no eqx.nn.State; omit state=, or save the bundle "
+            "with save_delta(..., model_state=state)."
+        )
+    paths = state_index_paths(model)
+    expected = state_arrays(paths, state)
+    if stored.keys() != expected.keys():
+        missing, extra = (
+            expected.keys() - stored.keys(),
+            stored.keys() - expected.keys(),
+        )
+        raise FineTuneBundleError(
+            "The bundle's model_state does not match the state of the adapted "
+            f"model: it lacks {preview(missing) or 'nothing'} and also holds "
+            f"{preview(extra) or 'nothing'}."
+        )
+    differing = [
+        name
+        for name, leaf in expected.items()
+        if not eqx.is_array(stored[name])
+        or (stored[name].shape, stored[name].dtype) != (leaf.shape, leaf.dtype)
+    ]
+    if differing:
+        raise FineTuneBundleError(
+            f"The bundle stores the state {preview(differing)} with another shape "
+            "or dtype than the adapted model's state."
+        )
+    return bind_state(paths, state, stored)
+
+
+def _write_artifact(
+    path: str | os.PathLike[str],
+    layout: _Layout,
+    fields: Mapping[str, Any],
+    max_shard_bytes: int = DEFAULT_MAX_SHARD_BYTES,
+) -> None:
+    """Write *fields* as the artifact directory *layout* describes."""
+
+    path = Path(path)
+    require_replaceable(path, layout.own_file.fullmatch, artifact=layout.label)
+    arrays: dict[str, dict[str, Any]] = {layout.tensors: {}}
+    document: dict[str, Any] = {}
+    for name, value in fields.items():
+        stem_arrays = arrays.setdefault(layout.stem_for(name), {})
+        document[name] = _encode_value(value, stem_arrays, (name,))
+    shards = {
+        stem: plan_shards(stem_arrays, max_shard_bytes)
+        for stem, stem_arrays in arrays.items()
+        if stem_arrays or stem == layout.tensors
+    }
+    with atomic_directory(path) as staging:
+        digests = {}
+        for stem, stem_shards in shards.items():
+            names = _hub.tensor_file_names(stem, len(stem_shards))
+            for file, shard in zip(names, stem_shards, strict=True):
+                digest = hashlib.sha256()
+                write_safetensors(staging / file, shard, layout.metadata, digest=digest)
+                digests[file] = digest.hexdigest()
+        document |= {
+            "format": layout.format,
+            "format_version": _FORMAT_VERSION,
+            "files": digests,
+        }
+        (staging / layout.document).write_bytes(
+            canonical_json(document, label=f"{layout.document} of {path}")
+        )
+
+
+def _read_artifact(
+    path: str | os.PathLike[str], layout: _Layout, limits: CheckpointLimits | None
+) -> dict[str, Any]:
+    """Return the fields of the artifact directory at *path*, its arrays loaded."""
+
+    artifact = _open_artifact(path, layout, limits)
+    with _as_bundle_error():
+        return artifact.fields()
+
+
+def _open_artifact(
+    path: str | os.PathLike[str], layout: _Layout, limits: CheckpointLimits | None
+) -> _Artifact:
+    """Check the document, headers and *limits* of an artifact directory, reading no array."""
+
+    directory = Path(path)
+    label = f"{layout.label.capitalize()} {directory}"
+    if directory.is_file():
+        raise FineTuneBundleError(
+            f"{label} is a file. Meristax {__version__} reads the directory "
+            f"{layout.writer} writes, and no longer reads the .tar.lz4 archives "
+            "of earlier versions; save it again with this version."
+        )
+    if not (directory / layout.document).is_file():
+        raise FileNotFoundError(
+            f"{label} has no {layout.document}; pass the directory that "
+            f"{layout.writer} wrote."
+        )
+    limits = resolve_limits(limits)
+    with _as_bundle_error():
+        document = _read_document(directory, layout, limits, label)
+        digests = _file_digests(document.pop("files"), layout, label)
+        stored = {
+            entry.name
+            for entry in directory.iterdir()
+            if layout.tensor_file.fullmatch(entry.name)
+        }
+        if stored != digests.keys():
+            raise ValueError(
+                f"{label} holds the tensor files {preview(stored) or 'none'}, but "
+                f"{layout.document} lists {preview(digests) or 'none'}."
+            )
+        if len(digests) > limits.max_shard_count:
+            raise limit_error(
+                f"{label} tensor file count",
+                "max_shard_count",
+                len(digests),
+                limits.max_shard_count,
+            )
+        expected = _tensor_names_by_stem(document, layout, label)
+        listed = _files_by_stem(digests, layout, label)
+        if listed.keys() != expected.keys():
+            raise ValueError(
+                f"{label}: {layout.document} refers to tensors of "
+                f"{', '.join(sorted(expected))}, but lists files of "
+                f"{', '.join(sorted(listed))}."
+            )
+        headers = {}
+        for stem, files in listed.items():
+            names: set[str] = set()
+            for file in files:
+                file_label = f"{label}: {file}"
+                header = read_safetensors_header(
+                    directory / file, limits, label=file_label
+                )
+                if header.metadata != layout.metadata:
+                    raise ValueError(f"{file_label} was not saved as a {layout.label}.")
+                if names & header.tensors.keys():
+                    raise ValueError(f"{file_label} repeats tensors of another shard.")
+                names |= header.tensors.keys()
+                headers[file] = header
+            if names != expected[stem]:
+                raise ValueError(
+                    f"{label}: the {stem} tensor files do not hold the tensors "
+                    f"{layout.document} refers to."
+                )
+        require_within_limits(
+            (entry for header in headers.values() for entry in header.tensors.values()),
+            limits,
+            label=label,
+        )
+    return _Artifact(directory, label, document, headers, digests)
+
+
+def _read_document(
+    directory: Path, layout: _Layout, limits: CheckpointLimits, label: str
+) -> dict[str, Any]:
+    """Return the JSON document of an artifact without ``format`` and ``format_version``."""
+
+    document_label = f"{label}: {layout.document}"
+    data = read_verified(
+        directory / layout.document,
+        None,
+        max_bytes=limits.max_metadata_bytes,
+        label=document_label,
+    )
+    document = parse_document(
+        data,
+        format=layout.format,
+        version=_FORMAT_VERSION,
+        fields={"files", *layout.fields},
+        artifact=layout.label,
+        label=document_label,
+    )
+    del document["format"], document["format_version"]
+    return document
+
+
+def _file_digests(value: Any, layout: _Layout, label: str) -> dict[str, str]:
+    """Check the ``files`` table of a document: tensor file name to SHA-256."""
+
+    if not isinstance(value, dict) or not all(
+        layout.tensor_file.fullmatch(file) and isinstance(digest, str)
+        for file, digest in value.items()
+    ):
+        raise ValueError(
+            f"{label}: {layout.document} needs a files object mapping its tensor "
+            "files to their SHA-256."
+        )
+    return {
+        file: validate_sha256(digest, label=f"{label}: SHA-256 of {file}")
+        for file, digest in value.items()
+    }
+
+
+def _files_by_stem(
+    digests: Mapping[str, str], layout: _Layout, label: str
+) -> dict[str, list[str]]:
+    """Group the listed tensor files by tensor file, checking each is whole or complete."""
+
+    grouped = {}
+    for stem in layout.stems:
+        files = sorted(
+            file
+            for file in digests
+            if file == f"{stem}.safetensors" or file.startswith(f"{stem}-")
+        )
+        if files and files != _hub.tensor_file_names(stem, len(files)):
+            raise ValueError(
+                f"{label}: {layout.document} lists {preview(files)}, which are "
+                f"neither {stem}.safetensors nor a complete set of its shards."
+            )
+        if files:
+            grouped[stem] = files
+    return grouped
+
+
+def _tensor_names_by_stem(
+    document: Mapping[str, Any], layout: _Layout, label: str
+) -> dict[str, set[str]]:
+    """Return the tensor names *document* refers to, by the tensor file that stores them."""
+
+    names: dict[str, set[str]] = {layout.tensors: set()}
+    seen: set[str] = set()
+    for field_name, value in document.items():
+        for name in _tensor_names(value):
+            if name in seen:
+                raise ValueError(
+                    f"{label}: {layout.document} refers to tensor {name!r} twice."
+                )
+            seen.add(name)
+            names.setdefault(layout.stem_for(field_name), set()).add(name)
+    return names
+
+
+@contextmanager
+def _as_bundle_error() -> Generator[None]:
+    """Report what is wrong with an artifact's files as ``FineTuneBundleError``."""
+
+    try:
+        yield
+    except FineTuneBundleError:
         raise
+    except ValueError as error:
+        raise FineTuneBundleError(str(error)) from error
 
 
-def _bundle_to_manifest(
-    bundle: FineTuneBundle,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    arrays: dict[str, Any] = {}
-    payload = {
-        "method": bundle.method,
-        "schema_version": bundle.schema_version,
-        "base_model_name": bundle.base_model_name,
-        "base_model_config": bundle.base_model_config,
-        "base_checkpoint_id": bundle.base_checkpoint_id,
-        "meristax_version": bundle.meristax_version,
-        "architecture_hash": bundle.architecture_hash,
-        "adapter_config": bundle.adapter_config,
-        "selector_spec": bundle.selector_spec,
+def _bundle_card(
+    repo_id: str,
+    method: str,
+    base_model: str | None,
+    card_metadata: Mapping[str, Any] | None,
+) -> str:
+    """Return the ``README.md`` of a bundle uploaded to *repo_id*."""
+
+    if base_model is None:
+        adapts = ""
+        imports = ""
+        base = "...  # the model this bundle was trained on"
+    else:
+        card_metadata = {**(card_metadata or {}), "base_model": base_model}
+        adapts = f" for [{base_model}](https://huggingface.co/{base_model})"
+        imports = "import meristax\n"
+        base = f'meristax.from_pretrained("{base_model}")'
+    return _hub.render_card(
+        repo_id,
+        tags=[method],
+        card_metadata=card_metadata,
+        body=(
+            f"A [Meristax](https://pypi.org/project/meristax/) `{method}` "
+            f"fine-tuning bundle{adapts}.\n\n"
+            "```python\n"
+            f"{imports}"
+            "import meristax.finetune as mxft\n"
+            "from huggingface_hub import snapshot_download\n\n"
+            f"base = {base}\n"
+            f'model = mxft.load_delta(base, snapshot_download("{repo_id}"))\n'
+            "```\n"
+        ),
+    )
+
+
+def _fields_of(value: Any) -> dict[str, Any]:
+    """The fields of a dataclass instance, by name."""
+
+    return {field.name: getattr(value, field.name) for field in dataclass_fields(value)}
+
+
+def _require_fields(payload: Any, cls: type[Any], what: str) -> dict[str, Any]:
+    """Return *payload* if it is an object holding exactly the fields of *cls*."""
+
+    with _as_bundle_error():
+        return require_fields(
+            payload, [field.name for field in dataclass_fields(cls)], label=what
+        )
+
+
+def _bundle_fields(bundle: FineTuneBundle) -> dict[str, Any]:
+    fields = _fields_of(bundle) | {
         "feature_spec": _feature_spec_to_payload(bundle.feature_spec),
         "trainable_labels": _labels_to_metadata(bundle.trainable_labels),
-        "delta_tree": bundle.delta_tree,
-        "model_state": bundle.model_state,
         "lineage": _lineage_to_dict(bundle.lineage),
-        "metadata": bundle.metadata,
     }
     return {
-        "format": _FORMAT,
-        "format_version": _FORMAT_VERSION,
-        "bundle": _encode_value(payload, arrays),
-    }, arrays
+        _DOCUMENT_NAMES.get(name, name): value for name, value in fields.items()
+    } | {"has_state": _holds_arrays(bundle.model_state)}
+
+
+def _bundle_from_fields(fields: dict[str, Any]) -> FineTuneBundle:
+    has_state = fields.pop("has_state")
+    if has_state is not _holds_arrays(fields["model_state"]):
+        raise FineTuneBundleError(
+            f"{_BUNDLE.document} sets has_state to {has_state!r}, which does not "
+            "match whether its model_state holds arrays."
+        )
+    fields["lineage"] = _lineage_from_dict(fields["lineage"])
+    fields["feature_spec"] = _feature_spec_from_payload(fields["feature_spec"])
+    return FineTuneBundle(
+        **{_FIELD_NAMES.get(name, name): value for name, value in fields.items()}
+    )
+
+
+def _holds_arrays(tree: Any) -> bool:
+    return any(eqx.is_array(leaf) for leaf in jtu.tree_leaves(tree))
 
 
 def _feature_spec_to_payload(spec: FeatureSpec | None) -> dict[str, Any] | None:
@@ -592,39 +1072,14 @@ def _feature_spec_from_payload(payload: Any) -> FeatureSpec | None:
             f"Unsupported FeatureSpec codec {payload['codec']!r}."
         )
     version = payload["version"]
-    if version not in {1, _FEATURE_SPEC_CODEC_VERSION}:
+    if version != _FEATURE_SPEC_CODEC_VERSION:
         raise FineTuneBundleError(
             "Unsupported FeatureSpec codec version="
-            f"{version!r}; expected 1 or {_FEATURE_SPEC_CODEC_VERSION}."
+            f"{version!r}; expected {_FEATURE_SPEC_CODEC_VERSION}."
         )
-    value = payload["value"]
-    if not isinstance(value, dict):
-        raise FineTuneBundleError("FeatureSpec codec value must be a dictionary.")
-    value = cast(dict[str, Any], dict(value))
-    version_1_fields = {
-        "endpoint",
-        "output_layout",
-        "token_selection",
-        "pooling",
-        "mask_field",
-        "exclude_prompt_tokens",
-        "normalize",
-        "layer_aggregation",
-        "preprocessing_fingerprint",
-    }
-    expected_fields = version_1_fields | (
-        {"endpoint_options", "return_metadata"} if version == 2 else set()
+    value = _require_fields(
+        payload["value"], FeatureSpec, f"FeatureSpec codec version {version} value"
     )
-    unknown = set(value) - expected_fields
-    missing = expected_fields - set(value)
-    if unknown or missing:
-        raise FineTuneBundleError(
-            f"FeatureSpec codec fields do not match version {version}: "
-            f"missing={sorted(missing)}, unknown={sorted(unknown)}."
-        )
-    if version == 1:
-        value["endpoint_options"] = None
-        value["return_metadata"] = False
     try:
         return FeatureSpec(**value)
     except (TypeError, ValueError) as error:
@@ -633,54 +1088,27 @@ def _feature_spec_from_payload(payload: Any) -> FeatureSpec | None:
         ) from error
 
 
-def _bundle_from_manifest(
-    manifest: dict[str, Any],
-    arrays_data: BinaryIO,
-    *,
-    limits: CheckpointLimits,
-) -> FineTuneBundle:
-    if manifest.get("format") != _FORMAT:
-        raise FineTuneBundleError(
-            f"Unsupported fine-tuning bundle format {manifest.get('format')!r}."
-        )
-    if manifest.get("format_version") != _FORMAT_VERSION:
-        raise FineTuneBundleError(
-            "Unsupported fine-tuning bundle format_version="
-            f"{manifest.get('format_version')!r}; expected {_FORMAT_VERSION}."
-        )
-    encoded = manifest["bundle"]
-    template: dict[str, Any] = {}
-    _collect_array_templates(encoded, template)
-    _scan_bundle_arrays(arrays_data, template, limits)
-    arrays = eqx.tree_deserialise_leaves(arrays_data, template)
-    payload = _decode_value(encoded, arrays)
-    if isinstance(payload.get("lineage"), dict):
-        payload["lineage"] = _lineage_from_dict(payload["lineage"])
-    payload["feature_spec"] = _feature_spec_from_payload(payload.get("feature_spec"))
-    try:
-        return FineTuneBundle(**payload)
-    except TypeError as error:
-        raise FineTuneBundleError(
-            f"Fine-tuning bundle contains unknown fields: {error}."
-        ) from error
+def _encode_value(value: Any, tensors: dict[str, Any], path: TreePath) -> Any:
+    """Return *value* as JSON, moving each array into *tensors* under its path name."""
 
-
-def _encode_value(value: Any, arrays: dict[str, Any]) -> Any:
     if eqx.is_array(value):
-        key = f"array_{len(arrays):06d}"
-        array = jnp.asarray(value)
-        arrays[key] = value
-        return {
-            _ARRAY_MARKER: key,
-            "shape": list(array.shape),
-            "dtype": str(array.dtype),
-        }
+        name = path_to_str(path)
+        require_storable_dtype(value.dtype, label=f"Array {name!r}")
+        tensors[name] = value
+        return {_ARRAY_MARKER: name}
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(
+            f"{path_to_str(path)} is {value}, which JSON cannot store; store it "
+            "as a string or an array instead."
+        )
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
-    if isinstance(value, tuple):
-        return {_TUPLE_MARKER: [_encode_value(item, arrays) for item in value]}
-    if isinstance(value, list):
-        return [_encode_value(item, arrays) for item in value]
+    if isinstance(value, (tuple, list)):
+        items = [
+            _encode_value(item, tensors, (*path, index))
+            for index, item in enumerate(value)
+        ]
+        return {_TUPLE_MARKER: items} if isinstance(value, tuple) else items
     if isinstance(value, dict):
         encoded: dict[str, Any] = {}
         for key, item in value.items():
@@ -689,7 +1117,12 @@ def _encode_value(value: Any, arrays: dict[str, Any]) -> Any:
                     "FineTuneBundle serialization only supports string dictionary keys; "
                     f"got {key!r}."
                 )
-            encoded[key] = _encode_value(item, arrays)
+            if key in _MARKERS:
+                raise ValueError(
+                    f"{path_to_str(path)} uses the key {key!r}, which Meristax "
+                    "reserves to mark arrays and tuples; rename it."
+                )
+            encoded[key] = _encode_value(item, tensors, (*path, key))
         return encoded
     raise TypeError(
         "FineTuneBundle contains a value that cannot be serialized without pickle: "
@@ -697,51 +1130,37 @@ def _encode_value(value: Any, arrays: dict[str, Any]) -> Any:
     )
 
 
-def _collect_array_templates(encoded: Any, template: dict[str, Any]) -> None:
+def _tensor_names(encoded: Any) -> Iterator[str]:
+    """Yield the names of the tensors an encoded value refers to, checking its markers."""
+
     if isinstance(encoded, dict):
-        if _ARRAY_MARKER in encoded:
-            key = encoded[_ARRAY_MARKER]
-            if not isinstance(key, str) or key in template:
-                raise FineTuneBundleError("Invalid or duplicate tensor identifier.")
-            shape = encoded.get("shape")
-            if not isinstance(shape, list) or any(
-                type(dimension) is not int or dimension < 0 for dimension in shape
-            ):
-                raise FineTuneBundleError("Invalid tensor shape in bundle manifest.")
-            try:
-                dtype = jnp.dtype(encoded["dtype"])
-            except (KeyError, TypeError, ValueError) as error:
-                raise FineTuneBundleError(
-                    "Invalid tensor dtype in bundle manifest."
-                ) from error
-            low_precision = (
-                dtype.kind == "V"
-                and dtype.itemsize in (1, 2)
-                and str(dtype).startswith(("bfloat", "float", "int", "uint"))
-            )
-            if dtype.kind not in "biufc" and not low_precision:
-                raise FineTuneBundleError(
-                    "Unsupported tensor dtype in bundle manifest."
-                )
-            template[key] = jax.ShapeDtypeStruct(tuple(shape), dtype)
+        if not encoded.keys() & _MARKERS:
+            encoded = list(encoded.values())
+        elif len(encoded) == 1 and isinstance(encoded.get(_ARRAY_MARKER), str):
+            yield encoded[_ARRAY_MARKER]
             return
-        for value in encoded.values():
-            _collect_array_templates(value, template)
-        return
+        elif len(encoded) == 1 and isinstance(encoded.get(_TUPLE_MARKER), list):
+            encoded = encoded[_TUPLE_MARKER]
+        else:
+            raise ValueError(f"Invalid array or tuple reference {encoded!r}.")
     if isinstance(encoded, list):
         for value in encoded:
-            _collect_array_templates(value, template)
+            yield from _tensor_names(value)
 
 
-def _decode_value(encoded: Any, arrays: dict[str, Any]) -> Any:
+def _decode_value(encoded: Any, tensors: Mapping[str, Any]) -> Any:
+    """Invert :func:`_encode_value` on a value :func:`_tensor_names` has checked."""
+
     if isinstance(encoded, dict):
         if _ARRAY_MARKER in encoded:
-            return arrays[encoded[_ARRAY_MARKER]]
+            return tensors[encoded[_ARRAY_MARKER]]
         if _TUPLE_MARKER in encoded:
-            return tuple(_decode_value(item, arrays) for item in encoded[_TUPLE_MARKER])
-        return {key: _decode_value(value, arrays) for key, value in encoded.items()}
+            return tuple(
+                _decode_value(item, tensors) for item in encoded[_TUPLE_MARKER]
+            )
+        return {key: _decode_value(value, tensors) for key, value in encoded.items()}
     if isinstance(encoded, list):
-        return [_decode_value(item, arrays) for item in encoded]
+        return [_decode_value(item, tensors) for item in encoded]
     return encoded
 
 
@@ -755,21 +1174,8 @@ def _labels_to_metadata(labels: Any) -> dict[str, str]:
     }
 
 
-def _lineage_to_dict(lineage) -> dict[str, Any]:
-    return {
-        "base_model_name": lineage.base_model_name,
-        "architecture_hash": lineage.architecture_hash,
-        "base_checkpoint_id": lineage.base_checkpoint_id,
-        "base_checkpoint_hash": lineage.base_checkpoint_hash,
-        "base_value_hash": lineage.base_value_hash,
-        "preprocessing_fingerprint": lineage.preprocessing_fingerprint,
-        "model_state_hash": lineage.model_state_hash,
-        "logical_id_table_hash": lineage.logical_id_table_hash,
-        "quantization_fingerprint": lineage.quantization_fingerprint,
-        "sharding_fingerprint": lineage.sharding_fingerprint,
-        "model_revision": lineage.model_revision,
-        "parent_bundle_ids": lineage.parent_bundle_ids,
-        "identity_stability": lineage.identity_stability,
+def _lineage_to_dict(lineage: ModelLineage) -> dict[str, Any]:
+    return _fields_of(lineage) | {
         "parent_lineages": tuple(
             _lineage_to_dict(item) for item in lineage.parent_lineages
         ),
@@ -777,30 +1183,14 @@ def _lineage_to_dict(lineage) -> dict[str, Any]:
     }
 
 
-def _lineage_from_dict(data: dict[str, Any]):
-    from .config import ModelLineage
-
-    parents = tuple(
-        _lineage_from_dict(item) if isinstance(item, dict) else item
-        for item in data.get("parent_lineages", ())
+def _lineage_from_dict(data: Any) -> ModelLineage:
+    fields = _require_fields(data, ModelLineage, "Bundle lineage")
+    if not isinstance(fields["parent_lineages"], tuple):
+        raise FineTuneBundleError("Bundle lineage parent_lineages must be a tuple.")
+    fields["parent_lineages"] = tuple(
+        map(_lineage_from_dict, fields["parent_lineages"])
     )
-    return ModelLineage(
-        base_model_name=data.get("base_model_name"),
-        architecture_hash=data.get("architecture_hash"),
-        base_checkpoint_id=data.get("base_checkpoint_id"),
-        base_checkpoint_hash=data.get("base_checkpoint_hash"),
-        base_value_hash=data.get("base_value_hash"),
-        preprocessing_fingerprint=data.get("preprocessing_fingerprint"),
-        model_state_hash=data.get("model_state_hash"),
-        logical_id_table_hash=data.get("logical_id_table_hash"),
-        quantization_fingerprint=data.get("quantization_fingerprint"),
-        sharding_fingerprint=data.get("sharding_fingerprint"),
-        model_revision=data.get("model_revision"),
-        parent_bundle_ids=tuple(data.get("parent_bundle_ids", ())),
-        identity_stability=data.get("identity_stability", "path_derived"),
-        parent_lineages=parents,
-        notes=data.get("notes", {}),
-    )
+    return ModelLineage(**fields)
 
 
 def _extract_prompt_delta(model: PyTree) -> FineTuneBundle:
@@ -819,13 +1209,13 @@ def _extract_prompt_delta(model: PyTree) -> FineTuneBundle:
 
 
 def _load_prompt_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
-    _check_hash(base_model, bundle, "Prompt")
+    check_architecture_hash(base_model, bundle, "Prompt")
     return PromptedModel(
         base_model,
         tuple(bundle.adapter_config["prompts"]),
         _prompt_config_from_dict(
             bundle.adapter_config["config"],
-            bundle.adapter_config.get("config_class", "PromptConfig"),
+            bundle.adapter_config["config_class"],
         ),
     )
 
@@ -849,14 +1239,14 @@ def _extract_prefix_delta(model: PyTree) -> FineTuneBundle:
 
 
 def _load_prefix_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
-    _check_hash(base_model, bundle, "Prefix")
+    check_architecture_hash(base_model, bundle, "Prefix")
     return PrefixTunedModel(
         base_model,
         tuple(bundle.adapter_config["prefixes"]),
         _prefix_config_from_dict(bundle.adapter_config["config"]),
         prefix_projections=tuple(
             None if state is None else _prefix_projection_from_state(state)
-            for state in bundle.adapter_config.get("prefix_projections", ())
+            for state in bundle.adapter_config["prefix_projections"]
         )
         or None,
     )
@@ -931,7 +1321,7 @@ def _load_entry_delta(
     reconstructed wrapper to insert at the entry's path.
     """
 
-    _check_hash(base_model, bundle, method_name)
+    check_architecture_hash(base_model, bundle, method_name)
     updated = base_model
     for entry in bundle.adapter_config.get("entries", ()):
         path = str_to_path(entry["path"])
@@ -985,7 +1375,7 @@ def _build_scale_shift_wrapper(base: Any, entry: dict[str, Any]) -> Any:
             scale=entry["scale"],
             shift=entry["shift"],
         ),
-        mergeable=bool(entry.get("mergeable", True)),
+        mergeable=bool(entry["mergeable"]),
     )
 
 
@@ -1027,7 +1417,7 @@ def _build_ia3_wrapper(base: Any, entry: dict[str, Any]) -> Any:
             f"IA3 delta expects path {entry['path']} with shape "
             f"{entry['weight_shape']}, got {tuple(base.weight.shape)}."
         )
-    projection_segments = segments_from_entries(entry.get("projection_segments", ()))
+    projection_segments = segments_from_entries(entry["projection_segments"])
     try:
         expected_dim = _ia3_dim(base, projection_segments)
     except ValueError as error:
@@ -1041,7 +1431,7 @@ def _build_ia3_wrapper(base: Any, entry: dict[str, Any]) -> Any:
         base,
         ia3=entry["ia3"],
         projection_segments=projection_segments,
-        mergeable=bool(entry.get("mergeable", True)),
+        mergeable=bool(entry["mergeable"]),
     )
 
 
@@ -1111,21 +1501,18 @@ def _build_vera_wrapper(base: Any, entry: dict[str, Any]) -> Any:
         base,
         rank=int(entry["rank"]),
         key=jr.PRNGKey(0),
-        shared=bool(entry.get("shared", True)),
-        frozen_A_init=entry.get("frozen_A_init", "kaiming_uniform"),
-        frozen_B_init=entry.get("frozen_B_init", "kaiming_uniform"),
-        mergeable=bool(entry.get("mergeable", True)),
+        shared=bool(entry["shared"]),
+        frozen_A_init=entry["frozen_A_init"],
+        frozen_B_init=entry["frozen_B_init"],
+        mergeable=bool(entry["mergeable"]),
         vera_A=entry["vera_A"],
         vera_B=entry["vera_B"],
         vera_input_scale=entry["vera_input_scale"],
         vera_output_scale=entry["vera_output_scale"],
-        basis_generation=entry.get("basis_generation", "unknown_legacy"),
-        basis_key_data=tuple(entry.get("basis_key_data", ())),
-        basis_pool_key=tuple(entry.get("basis_pool_key", ())),
-        share_scope=entry.get(
-            "share_scope",
-            "shape_compatible" if bool(entry.get("shared", True)) else "per_module",
-        ),
+        basis_generation=entry["basis_generation"],
+        basis_key_data=tuple(entry["basis_key_data"]),
+        basis_pool_key=tuple(entry["basis_pool_key"]),
+        share_scope=entry["share_scope"],
     )
 
 
@@ -1185,12 +1572,12 @@ def _build_dora_wrapper(base: Any, entry: dict[str, Any]) -> Any:
         rank=int(entry["rank"]),
         alpha=float(entry["alpha"]),
         scaling=entry["scaling"],
-        dropout=float(entry.get("dropout", 0.0)),
+        dropout=float(entry["dropout"]),
         eps=float(entry["eps"]),
-        norm_gradient=entry.get("norm_gradient", "full"),
-        norm_impl=entry.get("norm_impl", "dense"),
-        train_base=bool(entry.get("train_base", False)),
-        mergeable=bool(entry.get("mergeable", True)),
+        norm_gradient=entry["norm_gradient"],
+        norm_impl=entry["norm_impl"],
+        train_base=bool(entry["train_base"]),
+        mergeable=bool(entry["mergeable"]),
         key=jr.PRNGKey(0),
         lora_A=entry["lora_A"],
         lora_B=entry["lora_B"],
@@ -1205,17 +1592,6 @@ def _load_dora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
         method_name="DoRA",
         build_fn=_build_dora_wrapper,
     )
-
-
-def _check_hash(base_model: PyTree, bundle: FineTuneBundle, method_name: str) -> None:
-    if bundle.architecture_hash and not matches_architecture_hash(
-        bundle.architecture_hash, base_model
-    ):
-        raise FineTuneBundleError(
-            f"{method_name} delta architecture hash mismatch: "
-            f"expected {bundle.architecture_hash}, "
-            f"got {architecture_hash(base_model)}."
-        )
 
 
 def _check_schema(bundle: FineTuneBundle) -> None:
@@ -1293,7 +1669,7 @@ def _enrich_bundle(
     stats.setdefault("model_state_hash", model_state_hash)
     stats.setdefault("recalibration_required", recalibration_marker)
     stats.setdefault("quantization_fingerprint", quantization_fingerprint)
-    stats.setdefault("meristax_source_revision", _meristax_version() or "unknown")
+    stats.setdefault("meristax_source_revision", __version__)
     resolved_feature_spec = feature_spec or bundle.feature_spec
     preprocessing_fingerprint = (
         None
@@ -1312,14 +1688,14 @@ def _enrich_bundle(
         quantization_fingerprint=quantization_fingerprint,
         preprocessing_fingerprint=bundle.lineage.preprocessing_fingerprint
         or preprocessing_fingerprint,
-        model_revision=bundle.lineage.model_revision or _meristax_version() or None,
+        model_revision=bundle.lineage.model_revision or __version__,
     )
     return replace(
         bundle,
         base_checkpoint_id=base_checkpoint_id,
         base_model_name=bundle.base_model_name or _model_name(metadata_model),
         base_model_config=bundle.base_model_config or _model_config(metadata_model),
-        meristax_version=bundle.meristax_version or _meristax_version(),
+        meristax_version=bundle.meristax_version or __version__,
         selector_spec=selector_spec,
         feature_spec=resolved_feature_spec,
         lineage=lineage,
@@ -1406,11 +1782,9 @@ def _bundle_calibration_references(
     return tuple(references)
 
 
-def _entry_metadata(entry: dict[str, Any]) -> dict[str, str]:
-    metadata = entry.get("metadata", ())
-    if isinstance(metadata, dict):
-        return {str(key): str(value) for key, value in metadata.items()}
-    return {str(key): str(value) for key, value in tuple(metadata)}
+def _entry_metadata(entry: Mapping[str, Any]) -> dict[str, str]:
+    # Only some entry kinds carry metadata.
+    return metadata_strings(entry.get("metadata", ()))
 
 
 def _model_state_hash(model_state: Any | None) -> str | None:
@@ -1420,11 +1794,11 @@ def _model_state_hash(model_state: Any | None) -> str | None:
 
     def update(value: Any) -> None:
         if eqx.is_array(value):
-            array = np.asarray(value)
+            array = np.ascontiguousarray(value)
             digest.update(b"array")
             digest.update(str(array.shape).encode())
             digest.update(str(array.dtype).encode())
-            digest.update(array.tobytes())
+            digest.update(array.reshape(-1).view(np.uint8))
             return
         if value is None or isinstance(value, (bool, int, float, str)):
             digest.update(json.dumps(value, sort_keys=True).encode())
@@ -1466,14 +1840,13 @@ def _param_count(tree: PyTree) -> int:
     )
 
 
-def _checkpoint_hash(tree: PyTree, *, legacy_layout: bool = False) -> str:
+def _checkpoint_hash(tree: PyTree) -> str:
     return hash_inexact_pytree(
         tree,
         include_head=True,
         include_values=True,
         logical_ids_only=False,
         prefix="sha256:",
-        legacy_layout=legacy_layout,
     )
 
 
@@ -1481,15 +1854,13 @@ def _check_base_checkpoint(base_model: PyTree, bundle: FineTuneBundle) -> None:
     expected = bundle.base_checkpoint_id or bundle.lineage.base_value_hash
     if not expected or not expected.startswith("sha256:"):
         return
-    if bundle.architecture_hash and not matches_architecture_hash(
-        bundle.architecture_hash, base_model
+    # The method's loader reports an architecture mismatch more precisely.
+    if bundle.architecture_hash and bundle.architecture_hash != architecture_hash(
+        base_model
     ):
         return
     actual = _checkpoint_hash(base_model)
-    if actual == expected:
-        return
-    # Older bundles also hashed values Meristax no longer stores.
-    if _checkpoint_hash(base_model, legacy_layout=True) != expected:
+    if actual != expected:
         raise FineTuneBundleError(
             f"{bundle.method} delta base checkpoint mismatch: "
             f"expected {expected}, got {actual}."
@@ -1606,18 +1977,22 @@ def _config_to_dict(config: Any) -> dict[str, Any]:
     }
 
 
-def _prompt_config_from_dict(
-    config: dict[str, Any],
-    class_name: str = "PromptConfig",
-) -> PromptConfig:
-    config_type = {
-        "PromptConfig": PromptConfig,
-        "SoftPromptConfig": SoftPromptConfig,
-        "PTuningV2Config": PTuningV2Config,
-        "VPTDeepConfig": VPTDeepConfig,
-        "VPTShallowConfig": VPTShallowConfig,
-    }.get(class_name, PromptConfig)
-    return config_type(**config)
+_PROMPT_CONFIGS = {
+    config_type.__name__: config_type
+    for config_type in (
+        PromptConfig,
+        SoftPromptConfig,
+        PTuningV2Config,
+        VPTDeepConfig,
+        VPTShallowConfig,
+    )
+}
+
+
+def _prompt_config_from_dict(config: dict[str, Any], class_name: str) -> PromptConfig:
+    if class_name not in _PROMPT_CONFIGS:
+        raise FineTuneBundleError(f"Unknown prompt config class {class_name!r}.")
+    return _PROMPT_CONFIGS[class_name](**config)
 
 
 def _prefix_config_from_dict(config: dict[str, Any]) -> PrefixConfig:
@@ -1780,14 +2155,6 @@ def _apply_trainable_delta(model: PyTree, bundle: FineTuneBundle) -> PyTree:
     for entry in delta_tree.get("entries", ()):
         path = str_to_path(entry["path"])
         leaf = _bundle_get_path(updated, path, method_name="Trainable")
-        if is_legacy_stored_leaf(get_path(updated, path[:-1]), path[-1]):
-            raise FineTuneBundleError(
-                f"Trainable delta changes {entry['path']}, which Meristax no "
-                "longer stores (it computes it from the module configuration, or "
-                "it is always zero). Training probably changed it, for example "
-                "through weight decay; load this bundle with the version that "
-                "saved it."
-            )
         if not eqx.is_inexact_array(leaf):
             raise FineTuneBundleError(
                 f"Trainable delta expects an inexact array at {entry['path']}."
@@ -2134,19 +2501,11 @@ def _metadata_repr(value: Any) -> Any:
     return value
 
 
-def _meristax_version() -> str:
-    for name in ("meristax",):
-        try:
-            return package_metadata.version(name)
-        except package_metadata.PackageNotFoundError:
-            continue
-    return ""
-
-
 __all__ = (
     "load_calibration_artifacts",
     "load_delta",
     "load_finetune_bundle",
+    "push_bundle_to_hub",
     "save_calibration_artifacts",
     "save_delta",
     "save_finetune_bundle",

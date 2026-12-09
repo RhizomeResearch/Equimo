@@ -32,8 +32,21 @@ fixtures are read from `data/`. Every test directory is a package, and fine-tuni
   that download weights (`docs-test:network`, run only with `MERISTAX_DOCS_NETWORK=1`), need optional modules
   (`docs-test:requires=optax,auxinax`), or never run (`docs-test:skip`).
 - Upstream numerical parity is marked `reference_parity`. It uses committed fixtures and tolerances from
-  `tests/data/reference_provenance.json`; converted checkpoints are downloaded only from the pinned repository revision
-  and are verified against trusted archive digests.
+  `tests/data/reference_provenance.json`. The tests never download: `models/prefetch_reference_checkpoints.py` fills the
+  Hugging Face cache with the published checkpoints at the commits and SHA-256 digests the release pins, and a test
+  whose checkpoint is not cached skips (or fails with `MERISTAX_REQUIRE_REFERENCE_CACHE=1`) through
+  `tests/support/reference_cache.py:require_cached_variant`.
+- Hub tests without network: `tests/support/hub.py` provides `install_fake_hub`, an in-memory Hub whose
+  `hf_hub_download`, `model_info`, `create_repo`, `list_repo_files` and `create_commit` serve and update a fake
+  repository, and `use_manifest`, which patches the release manifest. `tests/test_hub_manifest.py` checks the shipped
+  manifest schema and `models/hub_publish.py` offline. The minimum-dependency CI job installs `safetensors` only as a
+  test oracle for Meristax's own reader and writer.
+- Manifest coverage: a few tests read the shipped `src/meristax/_hub_manifest.json` and pass only once it publishes
+  every variant `models/huggingface/repositories.toml` lists: `tests/test_pretrained_coverage.py`,
+  `tests/test_hub_manifest.py::test_manifest_pins_every_variant_in_its_published_repository`,
+  `tests/test_model_variant_inventory.py::test_published_checkpoints_map_to_named_factories_or_the_tips_text_gap`, and
+  `tests/test_reference_parity.py::test_reference_fixtures_name_published_variants`. Every other test patches the
+  entries it needs with `use_manifest`.
 
 The ordinary suite deselects both reference-parity markers and merge-request jobs remain offline. Heavy upstream parity
 runs on scheduled pipelines and may be started manually from the GitLab UI; it is not a publish prerequisite. An
@@ -74,13 +87,16 @@ SAM 3.1 full-weight parity, video included, runs in the scheduled job on CPU: th
 `tests/test_reference_parity.py` and all of `tests/vision/test_sam3_reference.py`. On a GPU, set
 `JAX_DEFAULT_MATMUL_PRECISION=highest`. Its fixtures come from the reference run in its own environment, because the
 reference needs NumPy below 2 and a CUDA GPU; `tests/data/README.md` has the setup and commands. The video check reads a
-fixture hosted beside the converted archives and pinned by digest in `tests/cases/sam31_video_fixture.py`, because its
-48 frames do not belong in the repository, and the prefetch script downloads it for the scheduled job. Its bfloat16
-check requires float32's decisions and bounds each frame's median object rather than its worst one, a tradeoff recorded
-in `docs/designs/01-sam3.md`.
+fixture in the `RhizomeResearch/meristax-test-fixtures` dataset, pinned by commit and digest in
+`tests/cases/sam31_video_fixture.py`, because its 48 frames do not belong in the repository, and the prefetch script
+downloads it for the scheduled job. Its bfloat16 check requires float32's decisions and bounds each frame's median
+object rather than its worst one, a tradeoff recorded in `docs/designs/01-sam3.md`.
 
 The direct T0-vs-upstream API check is intentionally manual because the gated upstream snapshot is not redistributable.
-Set `T0_ALPHA_CHECKPOINT` and run `uv run pytest -m live_reference_parity tests/timeseries/test_t0.py`.
+Set `T0_ALPHA_CHECKPOINT`, cache the published `t0_alpha` checkpoint with
+`uv run python models/prefetch_reference_checkpoints.py`, and run
+`uv run pytest -m live_reference_parity tests/timeseries/test_t0.py`. The other live checks
+(`tests/vision/test_models.py`, `tests/vision/test_pmt_reference.py`) read the prefetched cache the same way.
 
 For a selected local ViT probe, the offline qualification runner checks admitted upstream reference tensors and attempts
 ONNX Runtime parity for pooled and spatial feature/head graphs. Supply a digest-bound reference directory containing
@@ -89,7 +105,7 @@ ONNX Runtime parity for pooled and spatial feature/head graphs. Supply a digest-
 ```bash
 JAX_PLATFORMS=cpu HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
   uv run python models/qualify_vit_probes.py \
-  --checkpoint /path/to/verified-checkpoint.tar.lz4 \
+  --checkpoint /path/to/verified-checkpoint-directory \
   --reference-dir /path/to/reference-package \
   --output /path/to/qualification-report.json \
   --portable-output /path/to/portable-qualification-report.json

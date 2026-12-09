@@ -63,28 +63,51 @@ Code still on the Equimo 1.x top-level entry points (removed in 2.0) maps as fol
 | `from equimo.io import load_image`         | `from meristax.vision.io import load_image`                                                                   |
 | `from equimo.experimental.text import ...` | `from meristax.language import SentencePieceTokenizer`                                                        |
 
-## Cache directory and environment variables
+## Pretrained weights, cache, and environment variables
 
-- **Cache directory:** Pretrained archives and tokenizers now cache under `~/.cache/meristax/` (previously
-  `~/.cache/equimo/`).
-- **Environment variables:** Replace the `EQUIMO_` prefix with `MERISTAX_` (for example,
-  `MERISTAX_REQUIRE_REFERENCE_CACHE`, `MERISTAX_TEST_OPTIONAL_EXTRA`, `MERISTAX_LINGBOT_ARCHIVE_DIR`, and
-  `MERISTAX_DINOV3_RESUME`).
+- **Pretrained weights:** checkpoints are published under the Hugging Face organization
+  [`RhizomeResearch`](https://huggingface.co/RhizomeResearch), one repository per variant (SAM 3.1 and TIPS keep their
+  components in subfolders), instead of the single `poiretclement/equimo` repository. Factory names and identifiers are
+  unchanged: `dinov2_vits14_reg(pretrained=True)` loads `RhizomeResearch/dinov2-vits14-reg` at the commit the release
+  pins. `poiretclement/equimo` stays frozen for `equimo==2.x`.
+- **Cache directory:** checkpoints and the TIPS tokenizer are downloaded into the Hugging Face cache
+  (`~/.cache/huggingface/hub`, or `HF_HOME`), so `HF_HUB_OFFLINE`, `HF_TOKEN` and `HF_ENDPOINT` apply. Only
+  `SentencePieceTokenizer(url=...)` downloads still cache under `~/.cache/meristax/tokenizers/`. The archives cached
+  under `~/.cache/equimo/` and `~/.cache/meristax/` are no longer read and can be deleted.
+- **Environment variables:** replace the `EQUIMO_` prefix with `MERISTAX_` (for example
+  `MERISTAX_REQUIRE_REFERENCE_CACHE` and `MERISTAX_TEST_OPTIONAL_EXTRA`). `MERISTAX_VERIFY` (`auto`, `fast`, `strict`)
+  chooses how cached checkpoints are re-checked on load.
 
 ## Checkpoints and fine-tuning bundles
 
-- **Model checkpoints (`meristax.serialization`):**
-  - `save_model` now writes `"format": "meristax.model.checkpoint"`, `"meristax_version"`, and `"meristax.*"`
-    `model_class` entries.
-  - `CheckpointInfo.equimo_version` is renamed to `CheckpointInfo.meristax_version`.
-  - `inspect_checkpoint` and `load_weights` continue to accept existing versioned `"equimo.model.checkpoint"` archives
-    (mapping `"equimo.<subpath>"` to `"meristax.<subpath>"`) as well as schema-less v2-alpha archives, so existing
-    pretrained checkpoints from `poiretclement/equimo` and local Equimo 2.x checkpoints remain readable.
-- **Fine-tuning bundles and calibration artifacts (`meristax.finetune.serialization`):**
-  - Bundles now use `"format": "meristax.finetune.bundle"`, `"calibration": "meristax.finetune.calibration"`,
-    `FineTuneBundle.meristax_version`, and `meristax_source_revision` metadata.
-  - Parameter tag metadata keys and auxiliary-loss registry keys now use the `meristax.` prefix (`meristax.tags`,
-    `meristax.adalora_orthogonality_loss`, `meristax.delta_attention_loss`).
+- **Breaking: checkpoint format.** `save_model` writes a checkpoint directory: `config.json` (format
+  `meristax.checkpoint`, the registered `architecture`, `model_config`, `provenance`) beside `model.safetensors` (or 4
+  GiB shards with an index) and, for stateful models, `state.safetensors`. Tensors are named by their PyTree path, so
+  loading matches leaves by name. The `.tar.lz4` archives of Equimo and earlier Meristax versions (`metadata.json` with
+  a positional `weights.eqx`, including schema-less 2.0-alpha archives) are no longer read. The published checkpoints
+  were converted for you; load your own archives with the release that wrote them, or save again with Meristax 3.
+- **Breaking: serialization API.**
+  - `save_model(path, model, model_config, *, state=None, variant=None, provenance=None, input_spec=None, max_shard_bytes=...)`
+    replaces `torch_hub_cfg=`, `timm_cfg=` and `compression=`; `path` is used exactly, without a `.tar.lz4` suffix, and
+    must be new, empty, or an earlier checkpoint.
+  - `load_weights(model, source=None, *, path=None, ...)` replaces `identifier=` with `source` (a published variant, a
+    Hub `org/name` repository, or a local directory) and adds `dtype=`, `device=`, `strict=`, `ignore_mismatched_head=`,
+    `state=`, `ignore_state=` and `verify=`. `expected_weights_sha256` is replaced by `expected_sha256` keyed by file
+    name.
+  - `inspect_checkpoint` no longer takes `allow_legacy=` or `expected_weights_sha256=`; `CheckpointInfo` reports
+    `architecture`, `modality`, `variant`, `model_config`, `has_state`, `model_signature`, `weight_files` and
+    `total_weight_bytes`.
+  - Removed `meristax.serialization.download`, `DEFAULT_REPOSITORY_URL` and `DEFAULT_REPOSITORY_REVISION`, and the
+    `CheckpointLimits` archive and NPY-header fields (`max_archive_bytes`, `max_expanded_bytes`, `max_member_count`,
+    `max_member_bytes`, `max_tensor_header_bytes`); use `max_file_bytes` and `max_shard_count`.
+  - New: `meristax.from_pretrained` and `from_pretrained_with_state` build a model from a checkpoint's `config.json`,
+    and `push_to_hub` uploads one. See [checkpoints](checkpoints.md).
+- **Breaking: fine-tuning bundles and calibration artifacts (`meristax.finetune`)** are directories too:
+  `adapter_config.json` (format `meristax.finetune.bundle`) beside `adapter_model.safetensors` and, for stateful models,
+  `state.safetensors`; calibration artifacts are `calibration.json` beside `calibration.safetensors`. `.eqft` archives
+  are no longer read. `push_bundle_to_hub` uploads a bundle. Parameter tag metadata keys and auxiliary-loss registry
+  keys use the `meristax.` prefix (`meristax.tags`, `meristax.adalora_orthogonality_loss`,
+  `meristax.delta_attention_loss`).
 
 ## Other breaking changes in 3.0.0
 
@@ -96,8 +119,10 @@ Beyond the rename, 3.0.0 includes the breaking API and behavioral changes accumu
   load).
 - Enforced PRNG keys when training with active dropout in LoRA/DoRA wrappers, fine-tuning heads installed via
   `replace_head`, and SAM 3 endpoints; `set_dropout_rate` and `disable_dropout` also apply to fine-tuning modules.
-- Required a trusted SHA-256 digest (pinned digest, explicit `expected_sha256`, or server SHA-256 ETag) for remote
-  archive and `SentencePieceTokenizer` downloads.
+- Required a trusted SHA-256 digest for every download: the digest the release pins for published checkpoints and the
+  TIPS tokenizer, the SHA-256 the Hub records for other repositories, and `expected_sha256` or the server's SHA-256 ETag
+  for `SentencePieceTokenizer(url=...)`. `SentencePieceTokenizer` takes exactly one of `identifier=`, `url=` or `path=`;
+  its `repository=` argument and `meristax.language.tokenizers.DEFAULT_TOKENIZER_REPOSITORY` are removed.
 - Updated custom `Attention._project_qkv`, `TabPFN` label embedding/decoder hooks, `HeadPlusNormConfig.trainable_spec`,
   and empty-target PEFT validation.
 - Removed `LoRAPlusLabelConfig`; LoRA plans label the factors `lora_A_*` and `lora_B_*`, which optimizer LoRA+ rules
@@ -121,8 +146,10 @@ Beyond the rename, 3.0.0 includes the breaking API and behavioral changes accumu
   bias, as DINOv2/v3 linear evaluation and linear segmentation heads do. A ViT-5 feature dict is pooled in the model
   order, and a pool module whose `num_suffix_tokens` differs from the model's registers raises `ValueError`. Retrain
   linear probes and heads fitted on earlier readouts.
-- Restricted `build_model_variant(pretrained_variants=None)`, and so `pretrained=True`, to variants with a published
-  archive.
+- Removed `build_model_variant(pretrained_variants=...)`: `pretrained=True` is accepted exactly for the variants the
+  release manifest publishes, and fails for others before anything is built or downloaded. Pretrained factories trace
+  the model instead of initializing it and accept `dtype=`, `device=`, `verify=`, `revision=`, `limits=` and
+  `ignore_mismatched_head=`.
 - Rebuilt the non-pretrained AST factories (`ast_tiny_patch16_224`, `ast_small_patch16_224`, `ast_base_patch16_224`,
   `ast_base_patch16_384`) as the reference AST; checkpoints saved from them with the earlier defaults no longer load.
 - Rebuilt `Vssd` and its `Mamba2Mixer` as the official VSSD (YuHengsss/VSSD `c10de2f`): a depthwise 3x3 `Conv2d` over a
@@ -169,9 +196,9 @@ Beyond the rename, 3.0.0 includes the breaking API and behavioral changes accumu
   network.
 - Fixed TabPFN's RMSNorm epsilon to the float32 machine epsilon TabPFN v3 uses, which moves pretrained outputs closer to
   upstream.
-- TabPFN norms are weight-only `TabularRMSNorm` (`norm_layer="tabularrmsnorm"`), matching TabPFN v3's `nn.RMSNorm`.
-  Checkpoints with the old zero bias still load; fine-tuned checkpoints or bundles with a trained norm bias do not, and
-  scale/shift adapters on these norms cannot be merged with a nonzero shift.
+- TabPFN norms are weight-only `TabularRMSNorm` (`norm_layer="tabularrmsnorm"`), matching TabPFN v3's `nn.RMSNorm`. The
+  published TabPFN checkpoints were converted without the old always-zero bias; checkpoints and bundles that store it no
+  longer load, and scale/shift adapters on these norms cannot be merged with a nonzero shift.
 - Gave the PMT decoder its own theta-100 DINOv3 patch RoPE for encoders whose RoPE is not DINOv3's (or that have none),
   as the reference does; DINOv3, EUPE and LingBot-Vision encoders are unchanged. PMT artifacts saved while the decoder
   reused another encoder's RoPE no longer load.

@@ -7,6 +7,19 @@ PyTorch-style dotted name for each array, apply caller-supplied renames and resh
 return the model in inference mode. The maintainer conversion scripts under the repository's `models/` directory build
 on these helpers. The package `__init__.py` is empty.
 
+The maintainer scripts (outside the package) share `models/_conversion.py`. Their command lines take
+`add_output_arguments` (`--output-dir`, default `artifact-staging/converted`; `--skip-existing`, since
+`pending_variants` fails a run before any work when `<output-dir>/<variant>` exists) and, for local upstream files,
+`add_checkpoint_arguments` plus `resolve_checkpoints` (`--checkpoint` for one variant or `--checkpoint-root` with
+upstream file names). `verify_upstream` checks a pinned upstream SHA-256. `Tolerance` (a mean-absolute-error limit, an
+element-wise `atol`/`rtol`, or both) checks converted outputs against upstream ones. `variant_config` gives a registry
+entry as JSON `model_config`. `vit_conversion_config` and `reference_convnext_conversion_config` give the ViT and Meta
+ConvNeXt name maps. `fill_template` fills an `eqx.filter_eval_shape` template from a memory-mapped state one tensor at a
+time and rejects unused tensors. `save_converted` stages `<output-dir>/.<variant>.partial` with the `input_spec`
+`meristax.catalog` lists for the variant, rebuilds it with `meristax.from_pretrained`, requires its probe outputs to
+equal the outputs the caller already computed, then moves it into place; it consumes the model. `models/hub_publish.py`
+then publishes the staged directories.
+
 ## Interface
 
 - `convert_torch_to_equinox(jax_model, replace_cfg={}, expand_cfg={}, squeeze_cfg={}, torch_whitelist=[], jax_whitelist=[], strict=True, source="torchhub", torch_hub_cfg=None, torch_model=None, timm_cfg=None, return_torch=False)`

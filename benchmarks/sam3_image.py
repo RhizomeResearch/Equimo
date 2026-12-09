@@ -4,10 +4,10 @@ Run from the devenv shell with the CUDA wheels, for example:
 
     XLA_PYTHON_CLIENT_PREALLOCATE=false XLA_PYTHON_CLIENT_MEM_FRACTION=1.0 \\
     uv run --with "jax[cuda12]==0.11.2" python benchmarks/sam3_image.py \\
-    lora --archive-dir /path/to/archives
+    lora
 
-``--archive-dir`` holds ``sam31_multiplex.tar.lz4`` and ``sam31_text.tar.lz4``.
-The image and concept come from the reference fixture, so no other input is needed.
+The published SAM 3.1 checkpoints are downloaded on first use. The image and
+concept come from the reference fixture, so no other input is needed.
 """
 
 import argparse
@@ -24,20 +24,12 @@ import numpy as np
 import meristax.finetune as mxft
 from meristax.core.layers.attention import with_attention_implementation
 from meristax.language import sam31_text
-from meristax.serialization import load_weights
 from meristax.vision.models.sam3 import ConceptPrompt, Sam3, sam31_multiplex
 
 FIXTURE = Path(__file__).parents[1] / "tests" / "data" / "sam31_image_reference.npz"
 TRAINING_STEPS = 50
 LEARNING_RATE = 1e-4
 LORA_RANK = 8
-
-
-def _bfloat16(tree):
-    return jax.tree.map(
-        lambda leaf: leaf.astype(jnp.bfloat16) if eqx.is_inexact_array(leaf) else leaf,
-        tree,
-    )
 
 
 def _peak_gigabytes() -> float:
@@ -129,20 +121,16 @@ def _train(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("mode", choices=("inference", "head", "lora"))
-    parser.add_argument("--archive-dir", required=True, type=Path)
     parser.add_argument(
         "--implementation", choices=("xla", "cudnn"), default="xla", dest="attention"
     )
     args = parser.parse_args()
 
-    # Load and cast on the CPU so the peak reports this workload, not the float32 archive.
-    with jax.default_device(jax.devices("cpu")[0]):
-        model = _bfloat16(
-            load_weights(
-                sam31_multiplex(), path=args.archive_dir / "sam31_multiplex.tar.lz4"
-            )
-        )
-        text = load_weights(sam31_text(), path=args.archive_dir / "sam31_text.tar.lz4")
+    # Load and encode the prompt on the CPU so the GPU peak reports only this workload.
+    cpu = jax.devices("cpu")[0]
+    with jax.default_device(cpu):
+        model = sam31_multiplex(pretrained=True, dtype=jnp.bfloat16, device=cpu)
+        text = sam31_text(pretrained=True, device=cpu)
         image, tokens, padding = _load_inputs()
         text_features = eqx.filter_jit(text.features)(tokens, padding)
         prompt = ConceptPrompt.create(

@@ -7,6 +7,31 @@ version 2.0.0 onward.
 
 ### Added
 
+- `meristax.from_pretrained(source, ...)` and `meristax.from_pretrained_with_state` build the registered architecture a
+  checkpoint's `config.json` names and load its weights, from a published variant, any Hugging Face repository
+  (`org/name`, with optional `subfolder=` and `revision=`) or a local directory. `import meristax` still imports neither
+  JAX nor `huggingface_hub`.
+- `meristax.serialization.push_to_hub` saves and uploads a checkpoint in one commit, replacing the checkpoint already in
+  the target folder, and `meristax.finetune.push_bundle_to_hub` does the same for a fine-tuning bundle, refusing one
+  whose tensor files changed after the save. Their model cards set `library_name: meristax` and show how to load the
+  upload.
+- `load_weights` and `from_pretrained` take `dtype=` (floating leaves only), `device=` (a device or sharding),
+  `strict=False`, `ignore_mismatched_head=True` (keeps a resized head's initialization), `state=` (returns
+  `(model, state)`), `ignore_state=`, `verify=` and `expected_model_config=`. Loading reads one tensor at a time into
+  aligned host buffers, so a model traced with `eqx.filter_eval_shape` allocates only its loaded weights.
+- `verify=` and the `MERISTAX_VERIFY` environment variable (`auto`, `fast`, `strict`) choose whether cached Hub files
+  are hashed again on each load; `auto` hashes checkpoints up to 1 GiB and trusts the recorded size and modification
+  time of larger ones.
+- `meristax.finetune.save_delta(model_state=state)` stores the `eqx.nn.State` of a stateful model, such as BatchNorm
+  statistics from `FineTunePlan.model_state`, in `state.safetensors`, and `load_delta(base, path, state=template)`
+  returns `(model, state)` bound to the state of a fresh process.
+- `meristax.core.paths` names model and state arrays the way checkpoints and bundles store them: `tensor_name`,
+  `named_arrays`, `state_index_paths`, `state_arrays`, `bind_state` and `is_state_index`, besides the path helpers
+  `meristax.finetune.paths` re-exports.
+- `models/hub_publish.py`, the maintainer CLI that publishes converted checkpoints to `RhizomeResearch` and is the only
+  writer of `meristax/_hub_manifest.json`, with repositories, licenses, citations and card notes listed as data in
+  `models/huggingface/repositories.toml`. It reads its token only from `MERISTAX_PUBLISH_HF_TOKEN`, checks the account
+  and its write access before any write, resumes interrupted runs, and renders every card offline with `--dry-run`.
 - `meristax.finetune.merge_peft(model)` folds every mergeable PEFT wrapper (LoRA, LoRA-FA, RandLoRA, FourierFT, AdaLoRA,
   OFT/BOFT, DoRA, IA3, VeRA, scale/shift) into its base module, innermost first when wrappers of several methods are
   stacked, and returns the model's pre-PEFT tree structure. `MERGEABLE_PEFT_WRAPPERS` lists those wrapper types.
@@ -115,12 +140,60 @@ version 2.0.0 onward.
 
 - **Breaking:** Renamed the package and library from `Equimo` (`equimo`) to `meristax` (Meristax, from *meristem*—a
   plant's reservoir of undifferentiated stem cells). `Equimo 2.8.2` is the final release under the old PyPI package and
-  emits a `FutureWarning` on import. All top-level imports move from `equimo.*` to `meristax.*`, default caches move to
-  `~/.cache/meristax/`, environment variables rename from `EQUIMO_*` to `MERISTAX_*`, checkpoints write
-  `meristax.model.checkpoint` / `meristax_version` (while keeping read-side compatibility for legacy
-  `equimo.model.checkpoint` archives from `poiretclement/equimo`), fine-tuning bundles use `meristax.finetune.bundle` /
-  `FineTuneBundle.meristax_version`, and parameter tag/registry keys use the `meristax.` prefix. See
-  `docs/migration-v3.md`.
+  emits a `FutureWarning` on import. All top-level imports move from `equimo.*` to `meristax.*`, environment variables
+  rename from `EQUIMO_*` to `MERISTAX_*`, fine-tuning bundles record `FineTuneBundle.meristax_version`, and parameter
+  tag/registry keys use the `meristax.` prefix. Checkpoints, bundles and pretrained weights also change format and
+  location (below). See `docs/migration-v3.md`.
+
+- **Breaking:** Checkpoints are directories: `config.json` (format `meristax.checkpoint` version 1, with the registered
+  `architecture`, `model_config`, `input_spec`, `provenance` and writing versions) beside `model.safetensors` (or 4 GiB
+  `model-0000i-of-0000N.safetensors` shards with `model.safetensors.index.json`) and, for models with
+  `eqx.nn.StateIndex` leaves, `state.safetensors`. Tensors are named by their PyTree path and state by the path of its
+  `StateIndex`; Python scalars such as `Dropout.p` are configuration and are not stored. Saves are byte-identical for
+  the same model.
+  `save_model(path, model, model_config, *, state=None, variant=None, provenance=None, input_spec=None, max_shard_bytes=...)`
+  writes at exactly `path` (no `.tar.lz4` suffix), refuses a directory that holds files other than checkpoint files,
+  requires `state=` exactly for models with `StateIndex` leaves, and rejects models built with `eqx.filter_eval_shape`.
+  Loading an earlier `.tar.lz4` archive raises `FileNotFoundError` saying it is no longer read.
+
+- **Breaking:** Pretrained weights are published as Meristax checkpoints under the
+  [`RhizomeResearch`](https://huggingface.co/RhizomeResearch) Hugging Face organization, one repository per variant,
+  instead of `.tar.lz4` archives in `poiretclement/equimo`, and download into the Hugging Face cache instead of
+  `~/.cache/meristax/`. Each release pins every repository's commit and every file's SHA-256 in
+  `meristax/_hub_manifest.json`; downloads are hashed in full against those digests (or, for other repositories, the
+  SHA-256 the Hub records) and refused without one. Each checkpoint's provenance records its upstream source and the
+  Equimo archive it was converted from, and every conversion was checked for equal outputs.
+
+- **Breaking:** `load_weights(model, source=None, *, path=None, subfolder=None, revision=None, state=None, ...)` takes a
+  published variant, a Hub `org/name` repository or a local directory as `source`, instead of `identifier=` and a
+  repository URL. It matches tensors to the template by name, so a missing, unexpected or reshaped leaf is named in the
+  error; options are checked before anything is downloaded, and the model and state before any tensor is read.
+  `expected_sha256` is a digest of `model.safetensors` or a mapping by file name, and `expected_model_config` mismatches
+  name the differing top-level keys.
+  `inspect_checkpoint(path, *, model=None, state=None, expected_model_config=None, limits=None)` reads a checkpoint
+  directory, and `CheckpointInfo` reports `architecture`, `modality`, `variant`, `model_config`, `input_spec`,
+  `provenance`, `has_state`, `model_signature`, `weight_files` and `total_weight_bytes` (the on-disk size of the weight
+  and state files). `CheckpointLimits` bounds `max_file_bytes`, `max_shard_count`, `max_metadata_bytes` and tensor
+  counts, ranks, dimensions and bytes, checked against file sizes and `safetensors` headers before any tensor is read.
+
+- **Breaking:** Fine-tuning bundles are directories holding `adapter_config.json` (format `meristax.finetune.bundle`,
+  with the SHA-256 of every tensor file) beside `adapter_model.safetensors` and, for stateful models,
+  `state.safetensors`; calibration artifacts hold `calibration.json` and `calibration.safetensors`. Tensor files larger
+  than `max_shard_bytes` (4 GiB; settable on `save_delta` and `save_finetune_bundle`) are split into numbered shards.
+  Saving hashes each tensor file as it is written. Loading an `.eqft` archive raises `FineTuneBundleError` saying it is
+  no longer read. A stored delta entry without a field raises `FineTuneBundleError` naming its place, for example
+  `peft_config.entries.0 lacks the field 'alpha'`.
+
+- **Breaking:** PMT checkpoints (`save_pmt_checkpoint`, `save_pmt_decoder`) are checkpoint directories written at
+  exactly the path given. A BatchNorm PMT saved or loaded without `state=` fails with
+  `BatchNorm PMT checkpoints hold the model state; pass state=.`, and the loaders name the configuration keys that
+  differ (for example `kind`, `base_digest`, `class_ontology`) before reading any tensor instead of reporting a
+  configuration or base identity mismatch.
+
+- Storing a typed PRNG key (`jax.random.key`) in a checkpoint or bundle raises a `TypeError` naming its path and
+  suggesting `jax.random.key_data`, and passing a `state=` that is not an `eqx.nn.State` to `save_model`, `load_weights`
+  or the state helpers raises a `TypeError`.
+
 - **Breaking:** A LoRA or DoRA wrapper with active dropout defaults to `inference=None` and raises `ValueError` when it
   is called outside `inference=True` without a key; in 2.8.1 it defaulted to `inference=True` and skipped its dropout.
   Built-in models forward their key and mode, but a wrapper whose caller does not (a custom model calling `layer(x)`,
@@ -128,16 +201,19 @@ version 2.0.0 onward.
   and `eqx.nn.inference_mode` does not reach the wrappers. Pass `inference=True` where the wrapper is called; where that
   is not possible, as for a model rebuilt from a saved delta, which keeps its dropout rate, evaluate
   `mxft.disable_dropout(model)` or `mxft.merge_peft(model)`.
+
 - **Breaking:** `set_dropout_rate` and `disable_dropout` also set the dropout of every fine-tuning module that has one,
   outside `exclude`: `LoRALinear` and `DoRALinear` wrappers (fused-QKV and PiSSA ones included), bottleneck adapters,
   `AdapterFusion`, prefix tuning (wrappers and `PrefixTunedModel.config`, so a saved prefix bundle keeps the new rate),
   prompt tuning, and the `MLPHead`, `AttentionPoolingClassifierHead`, and `DenseFeatureAdapter` heads. A rate above 0
   therefore turns on dropout in modules built without it, which then need a key in training, and LP-FT stage 1
   (`StagePolicy(disable_dropout=True)`) zeroes that dropout outside the head too.
+
 - **Breaking:** A fine-tuning head with dropout (`MLPHead`, `AttentionPoolingClassifierHead`, `DenseFeatureAdapter`,
   ...) installed with `replace_head` receives the model's key and mode, so its dropout applies in training. Such a model
   called outside inference without a key raises `ValueError` (`A PRNG key is required when MLPHead dropout is active`);
   before, the head silently skipped its dropout. Heads without dropout compute the same program as before.
+
 - **Breaking:** The SAM 3 endpoints that take `key` and `inference` (`features`, `encode_image`, `detect`,
   `predict_interactive`, `propagate`, `commit`) pass them to their attention, MLP, and linear layers, with a separate
   key per ViTDet window, scoring layer, tracker bucket, and input mask. With `inference=False` they now need a key, even
@@ -146,38 +222,39 @@ version 2.0.0 onward.
   presence, IoU, object, mask-embedding, and pointer heads, `BoxRelativeBias.embed_x` and `embed_y`,
   `ConceptDecoder.position_proj`, and `DotProductScoring.prompt_mlp`). `Sam3Tracker.commit_point_object` and
   `commit_point_step` always run in inference, so they skip that dropout.
-- **Breaking:** `download` and `load_weights` raise `ValueError` for a remote archive that has no trusted SHA-256 digest
-  (no `expected_sha256`, no digest pinned for the default repository, and no SHA-256 ETag from the server), before
-  reading its body, instead of accepting it unverified; pass `expected_sha256` for archives from other repositories. A
-  cached archive that does not match `expected_sha256` or the pinned digest is downloaded again, so a wrong
-  `expected_sha256` for a good cache now costs a download (a network error offline) before the mismatch is raised, and
-  leaves the cache intact. Without either digest, a cached archive must match the checksum record of its verified
-  download and is rejected when it has none. Archives from repositories other than the default one are cached in a
-  directory per repository, so they are downloaded once more, and a trailing `/` on `repository` no longer puts `//` in
-  the URL.
-- **Breaking:** `SentencePieceTokenizer` checks its file against a SHA-256 the same way: the digest pinned for
-  `sentencepiece_tips`, a new `expected_sha256` argument (also on `download`, and checked against a local `path`), or
-  the server's SHA-256. A tokenizer cached by an earlier version from another URL has no checksum record and needs
-  `expected_sha256` or a new download. A cached tokenizer that does not match the given or pinned digest, or exceeds 64
-  MiB, is downloaded again when such a digest is available; without one, an oversized cached file raises `ValueError`
-  asking to delete it. Downloads are limited to 64 MiB, the tokenizer loads exactly the bytes it verified, and a
-  trailing `/` on `repository` is ignored.
+
+- **Breaking:** `SentencePieceTokenizer` takes exactly one of `identifier=`, `url=` or `path=`. An `identifier` such as
+  `sentencepiece_tips` downloads the file this release pins (`text/sentencepiece.model` in
+  `RhizomeResearch/tips-vitb14-hr`) into the Hugging Face cache and checks the bytes it loads against the pinned
+  SHA-256; `expected_sha256=` is rejected with it. A `url` file must match a new `expected_sha256` argument (also on
+  `download`) or the server's SHA-256, is cached under `~/.cache/meristax/tokenizers/`, and is fetched with `httpx`,
+  imported on first use, instead of `requests`. A tokenizer cached by an earlier version from another URL has no
+  checksum record and needs `expected_sha256` or a new download. A cached tokenizer that does not match the given
+  digest, or exceeds 64 MiB, is downloaded again when a digest is given; without one, an oversized cached file raises
+  `ValueError` asking to delete it. Downloads and `path=` files are limited to 64 MiB, and the tokenizer loads exactly
+  the bytes it verified.
+
 - **Breaking:** `apply_dora`, `apply_vera`, `apply_scale_shift`, `apply_adapters`, `add_adapter` and `apply_adaptformer`
   raise `ValueError`, like the other methods, when the target selects no module to wrap (for example only `pos_embed`),
   instead of returning the model unchanged; pass `TargetSpec(allow_empty=True)` to accept that.
+
 - **Breaking:** `HeadPlusNormConfig.trainable_spec()`, `bitfit_trainable_spec`, and `continued_ssl_trainable_spec` read
   the leaves' resolved tags, the tagger's plus those their modules declare, so they can also select leaves known only
   from their layer type, such as the `norm` leaves of `ln_final`. `partial_unfreeze` reads block depths and embedding
   tags from them, so a tagger's `block.N` tags set its depths. Their plans can differ from earlier versions.
+
 - **Breaking:** `HeadPlusNormConfig.trainable_spec()` no longer takes a `tagger`: the tagger given to `prepare_finetune`
   or `head_plus_norm`, plus the tags modules declare, decides which leaves are heads and norms.
+
 - **Breaking:** The canonical `conv`, `conv.depthwise`, and `conv.pointwise` tags match path parts in any case
   (`Conv_0`, `DWConv`, `PWConv1`). Tags, selectors, BitFit, and `ScaleShiftConfig.convnet()` can therefore select
   differently on models with such layer names, as imported graphs have; built-in models are unchanged. BitFit tells conv
   biases by the resolved `conv` tag alone, so under a custom tagger only that tagger's `conv` tag counts; 2.8.1 also
   took a bias under any path part containing `conv` as a conv bias.
+
 - **Breaking:** `LowFormer` is built as the official implementation, so its outputs change and its earlier checkpoints
   no longer load:
+
   - `LowFormerBlock` adds three residual branches: `ConvAttention` and a pointwise convolution, exact GELU, convolution
     MLP, each after a single-group GroupNorm, then its local `MBConv`, fused below 256 channels. It previously added the
     attention residual twice, used a GroupNorm `DoubleConvBlock` MLP, and capped its pre-norms by `norm_max_group`. It
@@ -196,6 +273,7 @@ version 2.0.0 onward.
     stride-2 MBConv. A `"conv"` stage of depth 0 keeps its input. The stem and stride-2 MBConvs pad symmetrically, as
     PyTorch does, and every stage MBConv drops its biases. `norm_layer` still stands in for the official BatchNorm, and
     the head stays one linear layer on the averaged features. The presets run at 224 pixels, which most did not.
+
 - **Breaking:** `norm_max_group` reaches every GroupNorm of the blocks that take it: `LowFormerBlock` passes it to its
   `ConvAttention` and `MBConv`, `RFAttentionBlock` to its `RFAttention` and `MBConv`, `PWSEDownsampler` to all its
   GroupNorms, and SHViT's `BasicBlock` to its `DoubleConvBlock` FFN and `SHSA` mixer, including the mixer's qkv and
@@ -204,21 +282,26 @@ version 2.0.0 onward.
   and dropped it, as `LowFormer`, `ReduceFormer`, and `SHViT` did. With the default 32 nothing changes. A model built
   with another value computes different outputs, and its 2.8.1 checkpoints still load without error, since group counts
   are not part of the checkpoint.
+
 - **Breaking:** Prefix tuning projects queries, keys, and values through the wrapped attention's own projection, so
   `PMDAttention` keeps its trainable query and value biases and `MaskedKeyAttention` drops its key bias, as their
   unwrapped forward passes do. Prefix deltas trained with 2.8.1 on PMT decoders and LingBot ViTs still load without
   error and compute different outputs.
+
 - **Breaking:** Core `Attention.__call__` calls `_project_qkv(x, key=..., inference=...)`, so a subclass that overrides
   `_project_qkv(self, x)`, as 2.8.1's `MaskedKeyAttention` did, raises `TypeError`; the override must accept
   keyword-only `key` and `inference` and hand them to the projection it calls.
+
 - **Breaking:** `TabPFN` always calls its label embeddings and decoder with keyword `key` (`None` only when the model
   got none) and `inference`, so custom ones, passed as classes or registered with `register_embedding` or
   `register_decoder`, must accept both and forward them to any layer that may be replaced. Layers with the 2.8.1
   signatures `(y)` and `(train, test, targets, n_train)` raise `TypeError`.
+
 - **Breaking:** `FourierFTConfig` now targets `attention.qkv` and `attention.proj` by default, like `LoRAConfig` and HF
   PEFT's FourierFT target mapping. The previous empty `TargetSpec()` selected every leaf, so `apply_fourierft` raised
   `TypeError` on the first non-linear layer unless a target was passed. Models whose linears carry no attention tags now
   need an explicit target, as with LoRA.
+
 - **Breaking:** `lora_transformer_all_linear` no longer wraps the linears of modules tagged `head`, following PEFT's
   `all-linear`, which leaves out the output layer. This covers the classifier and whole head modules such as `MLPHead`,
   `class_head`, `mask_head`, `projection_head`, `upscale`, or decoder heads. `TrainableSpec(mode="peft")` trains those
@@ -226,6 +309,7 @@ version 2.0.0 onward.
   the earlier recipe has `head.base.*` and `head.lora_*` leaves, so build its template with
   `apply_lora(model, LoRAConfig(rank=rank, alpha=alpha, target=TargetSpec(predicate=is_linear)), key=key)`, the earlier
   recipe, to load its full checkpoints. LoRA delta bundles still load.
+
 - **Breaking:** `partial_ft_last_k_blocks` and `partial_unfreeze` (`PartialUnfreezeConfig.train_norm`) no longer train
   the normalization layers of frozen blocks. With `train_norm=True` (the default) they add only the norm leaves that
   come after the last block in PyTree order, such as the final `norm` or `ln_final`. Pre-block norms (SAM 3 `ln_pre`,
@@ -233,17 +317,20 @@ version 2.0.0 onward.
   freezes all other blocks, so the backward pass stops at the first selected block. Plans train fewer leaves and lose
   the `block_NN_no_decay` groups of frozen blocks; parameters and checkpoints are unchanged. To train every norm, use
   `prepare_finetune(model, trainable=TrainableSpec(mode="partial", depth_range=..., train_norm=True))`.
+
 - **Breaking:** `apply_scale_shift` raises `ValueError` when the config `axis` contradicts the output axis a selected
   layer's type was registered with in `register_affine_output`, for example the default `"feature"` axis on
   convolutions, `GroupNorm`, `LayerNorm2d`, `RMSNorm2d`, or `SimpleNorm2d`, whose output channels come first. These
   configurations used to fail at forward time or silently scale the wrong axis. Use `axis="channel"` or
   `ScaleShiftConfig.convnet()`.
+
 - **Breaking:** `meristax.finetune.save_delta` raises `ValueError` when `base_model` is given and the model has leaves
   that differ from it but that `spec` does not select, for example a trained head saved without `spec` or with
   `train_head=False`. Before, it silently wrote a bundle that restored the untrained values. Pass the `TrainableSpec`
   used for training as `spec=`, reset those leaves to `base_model`'s values to leave them out deliberately, or save the
   whole model with `meristax.serialization.save_model`. Merged adapters, such as merged PiSSA or LoRA, are compared
   without false positives. Bundles that saved correctly before are written byte-identically.
+
 - **Breaking:** Without `base_model=`, `meristax.finetune.save_delta` requires `spec=` to be the `TrainableSpec` or
   `FineTunePlan` the model was trained with, selecting only leaves that the chosen `method`'s delta stores, and a
   wrapper built with `train_base=True` always requires `base_model=`. Otherwise it raises `ValueError`
@@ -255,6 +342,7 @@ version 2.0.0 onward.
   as a misleading base-checkpoint mismatch in `load_delta` or, for PiSSA, as silently restored untrained values. Pass
   the pretrained model as `base_model=` (recommended), or declare an adapters-only run with
   `spec=TrainableSpec(mode="peft", method_name=..., train_head=False)`.
+
 - **Breaking:** Named `cls`, `mean_patch` and `cls_patch_mean` pooling in `extract_features`, `FeatureExtractor`,
   `LinearProbe` and `make_linear_probe` follows the model's token layout, as `FeatureSpec` does. Register and
   distillation tokens are excluded for models that publish prefix metadata, now including `PMT`, which exposes its
@@ -275,6 +363,7 @@ version 2.0.0 onward.
   `MeanPatchPool` and `CLSPatchMeanPool`) must match the dict's register count in both `pool_features` and
   `extract_features`, or `ValueError` is raised. Linear heads trained on the previous readouts see different inputs.
   Raw-array `pool_features` keeps its one-prefix-token default.
+
 - **Breaking:** `PromptedModel` reads out like the reference VPT (Jia et al. 2022): `__call__` applies the base's final
   norm and then the base's `global_pool` at the prompt layout. `"token"` reads the real class token, also under
   `prepend_to="before_all"`/`"input"` where it follows the prompts. `avg`/`max`/`avgmax`/`cls_patch_mean` reduce the
@@ -284,23 +373,34 @@ version 2.0.0 onward.
   normalized tokens instead of the pre-norm `features()` output, as for an unprompted ViT. On prompted models,
   `pool="auto"` gives the same readout as `__call__` (for example, the first input token for `SoftPromptConfig`), and
   `FeatureSpec(pooling="native")` now works. Heads trained on the previous prompted readouts see different inputs.
+
 - **Breaking:** `apply_prompts` raises `ValueError` up front for bases without a prompted token path: hierarchical
   backbones such as FasterViT, MLLA, Vssd, PartialFormer and SHViT, and models without transformer `blocks`, including
   the Meristax `TextTransformerEncoder` and `CausalTextTransformer`. `SoftPromptConfig` applies to token models with
   `blocks` and a `token_embed`.
-- **Breaking:** `meristax.core.factory.build_model_variant(pretrained_variants=None)` allows `pretrained=True` only for
-  registry variants whose checkpoint identifier (after `pretrained_identifiers` mapping) has a published archive in
-  `meristax._pretrained.PRETRAINED_ARCHIVE_SHA256`; before, `None` meant unrestricted. Pass `pretrained_variants`
-  explicitly to restrict further. `pretrained=True` on a variant without a published archive (plain `vit_*`, `vit5_*`,
-  MobileNetV3, LowFormer, ReduceFormer, AttNet, DEQ, IFormer, and variants in user registries) therefore raises a
-  `ValueError` before the model is built, naming the variants that have weights if there are any, instead of attempting
-  a download that fails with an HTTP error.
+
+- **Breaking:** `pretrained=True` is accepted exactly for the variants this release publishes in
+  `meristax/_hub_manifest.json`. Any other variant (plain `vit_*`, `vit5_*`, MobileNetV3, LowFormer, ReduceFormer,
+  AttNet, DEQ, IFormer, and variants in user registries) fails with
+  `Pretrained weights for '<variant>' are not published in this release of Meristax 3.0.0.`, followed by the family's
+  published variants, before anything is built or downloaded, instead of attempting a download that fails with an HTTP
+  error. Pretrained factories trace the model with `eqx.filter_eval_shape` instead of initializing it, so only the
+  loaded weights are allocated; they always load the files this release pins and accept `dtype=`, `device=`, `verify=`,
+  `revision=`, `limits=` and `ignore_mismatched_head=` (for example
+  `convnext_tiny(pretrained=True, num_classes=10, ignore_mismatched_head=True)`); without `pretrained=True` these
+  options raise `ValueError`.
+
+- `meristax.catalog.PretrainedWeights` describes where a published checkpoint lives: `identifier`, `repo_id`,
+  `subfolder` and `license` from the release manifest, built with `PretrainedWeights.from_manifest(identifier)`.
+  `available` is a read-only property, and variants without published weights report all fields as `None`.
+
 - **Breaking:** `ast_tiny_patch16_224`, `ast_small_patch16_224`, `ast_base_patch16_224`, and `ast_base_patch16_384`
   build the reference AST architecture (YuanGongND/ast: a timm DeiT backbone plus `mlp_head`). They use exact GELU
   instead of the tanh approximation, LayerNorm `eps=1e-6` in the blocks and final norm instead of `1e-5`, and a
   LayerNorm with `eps=1e-5` before the classifier. The new head norm adds `head_norm.weight`/`head_norm.bias` leaves, so
   checkpoints saved from these factories with the old defaults no longer load, and outputs change. The pretrained
   AudioSet and SpeechCommands variants and the `AudioSpectrogramTransformer` constructor defaults are unchanged.
+
 - **Breaking:** `LearnedPosEmbed` resamples its patch table at sizes other than `embed_size` the way PyTorch's
   `F.interpolate(align_corners=False)` does, in float32 and returned in the table's dtype. Without antialiasing, bicubic
   uses PyTorch's A=-0.75 kernel with replicated borders; it previously used JAX's Keys A=-0.5 kernel with renormalized
@@ -309,6 +409,7 @@ version 2.0.0 onward.
   an offset (as the DINOv2 hub builders), `siglip2_*` plain bicubic (as Hugging Face `SiglipVisionEmbeddings`), `tips_*`
   antialiased bilinear, and `vit5_*` plain bicubic. Outputs at native size are unchanged; only `dynamic_img_size=True`
   inputs at other sizes, and direct `resample` calls, change.
+
 - **Breaking:** `VisionTransformer` feature metadata (`positional_configuration`, recorded by PMT artifacts and feature
   caches) lists `global.interpolation` and `global.interpolate_offset` when they differ from bicubic without an offset.
   The recorded values change for `vit_*`, `dinov2_*_reg` and `tips_*` (`global.antialias` is now `True`, and `tips_*`
@@ -316,6 +417,7 @@ version 2.0.0 onward.
   recorded against those encoders before this change no longer match. Records with `global.antialias=False` and no
   offset (`siglip2_*`, `vit5_*`, and ViTs built with the defaults) keep the same keys and values and still match, but at
   sizes other than `img_size` those encoders now resample with PyTorch's bicubic kernel.
+
 - **Breaking:** `vit5_*` order their tokens as upstream ViT-5 does (wangf3014/ViT-5 `models_vit5.py` at b7b0796): class
   token, patches, then the four registers, in `features`, `prepare_tokens`, `intermediate_features` and the rotary
   factors. Their `num_prefix_tokens` is 1 (the tokens before the patches, was 5) and `num_suffix_tokens` is 4, and
@@ -326,11 +428,14 @@ version 2.0.0 onward.
   from its `x_norm_suffix_tokens` for every pool, string pools included. `pool_features` and `extract_features` raise
   `ValueError` when a pool module's `num_suffix_tokens` (default 0) differs from the dict's, instead of averaging the
   registers as patches.
+
 - **Breaking:** `vit5_*` default to `global_pool="token"`: the classifier and `pool="auto"` read the normalized class
   token, as the upstream head does, instead of the patch mean. With `global_pool=""`, a ViT whose registers follow the
   patches keeps every token, as timm's `global_pool_nlc` does.
+
 - **Breaking:** `VisionTransformer(class_token=False)` rejects `global_pool="token"` and `"cls_patch_mean"` with
   `ValueError`, as timm does.
+
 - These built-in core and vision layers default `key` to `None`: `Attention`, `AttentionBlock`, `Mlp`, `SwiGlu`,
   `SwiGluFused`, `Residual`, `BlockChunk.__call__` and `BlockChunk.intermediate_features`, `Mamba2Mixer`,
   `WindowedAttention`, `HATBlock`, `SHMA`, `SHMABlock`, `MMSA`, `SQA`, `LinearAngularAttention`, `RFAttention`,
@@ -341,9 +446,11 @@ version 2.0.0 onward.
   `ValueError` without one instead of `TypeError`, and `HWDConv` with active dropout raises Equinox's dropout
   `RuntimeError`. `Mamba2Mixer`, and `HWDConv` without dropout, draw no randomness and so run without a key. Parameter
   order is unchanged, so positional callers keep working.
+
 - Every `tagger` parameter in `meristax.finetune` defaults to `None`: the tagger the model declares, else
   `canonical_tags_for_path` (else the `head`/`classifier` path rule in the merging functions), so a model that declares
   its tagger needs no `tagger=` argument.
+
 - Model and layer forward passes hand their `key` and `inference` to the linear layers they call, for layers that ask
   for them (such as fine-tuning wrappers with dropout), FasterViT's position-bias MLPs included; models without such
   layers compute the same program as before. These take new keyword-only `key` and `inference` arguments: in
@@ -351,35 +458,45 @@ version 2.0.0 onward.
   the built-in label embeddings and decoders; in `meristax.vision`, EoMT's `MaskEmbedding`, the PMD laterals, and
   `PosEmbMLPSwinv1D` and `PosEmbMLPSwinv2D`; in `meristax.finetune`, `LinearHead`, `MultiLabelHead`, `CTCHead`, and
   `AdapterFusion.attention_weights`. The tabular blocks pass them to their attention.
+
 - Leaves a tagger tags `buffer` are buffers: masks exclude them, `weight_decay_mask` never decays them, and PEFT methods
   do not wrap a layer whose rewritten weight (or bias, for IA3 and scale/shift) is one. A target selecting only such
   layers raises `ValueError`.
+
 - PEFT linear wrappers return the dtype of their input and accept `key` and `inference` keywords. LoRA-FA updates, DoRA
   row norms, and the OFT Cayley solve are computed in at least float32. `RandLoRALinear.delta_weight` and
   `FourierFTLinear.delta_weight` return the adapter's dtype instead of the base weight's, and
   `OrthogonalLinear.effective_weight` returns the promoted dtype of the base weight and the adapter instead of the base
   weight's.
+
 - `TrainableReport.adapter_params` and `TrainableReport.mergeable` cover LoRA-FA, RandLoRA, FourierFT, OFT, DoRA, VeRA,
   and scale/shift leaves. `mergeable` is also false when `merge_peft` would reject the model's wrappers, flags, or
   bases: a wrapper built with `mergeable=False`, scale/shift on a base that cannot fold it, or scale/shift on a
   bias-free layer, whose shift folds only while it is zero.
+
 - `merge_scale_shift` and `merge_peft` under tracing (`jax.jit`, `eqx.filter_eval_shape`) raise `ValueError` for a
   scale/shift on a bias-free layer, since a traced shift cannot be known to be zero, instead of
   `jax.errors.TracerBoolConversionError`. An eager zero shift still folds.
+
 - The documentation is reorganized: `README.md` is a compact landing page, and `docs/index.md` links one guide per
   modality (vision, segmentation, SAM 3.1, language, audio, tabular, time series), per infrastructure topic (pretrained
   models, checkpoints, customization, mixed precision, ONNX export), and per fine-tuning topic, including a tutorial,
   PEFT methods, heads, regularization, recipes, and Optax and Auxinax (formerly Rollfast) integration. `docs/usage.md`
   is replaced by these guides. Every Python example in `README.md` and `docs/` runs in `tests/test_docs_snippets.py`.
+
 - Constructors no longer share mutable default arguments. Per-stage sequences (`dims`, `depths`, `num_heads`, `modules`,
   ...) default to tuples and accept any sequence, and keyword-argument dicts (`ffn_kwargs`, `norm_kwargs`,
   `module_kwargs`, `downsampler_kwargs`, `local_pos_embed_config_*`, and the `convert_torch_to_equinox` configs) default
   to `None`, meaning empty or the previous default.
+
 - `uniform_soup` raises `ValueError` for a `weights` string other than `"equal"`.
+
 - `register_model` and the layer-registry decorators are typed to return the decorated class, so type checkers keep
   concrete model and layer types.
+
 - **Breaking:** Random initialization follows each family's reference. Pretrained weights, PyTree structure and
   checkpoint signatures are unchanged; models built from scratch start from a different point.
+
   - `VisionTransformer` defaults to `weight_init="timm"`: block linears and the head (when `num_classes > 0`) draw
     `normal(0.02)` weights with zero biases instead of `uniform(±1/sqrt(fan_in))`, as timm, DINOv2, DINOv3, EUPE,
     LingBot-Vision and ViT-5 do. This covers `vit_*`, `dinov2_*`, `dinov3_*`, `eupe_*`, `lingbot_*`, `vit5_*` and direct
@@ -435,6 +552,7 @@ version 2.0.0 onward.
     at zero, as the reference's default `nn.Linear` q and v projections do (tue-mps/pmt `image/models/layers.py` lines
     169-172 at 0e80372). Its random q/k/v and output weights also come from a different key. EoMT and the rest of the
     PMT decoder already used the references' PyTorch defaults and are unchanged.
+
 - **Breaking:** `PromptedModel` trains prompts against a frozen patch base in inference mode, because VPT's
   `PromptedTransformer.train()` keeps its embeddings and encoder in eval mode (KMnP/vpt `src/models/vit_prompt/vit.py`
   lines 89-100 at 4410440). With the default `base_mode="auto"`, a ViT or AST base without other PEFT wrappers no longer
@@ -452,35 +570,42 @@ version 2.0.0 onward.
   base's dropout, which was the previous behavior, and `"inference"` for VPT's eval-mode encoder with any training.
   Prompt keys no longer depend on the base's mode, a frozen base needs no key, and prompted-ViT inference no longer
   splits a key.
+
 - **Breaking:** `PromptConfig.init` defaults to `"auto"`. Bases with a patch embedding (ViT and AST, including a
   PEFT-wrapped patch projection) draw prompts with VPT's xavier-uniform init, using the patch projection's real input
   channels: 3 for RGB ViTs, as in VPT, and 1 for AST spectrograms. Other bases keep `normal` with `init_std=0.02`.
   `VPTShallowConfig`, `VPTDeepConfig` and `PTuningV2Config` inherit the new default; `SoftPromptConfig` keeps
   `from_embedding_if_available`. Prompt shapes and dtypes are unchanged, so saved prompts and bundles still load.
+
 - **Breaking:** `meristax.core.implicit.DEQBlock` (and so `DEQ` / `deq_convnext_t`) starts the fixed-point solver from
   zeros (or the caller's `z0`) during training, as the reference DEQ implementations do (locuslab/deq at 1fb7059,
   `MDEQ-Vision/lib/models/mdeq_core.py` line 414 and `DEQ-Sequence/models/deq_transformer.py` line 338), instead of
   swapping the start state for `N(0, 0.1^2)` noise half the time. Inference outputs are unchanged.
+
 - **Breaking:** `DEQ.readout` runs the stages after the fixed point, `dropout` and the head in the caller's `inference`
   mode and splits `key` like `DEQ.features`. So `readout(aux["z_star"], key=k, inference=False)` gives the logits of
   `DEQ(x, key=k, inference=False)`, as MDEQ runs its classification head in the model's train/eval mode (locuslab/deq
   `MDEQ-Vision/lib/models/mdeq.py` lines 137-157 at 1fb7059). It used to force `inference=True` on those stages, pass
   one key to all of them and skip `dropout`. A call without `key` now needs `inference=True`. It also applies the
   fixed-point stage's downsampler when the model uses `downsample_last=True`, which it used to skip.
+
 - **Breaking:** `ConvNeXt` and `IFormer` apply `dropout` to the pooled, normalized features right before the head, as
   timm's ConvNeXt head does (pool, norm, dropout, linear; pytorch-image-models v1.0.26 `layers/classifier.py` lines
   211-216). They used to apply it to the feature map, so `features()` no longer applies dropout. Inference and
   `dropout=0.0` outputs are unchanged.
+
 - **Breaking:** `make_linear_probe` and `vision.make_dense_probe` without `head=` now build
   `LinearHead(..., weight_init="normal_0.01")`: weights from `normal(0.01)` and a zero bias, as in DINOv2 and DINOv3
   linear evaluation and their linear segmentation heads (DINOv2's mmseg v0.27.0 `decode_head.py` lines 72-73; DINOv3
   6876159 `eval/segmentation/models/heads/linear_head.py` lines 32-33). Saved probes still load because leaf shapes are
   unchanged. `mxft.audio.linear_probe_ast` inherits this head; AST defines no linear probe. `LinearHead`'s own default
   stays timm's `normal(0.02)`.
+
 - **Breaking:** `ReduceFormer` defaults to `residual=True`, so its stem blocks and the stride-1 convolutional-stage
   blocks that keep their width get identity shortcuts, as the official backbone wraps them in `ResidualBlock`s
   (NVIDIA/DL4AGX `Models/ReduceFormer/reduceformer/backbone.py` lines 221 and 240 at 9f7b2910). Outputs change; leaves
   do not, and no pretrained ReduceFormer weights are published. Pass `residual=False` for the previous network.
+
 - **Breaking:** `MobileNetv3` is torchvision's MobileNetV3 (v0.20.1), with GroupNorm in place of BatchNorm.
   `layers_config` rows now list torchvision's columns
   `(in_channels, kernel_size, expanded_channels, out_channels, use_se, activation, stride)`. The presets copy
@@ -493,10 +618,12 @@ version 2.0.0 onward.
   widened last convolution (576 or 960 channels), and `intermediate_features` also returns it. `mobilenetv3_small` and
   `mobilenetv3_large` have torchvision's 2,542,856 and 5,483,032 parameters. torchvision's `dilated` variant cannot be
   built, since rows have no dilation column. Checkpoints saved from earlier MobileNetV3 models no longer load.
+
 - **Breaking:** `MBConv(se=True)` applies torchvision MobileNetV3's squeeze-and-excite (v0.20.1 `mobilenetv3.py` lines
   81-97) to the activated depthwise (or fused) output instead of before the activation, squeezing to
   `make_divisible(mid_channels // 4, 8)` channels instead of `mid_channels` rounded to a multiple of 4. Its `se_conv`
   leaf shapes and outputs change; no built-in model sets `se=True`.
+
 - **Breaking:** `SHViT` matches the official architecture (ysj9909/SHViT at 6a729cc). Block FFNs are `2 * dim` wide
   instead of `dim ** 2`. `SHSA` normalizes its qkv projection. `SEPatchMerging` reduces with a depthwise convolution.
   The `PWSEDownsampler` FFNs apply ReLU between their convolutions. Convolutions outside the SE layers have no bias.
@@ -507,6 +634,7 @@ version 2.0.0 onward.
   constructor arguments, reach the official 6,330,808, 11,483,072, 14,245,273 and 16,588,484 parameters. `SHSA`,
   `SEPatchMerging` and `PWSEDownsampler` change the same way for direct users. Checkpoints saved from earlier SHViT
   models no longer load.
+
 - **Breaking:** `Mamba2Mixer` is VSSD's non-causal SSD mixer, as in YuHengsss/VSSD at `c10de2f`. A depthwise `Conv2d`
   over the square token grid replaces the 1D convolution: `conv` goes from `eqx.nn.Conv` `(C, 1, 4)` to `eqx.nn.Conv2d`
   `(C, 1, 3, 3)`, and `d_conv` defaults to 3 and must be odd. `d_state` defaults to 64 instead of 128. Tokens enter one
@@ -514,25 +642,32 @@ version 2.0.0 onward.
   one `n_groups * d_state` wide shared state instead of one state per head group, and the groups no longer need to
   divide the heads. The normalized output is multiplied by `z` without SiLU; `RMSNormGated` keeps Mamba2's `SiLU(z)`
   gate. Sequences must form a square grid, and other lengths raise `ValueError`. Outputs and leaf shapes change.
+
 - **Breaking:** `meristax.core.ops.non_causal_linear_attn` drops its `n_groups` parameter. Like VSSD, it treats B and C
   of any width as one state shared by every head.
+
 - **Breaking:** `Vssd` matches the official VSSD. The attention stage has no qkv bias (`attn.qkv.bias` is removed), the
   default `act_layer` is exact GELU (`"exactgelu"`), `expand` reaches the mixers, and `drop_rate` also sets the MLP
   dropouts and the dropout on attention probabilities. The micro, tiny, small and base configurations listed in its
   docstring have the reference parameter counts (13,512,964 / 24,270,724 / 40,075,650 / 88,823,151).
+
 - **Breaking:** `Mlla` matches the official MLLA (LeapLabTHU/MLLA at 66b6d29). `MllaBlock` gates its attention branch
   with a fixed SiLU, as MLLA does, and applies `act_layer` only in its MLP; `MllaBlock` and `Mlla` default `act_layer`
   to exact GELU (`"exactgelu"`) instead of SiLU, and `Mlla` passes `drop_rate` to the MLP dropouts, so outputs change.
   With the `PatchMerging` change below, the tiny, small and base configurations listed in its docstring have the
   reference parameter counts (24,392,200 / 43,015,048 / 95,983,960).
+
 - **Breaking:** `Mlla` and `Vssd` raise `TypeError` on unknown keyword arguments instead of ignoring them.
+
 - **Breaking:** `PatchMerging` (used by `Mlla`, `Vssd` and `PartialFormer`) ends with a 1x1 convolution followed by a
   norm and no activation, as in MLLA and VSSD. GroupNorm stands in for BatchNorm and adds `conv3.norm` leaves. Outputs
   and checkpoint signatures of `Mlla`, `Vssd` and `PartialFormer` change. Checkpoints of these models saved before this
   release no longer load, including MLLA checkpoints from before Equimo 2.8.
+
 - **Breaking:** `FasterViT` and `HATBlock` follow the official implementation (NVlabs/FasterViT
   `fastervit/models/faster_vit.py` at 22154cc). Outputs and leaves change, and earlier `FasterViT` checkpoints do not
   load; no pretrained FasterViT weights are published:
+
   - `HATBlock.__call__(x, carrier_tokens, key, inference)` takes every window of one image (`x` is
     `[windows, window_size**2, dim]`; `carrier_tokens` is `[(ct_size * sr_ratio)**2, dim]` in window order). Each window
     attends with its own `ct_size**2` carrier tokens placed before its tokens, so the attention's front-padded position
@@ -559,155 +694,183 @@ version 2.0.0 onward.
     now fail `load_weights` with `ValueError`, because the stored tables follow the old formulas.
   - The parameter count of each reference configuration `faster_vit_0_224` to `faster_vit_6_224` now equals the official
     implementation's. `norm_layer` (LayerNorm, GroupNorm) still stands in for the official BatchNorm.
+
 - **Breaking:** `AttNet` follows the official implementation (price112/Attentive-Convolution `models/AttNet.py` at
   ffbc46d), so its outputs change and earlier AttNet checkpoints no longer load; no pretrained AttNet weights are
   published. The `attnet_*` presets have the official parameter counts:
+
   - `ATConvBlock` (also used by `atconvblock` stages in `DEQ`) sizes its GLU hidden layer as
     `int(2 * int(channels * exp_rate) / 3)` (lines 171-172) instead of rounding it to a multiple of 32, so
     `channel_mixer` leaf shapes change (for 64 channels at `exp_rate=4`, 170 hidden channels instead of 160).
   - The stem runs `act_layer` between its two strided convolutions, and `act_layer` defaults to exact GELU
     (`"exactgelu"`). The second stem convolution and its norm move from `blocks[0].downsample.downsampler.layers[2]` and
     `[3]` to `[3]` and `[4]`.
+
 - **Breaking:** TabPFN's norms carried a trainable `bias` leaf, always zero, that TabPFN v3's weight-only `nn.RMSNorm`
   lacks (`tabpfn_v3.py` at tabpfn 10.3.0, lines 521-537). They are now `meristax.tabular.layers.TabularRMSNorm`, an
   `eqx.nn.RMSNorm` with a scale and no shift. It is registered as the tabular layer `"tabularrmsnorm"` and is the
   default `norm_layer` of `TabPFN`, every `tabpfn*` factory, and the tabular blocks and encoders, which resolve norm
   names from the tabular layer registry before the core norms. Each default classifier and regressor loses 74 leaves
   (the default classifier now has upstream's 53,153,144 parameters minus the 8 RoPE frequencies Meristax computes, the
-  regressor 58,274,944 minus 8), and checkpoint signatures change. Outputs do not. `load_weights` still reads
-  checkpoints that store the zero bias, the published TabPFN archives included, and drops it. A checkpoint or
-  fine-tuning bundle whose stored bias is nonzero (for example one fine-tuned with a trainable bias) raises `ValueError`
-  or `FineTuneBundleError`; load it with the version that saved it. Scale/shift adapters on TabPFN norms can no longer
-  be merged with a nonzero shift, as with any bias-free layer: keep the wrapper unmerged, or adapt the norms with a
-  scale only. Pass `norm_layer="rmsnorm"` to build the previous layout.
-- `load_weights` reads older layouts that store values Meristax no longer stores, TabPFN's always-zero norm bias as well
-  as the pre-2.8 computed tables, and logs "Checkpoint stores values that Meristax no longer stores (it computes them,
-  or they are always zero); save the model again to drop them." When such a stored value differs from what Meristax
-  expects, the `ValueError` from `load_weights` and the `FineTuneBundleError` from `load_delta` now advise loading with
-  the version that saved the checkpoint or bundle instead of `equimo<2.8`.
-
-### Fixed
+  regressor 58,274,944 minus 8), and checkpoint signatures change. Outputs do not. The published TabPFN checkpoints were
+  converted without the bias; checkpoints and fine-tuning bundles that store it no longer load, so load them with the
+  version that saved them. Scale/shift adapters on TabPFN norms can no longer be merged with a nonzero shift, as with
+  any bias-free layer: keep the wrapper unmerged, or adapt the norms with a scale only. Pass `norm_layer="rmsnorm"` to
+  build the previous layout.
 
 - LoRA and DoRA dropout applies in training wherever Meristax calls the wrapped layer with its key and mode: inside
   built-in models (PartialFormer's query-attention projection included), the fine-tuning heads, bottleneck adapters,
   AdaptFormer and AdapterFusion, TabPFN, and under another PEFT wrapper on the same layer (IA3, VeRA, scale/shift,
   LoRA-FA, RandLoRA, FourierFT, AdaLoRA, OFT). Before, it was silently skipped.
+
 - TabPFN's feature encoder and column aggregator draw drop-path decisions and dropout masks per column and per row
   instead of reusing one key across the table. Training outputs for a given key change; inference outputs do not.
+
 - `LinearProbe`, `extract_features(pool="attention")`, and `extract_features` with a `FeatureSpec` give the model or
   endpoint, the probe head, and attention pooling independent keys instead of one shared key. Pooling keeps the caller's
   key, so pooled features and evaluation outputs are unchanged; training-mode draws of the model and head change.
+
 - LoRA, DoRA, IA3, and scale/shift on the `qkv` of `MaskedKeyAttention` (LingBot ViTs and
   `attn_layer="maskedkeyattention"`), which the default `LoRAConfig` and `ScaleShiftConfig` target, no longer fail with
   `AttributeError` on the first forward pass, and merging them keeps the outputs. The layer accepts leading batch axes.
+
 - IA3 with projection segments, as on a fused `qkv` by default, no longer fails with `AttributeError` when LoRA, DoRA,
   VeRA, or scale/shift wraps the same layer afterwards.
+
 - `merge_lora`, `unmerge_lora`, and `strip_lora` fold LoRA-family wrappers (LoRA, LoRA-FA, RandLoRA, FourierFT, AdaLoRA)
   stacked on one layer, innermost first, and `merge_lora_fa`, `merge_randlora`, and `merge_fourierft` fold through
   LoRA-family wrappers below theirs. The per-method merges (`merge_lora`, `merge_ia3`, `merge_vera`,
   `merge_scale_shift`, ...) raise a `ValueError` pointing to `merge_peft` when a wrapper's base is a wrapper of a method
   they do not fold through.
+
 - `l2_sp_loss` leaves the trainable leaves of every PEFT method (VeRA, LoRA-FA, RandLoRA, FourierFT, OFT, and AdaLoRA
   included) out of its shared penalty, and `adapter_norm_loss` penalizes all of them by default. The new-head penalty
   (`beta > 0`) takes only leaves whose tags include `head`, no longer every path containing `head` (such as `iou_head`
   or `memory_heads`). Loss values change for such models.
+
 - `lora_config_to_dict` records `target.expected_logical_ids`, so continued-SSL plan metadata keeps it.
+
 - `LoRAFAConfig` with `A_init="orthonormal_rows"` (the default) raises `ValueError` for a rank above the layer's input
   width instead of failing in the forward pass.
+
 - `Sam3Tracker.empty_state`, and so `propagate` and `commit`, work when LoRA wraps `pointer_time_proj`.
+
 - SAM 3 `detect` no longer fails with `AttributeError` when a PEFT method wraps the layers of `BoxRelativeBias.embed_x`
   or `embed_y`.
+
 - A PartialFormer or FasterViT `BlockChunk` hands a downsampler with dropout its own key instead of the chunk's or one
   of its blocks', and `ReduceFormer.features` and `intermediates` give the stem block a key of its own instead of the
   stem conv's. Training outputs for a given key change where those layers draw randomness; inference outputs do not.
+
 - `RFAttention` with several scales initialises each scale's aggregation conv from its own key instead of one shared
   key. Random initialisation changes for multi-scale modules only; single-scale ones and pretrained weights do not.
-- `load_weights` and `inspect_checkpoint` read a `.tar.lz4` checkpoint archive through one open handle and hash the
-  bytes they extract or check, instead of hashing the archive and then reading it again. `load_weights` checks its
-  trusted digest against those very bytes before the extraction is committed or an existing one is reused, so an archive
-  replaced or modified after its digest was checked is rejected with `Checkpoint archive checksum mismatch` and leaves
-  no extraction.
+
 - `apply_lora` and `apply_dora` use the fused-QKV wrappers for layers tagged `attention.qkv`, not only for paths with a
   `qkv` part, and PEFT targets skip loose arrays instead of raising `TypeError`.
+
 - Wrappers around arbitrary layers (`ScaleShiftWrapper`, adapter blocks, prefix-tuned and prompted models, heads) read
   the layer's signature to decide whether to pass `key` and `inference`. They no longer call a layer again after it
   raises a `TypeError` of its own, and `ScaleShiftWrapper` keeps passing the key to a layer that takes no `inference`.
   Adapter blocks around built-in blocks now evaluate with `inference=True` and no key.
+
 - `load_delta` restores a scale/shift delta on a layer sized by a `scale` array, which `apply_scale_shift` accepts.
+
 - `softmax_cross_entropy_with_integer_labels` gives an infinite loss for a label on a `-inf` logit, with the finite
   gradient `softmax(logits) - one_hot(labels)`, instead of a NaN loss and gradient. A slice whose logits are all `-inf`
   still gives NaN. In a slice with `+inf` logits, those logits share the probability evenly, so the loss is `log(count)`
   for a label on one of them and infinite otherwise, with the same gradient formula, instead of NaN.
-- Downloads read the SHA-256 that Hugging Face sends as `X-Linked-Etag` on its redirect. Before, they read the CDN's
-  `ETag`, a different hash, so an archive with no pinned digest failed with a checksum mismatch.
+
+- Tokenizer `url=` downloads read the SHA-256 that Hugging Face sends as `X-Linked-Etag` on its redirect. Before, they
+  read the CDN's `ETag`, a different hash, so a file with no pinned digest failed with a checksum mismatch.
+
 - `full_ft_llrd` and `partial_ft_last_k_blocks` run on models without a patch embedding.
+
 - `set_dropout_rate` and `set_stochastic_depth_rate` no longer resolve `exclude` on models without the modules they
   change.
+
 - `replace_head` checks conv heads' channels, with `sample_features` read channels-first.
+
 - Selector predicates see any `eqx.nn.Conv`, and `include`/`exclude` globs also match dotted dictionary keys.
+
 - LoRA-FA gradients with respect to float16 inputs no longer fail on mixed dtypes, DoRA factored norms of float16
   weights no longer overflow, and OFT runs in bfloat16.
+
 - Applying a PEFT method to a layer already wrapped by DoRA or OFT raises `ValueError` when it is applied, instead of an
   `AttributeError` or `TypeError` in the forward pass. Apply DoRA and OFT after the other methods.
+
 - `ewc_loss` leaves out buffers, as the other regularizers do, which changes its value (and its `mean` reduction) on
   models with buffers. It takes a `tagger`. `l2_sp_loss` and `adapter_norm_loss` also read the tags modules give leaves,
   such as `buffer`.
+
 - rsLoRA scaling (`RsLoRAConfig`, or `scaling="alpha_over_sqrt_r"` on LoRA, LoRA-FA, RandLoRA, PiSSA, and DoRA) no
   longer raises `ConcretizationTypeError` under `jax.jit` or `eqx.filter_eval_shape`, so `prepare_finetune`,
   `inspect_trainables`, and `merge_peft` work with it. The scaling is now computed on the host as
   `alpha / math.sqrt(rank)`, like HF PEFT, which can shift it by one float32 ulp for some ranks.
+
 - `MultiLabelHead(bias_prior=...)` and the implicit-layer `Gated` injector and `Damped`/`DampedProject` stabilizers
   (learnable alpha) compute their initial logit on the host, so they can be built under `eqx.filter_eval_shape`.
+
 - `ScaleShiftConfig.paper_lian2022_vit()` scales the patch embedding per embedding channel (`axis="channel"`), as the
   SSF reference's `ssf_ada` does. Previously, including in 2.x, a ViT forward pass with the preset failed with a
   broadcast `ValueError` on the Conv patch embedding, or scaled the patch-grid width when the grid width equalled the
   embedding width. `merge_peft` now folds it into the Conv patch embedding. The preset's other targets run per token, so
   their outputs are unchanged.
+
 - `save_model`, `load_weights`, `save_pmt_checkpoint`, `load_pmt_checkpoint`, `save_pmt_decoder`, and `load_pmt_decoder`
   accept `str` and `os.PathLike` paths instead of raising `AttributeError`. `save_delta` accepts any `os.PathLike`; its
   `TypeError` now reads "save_delta path must be a str or os.PathLike.". `inspect_checkpoint`, the public fine-tuning
   serialization functions, `SentencePieceTokenizer`, `ClipBpeTokenizer`, and `load_image` are annotated
   `str | os.PathLike[str]`.
+
 - `ATConv` (used by `AttNet` and by `atconvblock` stages in `DEQ`) pools its generated-kernel summaries over the same
   windows as `torch.nn.AdaptiveAvgPool1d` in the reference implementation. Inputs whose feature maps have fewer than
   `kernel_size**2` positions, for example `attnet_*` below 96 x 96 pixels, no longer raise `ZeroDivisionError`. Outputs
   change whenever a stage's `H * W` is not a multiple of `kernel_size**2`, which includes 224 x 224 inputs. `ATConv` no
   longer has a `pool` attribute; it held no arrays, so checkpoint signatures and saved weights are unaffected.
+
 - A ViT with a learned absolute position embedding and `dynamic_img_size=True` exports to ONNX at sizes other than
   `img_size`. The table is resampled with `jax.image.scale_and_translate`, which jax2onnx lowers to dense weight
   contractions instead of the bicubic ONNX `Resize` that ONNX Runtime 1.28 rejected.
+
 - The experimental catalog descriptor for `timeseries/t0_alpha` lists `group_ids` and `variate_type` as `int32`, the
   dtype `T0.predict` feeds the backbone, instead of `int64`, which JAX truncates to `int32` unless x64 is enabled.
   `T0.predict` builds its group ids as `int32` even when x64 is enabled.
+
 - `meristax.finetune.save_delta` records `metadata["trainable_params"]` (and `trainable_fraction`) as the trainable
   parameters the bundle restores. It now counts the stored head, norm, bias, and base-weight differences, which it used
   to leave out. It no longer counts frozen arrays the bundle keeps only to rebuild a wrapper (VeRA and RandLoRA random
   bases, the PiSSA residual, LoRA-FA's frozen `A` and correction matrix). With every trainable leaf changed, the count
   now equals the plan's `report.trainable_params`. Bundle format and hashes are unchanged, and existing bundles load as
   before.
+
 - `TabPFN` handles non-finite targets and outputs as the TabPFN-3 forward does. In a float `y`, `NaN` and `±inf`
   training targets are replaced with the mean of the finite training targets (`0` when none is finite; classification
   rounds imputed values up) before both label embeddings. Before, one such target turned every output into `NaN`. The
   decoder still reads the raw targets. The model output goes through `nan_to_num(nan=0.0)`, so `NaN` becomes `0` and
   `±inf` becomes the dtype's largest or smallest finite value. Outputs for finite inputs are unchanged.
+
 - Corrected the `IFormer` docstring (the mobile iFormer of Zheng, ICLR 2025, arXiv 2501.15369, not the Inception
   Transformer), the ConvNeXt-Zepto and `ConvNeXtBlock` docstrings (`zepto_rms` variants use SimpleNorm2d, as in timm,
   not RMSNorm2d), the SHSA name (Single-Head Self-Attention), and the Castling-ViT citation year (2023).
+
 - **Breaking:** Feature extraction on `EoMT` read a query token as the class token and averaged the queries and prefix
   tokens into the patch mean. `pool="cls"` and `"auto"` now return the backbone's class token, which follows the queries
   as in the reference (tue-mps/eomt `models/eomt.py`), `"mean_patch"` and `"cls_patch_mean"` average only the patches,
   and `FeatureSpec` class and patch selection follow the same layout.
+
 - **Breaking:** For models without a class token (for example `VisionTransformer(class_token=False)` with registers, or
   a PMT or prompted model over one), `pool="cls"`, `"cls_patch_mean"`, `FeatureSpec` class-token selection and token
   readouts raise `ValueError` instead of returning the first register or patch. `pool="auto"` falls back to the patch
   mean, as timm's class-token-free ViTs do, also for a class-token-free ViT with `global_pool=""` (which returned its
   first patch), and `"mean_patch"` excludes the registers.
+
 - `EoMT` and `PMT` support backbones whose registers follow the patches, such as `vit5_*`, instead of reading the
   registers as patches. Query attention masks cover only the patches, and prefix and suffix tokens stay visible to every
   query, as the references' prefix tokens are (tue-mps/eomt `models/eomt.py` at 7bd19dd, tue-mps/pmt
   `image/models/pmd.py` at 0e80372). Backbones without trailing registers give the same results as before.
   `encoder_array_digest`, and so `PMT.backbone_digest`, also hashes a nonzero `num_suffix_tokens`, so cached features of
   the same weights in the other token order are rejected; digests of encoders without trailing registers are unchanged.
+
 - **Breaking:** `PlainMaskDecoder` applies rotary positions only to the patch rows, leaving queries and class and
   register tokens unrotated, as the reference decoder does (tue-mps/pmt `image/models/utils.py` lines 107-121 at
   0e80372). Encoders that rotate their registers, such as `vit5_*`, keep that rotation in the encoder only. `PMT` reuses
@@ -719,13 +882,16 @@ version 2.0.0 onward.
   (`decoder_rope`), so artifacts saved while the decoder reused such an encoder's RoPE no longer load. DINOv3, EUPE and
   LingBot-Vision results and records are unchanged. Rotary factors whose length disagrees with the feature tokens now
   raise `ValueError`.
+
 - `VisionTransformer` applies `pos_drop` (`pos_drop_rate`) to the embedded tokens, prefix tokens included, right after
   the position embedding, as timm does (v1.0.26 `vision_transformer.py:1075`). Models without a global position
   embedding apply it too, like timm's Eva-based DINOv3 (`eva.py:894`). The layer was built but never applied. Default
   (`pos_drop_rate=0.0`) and inference outputs are unchanged.
+
 - **Breaking:** `RFAttentionBlock` (ReduceFormer) runs its local MBConv on the output of the attention branch, as
   ReduceFormer does (NVIDIA/DL4AGX `reduceformer/backbone.py` lines 182-185 at 9f7b2910), instead of on the block input;
   with `residual=False` it returned the local branch alone and discarded the attention. Outputs change; leaves do not.
+
 - **Breaking:** `PartialFormerBlock` follows Fig. 3 of the PartialFormer paper: its convolutional position encoding
   updates the residual stream, which goes through `norm1` (built but unused before) ahead of the token ranking and
   partial attention. `PartialFormerBlock` and `PartialFormer` default `act_layer` to exact GELU (`"exactgelu"`; they
@@ -733,14 +899,17 @@ version 2.0.0 onward.
   rounding while `norm1` keeps its identity init, so a freshly built model's output depends on the execution mode
   (eager, `jit`, `vmap`, dtype) until `norm1` is trained. Outputs change; leaves do not, and no PartialFormer weights
   are published.
+
 - **Breaking:** TabPFN's RMSNorms used `eps=1e-5`. TabPFN v3 builds them without an eps, so PyTorch uses the float32
   machine epsilon, 1.19e-7 (`tabpfn_v3.py` at tabpfn 10.3.0, lines 1705-1710). `TabPFN`, every `tabpfn*` factory and the
   tabular block and encoder defaults now use that epsilon. Against upstream on the seed-42 reference fixtures, the
   default regressor's mean absolute error falls from 2.3e-4 to 1.5e-6, and the default classifier's four class logits
   match within 6e-7 (3.6e-4 with the old eps); its other 156 outputs, a constant floor that `TabPFNClassifier` discards
   (`classifier.py` lines 2302-2305), match exactly. Weights are unchanged.
+
 - `SHViT` runs stages with `block_type="i"`, which every official preset uses for its first stage. They previously
   raised `TypeError` on every forward endpoint.
+
 - bfloat16 attention logits accumulate in float32 instead of being rounded to bfloat16 before the float32 cast. This
   covers core `Attention` and `CrossAttention` (and every family built on them), `WindowedAttention` (FasterViT), `SHSA`
   (SHViT), `SHMA` (iFormer), `MMSA` and `SQA` (PartialFormer), the sparse branch of `LinearAngularAttention`
@@ -748,37 +917,60 @@ version 2.0.0 onward.
   `LinearAttention` (MLLA), plus SAM 3.1 tracker memory attention, the fine-tuning `AttentionPool`,
   `AttentionPoolingClassifierHead`, `PrefixAttention` and AdapterFusion scores. float32 and float64 outputs are
   unchanged; bfloat16 outputs move closer to float32.
+
 - `AudioSpectrogramTransformer.intermediate_features` takes `apply_norm=False`, as `VisionTransformer` does.
   `apply_norm`, passed directly or through `FeatureSpec` endpoint options, was previously ignored.
+
 - `save_delta(spec=plan)` uses the `FineTunePlan`'s own `trainable_mask`: leaves selected under the plan's custom tagger
   are stored, a plan's trained head no longer raises "not selected by spec" when `base_model` is given, an adapters-only
   plan saves without `base_model`, and a plan prepared for a different model raises a clear `ValueError`. The bundle
   records `plan.report.to_dict()` as `metadata["spec"]` instead of an unusable dump of the plan's trees, and
   `plan.labels` as its trainable labels.
+
 - `PromptedModel` over `AudioSpectrogramTransformer` runs and reads out as AST does; before, the patch embedding
   crashed. Prompts are inserted after AST's own embedding. For `global_pool="token"`, `__call__` averages the normalized
   CLS and distillation tokens; otherwise it applies AST's `global_pool`. It then applies `head_norm` and `head`, as the
   reference AST does (YuanGongND/ast `ast_models.py`). `extract_features(pool="auto")` and
   `FeatureSpec(pooling="native")` use the same readout.
+
 - **Breaking:** VPT-deep prompts on AST are created and replaced before every transformer layer, as in VPT, instead of
   once per block chunk, so `apply_prompts(ast, VPTDeepConfig())` holds one prompt array per layer. A deep
   `PromptedModel` without `share_across_layers` raises `ValueError` at construction (including `load_delta`) when it
   does not hold one prompt per transformer layer, instead of silently reusing its last prompt for the remaining layers;
   a shallow or shared one must hold exactly one prompt.
+
 - `PromptedModel.__call__` mirrors the base readout: `"mean"` reads the patch mean, and a ViT with `global_pool=""`
   returns per-token logits for its non-prompt tokens instead of crashing. It applies the base head with the call's `key`
   and `inference`, as the base models do. A base readout the prompted token layout cannot apply raises `ValueError`.
+
 - `AttentionPoolingProbe` and `make_attention_pool_probe` without `n_last_blocks` accept a `PromptedModel` backbone,
   zero prompts included. They read the class and patch tokens of the normalized prompted sequence at its token layout,
   and add the prompts to the patches only with `exclude_prompt_tokens_from_pool=False`.
+
 - **Breaking:** The fine-tuning heads (`LinearHead`, `MLPHead`, `AttentionPoolingClassifierHead` including its
   `query_token`, `DenseFeatureAdapter`) and TabPFN's `InducedAttentionBlock.inducing_vectors` and
   `ColumnAggregator.cls_tokens` truncated `trunc_normal_(std=0.02)` at two standard deviations, which gave std about
   0.0176. They now use the references' absolute bounds, which never bind, and draw with std 0.02. The heads follow
   timm's `init_weights_vit_timm`; TabPFN follows `tabpfn_v3.py` (tabpfn 10.3.0).
 
+- The TIPS checkpoints and tokenizer are published under Apache 2.0, the license Google's `google/tipsv1-*` model cards
+  declare, instead of CC BY 4.0, which the TIPS README states for non-software materials;
+  `LICENSES/pretrained/tips-Apache-2.0.txt` replaces `tips-CC-BY-4.0.txt`.
+
 ### Removed
 
+- **Breaking:** Removed the `.tar.lz4` checkpoint and `.eqft` bundle readers, including the `equimo.model.checkpoint`
+  and schema-less Equimo 2.0-alpha archive readers and the older-layout readers for pre-2.8 computed tables and TabPFN's
+  zero norm bias; `save_model(torch_hub_cfg=..., timm_cfg=..., compression=...)`,
+  `load_weights(identifier=..., repository=...)`, `inspect_checkpoint(allow_legacy=..., expected_weights_sha256=...)`,
+  `meristax.serialization.download`, `DEFAULT_REPOSITORY_URL` and `DEFAULT_REPOSITORY_REVISION`; and the
+  `CheckpointLimits` archive and NPY-header fields `max_archive_bytes`, `max_expanded_bytes`, `max_member_count`,
+  `max_member_bytes` and `max_tensor_header_bytes`. The published weights were converted to the new format.
+- **Breaking:** Removed `meristax.core.factory.build_model_variant(pretrained_variants=...)`; the manifest of published
+  checkpoints is the only allow-list. Removed `SentencePieceTokenizer(repository=...)` and
+  `meristax.language.tokenizers.DEFAULT_TOKENIZER_REPOSITORY`.
+- **Breaking:** The runtime dependencies `lz4` and `requests` are replaced by `huggingface-hub>=1.8.0` and
+  `httpx>=0.28.1`; Meristax reads and writes `safetensors` files itself.
 - **Breaking:** Removed `vision.models.parcae` (previously `equimo.vision.models.parcae`: `VisionParcae`,
   `VisionParcaeDiagonalInjection`, `VisionParcaeDiagonalExactZOHInjection`, `VisionParcaeLinearInjection`,
   `VisionParcaeAdditiveInjection`, `BInitMode`, `dynamics_from_alpha`, and

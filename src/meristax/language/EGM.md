@@ -30,15 +30,13 @@ wrapper that fetches Meristax tokenizer files and a CLIP BPE tokenizer with a pa
   projection to 256 and exact GELU, built from `_CAUSAL_TEXT_REGISTRY` [models.py:sam31_text]. `pretrained=True` with
   any config override raises `ValueError` [../core/factory.py:build_model_variant].
 - `global_avg_pooling(inputs, compatible_paddings, pooling_dims, epsilon=1e-8)` [models.py:global_avg_pooling].
-- `SentencePieceTokenizer(identifier=None, url=None, path=None, repository=DEFAULT_TOKENIZER_REPOSITORY, expected_sha256=None)`
-  with `encode(input_text, max_length=64, lowercase=True) -> (token_ids, padding_mask)` and
+- `SentencePieceTokenizer(identifier=None, url=None, path=None, expected_sha256=None)` with
+  `encode(input_text, max_length=64, lowercase=True) -> (token_ids, padding_mask)` and
   `download(url, expected_sha256=None) -> Path` [tokenizers.py:SentencePieceTokenizer].
 - `ClipBpeTokenizer(context_length=32, path=None)` with `encode(texts) -> (token_ids, padding_mask)`, both NumPy arrays
   of shape `(len(texts), context_length)`, `int32` and `bool` [tokenizers.py:ClipBpeTokenizer].
 - Both tokenizers take `path` as a `str` or `os.PathLike[str]` and expand `~`
   [tokenizers.py:SentencePieceTokenizer.\_\_init\_\_, tokenizers.py:ClipBpeTokenizer.\_\_init\_\_].
-- `DEFAULT_TOKENIZER_REPOSITORY`: Hugging Face `poiretclement/equimo` tokenizer folder pinned to
-  `DEFAULT_REPOSITORY_REVISION` [tokenizers.py:DEFAULT_TOKENIZER_REPOSITORY].
 
 ## Invariants
 
@@ -69,37 +67,37 @@ wrapper that fetches Meristax tokenizer files and a CLIP BPE tokenizer with a pa
   [models.py:global_avg_pooling].
 - Block keys are split with `split_for_mode`, so a missing key is allowed only under `inference=True`
   [models.py:TransformerEncoderStack.\_\_call\_\_].
-- The tokenizer requires at least one of `identifier`, `url`, or `path` (`ValueError`); `identifier` takes precedence
-  and builds `{repository}/{identifier}.model` (a trailing `/` on `repository` ignored, so it still maps to the pinned
-  digest), and `url` takes precedence over `path`; URLs must use `http://` or `https://`; a missing local path raises
+- Exactly one of `identifier`, `url` or `path` is required
+  (`ValueError: Pass exactly one of identifier, url or path; got ...`); `expected_sha256` applies to `url` and `path`
+  and raises `ValueError` with `identifier`. URLs must use `http://` or `https://`; a missing local path raises
   `FileNotFoundError` \[tokenizers.py:SentencePieceTokenizer.\_\_init\_\_,
   tokenizers.py:SentencePieceTokenizer.download\]. It never adds BOS/EOS tokens and pads or truncates to `max_length`
   with id `0` [tokenizers.py:SentencePieceTokenizer.encode].
-- A tokenizer file must match a trusted SHA-256, or `ValueError` is raised. A download uses `expected_sha256`, else the
-  `PRETRAINED_TOKENIZER_SHA256` entry for an identifier in `DEFAULT_TOKENIZER_REPOSITORY`, else the digest the server
-  sends (`[../_io.py:response_sha256]`), and raises before reading the body when none exists. A cached file that does
-  not match `expected_sha256` or that pinned digest is downloaded again; without either, it must match the
-  `<basename>.sha256` record written beside it after a verified download, and raises on a mismatch
-  (`Cached file checksum mismatch ... Delete the file to download it again.`) or with no record
-  (`No trusted SHA-256 digest for cached file ... Pass expected_sha256 or delete the file to download it again.`)
-  [../\_io.py:verify_cached_file]. A cached file verified with a digest and lacking a current record gets one, so later
-  calls need no digest. Mismatches read `Tokenizer <url> checksum mismatch: expected X, got Y.` (`Tokenizer <path>` for
-  a local `path`, against which `expected_sha256` is also checked) \[tokenizers.py:SentencePieceTokenizer.\_\_init\_\_,
-  tokenizers.py:\_fetch_tokenizer\].
-- Downloads and cached files are limited to 64 MiB \[tokenizers.py:\_MAX_TOKENIZER_BYTES\]: an oversized download raises
-  `ValueError` (`Download for <url> exceeds the N-byte size limit.`, `[../_io.py:copy_response]`), and an oversized
-  cached file is downloaded again when a trusted digest is given or pinned, and raises otherwise. The tokenizer loads
+- An `identifier` resolves through `[../_hub.py:download_single_file]` to the file `_hub_manifest.json["tokenizers"]`
+  pins (`sentencepiece_tips`: `text/sentencepiece.model` in `RhizomeResearch/tips-vitb14-hr`) in the Hugging Face cache
+  at the pinned commit; an unpublished identifier raises `ValueError` before any download. Local files (the pinned cache
+  file and `path`) are read once through `[tokenizers.py:_read_tokenizer]`, at most `_MAX_TOKENIZER_BYTES` (64 MiB), and
+  with a digest through `[../_io.py:read_verified]`, so the bytes loaded are the bytes hashed.
+- A `url` download must match `expected_sha256`, else the digest the server sends (`[../_io.py:response_sha256]`), and
+  raises `ValueError` before reading the body when neither exists. A cached `url` file that does not match
+  `expected_sha256` is downloaded again; without it, it must match the `<basename>.sha256` record written beside it
+  after a verified download, and raises on a mismatch or with no record [../\_io.py:verify_cached_file]. Mismatches read
+  `Tokenizer <url> checksum mismatch: expected X, got Y.` (`Tokenizer <path>` for a local `path`)
+  [tokenizers.py:SentencePieceTokenizer.\_\_init\_\_, tokenizers.py:\_fetch_tokenizer].
+- `url` downloads and cached files are limited to 64 MiB \[tokenizers.py:\_MAX_TOKENIZER_BYTES\]: an oversized download
+  raises `ValueError` (`Download for <url> exceeds the N-byte size limit.`, `[../_io.py:copy_response]`), and an
+  oversized cached file is downloaded again when `expected_sha256` is given, and raises otherwise. The tokenizer loads
   exactly the bytes it verified, read once [tokenizers.py:\_fetch_tokenizer]; `download` still returns the cached `Path`
   [tokenizers.py:SentencePieceTokenizer.download].
 
 ## Side Effects
 
-- `SentencePieceTokenizer.download` performs an HTTP GET with `requests` (60 s timeout) when the file is not cached and
-  writes it atomically to `~/.cache/meristax/tokenizers/<sha256(url)[:16]>/<basename>`, after its JSON
-  `<basename>.sha256` record (`{sha256, size, mtime_ns}`, the same as archives; older plain-hex records are still read),
-  so each repository revision has its own cache entry [tokenizers.py:\_fetch_tokenizer]
-  [../\_io.py:write_sha256_record]. A cached file is read and hashed on every load. The constructor reads a local `path`
-  from disk [tokenizers.py:SentencePieceTokenizer.\_\_init\_\_].
+- An `identifier` downloads through `huggingface_hub` into the Hugging Face cache [../\_hub.py:download_single_file].
+  `url` downloads (the constructor and `SentencePieceTokenizer.download`) import `httpx` lazily, follow redirects with a
+  60 s timeout, and write the file atomically to `~/.cache/meristax/tokenizers/<sha256(url)[:16]>/<basename>`, after its
+  JSON `<basename>.sha256` record (`{sha256, size, mtime_ns}`), so each URL has its own cache entry
+  [tokenizers.py:\_fetch_tokenizer] [../\_io.py:write_sha256_record]. A cached file is read and hashed on every load.
+  The constructor reads a local `path` from disk [tokenizers.py:SentencePieceTokenizer.\_\_init\_\_].
 - The constructor and `encode` lazily import `tensorflow` and `tensorflow_text`, raising `ImportError` that points to
   the `language` extra when missing [tokenizers.py:\_require_tensorflow_text]. The constructor checks this before any
   download [tokenizers.py:SentencePieceTokenizer.\_\_init\_\_].

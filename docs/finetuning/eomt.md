@@ -149,9 +149,9 @@ Save full EoMT weights with `meristax.serialization.save_model` and restore them
 `load_weights`:
 
 ```python
-archive = save_model(Path("eomt"), model, {"num_classes": 5, "num_queries": 8, "num_blocks": 2})
+path = save_model(Path("eomt"), model, {"num_classes": 5, "num_queries": 8, "num_blocks": 2})
 template = mxvm.EoMT(backbone, num_classes=5, num_queries=8, num_blocks=2, key=jr.PRNGKey(7))
-restored = load_weights(template, path=archive)
+restored = load_weights(template, path=path)
 assert jnp.allclose(restored.queries, model.queries)
 ```
 

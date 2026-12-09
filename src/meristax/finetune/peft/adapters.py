@@ -40,7 +40,7 @@ from ._compat import (
     linear_weight as _linear_weight,
 )
 from .base import get_path, iter_wrappers, map_wrappers
-from .lora import architecture_hash, matches_architecture_hash
+from .lora import architecture_hash, check_architecture_hash
 
 AdapterPlacement = Literal["after_mlp", "parallel", "both"]
 AdapterMissingPolicy = Literal["error", "ignore"]
@@ -1063,17 +1063,10 @@ def load_adapter_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
         raise FineTuneBundleError(
             f"Expected an adapter bundle, got method={bundle.method!r}."
         )
-    if bundle.architecture_hash and not matches_architecture_hash(
-        bundle.architecture_hash, base_model
-    ):
-        raise FineTuneBundleError(
-            "Adapter delta architecture hash mismatch: "
-            f"expected {bundle.architecture_hash}, "
-            f"got {architecture_hash(base_model)}."
-        )
+    check_architecture_hash(base_model, bundle, "Adapter")
 
     updated = base_model
-    for entry in bundle.adapter_config.get("entries", ()):
+    for entry in bundle.adapter_config["entries"]:
         path = str_to_path(entry["path"])
         block = _bundle_get_path(updated, path, method_name="Adapter")
         wrapper = _wrapper_from_entry(block, entry)
@@ -1170,29 +1163,29 @@ def _wrapper_from_entry(block: eqx.Module, entry: dict[str, Any]):
         return SerialAdapterBlock(
             block,
             tuple(_bottleneck_from_state(state) for state in entry["adapters"]),
-            tuple(entry.get("adapter_names", ())),
-            _entry_active_adapter(entry.get("active_adapter")),
+            tuple(entry["adapter_names"]),
+            _entry_active_adapter(entry["active_adapter"]),
             None
-            if entry.get("adapter_fusion") is None
+            if entry["adapter_fusion"] is None
             else _adapter_fusion_from_state(entry["adapter_fusion"]),
-            train_base=bool(entry.get("train_base", False)),
+            train_base=bool(entry["train_base"]),
         )
     if entry["class"] == "OutputAdapterModule":
         return OutputAdapterModule(
             block,
             tuple(_bottleneck_from_state(state) for state in entry["adapters"]),
-            tuple(entry.get("adapter_names", ())),
-            _entry_active_adapter(entry.get("active_adapter")),
+            tuple(entry["adapter_names"]),
+            _entry_active_adapter(entry["active_adapter"]),
             None
-            if entry.get("adapter_fusion") is None
+            if entry["adapter_fusion"] is None
             else _adapter_fusion_from_state(entry["adapter_fusion"]),
-            train_base=bool(entry.get("train_base", False)),
+            train_base=bool(entry["train_base"]),
         )
     if entry["class"] == "ParallelAdapterBlock":
         return ParallelAdapterBlock(
             block,
             _bottleneck_from_state(entry["adapter"]),
-            train_base=bool(entry.get("train_base", False)),
+            train_base=bool(entry["train_base"]),
         )
     if entry["class"] == "AdaptFormerBlock":
         return AdaptFormerBlock(block, _adaptformer_from_state(entry["adapter"]))
@@ -1231,7 +1224,6 @@ def _orthogonal_state(adapter: OrthogonalLinear) -> dict[str, Any]:
         "eps": adapter.eps,
         "train_base": adapter.train_base,
         "mergeable": adapter.mergeable,
-        "merged": False,
         "skew": adapter.skew,
         "serialization": _orthogonal_serialization_metadata(adapter),
     }
@@ -1284,12 +1276,10 @@ def _bottleneck_from_state(state: dict[str, Any]) -> BottleneckAdapter:
         key=jr.PRNGKey(0),
         activation=state["activation"],
         dropout=float(state["dropout"]),
-        norm=(
-            None if state.get("norm") is None else _layer_norm_from_state(state["norm"])
-        ),
+        norm=(None if state["norm"] is None else _layer_norm_from_state(state["norm"])),
         down=_linear_from_state(state["down"]),
         up=_linear_from_state(state["up"]),
-        residual_scale=state.get("residual_scale"),
+        residual_scale=state["residual_scale"],
     )
 
 
@@ -1303,25 +1293,20 @@ def _adaptformer_from_state(state: dict[str, Any]) -> AdaptFormerAdapter:
         dropout=float(state["dropout"]),
         adapter=adapter,
         scale=state["scale"],
-        scale_trainable=bool(state.get("scale_trainable", True)),
+        scale_trainable=bool(state["scale_trainable"]),
     )
 
 
 def _orthogonal_from_state(base: eqx.Module, state: dict[str, Any]) -> OrthogonalLinear:
-    if state.get("merged", False):
-        raise FineTuneBundleError(
-            "Legacy orthogonal adapter state with merged=True cannot be loaded "
-            "safely because it does not contain the folded base weight."
-        )
     return OrthogonalLinear(
         base,
-        side=state.get("side", "input"),
-        parameterization=state.get("parameterization", "cayley"),
-        block_size=state.get("block_size"),
-        num_factors=int(state.get("num_factors", 1)),
-        eps=float(state.get("eps", 1e-6)),
-        train_base=bool(state.get("train_base", False)),
-        mergeable=bool(state.get("mergeable", True)),
+        side=state["side"],
+        parameterization=state["parameterization"],
+        block_size=state["block_size"],
+        num_factors=int(state["num_factors"]),
+        eps=float(state["eps"]),
+        train_base=bool(state["train_base"]),
+        mergeable=bool(state["mergeable"]),
         skew=state["skew"],
         merged=False,
     )
@@ -1522,9 +1507,9 @@ def _layer_norm_from_state(state: dict[str, Any]) -> eqx.nn.LayerNorm:
         use_weight=bool(state["use_weight"]),
         use_bias=bool(state["use_bias"]),
     )
-    if state.get("weight") is not None:
+    if state["weight"] is not None:
         norm = eqx.tree_at(lambda layer: layer.weight, norm, state["weight"])
-    if state.get("bias") is not None:
+    if state["bias"] is not None:
         norm = eqx.tree_at(lambda layer: layer.bias, norm, state["bias"])
     return norm
 

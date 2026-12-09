@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 
 if __name__ == "__main__":
-    script_dir = Path(__file__).resolve().parent
-    if sys.path and Path(sys.path[0]).resolve() == script_dir:
-        sys.path.pop(0)
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where ``models/ast.py`` would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -219,20 +219,11 @@ def _generate_dinov2(info, revision, image, output):
 
 
 def _generate_eupe(args, info, image, output):
-    import hashlib
-
     import numpy as np
     import torch
+    from models._conversion import verify_upstream
 
-    checksum = hashlib.sha256()
-    with args.checkpoint.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            checksum.update(chunk)
-    digest = checksum.hexdigest()
-    if digest != info["checkpoint_sha256"]:
-        raise ValueError(
-            f"EUPE checkpoint SHA-256 is {digest}, expected {info['checkpoint_sha256']}"
-        )
+    verify_upstream(args.checkpoint, info["checkpoint_sha256"])
     model = torch.hub.load(
         str(args.source_dir),
         "eupe_vitt16",

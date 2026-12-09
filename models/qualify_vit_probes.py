@@ -1,16 +1,21 @@
 """Qualify local vision probes against admitted upstream tensors and ONNX.
 
-Inputs are a digest-pinned local checkpoint and an upstream reference package.
+Inputs are a local checkpoint directory and an upstream reference package.
 The reference package contains checkpoint-record.json, qualification-report.json,
 numerical-results.json, and the case NPZ files named in numerical-results.json.
+checkpoint-record.json pins the checkpoint by the SHA-256 of each of its files
+under ``checkpoint_files``, and its ``model_config``.
 """
 
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
-if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
-    sys.path.pop(0)
+if __name__ == "__main__":
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where ``models/ast.py`` would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 
 import argparse
 import hashlib
@@ -19,14 +24,16 @@ import json
 import subprocess
 import traceback
 from dataclasses import asdict
-from pathlib import Path
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
+from models._conversion import checkpoint_files
 
 import meristax.finetune as mxft
+from meristax._io import sha256_file
 from meristax.serialization import CheckpointLimits, load_weights
 from meristax.vision.models import dinov3_vits16_pretrain_lvd1689m
 
@@ -34,24 +41,15 @@ DEFAULT_CASES = ("noise-256", "coordinates-thin-512x512", "coordinates-thin-320x
 ATOL = 1.5e-4
 RTOL = 1e-4
 READER_LIMITS = CheckpointLimits(
-    max_archive_bytes=1 << 30,
+    max_file_bytes=1 << 30,
+    max_shard_count=1,
     max_metadata_bytes=1 << 20,
-    max_member_bytes=1 << 30,
-    max_expanded_bytes=1 << 30,
     max_tensor_count=10_000,
     max_tensor_rank=8,
     max_tensor_dimension=65_536,
     max_tensor_bytes=1 << 30,
     max_total_array_bytes=1 << 30,
 )
-
-
-def digest(path: Path) -> str:
-    hasher = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            hasher.update(chunk)
-    return hasher.hexdigest()
 
 
 def read_json(path: Path) -> dict:
@@ -124,25 +122,26 @@ def reference_package(
     if report.get("status") != "passed_synthetic":
         raise ValueError("Reference package has no accepted synthetic profile.")
     for name in ("checkpoint-record.json", "numerical-results.json"):
-        if digest(directory / name) != report["report_digests"][name]:
+        if sha256_file(directory / name) != report["report_digests"][name]:
             raise ValueError(f"Reference record {name} has changed.")
     rows = {row["case"]: row for row in numerical["cases"]}
     for case in cases:
         if case not in rows:
             raise ValueError(f"Reference case {case!r} is absent.")
-        if digest(directory / f"{case}.npz") != rows[case]["fixture_sha256"]:
+        if sha256_file(directory / f"{case}.npz") != rows[case]["fixture_sha256"]:
             raise ValueError(f"Reference case {case!r} has changed.")
     return checkpoint, report, rows
 
 
 def loaded_backbone(checkpoint_path: Path, record: dict):
-    if digest(checkpoint_path) != record["archive_sha256"]:
-        raise ValueError("Checkpoint archive does not match its admitted digest.")
+    # The directory must hold exactly the admitted files; loading hashes the
+    # bytes it reads against their admitted digests.
+    if checkpoint_files(checkpoint_path) != sorted(record["checkpoint_files"]):
+        raise ValueError("Checkpoint files are not the admitted ones.")
     return load_weights(
-        dinov3_vits16_pretrain_lvd1689m(pretrained=False),
+        eqx.filter_eval_shape(dinov3_vits16_pretrain_lvd1689m),
         path=checkpoint_path,
-        expected_sha256=record["archive_sha256"],
-        expected_weights_sha256=record["weights_sha256"],
+        expected_sha256=record["checkpoint_files"],
         expected_model_config=record["model_config"],
         limits=READER_LIMITS,
     )
@@ -298,14 +297,15 @@ def main() -> int:
             )
         },
         "backend": jax.default_backend(),
-        "source_sha256": {name: digest(path) for name, path in source_paths.items()},
+        "source_sha256": {
+            name: sha256_file(path) for name, path in source_paths.items()
+        },
     }
     try:
         record, reference_report, rows = reference_package(args.reference_dir, cases)
         result["source_revision"] = record["upstream_revision"]
         result["source_weights_sha256"] = record["upstream_weights_sha256"]
-        result["checkpoint_sha256"] = digest(args.checkpoint)
-        result["reference_report_sha256"] = digest(
+        result["reference_report_sha256"] = sha256_file(
             args.reference_dir / "qualification-report.json"
         )
         result["reference_case_sha256"] = {
@@ -316,6 +316,7 @@ def main() -> int:
             "preprocessing": reference_report["preprocessing"],
         }
         backbone = loaded_backbone(args.checkpoint, record)
+        result["checkpoint_files"] = record["checkpoint_files"]
         pooled, spatial = build_probes(backbone)
         result["feature_specs"] = [asdict(spec) for spec in probe_specs()]
         result["parity"] = [
@@ -385,7 +386,7 @@ def main() -> int:
                 "reference_status",
                 "source_revision",
                 "source_weights_sha256",
-                "checkpoint_sha256",
+                "checkpoint_files",
                 "reference_report_sha256",
                 "reference_case_sha256",
                 "environment",

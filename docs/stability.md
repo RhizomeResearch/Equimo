@@ -11,9 +11,9 @@ The following are covered by the v3 compatibility contract:
   `meristax.tabular`, `meristax.finetune`, `meristax.serialization`, and `meristax.conversion`;
 - public constructor and call signatures, including keyword names;
 - documented tensor shapes, axis conventions, output dtypes, explicit PRNG-key behavior, and Equinox PyTree structure;
-- model-checkpoint format `meristax.model.checkpoint` version 1 (plus read-side compatibility for legacy
-  `equimo.model.checkpoint` version 1 and Equimo 2.0-alpha archives), fine-tuning bundle format
-  `meristax.finetune.bundle` version 1, and calibration format `meristax.finetune.calibration` version 1.
+- model-checkpoint format `meristax.checkpoint` version 1 (`config.json` beside named `safetensors` files), fine-tuning
+  bundle format `meristax.finetune.bundle` version 1, and calibration format `meristax.finetune.calibration` version 1;
+- the commit and file digests each release pins for its published checkpoints.
 
 Backward-incompatible changes to that surface require a new major release. Features may be deprecated in a minor release
 and removed in the next major release. Correctness, security, and data-loss fixes may change erroneous behavior in a
@@ -28,8 +28,8 @@ are not public API.
 
 The entire `meristax.timeseries` namespace is experimental, including the `T0.predict()` forecasting adapter and its
 `Forecast` result. Its public exports, constructor and call signatures, tensor contract, and Equinox PyTree structure
-may change in a minor release. Such changes will be recorded in the changelog. Existing T0 archives remain covered by
-the checkpoint integrity and loading commitments below; this exception applies to the Python and raw-array API around
+may change in a minor release. Such changes will be recorded in the changelog. Published T0 checkpoints remain covered
+by the checkpoint integrity and loading commitments below; this exception applies to the Python and raw-array API around
 them.
 
 Fused cuDNN attention, selected with `meristax.core.layers.with_attention_implementation` or `implementation="cudnn"`,
@@ -46,42 +46,28 @@ narrower when an upstream dependency does not publish wheels. Meristax documents
 
 ## Checkpoint compatibility and integrity
 
-New model archives contain a format/version marker (`meristax.model.checkpoint`, version 1), model class and structural
-signature, and SHA-256 weight digest. Readers validate these fields before deserializing and also accept versioned
-`equimo.model.checkpoint` archives produced by Equimo 2.x (mapping `"equimo.<subpath>"` to `"meristax.<subpath>"`).
-Fine-tuning and calibration archives likewise validate their manifest and serialized-array digest. All archive readers
-enforce member and size limits.
+A model checkpoint is a directory holding `config.json` (format `meristax.checkpoint`, version 1, with the registered
+`architecture`, its `model_config`, provenance and the writing versions) and named `safetensors` weights, sharded past 4
+GiB, plus `state.safetensors` for models with `eqx.nn.State`. Tensors are named by their PyTree path, so a checkpoint
+stays loadable as long as the model keeps the paths and shapes of its arrays; the `model_signature` digest covers
+exactly those names and shapes. Fine-tuning bundles and calibration artifacts use the same layout with their own
+documents (`meristax.finetune.bundle` and `meristax.finetune.calibration`, version 1), which record the SHA-256 of every
+tensor file. Readers validate the documents and every `safetensors` header against `CheckpointLimits` and the template
+before reading any tensor. Saves are byte-identical for the same model, metadata, and Meristax/JAX/Equinox versions.
 
-Compressed model saves are byte-identical for the same model, metadata, and Meristax/JAX/Equinox versions. The complete
-archive digest identifies packaging; the embedded weight digest identifies Equinox's serialized parameter stream.
-`inspect_checkpoint` validates local archives or directories without deserializing weights. Its `verified` flag covers
-versioned metadata and parameter-stream integrity; model compatibility is additionally checked when a model is supplied.
+Meristax 3.0 reads only this format. The `.tar.lz4` archives of Equimo 2.x and earlier Meristax versions, including the
+schema-less Equimo 2.0-alpha archives and the pre-2.8 layouts that stored computed tables, are outside this contract,
+and so are Equimo v1 archives and the removed v1 `load_model` API. The published checkpoints were converted to the
+current format, without the older stored values (pre-2.8 computed tables and TabPFN's always-zero norm bias), and each
+conversion was checked for exactly equal outputs.
 
-Schema-less model archives created during the Equimo 2.0 alpha series remain readable while the `poiretclement/equimo`
-archives are in use. Their internal checksum cannot be reconstructed, so readers identify that compatibility path.
-Public inspection rejects them by default and returns an explicitly unverified result only when `allow_legacy=True`;
-`load_weights` continues to read them with a warning. Equimo v1 archives and the removed v1 `load_model` API are outside
-this contract.
-
-Before Equimo 2.8, RoPE and Swin position embeddings stored values that follow from their configuration, such as RoPE
-frequencies, as PyTree leaves. They are now computed when used, which changes the structural signature of the affected
-models; this is a correctness fix, since optimizers could change those values through weight decay. Model archives saved
-before Equimo 2.8 remain readable while `poiretclement/equimo` archives are in use: `load_weights` recognizes the older
-layout and raises `ValueError` if a stored value differs from the computed one by more than four machine epsilons of its
-dtype, while `inspect_checkpoint` accepts the older signature without comparing values. Fine-tuning bundle and PMT
-hashes or digests that covered those values are accepted when they match the older layout, but loading a bundle whose
-trained delta changed one of them raises `FineTuneBundleError`. In 3.0, TabPFN's norms lost the always-zero `bias` leaf
-that TabPFN v3 does not have; earlier TabPFN checkpoints and bundles load the same way, and those whose stored norm bias
-is nonzero raise `ValueError` or `FineTuneBundleError`.
-
-Each Meristax release pins its built-in Hugging Face model repository to an immutable revision and embeds the Git LFS
-SHA-256 of every uploaded archive. An explicit archive SHA-256 can also be supplied to `load_weights` for deployments
-that maintain their own digest manifest. A remote archive must match a trusted digest: the explicit one, the pinned one,
-or the SHA-256 the server sends as its ETag. With none of them, `load_weights` raises instead of downloading. A cached
-archive that does not match the explicit or pinned digest is downloaded again; without either, it must match the
-checksum file written by its verified download, and `load_weights` rejects a cached archive that has none. Archives from
-repositories other than the built-in one are cached per repository. `SentencePieceTokenizer` files follow the same
-rules.
+Each Meristax release pins its published checkpoints in `meristax/_hub_manifest.json`: the `RhizomeResearch` Hugging
+Face repository and subfolder, an immutable 40-character commit, and the SHA-256 of every file. Downloads are hashed in
+full against the pinned digest, or, for other repositories, against the SHA-256 the Hub records, and are refused without
+one. A cached file that no longer matches its pinned digest is downloaded again. `verify=` and `MERISTAX_VERIFY` choose
+whether cached files are hashed again on each load (`strict`), trusted while their size and modification time match the
+record written by their verified download (`fast`), or chosen by size (`auto`, the default: strict up to 1 GiB).
+`expected_sha256` pins local and third-party files. `SentencePieceTokenizer` files follow the same rules.
 
 ## Supported environments
 

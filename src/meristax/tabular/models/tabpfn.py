@@ -515,7 +515,7 @@ def _catalog_model_variants():
                     description="Number of leading rows used as in-context training data.",
                 ),
             ),
-            pretrained=PretrainedWeights(available=True, identifier=identifier),
+            pretrained=PretrainedWeights.from_manifest(identifier),
             provenance=ModelProvenance(
                 conversion="models/tabpfn3.py",
                 reference=(
@@ -551,6 +551,7 @@ def _build_tabpfn(
         inference_mode=inference_mode,
         key=key,
         pretrained_identifiers=_TABPFN_PRETRAINED_IDENTIFIERS,
+        pretrained_label="TabPFN",
         **overrides,
     )
 

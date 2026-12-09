@@ -9,6 +9,8 @@ This is the code that every modality shares. The direct files provide:
 - semantic tags for parameter paths, buffer and tag field markers, and the trainability and weight-decay masks built
   from them;
 - a config-registry model factory that can also load pretrained weights;
+- PyTree path naming shared by checkpoints, fine-tuning bundles and selectors, and the binding of `eqx.nn.State` to
+  `StateIndex` paths;
 - validation of the indices used to select intermediate features.
 
 The subdirectories hold the shared layers, the numerical kernels and the Deep Equilibrium layers. The vision, language,
@@ -55,14 +57,24 @@ its submodule.
   state-space dynamics (`ssm`), arrays with at most one axis (`vector`), position embeddings, and learned class,
   register, distillation, and mask tokens.
 - `[factory.py:build_model_variant]`:
-  `build_model_variant(model_cls, registry, variant, *, pretrained=False, inference_mode=True, key=None, deepcopy_cfg=False, pretrained_variants=None, pretrained_identifiers=None, pretrained_label=None, allow_pretrained_overrides=True, **overrides)`.
+  `build_model_variant(model_cls, registry, variant, *, pretrained=False, inference_mode=True, key=None, deepcopy_cfg=False, pretrained_identifiers=None, pretrained_label=None, allow_pretrained_overrides=True, dtype=None, device=None, ignore_mismatched_head=False, verify=None, revision=None, limits=None, **overrides)`.
   - It builds `model_cls(**(base_cfg | variant_cfg | overrides), key=key)`, where `registry[variant]` is the pair
     `(base_cfg, variant_cfg)`.
-  - When `pretrained=True`, it first checks `variant` against `pretrained_variants`. That argument defaults to the
-    registry variants whose identifier (`pretrained_identifiers[name]`, or `name` itself) is in
-    `meristax._pretrained.PRETRAINED_ARCHIVE_SHA256`, because weights always come from the default repository revision.
-    After building the model, it calls `meristax.serialization.load_weights` with `inference_mode` and that identifier.
-    `pretrained_label` names the family in the pretrained error messages.
+  - When `pretrained=True`, it accepts `variant` only if its identifier (`pretrained_identifiers[variant]`, or `variant`
+    itself) is in `meristax._hub.load_manifest()["models"]`, so publishing a checkpoint is all it takes to enable a
+    variant. It then traces the model with `eqx.filter_eval_shape` instead of initializing it and calls
+    `meristax.serialization._load_built` with that identifier, `inference_mode` and the loading options (`dtype`,
+    `device`, `ignore_mismatched_head`, `verify`, `revision`, `limits`); weights resolve only through
+    `_hub.pinned_source`, never a local path. `pretrained_label` names the family in the pretrained error messages.
+- `[paths.py]`: `path_to_str`/`str_to_path` (the dotted path strings of selectors and bundles), `is_path_prefix`,
+  `tensor_name` (a checkpoint tensor name from a JAX key path), `named_arrays(tree, prefix=())` (every array leaf by
+  tensor name), `state_index_paths(model)`, `state_arrays(paths, state)` and `bind_state(paths, state, arrays)` (an
+  `eqx.nn.State` stored as `{tensor_name(StateIndex path + subpath): array}` and bound back), `is_state_index`, and
+  `computed_value_settings(model)`, which lists the static fields of modules declaring `_has_computed_tables` for
+  identity hashes. `meristax.finetune.paths` re-exports the path helpers. `serialization.py`,
+  `finetune/serialization.py`, `finetune/peft/_compat.py` and `vision/_encoder_identity.py` use it.
+- `[tags.py:resolve_tagger]`: taggers may receive `leaf=None`, for a module that computes tables, when identity hashes
+  ask whether it belongs to the head; they must then decide from the path alone.
 - `[intermediates.py:intermediate_indices]`:
   `intermediate_indices(total, *, indices=None, n_last_blocks=None) -> frozenset[int]`. It returns every index by
   default, the last `n_last_blocks` indices, or the given `indices` with negative values wrapped.
@@ -112,15 +124,17 @@ Subdirectories:
   `jax.lax.stop_gradient`. Values that follow from static configuration are computed at use instead of being stored.
 - `[factory.py:build_model_variant]`: it raises these errors:
   - `KeyError` when `variant` is unknown;
-  - `ValueError` before construction when `pretrained=True` and `variant` is not in `pretrained_variants` (by default,
-    the variants with a pinned archive digest). The message lists the supported variants, or says the family has no
-    published weights;
+  - `ValueError` before construction when `pretrained=True` and the identifier is not published; the message is
+    `_hub.not_published(variant)` followed by the family's (`pretrained_label`) supported variants, or says the family
+    has no published weights;
+  - `ValueError` (`Loading options (...) need pretrained=True.`) when loading options are given without `pretrained`;
   - `ValueError` when `pretrained=True`, `allow_pretrained_overrides=False` and overrides are given.
 - `[factory.py:build_model_variant]`: on configs and keys:
   - Overrides take precedence over `variant_cfg`, which takes precedence over `base_cfg`.
   - The merge builds a new top-level dict but shares nested containers with the registry. `deepcopy_cfg=True` makes a
     deep copy for models that mutate nested config.
-  - `key=None` becomes `jax.random.PRNGKey(42)`.
+  - `key=None` becomes `jax.random.PRNGKey(DEFAULT_SEED)` (42); with `pretrained=True` it only initializes the head
+    leaves `ignore_mismatched_head` keeps.
 - `[intermediates.py:intermediate_indices]`: it raises `ValueError` in these cases:
   - both `indices` and `n_last_blocks` are given;
   - `total < 0`;
@@ -129,9 +143,9 @@ Subdirectories:
 
 ## Side Effects
 
-- `[factory.py:build_model_variant]`: with `pretrained=True`, it rejects variants outside `pretrained_variants` before
-  any I/O. It then lazily imports `meristax.serialization.load_weights`, which fetches and deserializes the checkpoint
-  (network and disk I/O).
+- `[factory.py:build_model_variant]`: with `pretrained=True`, it rejects unpublished variants before any I/O. It then
+  lazily imports `meristax.serialization._load_built`, which fetches the pinned checkpoint into the Hugging Face cache
+  and reads it (network and disk I/O).
 - `[factory.py:build_model_variant]`: model constructors can mutate nested config containers that are shared with the
   registry unless `deepcopy_cfg=True`.
 - Subpackages fill module-global layer and component registries when imported. See [layers/EGM.md](./layers/EGM.md) and
@@ -142,9 +156,11 @@ Subdirectories:
 - Run:
   `devenv shell -- uv run pytest tests/core/test_emamodel.py tests/core/test_parameters.py tests/finetune/test_tags.py tests/core/test_factory.py tests/interop/test_prng_free_inference.py tests/vision/test_models.py::test_vit_intermediate_features_last_block_matches_features -q`
 - `tests/core/test_emamodel.py` covers `emamodel.py`, `tests/core/test_parameters.py` covers `parameters.py`,
-  `tests/core/test_factory.py` covers `factory.py`, and `tests/interop/test_prng_free_inference.py` covers
-  `split_for_mode`, `fold_in_for_mode` and `site_key` in `_prng.py`; `split_optional_key` and `default_key_for_mode`
-  have no direct test. `tags.py` is covered through `tests/finetune/test_tags.py`, and its `vector` rule through
-  `weight_decay_mask` in `tests/core/test_parameters.py`. `intermediates.py` has no direct test: the ViT
-  `intermediate_features(..., n_last_blocks=2)` test exercises it indirectly, and its `ValueError` cases are untested.
+  `tests/core/test_factory.py` covers `factory.py`, `tests/test_serialization.py`,
+  `tests/test_stateful_serialization.py` and `tests/test_checkpoint_signature_stability.py` cover `paths.py`, and
+  `tests/interop/test_prng_free_inference.py` covers `split_for_mode`, `fold_in_for_mode` and `site_key` in `_prng.py`;
+  `split_optional_key` and `default_key_for_mode` have no direct test. `tags.py` is covered through
+  `tests/finetune/test_tags.py`, and its `vector` rule through `weight_decay_mask` in `tests/core/test_parameters.py`.
+  `intermediates.py` has no direct test: the ViT `intermediate_features(..., n_last_blocks=2)` test exercises it
+  indirectly, and its `ValueError` cases are untested.
 - The subdirectories each have their own Verification commands.

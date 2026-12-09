@@ -10,6 +10,8 @@ import jax.tree_util as jtu
 import numpy as np
 
 type Path = tuple[str | int, ...]
+# Called with a leaf's path and the leaf, or with a module's path and None
+# (see resolve_tagger).
 Tagger = Callable[[Path, Any], Iterable[str]]
 
 # ``pos_emb_funct`` holds the Swin-v2 continuous position-bias MLP.
@@ -222,7 +224,10 @@ def resolve_tagger(tree: Any, tagger: Tagger | None = None) -> Tagger | None:
     imported with flat layer names, use it. Only the object passed is read: a
     wrapper around the model, or a container of models, declares nothing.
     Taggers run while tracing, so they may read only a leaf's path, shape, and
-    dtype.
+    dtype. Hashes that identify a fine-tuning base also ask whether a module
+    that computes tables from its settings, such as RoPE, belongs to the
+    head; they pass that module's path with ``leaf=None``, which a tagger
+    must accept and then decide from the path alone.
     """
 
     if tagger is not None:

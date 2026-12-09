@@ -1,444 +1,562 @@
-"""Caller-supplied checkpoint identity and configuration contracts."""
+"""Trust and resource checks applied before checkpoint tensors are used.
+
+Hub files are hashed in full when downloaded. Warm loads re-hash every byte
+they parse (``verify="strict"``) or trust the cache record's size and mtime
+(``"fast"``); ``"auto"`` picks ``"strict"`` up to 1 GiB. Headers are checked
+against ``CheckpointLimits`` before any tensor is allocated.
+"""
 
 import hashlib
-import io
 import json
+import os
 import struct
-import types
-import warnings
 from dataclasses import replace
-from pathlib import Path
+from types import SimpleNamespace
 
 import equinox as eqx
-import jax.numpy as jnp
+import jax
 import jax.random as jr
 import numpy as np
 import pytest
 
-from meristax._io import write_sha256_record
+from meristax import _hub, _io, _safetensors, serialization
+from meristax._io import sha256_record_path
 from meristax.serialization import (
     CheckpointLimits,
     inspect_checkpoint,
     load_weights,
     save_model,
 )
-from support.checkpoints import drop_versioned_metadata
+from support.hub import REVISION, install_fake_hub, use_manifest
+
+KEY = jr.PRNGKey(0)
 
 
-class ScaledLinear(eqx.Module):
-    linear: eqx.nn.Linear
-    scale: float = eqx.field(static=True)
-
-    def __init__(self, *, scale=1.0, seed=0):
-        self.linear = eqx.nn.Linear(3, 2, key=jr.PRNGKey(seed))
-        self.scale = scale
-
-    def __call__(self, x):
-        return self.scale * self.linear(x)
+def _model(seed=0):
+    return eqx.nn.MLP(4, 3, 8, 1, key=jr.PRNGKey(seed))
 
 
-CONFIG = {"scale": 1.0}
-
-
-def digest(path):
+def _sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def make_checkpoint(path, *, legacy=False, model=None, config=None):
-    save_model(
-        path,
-        ScaledLinear() if model is None else model,
-        CONFIG if config is None else config,
-        compression=False,
-    )
-    if legacy:
-        drop_versioned_metadata(path)
-    return path
+@pytest.fixture
+def checkpoint(tmp_path):
+    return save_model(tmp_path / "model", _model(), {"depth": 1})
 
 
-def read_checkpoint(path, *, operation, **kwargs):
-    if operation == "inspect":
-        return inspect_checkpoint(path, allow_legacy=True, **kwargs)
-    return load_weights(ScaledLinear(), path=path, **kwargs)
+def _publish_toy(tmp_path, monkeypatch):
+    """Publish a pinned variant ``toy`` in a fake Hub, not yet downloaded."""
+
+    hub = install_fake_hub(tmp_path, monkeypatch)
+    model = eqx.nn.Linear(4, 4, key=KEY)
+    hub.publish("RhizomeResearch/toy", save_model(tmp_path / "toy", model, {}))
+    use_manifest(monkeypatch, {"toy": hub.manifest_entry("RhizomeResearch/toy")})
+    template = eqx.filter_eval_shape(eqx.nn.Linear, 4, 4, key=KEY)
+    cached = hub.cache / "RhizomeResearch/toy" / REVISION / "model.safetensors"
+    return SimpleNamespace(model=model, template=template, cached=cached, hub=hub)
 
 
-def record_sha256(monkeypatch):
-    """Return a callable listing the digests Meristax's I/O computed, one per hash."""
-    hashes = []
+@pytest.fixture
+def published(tmp_path, monkeypatch):
+    """A pinned variant whose weights are in the fake Hub cache."""
 
-    def sha256(data=b""):
-        hashes.append(hashlib.sha256(data))
-        return hashes[-1]
-
-    recording = types.SimpleNamespace(sha256=sha256)
-    monkeypatch.setattr("meristax._io.hashlib", recording)
-    monkeypatch.setattr("meristax.serialization.hashlib", recording)
-    return lambda: [hash_.hexdigest() for hash_ in hashes]
+    toy = _publish_toy(tmp_path, monkeypatch)
+    load_weights(toy.template, "toy")
+    return toy
 
 
-def extraction_of(archive):
-    return archive.with_name(f"{archive.name}.extracted")
+def _tamper_keeping_stat(path):
+    """Change a tensor byte without changing the file's size or mtime."""
+
+    stat = path.stat()
+    data = bytearray(path.read_bytes())
+    data[-1] ^= 0xFF
+    path.write_bytes(data)
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
 
 
-def cache_download(tmp_path, monkeypatch, archive):
-    """Cache *archive* as the verified download of ``scaled_test`` and return it."""
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    cached = Path("~/.cache/meristax/scaled/scaled_test.tar.lz4").expanduser()
-    cached.parent.mkdir(parents=True)
-    cached.write_bytes(archive.read_bytes())
-    write_sha256_record(cached, digest(archive))
-    monkeypatch.setattr(
-        "meristax.serialization.requests.get",
-        lambda *args, **kwargs: pytest.fail("Cached archive was downloaded"),
-    )
-    return cached
+class TestVerifyModes:
+    def test_download_is_hashed_and_recorded(self, published):
+        record = json.loads(sha256_record_path(published.cached).read_text())
 
+        assert record == {
+            "sha256": _sha256(published.cached),
+            "size": published.cached.stat().st_size,
+            "mtime_ns": published.cached.stat().st_mtime_ns,
+        }
 
-@pytest.mark.parametrize("cached", (False, True))
-def test_local_archive_with_another_digest_is_not_extracted(tmp_path, cached):
-    archive = save_model(tmp_path / "model", ScaledLinear(), CONFIG)
-    if cached:
-        inspect_checkpoint(archive)
-        sentinel = (extraction_of(archive) / ".complete").read_text()
-    with pytest.raises(ValueError, match="archive checksum mismatch"):
-        load_weights(ScaledLinear(), path=archive, expected_sha256="0" * 64)
-    if cached:
-        assert (extraction_of(archive) / ".complete").read_text() == sentinel
-    else:
-        assert not extraction_of(archive).exists()
-    assert list(tmp_path.glob(".*.tmp")) == []
+    def test_strict_hashes_every_byte_it_parses(self, published):
+        _tamper_keeping_stat(published.cached)
 
+        with pytest.raises(ValueError, match="model.safetensors checksum mismatch"):
+            load_weights(published.template, "toy", verify="strict")
 
-@pytest.mark.parametrize("source", ("local", "download", "recorded download"))
-def test_archive_replaced_after_its_digest_is_known_is_not_extracted(
-    tmp_path, monkeypatch, source
-):
-    archive = save_model(tmp_path / "scaled_test", ScaledLinear(), CONFIG)
-    replacement = save_model(tmp_path / "other", ScaledLinear(seed=2), CONFIG)
-    kwargs = {"expected_sha256": digest(archive)}
-    if source == "local":
-        kwargs["path"] = archive
-    else:
-        archive = cache_download(tmp_path, monkeypatch, archive)
-        kwargs["identifier"] = "scaled_test"
-        if source == "recorded download":
-            del kwargs["expected_sha256"]
-
-    from meristax import serialization
-
-    decompress = serialization._decompress_archive
-
-    def replaced_before_extraction(path, **options):
-        path.write_bytes(replacement.read_bytes())
-        return decompress(path, **options)
-
-    monkeypatch.setattr(
-        serialization, "_decompress_archive", replaced_before_extraction
-    )
-    with pytest.raises(ValueError, match="archive checksum mismatch"):
-        load_weights(ScaledLinear(), **kwargs)
-    assert not extraction_of(archive).exists()
-
-
-@pytest.mark.parametrize("trusted", (False, True))
-@pytest.mark.parametrize("source", ("local", "download"))
-def test_loading_an_archive_hashes_it_and_its_weights_once(
-    tmp_path, monkeypatch, trusted, source
-):
-    archive = save_model(tmp_path / "scaled_test", ScaledLinear(), CONFIG)
-    weights = make_checkpoint(tmp_path / "directory") / "weights.eqx"
-    kwargs = {"expected_sha256": digest(archive)} if trusted else {}
-    if source == "local":
-        kwargs["path"] = archive
-    else:
-        cache_download(tmp_path, monkeypatch, archive)
-        kwargs["identifier"] = "scaled_test"
-    computed = record_sha256(monkeypatch)
-    # The first load extracts the archive and the second reuses the extraction.
-    for loads in (1, 2):
-        load_weights(ScaledLinear(seed=1), **kwargs)
-        assert computed().count(digest(archive)) == loads
-        assert computed().count(digest(weights)) == loads
-
-
-def test_local_archive_accepts_correct_digest_without_network(tmp_path, monkeypatch):
-    archive = save_model(tmp_path / "model", ScaledLinear(), CONFIG)
-
-    def unexpected_download(*args, **kwargs):
-        pytest.fail("Local loading attempted a download")
-
-    monkeypatch.setattr("meristax.serialization._download", unexpected_download)
-    loaded = load_weights(
-        ScaledLinear(seed=1), path=archive, expected_sha256=digest(archive)
-    )
-    np.testing.assert_array_equal(loaded(jnp.ones(3)), ScaledLinear()(jnp.ones(3)))
-
-
-def test_directory_rejects_archive_digest(tmp_path):
-    path = make_checkpoint(tmp_path / "model")
-    with pytest.raises(ValueError, match="expected_sha256.*archive"):
-        load_weights(ScaledLinear(), path=path, expected_sha256="0" * 64)
-
-
-@pytest.mark.parametrize("operation", ("inspect", "load"))
-@pytest.mark.parametrize("legacy", (False, True))
-def test_trusted_expectations_accept_modern_and_legacy(tmp_path, operation, legacy):
-    path = make_checkpoint(tmp_path / "model", legacy=legacy)
-    with warnings.catch_warnings(record=True) as caught:
-        result = read_checkpoint(
-            path,
-            operation=operation,
-            expected_weights_sha256=digest(path / "weights.eqx"),
-            expected_model_config=CONFIG,
-        )
-    assert not caught
-    if operation == "inspect":
-        assert result.legacy is legacy
-        assert result.verified is not legacy
-    else:
-        np.testing.assert_array_equal(result(jnp.ones(3)), ScaledLinear()(jnp.ones(3)))
-
-
-@pytest.mark.parametrize("operation", ("inspect", "load"))
-@pytest.mark.parametrize("legacy", (False, True))
-def test_same_shaped_substitution_fails_trusted_digest(tmp_path, operation, legacy):
-    path = make_checkpoint(tmp_path / "familiar_name", legacy=legacy)
-    expected = digest(path / "weights.eqx")
-    make_checkpoint(path, legacy=legacy, model=ScaledLinear(seed=1))
-    with pytest.raises(ValueError, match="weights checksum mismatch"):
-        read_checkpoint(path, operation=operation, expected_weights_sha256=expected)
-
-
-@pytest.mark.parametrize("operation", ("inspect", "load"))
-@pytest.mark.parametrize("legacy", (False, True))
-def test_same_shaped_architecture_requires_matching_configuration(
-    tmp_path, operation, legacy
-):
-    path = make_checkpoint(
-        tmp_path / "model",
-        legacy=legacy,
-        model=ScaledLinear(scale=2.0),
-        config={"scale": 2.0},
-    )
-    with pytest.raises(ValueError, match="model_config mismatch"):
-        read_checkpoint(path, operation=operation, expected_model_config=CONFIG)
-
-
-@pytest.mark.parametrize("expected", ({}, {"scale": 1.0, "extra": 2}, {"scale": True}))
-def test_configuration_comparison_is_exact(tmp_path, expected):
-    path = make_checkpoint(tmp_path / "model")
-    with pytest.raises(ValueError, match="model_config mismatch"):
-        inspect_checkpoint(path, expected_model_config=expected)
-
-
-def test_configuration_uses_serialized_json_semantics(tmp_path):
-    path = make_checkpoint(tmp_path / "model", config={"shape": (2, 3), "scale": 1.0})
-    inspect_checkpoint(path, expected_model_config={"scale": 1.0, "shape": [2, 3]})
-
-
-@pytest.mark.parametrize("operation", ("inspect", "load"))
-def test_extraction_cache_does_not_bypass_trusted_weights(tmp_path, operation):
-    archive = save_model(tmp_path / "model", ScaledLinear(), CONFIG)
-    info = inspect_checkpoint(archive)
-    extracted = archive.with_name(archive.name + ".extracted")
-    # Replace both weights and their self-reported checksum; retain the cache sentinel.
-    replacement = make_checkpoint(tmp_path / "replacement", model=ScaledLinear(seed=2))
-    for name in ("weights.eqx", "metadata.json"):
-        (extracted / name).write_bytes((replacement / name).read_bytes())
-    with pytest.raises(ValueError, match="weights checksum mismatch"):
-        read_checkpoint(
-            archive, operation=operation, expected_weights_sha256=info.weights_sha256
+    def test_fast_trusts_the_record_of_an_unchanged_file(self, published, monkeypatch):
+        hashed = []
+        monkeypatch.setattr(
+            "meristax._io.sha256_file", lambda path: hashed.append(path) or ""
         )
 
+        loaded = load_weights(published.template, "toy", verify="fast")
 
-@pytest.mark.parametrize("legacy", (False, True))
-@pytest.mark.parametrize("nested", (False, True))
-def test_duplicate_metadata_keys_are_rejected(tmp_path, legacy, nested):
-    path = make_checkpoint(tmp_path / "model", legacy=legacy)
-    metadata_path = path / "metadata.json"
-    payload = json.dumps(json.loads(metadata_path.read_text()))
-    if nested:
-        payload = payload.replace('"scale": 1.0', '"scale": 2.0, "scale": 1.0')
-    else:
-        payload = '{"model_config": {}, ' + payload[1:]
-    metadata_path.write_text(payload)
-    with pytest.raises(ValueError, match="duplicate.*key"):
-        inspect_checkpoint(path, allow_legacy=True)
+        assert hashed == []
+        np.testing.assert_array_equal(loaded.weight, published.model.weight)
 
+    def test_fast_replaces_a_cached_file_whose_stat_changed(self, published):
+        downloads = len(published.hub.downloads)
+        published.cached.write_bytes(published.cached.read_bytes()[:-1] + b"\0")
 
-@pytest.mark.parametrize("damage", ("missing", "extra", "shape", "dtype"))
-def test_serialized_tensor_inventory_is_validated(tmp_path, damage):
-    path = make_checkpoint(tmp_path / "model")
-    weights_path = path / "weights.eqx"
-    stream = io.BytesIO(weights_path.read_bytes())
-    arrays = [np.load(stream, allow_pickle=False), np.load(stream, allow_pickle=False)]
-    if damage == "missing":
-        arrays.pop()
-    elif damage == "extra":
-        arrays.append(arrays[-1])
-    elif damage == "shape":
-        arrays[0] = arrays[0][:1]
-    else:
-        arrays[0] = arrays[0].astype(np.float16)
-    with weights_path.open("wb") as handle:
-        for array in arrays:
-            np.save(handle, array, allow_pickle=False)
-    metadata_path = path / "metadata.json"
-    metadata = json.loads(metadata_path.read_text())
-    metadata["weights_sha256"] = digest(weights_path)
-    metadata_path.write_text(json.dumps(metadata))
-    message = "trailing" if damage == "extra" else "leaf|leaves|shape|dtype"
-    with pytest.raises(ValueError, match=message):
-        load_weights(ScaledLinear(), path=path)
+        loaded = load_weights(published.template, "toy", verify="fast")
 
-
-def test_bfloat16_checkpoint_preserves_dtype(tmp_path):
-    model = ScaledLinear()
-    model = eqx.tree_at(
-        lambda m: (m.linear.weight, m.linear.bias),
-        model,
-        (
-            model.linear.weight.astype(jnp.bfloat16),
-            model.linear.bias.astype(jnp.bfloat16),
-        ),
-    )
-    path = make_checkpoint(tmp_path / "model", model=model)
-    loaded = load_weights(
-        model, path=path, expected_weights_sha256=digest(path / "weights.eqx")
-    )
-    assert loaded.linear.weight.dtype == jnp.bfloat16
-    np.testing.assert_array_equal(
-        loaded(jnp.ones(3, dtype=jnp.bfloat16)), model(jnp.ones(3, dtype=jnp.bfloat16))
-    )
-
-
-@pytest.mark.parametrize("field", ("max_metadata_bytes", "max_member_bytes"))
-def test_reader_accepts_exact_byte_limit_and_rejects_one_below(tmp_path, field):
-    path = make_checkpoint(tmp_path / "model")
-    member = "metadata.json" if field == "max_metadata_bytes" else "weights.eqx"
-    size = (path / member).stat().st_size
-    if field == "max_member_bytes":
-        size = max(size, (path / "metadata.json").stat().st_size)
-    limits = replace(CheckpointLimits(), **{field: size})
-    assert inspect_checkpoint(path, model=ScaledLinear(), limits=limits).verified
-    with pytest.raises(ValueError, match="size limit"):
-        inspect_checkpoint(
-            path,
-            model=ScaledLinear(),
-            limits=replace(limits, **{field: size - 1}),
+        np.testing.assert_array_equal(loaded.weight, published.model.weight)
+        assert ("RhizomeResearch/toy", "model.safetensors", REVISION, True) in (
+            published.hub.downloads[downloads:]
         )
 
+    def test_unreadable_record_of_a_pinned_file_is_rebuilt(self, published):
+        record = sha256_record_path(published.cached)
+        record.write_text("{")
 
-def test_archive_compressed_limit_precedes_extraction(tmp_path, monkeypatch):
-    path = save_model(tmp_path / "model", ScaledLinear(), CONFIG)
-    monkeypatch.setattr(
-        "meristax.serialization._extract_model_archive",
-        lambda *args, **kwargs: pytest.fail("Extraction started"),
+        loaded = load_weights(published.template, "toy", verify="fast")
+
+        np.testing.assert_array_equal(loaded.weight, published.model.weight)
+        assert json.loads(record.read_text())["sha256"] == _sha256(published.cached)
+
+    def test_unreadable_record_without_a_trusted_digest_names_the_fix(self, tmp_path):
+        cached = tmp_path / "file.bin"
+        cached.write_bytes(b"data")
+        sha256_record_path(cached).write_text("{")
+
+        with pytest.raises(ValueError, match="not valid JSON.*Delete .* to download"):
+            _io.verify_cached_file(cached, None)
+
+    @pytest.mark.parametrize(
+        ("threshold", "detects"), [(1024**3, True), (1, False)], ids=("small", "large")
     )
-    with pytest.raises(ValueError, match="compressed byte limit"):
-        inspect_checkpoint(
-            path,
-            limits=replace(
-                CheckpointLimits(), max_archive_bytes=path.stat().st_size - 1
+    def test_auto_is_strict_up_to_the_threshold(
+        self, published, monkeypatch, threshold, detects
+    ):
+        monkeypatch.setattr(_hub, "STRICT_VERIFY_MAX_BYTES", threshold)
+        _tamper_keeping_stat(published.cached)
+
+        if detects:
+            with pytest.raises(ValueError, match="checksum mismatch"):
+                load_weights(published.template, "toy")
+        else:
+            load_weights(published.template, "toy")
+
+    def test_environment_overrides_auto_and_argument_overrides_environment(
+        self, published, monkeypatch
+    ):
+        _tamper_keeping_stat(published.cached)
+        monkeypatch.setenv("MERISTAX_VERIFY", "fast")
+
+        load_weights(published.template, "toy")
+        with pytest.raises(ValueError, match="checksum mismatch"):
+            load_weights(published.template, "toy", verify="strict")
+
+    def test_first_load_hashes_each_download_once(self, tmp_path, monkeypatch):
+        toy = _publish_toy(tmp_path, monkeypatch)
+        hashed = []
+        sha256_file = _io.sha256_file
+        new_digest = _safetensors.new_digest
+        monkeypatch.setattr(
+            _io,
+            "sha256_file",
+            lambda path: hashed.append(path.name) or sha256_file(path),
+        )
+        monkeypatch.setattr(
+            _safetensors,
+            "new_digest",
+            lambda *args: hashed.append("on load") or new_digest(*args),
+        )
+
+        load_weights(toy.template, "toy", verify="strict")
+        first, hashed[:] = sorted(hashed), []
+        load_weights(toy.template, "toy", verify="strict")
+
+        assert first == ["config.json", "model.safetensors"]
+        assert hashed == ["on load"]
+
+    @pytest.mark.parametrize("origin", ("argument", "environment"))
+    @pytest.mark.parametrize("source", ("hub", "local"))
+    def test_unknown_mode_is_rejected_before_any_download(
+        self, published, monkeypatch, origin, source
+    ):
+        if origin == "environment":
+            monkeypatch.setenv("MERISTAX_VERIFY", "paranoid")
+            kwargs = {}
+        else:
+            kwargs = {"verify": "paranoid"}
+        location = {
+            "hub": {"source": "toy"},
+            "local": {"path": published.cached.parent},
+        }
+        downloads = len(published.hub.downloads)
+
+        with pytest.raises(ValueError, match="must be 'auto', 'fast' or 'strict'"):
+            load_weights(published.template, **location[source], **kwargs)
+        assert len(published.hub.downloads) == downloads
+
+
+class TestLocalDigests:
+    def test_expected_sha256_of_the_weights(self, checkpoint):
+        digest = _sha256(checkpoint / "model.safetensors")
+
+        load_weights(_model(1), path=checkpoint, expected_sha256=digest)
+        with pytest.raises(ValueError, match="checksum mismatch"):
+            load_weights(_model(1), path=checkpoint, expected_sha256="0" * 64)
+
+    def test_expected_sha256_by_file_name(self, checkpoint):
+        digests = {
+            name: _sha256(checkpoint / name)
+            for name in ("config.json", "model.safetensors")
+        }
+
+        load_weights(_model(1), path=checkpoint, expected_sha256=digests)
+        with pytest.raises(ValueError, match="config.json checksum mismatch"):
+            load_weights(
+                _model(1),
+                path=checkpoint,
+                expected_sha256=digests | {"config.json": "0" * 64},
+            )
+
+    def test_expected_sha256_must_name_checkpoint_files(self, tmp_path):
+        path = save_model(tmp_path / "model", _model(), {}, max_shard_bytes=64)
+
+        with pytest.raises(
+            ValueError, match="names files .* does not have: model.safetensors"
+        ):
+            load_weights(_model(1), path=path, expected_sha256="0" * 64)
+
+    def test_expected_sha256_must_be_a_sha256(self, checkpoint):
+        with pytest.raises(ValueError, match="64-character hexadecimal"):
+            load_weights(_model(1), path=checkpoint, expected_sha256="abc")
+
+    def test_parsed_bytes_are_the_hashed_bytes(self, tmp_path, checkpoint, monkeypatch):
+        other = save_model(tmp_path / "other", _model(2), {"depth": 1})
+        digest = _sha256(checkpoint / "model.safetensors")
+        opened = serialization._open
+
+        def open_then_replace(*args, **kwargs):
+            result = opened(*args, **kwargs)
+            os.replace(other / "model.safetensors", checkpoint / "model.safetensors")
+            return result
+
+        monkeypatch.setattr(serialization, "_open", open_then_replace)
+
+        with pytest.raises(ValueError, match="checksum mismatch"):
+            load_weights(_model(1), path=checkpoint, expected_sha256=digest)
+
+    def test_file_changed_after_validation_is_rejected(
+        self, tmp_path, checkpoint, monkeypatch
+    ):
+        other = save_model(tmp_path / "other", eqx.nn.MLP(4, 3, 9, 1, key=KEY), {})
+        opened = serialization._open
+
+        def open_then_replace(*args, **kwargs):
+            result = opened(*args, **kwargs)
+            os.replace(other / "model.safetensors", checkpoint / "model.safetensors")
+            return result
+
+        monkeypatch.setattr(serialization, "_open", open_then_replace)
+
+        with pytest.raises(ValueError, match="changed while it was being loaded"):
+            load_weights(_model(1), path=checkpoint)
+
+
+def _raw_safetensors(header, data=b""):
+    encoded = json.dumps(header).encode()
+    return struct.pack("<Q", len(encoded)) + encoded + data
+
+
+class TestHeaders:
+    @pytest.mark.parametrize(
+        ("header", "data", "message"),
+        [
+            (
+                {"x": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]}},
+                b"\0" * 4,
+                "truncated inside its tensor data",
             ),
+            (
+                {"x": {"dtype": "F32", "shape": [1], "data_offsets": [0, 4]}},
+                b"\0" * 8,
+                "trailing bytes",
+            ),
+            (
+                {
+                    "x": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]},
+                    "y": {"dtype": "F32", "shape": [1], "data_offsets": [4, 8]},
+                },
+                b"\0" * 8,
+                "overlapping",
+            ),
+            (
+                {"x": {"dtype": "F32", "shape": [2], "data_offsets": [0, 4]}},
+                b"\0" * 4,
+                "shape needs 8",
+            ),
+            (
+                {"x": {"dtype": "C64", "shape": [1], "data_offsets": [0, 8]}},
+                b"\0" * 8,
+                "unsupported dtype 'C64'",
+            ),
+            (
+                {"x": {"dtype": "F32", "shape": [-1], "data_offsets": [0, 0]}},
+                b"",
+                "not a list of sizes",
+            ),
+            (
+                {"x": {"dtype": "F32", "shape": [1]}},
+                b"\0" * 4,
+                "exactly dtype, shape and data_offsets",
+            ),
+            ({"__metadata__": {"a": 1}}, b"", "string mapping"),
+        ],
+    )
+    def test_malformed_headers_are_rejected(self, checkpoint, header, data, message):
+        (checkpoint / "model.safetensors").write_bytes(_raw_safetensors(header, data))
+
+        with pytest.raises(ValueError, match=message):
+            inspect_checkpoint(checkpoint)
+
+    def test_duplicate_header_keys_are_rejected(self, checkpoint):
+        entry = '{"dtype":"F32","shape":[1],"data_offsets":[0,4]}'
+        encoded = f'{{"x":{entry},"x":{entry}}}'.encode()
+        (checkpoint / "model.safetensors").write_bytes(
+            struct.pack("<Q", len(encoded)) + encoded + b"\0" * 4
         )
+
+        with pytest.raises(ValueError, match="duplicate key 'x'"):
+            inspect_checkpoint(checkpoint)
+
+    def test_header_size_beyond_the_file_is_rejected(self, checkpoint):
+        (checkpoint / "model.safetensors").write_bytes(struct.pack("<Q", 1000) + b"{}")
+
+        with pytest.raises(ValueError, match="truncated inside its header"):
+            inspect_checkpoint(checkpoint)
+
+    def test_files_of_another_save_do_not_belong_together(self, tmp_path, checkpoint):
+        other = save_model(tmp_path / "other", _model(), {"depth": 2})
+        os.replace(other / "model.safetensors", checkpoint / "model.safetensors")
+
+        with pytest.raises(ValueError, match="saved with another config.json"):
+            inspect_checkpoint(checkpoint)
+
+    def test_shards_must_hold_what_the_index_lists(self, tmp_path):
+        path = save_model(tmp_path / "model", _model(), {}, max_shard_bytes=64)
+        index_path = path / "model.safetensors.index.json"
+        index = json.loads(index_path.read_text())
+        weight_map = index["weight_map"]
+        first, second = (
+            next(name for name, file in weight_map.items() if file == shard)
+            for shard in sorted(set(weight_map.values()))[:2]
+        )
+        weight_map[first], weight_map[second] = weight_map[second], weight_map[first]
+        index_path.write_text(json.dumps(index))
+
+        with pytest.raises(
+            ValueError, match="does not hold what model.safetensors.index.json lists"
+        ):
+            inspect_checkpoint(path)
+
+    @pytest.mark.parametrize("shard", ("../model.safetensors", "weights.bin"))
+    def test_index_names_only_numbered_shards(self, tmp_path, shard):
+        path = save_model(tmp_path / "model", _model(), {}, max_shard_bytes=64)
+        index_path = path / "model.safetensors.index.json"
+        index = json.loads(index_path.read_text())
+        index["weight_map"] = dict.fromkeys(index["weight_map"], shard)
+        index_path.write_text(json.dumps(index))
+
+        with pytest.raises(ValueError, match="must name shards model-00001-of-00001"):
+            inspect_checkpoint(path)
+
+    def test_weights_and_index_are_exclusive(self, tmp_path, checkpoint):
+        sharded = save_model(
+            tmp_path / "sharded", _model(), {"depth": 1}, max_shard_bytes=64
+        )
+        os.replace(
+            sharded / "model.safetensors.index.json",
+            checkpoint / "model.safetensors.index.json",
+        )
+
+        with pytest.raises(ValueError, match="holds both"):
+            inspect_checkpoint(checkpoint)
+
+
+class TestConfig:
+    @pytest.mark.parametrize(
+        ("change", "message"),
+        [
+            (
+                lambda c: c | {"format": "equimo.model.checkpoint"},
+                "not a Meristax checkpoint",
+            ),
+            (
+                lambda c: c | {"format_version": 2},
+                "format_version 2; .* Upgrade Meristax",
+            ),
+            (lambda c: c | {"format_version": True}, "format_version True"),
+            (lambda c: c | {"extra": 1}, r"unknown fields \['extra'\]"),
+            (
+                lambda c: {k: v for k, v in c.items() if k != "variant"},
+                r"missing \['variant'\]",
+            ),
+            (lambda c: c | {"has_state": 0}, "'has_state' has the wrong type"),
+            (lambda c: c | {"model_config": []}, "'model_config' has the wrong type"),
+        ],
+    )
+    def test_config_schema_is_enforced(self, checkpoint, change, message):
+        config_path = checkpoint / "config.json"
+        config_path.write_text(json.dumps(change(json.loads(config_path.read_text()))))
+
+        with pytest.raises(ValueError, match=message):
+            inspect_checkpoint(checkpoint)
+
+    def test_duplicate_config_keys_are_rejected(self, checkpoint):
+        config_path = checkpoint / "config.json"
+        config_path.write_text(config_path.read_text()[:-1] + ',"variant":null}')
+
+        with pytest.raises(ValueError, match="duplicate key 'variant'"):
+            inspect_checkpoint(checkpoint)
+
+
+class TestLimits:
+    @pytest.mark.parametrize(
+        ("field", "measure"),
+        [
+            (
+                "max_file_bytes",
+                lambda path, model: (path / "model.safetensors").stat().st_size,
+            ),
+            ("max_metadata_bytes", lambda path, model: _largest_metadata(path)),
+            ("max_tensor_count", lambda path, model: len(_leaves(model))),
+            ("max_tensor_rank", lambda path, model: 2),
+            ("max_tensor_dimension", lambda path, model: 8),
+            ("max_tensor_bytes", lambda path, model: 4 * 8 * 4),
+            (
+                "max_total_array_bytes",
+                lambda path, model: sum(leaf.nbytes for leaf in _leaves(model)),
+            ),
+        ],
+    )
+    def test_limit_accepts_its_exact_value_and_rejects_one_less(
+        self, checkpoint, field, measure
+    ):
+        exact = measure(checkpoint, _model())
+        limits = replace(CheckpointLimits(), **{field: exact})
+
+        inspect_checkpoint(checkpoint, limits=limits)
+        with pytest.raises(ValueError, match=rf"CheckpointLimits\.{field}="):
+            inspect_checkpoint(checkpoint, limits=replace(limits, **{field: exact - 1}))
+
+    def test_shard_count_limit(self, tmp_path):
+        path = save_model(tmp_path / "model", _model(), {}, max_shard_bytes=64)
+        count = len(list(path.glob("model-*.safetensors")))
+
+        inspect_checkpoint(path, limits=CheckpointLimits(max_shard_count=count))
+        with pytest.raises(
+            ValueError, match=rf"CheckpointLimits\.max_shard_count={count - 1} with"
+        ):
+            inspect_checkpoint(path, limits=CheckpointLimits(max_shard_count=count - 1))
+
+    def test_limits_apply_before_any_tensor_is_read(self, checkpoint, monkeypatch):
+        monkeypatch.setattr(
+            serialization._Checkpoint, "read", lambda *_: pytest.fail("tensor read")
+        )
+
+        with pytest.raises(ValueError, match=r"CheckpointLimits\.max_tensor_bytes="):
+            load_weights(
+                _model(1), path=checkpoint, limits=CheckpointLimits(max_tensor_bytes=1)
+            )
+
+    @pytest.mark.parametrize("value", (0, -1, 1.5, True))
+    def test_limits_must_be_positive_integers(self, value):
+        with pytest.raises(ValueError, match="must be a positive integer"):
+            CheckpointLimits(max_file_bytes=value)
+
+    def test_limits_must_be_checkpoint_limits(self, checkpoint):
+        with pytest.raises(TypeError, match="CheckpointLimits instance"):
+            inspect_checkpoint(checkpoint, limits={"max_file_bytes": 1})
+
+
+def _largest_metadata(path):
+    weights = (path / "model.safetensors").read_bytes()
+    header_size = struct.unpack("<Q", weights[:8])[0]
+    return max(header_size, (path / "config.json").stat().st_size)
+
+
+def _leaves(model):
+    return jax.tree.leaves(eqx.filter(model, eqx.is_array))
+
+
+def test_third_party_safetensors_must_be_in_lfs(tmp_path, monkeypatch):
+    hub = install_fake_hub(tmp_path, monkeypatch)
+    hub.publish("alice/model", save_model(tmp_path / "model", _model(), {}))
+    model_info = hub.model_info
+
+    def without_lfs(repo_id, **kwargs):
+        info = model_info(repo_id, **kwargs)
+        for sibling in info.siblings:
+            sibling.lfs = None
+        return info
+
+    monkeypatch.setattr(hub, "model_info", without_lfs)
+
+    with pytest.raises(ValueError, match="states no SHA-256 for model.safetensors"):
+        load_weights(_model(1), "alice/model")
 
 
 @pytest.mark.parametrize(
-    ("field", "limit", "message"),
-    (
-        ("max_tensor_count", 1, "count"),
-        ("max_total_array_bytes", 1, "allocation"),
-        ("max_tensor_rank", 1, "shape"),
-    ),
+    ("max_shard_bytes", "limits", "message"),
+    [
+        (
+            None,
+            CheckpointLimits(max_file_bytes=16),
+            "model.safetensors exceeds .*max_file_bytes=16",
+        ),
+        (
+            None,
+            CheckpointLimits(max_metadata_bytes=16),
+            "config.json exceeds .*max_metadata_bytes=16",
+        ),
+        (64, CheckpointLimits(max_shard_count=1), "max_shard_count=1 with"),
+    ],
 )
-def test_array_limits_reject_before_deserialization(
-    tmp_path, monkeypatch, field, limit, message
+def test_hub_file_sizes_are_limited_before_any_download(
+    tmp_path, monkeypatch, max_shard_bytes, limits, message
 ):
-    path = make_checkpoint(tmp_path / "model")
-    monkeypatch.setattr(
-        "meristax.serialization.eqx.tree_deserialise_leaves",
-        lambda *args, **kwargs: pytest.fail("Array allocation started"),
-    )
+    hub = install_fake_hub(tmp_path, monkeypatch)
+    shards = {} if max_shard_bytes is None else {"max_shard_bytes": max_shard_bytes}
+    hub.publish("alice/model", save_model(tmp_path / "model", _model(), {}, **shards))
+
     with pytest.raises(ValueError, match=message):
-        load_weights(
-            ScaledLinear(),
-            path=path,
-            limits=replace(CheckpointLimits(), **{field: limit}),
-        )
+        load_weights(_model(1), "alice/model", limits=limits)
+    assert hub.downloads == []
 
 
-def test_declared_oversized_tensor_rejected_before_allocation(tmp_path, monkeypatch):
-    path = make_checkpoint(tmp_path / "model")
-    weights = path / "weights.eqx"
-    with weights.open("wb") as stream:
-        np.lib.format.write_array_header_1_0(
-            stream,
-            {"descr": "<f4", "fortran_order": False, "shape": (2**35,)},
-        )
-    metadata_path = path / "metadata.json"
-    metadata = json.loads(metadata_path.read_text())
-    metadata["weights_sha256"] = digest(weights)
-    metadata_path.write_text(json.dumps(metadata))
+def test_hub_downloads_only_checkpoint_files(tmp_path, monkeypatch):
+    hub = install_fake_hub(tmp_path, monkeypatch)
+    path = save_model(tmp_path / "model", _model(), {})
+    (path / "adapter_model.safetensors").write_bytes(b"other weights")
+    (path / "README.md").write_text("card")
+    hub.publish("alice/model", path)
+
+    load_weights(_model(1), "alice/model")
+
+    assert sorted(name for _, name, _, _ in hub.downloads) == [
+        "config.json",
+        "model.safetensors",
+    ]
+
+
+def test_pinned_variant_needs_no_hub_api(published, monkeypatch):
     monkeypatch.setattr(
-        "meristax.serialization.eqx.tree_deserialise_leaves",
-        lambda *args, **kwargs: pytest.fail("Array allocation started"),
+        "huggingface_hub.HfApi", lambda *a, **k: pytest.fail("Hub API called")
     )
-    with pytest.raises(ValueError, match="shape|allocation"):
-        load_weights(ScaledLinear(), path=path)
 
+    loaded = load_weights(published.template, "toy")
 
-def test_loading_deserializes_the_inspected_bytes(tmp_path, monkeypatch):
-    path = make_checkpoint(tmp_path / "model")
-    replacement = make_checkpoint(tmp_path / "other", model=ScaledLinear(seed=2))
-    from meristax import serialization
-
-    inspect = serialization._inspect_checkpoint
-
-    def changed_after_inspection(*args, **kwargs):
-        result = inspect(*args, **kwargs)
-        for name in ("weights.eqx", "metadata.json"):
-            (path / name).write_bytes((replacement / name).read_bytes())
-        return result
-
-    monkeypatch.setattr(serialization, "_inspect_checkpoint", changed_after_inspection)
-    loaded = load_weights(ScaledLinear(seed=1), path=path)
-    np.testing.assert_array_equal(loaded(jnp.ones(3)), ScaledLinear()(jnp.ones(3)))
-
-
-@pytest.mark.parametrize("field", ("max_member_count", "max_expanded_bytes"))
-def test_directory_member_and_expansion_limits(tmp_path, field):
-    path = make_checkpoint(tmp_path / "model")
-    with pytest.raises(ValueError, match="member count|expanded byte"):
-        inspect_checkpoint(path, limits=replace(CheckpointLimits(), **{field: 1}))
-
-
-def test_huge_declared_header_rejected_before_header_parse(tmp_path, monkeypatch):
-    path = make_checkpoint(tmp_path / "model")
-    weights = path / "weights.eqx"
-    weights.write_bytes(b"\x93NUMPY\x02\x00" + struct.pack("<I", 2**31))
-    metadata_path = path / "metadata.json"
-    metadata = json.loads(metadata_path.read_text())
-    metadata["weights_sha256"] = digest(weights)
-    metadata_path.write_text(json.dumps(metadata))
-    monkeypatch.setattr(
-        np.lib.format,
-        "read_array_header_2_0",
-        lambda *args, **kwargs: pytest.fail("Header was allocated"),
-    )
-    with pytest.raises(ValueError, match="header.*byte limit"):
-        inspect_checkpoint(path)
-
-
-def test_cached_archive_still_enforces_expanded_limit(tmp_path):
-    archive = save_model(tmp_path / "model", ScaledLinear(), CONFIG)
-    inspect_checkpoint(archive)
-    extracted = archive.with_name(f"{archive.name}.extracted")
-    payload_size = sum(
-        (extracted / name).stat().st_size for name in ("metadata.json", "weights.eqx")
-    )
-    with pytest.raises(ValueError, match="expanded byte limit"):
-        inspect_checkpoint(
-            archive,
-            limits=replace(CheckpointLimits(), max_expanded_bytes=payload_size),
-        )
+    np.testing.assert_array_equal(loaded.weight, published.model.weight)

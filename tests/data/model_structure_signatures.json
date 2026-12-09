@@ -1,106 +1,168 @@
 {
   "ast_tiny": {
-    "model_class": "meristax.audio.models.ast.AudioSpectrogramTransformer",
-    "model_signature": "sha256:518451d663dba67ef0beab9a35eebb552c7d3195fc2d9777ad40f9898ad7493f"
+    "architecture": [
+      "ast",
+      "audio"
+    ],
+    "model_signature": "sha256:926d6b5459f2fa5d3ef0683e10795791dafe95979a8f9f906b8173f65745295f"
   },
   "attnet_xxs": {
-    "model_class": "meristax.vision.models.attnet.AttNet",
-    "model_signature": "sha256:f25dae04e4a4d34d8e36fec656772ca458ba8f4f6f4d01326ad895d49a8dff29"
+    "architecture": [
+      "attnet",
+      "vision"
+    ],
+    "model_signature": "sha256:148e4edf072ffe2a9fd0fb93785239c153c3831584bc6e74b12d4773ddab17ee"
   },
   "causal_text_transformer_tiny": {
-    "model_class": "meristax.language.models.CausalTextTransformer",
-    "model_signature": "sha256:32cd431fbf291a1fd020f71c0ca329afd99ba77069187939cc7dcc84eba0cd4c"
+    "architecture": [
+      "causal_text_transformer",
+      "language"
+    ],
+    "model_signature": "sha256:be0b99020b1c208abfdc0a003d653db38fa65140b785251c7334d67168420539"
   },
   "convnext_tiny_2stage": {
-    "model_class": "meristax.vision.models.convnext.ConvNeXt",
-    "model_signature": "sha256:19ee75364dcc4699c247b14ac38f66565758fb6e740e9bc6d9dda1cb1daae66c"
+    "architecture": [
+      "convnext",
+      "vision"
+    ],
+    "model_signature": "sha256:b8a1a74baf63ad2b5a1888e1250e19aaad3bdba3553dad5c64138bd30074c01e"
   },
   "deq_convnext_t": {
-    "model_class": "meristax.vision.models.deq.DEQ",
-    "model_signature": "sha256:3d902e4d8c5660671b6ed8c117596509c0927234e596c38bd1d0fb008bea5a43"
+    "architecture": [
+      "deq",
+      "vision"
+    ],
+    "model_signature": "sha256:cb12c12db820f74675a5d41b03e2a64eefcdb3d4e7c547af573530bda502fce7"
   },
   "eomt_tiny": {
-    "model_class": "meristax.vision.models.eomt.EoMT",
-    "model_signature": "sha256:210b329caa5158298ad411ae237fcac3c299a9587824e3cc09a4015a98cb6f06"
+    "architecture": [
+      "eomt",
+      "vision"
+    ],
+    "model_signature": "sha256:df20c299f5544a7f97f9385f8d62fd98d0bf6ae7178cf5366a7b072f58476908"
   },
   "fastervit_tiny": {
-    "model_class": "meristax.vision.models.fastervit.FasterViT",
-    "model_signature": "sha256:08fdfcbb247733c0951313a36bb4f5a7fb9318af66370cb9039d22cad2f4f764"
+    "architecture": [
+      "fastervit",
+      "vision"
+    ],
+    "model_signature": "sha256:c2f4beea662ae49215c420d7377c67d38d4430a1c5ee5ce454dc4bbc78cde561"
   },
   "generic_ghost_module": {
-    "model_class": "meristax.vision.layers.convolution.GenericGhostModule",
-    "model_signature": "sha256:5c912dac2f2af1671823271c744b3e62b9a3969e59a41877a6e83df61121a636"
+    "architecture": null,
+    "model_signature": "sha256:f855792f3496d54cdca395d47394d0a4f322956b0f81943886b811f14a05c03b"
   },
   "ghost_bottleneck": {
-    "model_class": "meristax.vision.layers.convolution.GhostBottleneck",
-    "model_signature": "sha256:4eb45d60d76ff8dade8287ebbe6db44dea6a55a2dd963346b782bda991d91b3b"
+    "architecture": null,
+    "model_signature": "sha256:7260eca6201c497357044d387143997161673cbe8f25f5ac6e7dc03ca47629e6"
   },
   "hat_block": {
-    "model_class": "meristax.vision.layers.attention.HATBlock",
-    "model_signature": "sha256:bfd8af670379a8f3ef0d076193a6c4cdc851097a88d19c63a8cc3720293134c1"
+    "architecture": null,
+    "model_signature": "sha256:d0e0280bbb88e7d0508dcc8ba21ab49942a915b1c3dd145cf957d6cf16a4fdb7"
   },
   "iformer_t": {
-    "model_class": "meristax.vision.models.iformer.IFormer",
-    "model_signature": "sha256:7535dae199cdbe27b7d219955865cb2553555f89c63619d0b49f57bbea93fa0c"
+    "architecture": [
+      "iformer",
+      "vision"
+    ],
+    "model_signature": "sha256:380be4fa924b457ff3c694ba2892d80811b4e64df50f0c783305c8ca74fa4e4a"
   },
   "lowformer_b0": {
-    "model_class": "meristax.vision.models.lowformer.LowFormer",
-    "model_signature": "sha256:1675152a8ed485e75539b8c0ae18f9e57fee75886b8ec6d3460f32bb735d2fbc"
-  },
-  "mlla_one_stage": {
-    "model_class": "meristax.vision.models.mlla.Mlla",
-    "model_signature": "sha256:f68fe07ab3254995901883996d2925b7b9bd957684e3326eef36b376d99cd01f"
+    "architecture": [
+      "lowformer",
+      "vision"
+    ],
+    "model_signature": "sha256:f4520df9f5077518e31fbf09ca23aed0c934952f5e8f1a9556762316c216f0cb"
   },
   "mlla_tiny": {
-    "model_class": "meristax.vision.models.mlla.Mlla",
-    "model_signature": "sha256:b8b76a7f57c76482d48dcdc8bfd133bd76428265cec9cd41bb450331b7e86037"
+    "architecture": [
+      "mlla",
+      "vision"
+    ],
+    "model_signature": "sha256:4a7a38f715f40c65aa2cb723249a5ad6177ab24b263f321068ff8aa6565d4c49"
   },
   "mobilenetv3_small": {
-    "model_class": "meristax.vision.models.mobilenet.MobileNetv3",
-    "model_signature": "sha256:4379c4e2ac64e3fe6124c75ce3008842773598e58333761565f1c5cc0b74ee41"
+    "architecture": [
+      "mobilenetv3",
+      "vision"
+    ],
+    "model_signature": "sha256:0004580f2fa3f142090e510221008e8e7975e2a561a3faef9fdf1da058b0b0d8"
   },
   "partialformer_tiny": {
-    "model_class": "meristax.vision.models.partialformer.PartialFormer",
-    "model_signature": "sha256:5dab46f7cffc96ae7a200deb4127aa5a72c1f029ae448cb28c466287f16c2d3b"
+    "architecture": [
+      "partialformer",
+      "vision"
+    ],
+    "model_signature": "sha256:770c5f53b7c4d53d19d265af37ce88fc937f769f4488a329781fb59e01089d4d"
   },
   "reduceformer_b1": {
-    "model_class": "meristax.vision.models.reduceformer.ReduceFormer",
-    "model_signature": "sha256:e727dd69354dfb5a5d73276f3e7ffe698afe97c554a83060be902e178d04a909"
+    "architecture": [
+      "reduceformer",
+      "vision"
+    ],
+    "model_signature": "sha256:bd2f02442840e5784bd92fa71b3c340ffea03163241a515b253a898877b68af3"
   },
   "sam3_tiny": {
-    "model_class": "meristax.vision.models.sam3.model.Sam3",
-    "model_signature": "sha256:bb015da0e4172cdb5dfdbd2cf1f63b7ce2e7af1268b25e29bc25dedf8c69a77a"
+    "architecture": [
+      "sam3",
+      "vision"
+    ],
+    "model_signature": "sha256:17833694b47aadd6e1ccef9853048887517a7ccd2030840532c10cbc8846fe53"
   },
   "shvit_tiny": {
-    "model_class": "meristax.vision.models.shvit.SHViT",
-    "model_signature": "sha256:c8011e97a4f1fd312c0c9f932d6d25bb1fa1f4c90e0bc13c3c713a246524828b"
+    "architecture": [
+      "shvit",
+      "vision"
+    ],
+    "model_signature": "sha256:f58e48759a77736e93618e9c74c898c764b90c16b228fb4d000267cb9df237d7"
   },
   "t0_tiny": {
-    "model_class": "meristax.timeseries.models.t0.T0",
-    "model_signature": "sha256:87631428966264f415503af321ced4a29a0615b56925f4a82a414e93504619c7"
+    "architecture": [
+      "t0",
+      "timeseries"
+    ],
+    "model_signature": "sha256:fb465f64ef6e32dae4bd9f4f956bf46a6973c324c5a5418d4c2dc811f819ea6b"
   },
   "tabpfn_tiny": {
-    "model_class": "meristax.tabular.models.tabpfn.TabPFN",
-    "model_signature": "sha256:2ef79da9e1f1e0ee57e015a7bf6bfdd308322a82a0c580486ad3951c76b89fdd"
+    "architecture": [
+      "tabpfn",
+      "tabular"
+    ],
+    "model_signature": "sha256:d986fecc7526b42cb8590c17ddf38b0f8f019e31efc6ad0df1f2851fb842106c"
   },
   "vit_tiny": {
-    "model_class": "meristax.vision.models.vit.VisionTransformer",
-    "model_signature": "sha256:08862d7fcacbfc2833a37a2c031676149c6b6a53d4a335d9b04a8d0984794a3a"
+    "architecture": [
+      "vit",
+      "vision"
+    ],
+    "model_signature": "sha256:e8ab62e2f7fbc4aa112184c80c69dfbd828f380bc6c13cb4eda5f0a8e8ae1428"
   },
   "vit_tiny_rope_mode": {
-    "model_class": "meristax.vision.models.vit.VisionTransformer",
-    "model_signature": "sha256:08862d7fcacbfc2833a37a2c031676149c6b6a53d4a335d9b04a8d0984794a3a"
+    "architecture": [
+      "vit",
+      "vision"
+    ],
+    "model_signature": "sha256:e8ab62e2f7fbc4aa112184c80c69dfbd828f380bc6c13cb4eda5f0a8e8ae1428"
   },
   "vit_tiny_rope_period": {
-    "model_class": "meristax.vision.models.vit.VisionTransformer",
-    "model_signature": "sha256:08862d7fcacbfc2833a37a2c031676149c6b6a53d4a335d9b04a8d0984794a3a"
+    "architecture": [
+      "vit",
+      "vision"
+    ],
+    "model_signature": "sha256:e8ab62e2f7fbc4aa112184c80c69dfbd828f380bc6c13cb4eda5f0a8e8ae1428"
   },
   "vit_tiny_untied_cls_norm": {
-    "model_class": "meristax.vision.models.vit.VisionTransformer",
-    "model_signature": "sha256:162a282c0d5447196afa7009ee886b8a1373e59479cd43adec61b533acb0070e"
+    "architecture": [
+      "vit",
+      "vision"
+    ],
+    "model_signature": "sha256:3b392dd3e561b6efbb98f7b3b609b321a8413a2ee725f76a169df288b1b6662d"
   },
   "vssd_tiny": {
-    "model_class": "meristax.vision.models.vssd.Vssd",
-    "model_signature": "sha256:1bf2992ef253218f0ab4a8837544985490e359b7aa8d3edc5718f09eda5428d7"
+    "architecture": [
+      "vssd",
+      "vision"
+    ],
+    "model_signature": "sha256:3707b23101b13d12b9762721adf71aa0a769b0b24476f9fd7acd90e04ff9cf00"
   }
 }

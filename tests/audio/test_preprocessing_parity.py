@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 import jax
@@ -9,6 +8,7 @@ import pytest
 import meristax.audio.models as am
 from meristax.audio import get_ast_preprocessing_spec, preprocess_ast_waveform
 from support.optional import require_extra
+from support.reference_cache import require_cached_variant
 
 require_extra("torchaudio", "audio")
 
@@ -24,17 +24,6 @@ CASES = (
         am.ast_base_patch16_speechcommands_v2_10_10_0_9812,
     ),
 )
-
-
-def _require_cached_checkpoint(identifier):
-    archive = Path(
-        f"~/.cache/meristax/{identifier.split('_')[0]}/{identifier}.tar.lz4"
-    ).expanduser()
-    if not archive.is_file():
-        message = f"Converted checkpoint {identifier!r} is not cached locally."
-        if os.environ.get("MERISTAX_REQUIRE_REFERENCE_CACHE") == "1":
-            pytest.fail(message)
-        pytest.skip(message)
 
 
 def _waveform():
@@ -59,7 +48,7 @@ def test_raw_waveform_matches_pinned_upstream_features(variant, factory):
 @pytest.mark.parametrize(("variant", "factory"), CASES)
 @pytest.mark.reference_parity
 def test_raw_waveform_matches_pinned_upstream_ast_outputs(variant, factory):
-    _require_cached_checkpoint(variant)
+    require_cached_variant(variant)
     reference = np.load(DATA_DIR / f"{variant}_raw_audio_reference.npz")
     input_values = jnp.asarray(reference["input_values"])
     model = factory(pretrained=True)

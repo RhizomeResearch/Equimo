@@ -1,67 +1,80 @@
 import argparse
-import hashlib
 import importlib
 import re
 import sys
+from functools import partial
 from pathlib import Path
 
 if __name__ == "__main__":
-    script_dir = Path(__file__).resolve().parent
-    if sys.path and Path(sys.path[0]).resolve() == script_dir:
-        sys.path.pop(0)
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where ``models/ast.py`` would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
+
+from dataclasses import asdict
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from models._conversion import (
+    Tolerance,
+    add_checkpoint_arguments,
+    add_output_arguments,
+    pending_variants,
+    resolve_checkpoints,
+    resolved_path,
+    save_converted,
+    to_numpy,
+    variant_config,
+    verify_upstream,
+)
 
 import meristax.tabular.models as tm
 from meristax.conversion.utils import stringify_name
-from meristax.serialization import save_model
 from meristax.tabular.layers import regression_borders
 
 TABPFN_MODULE = importlib.import_module("meristax.tabular.models.tabpfn")
 CHECKPOINT_DIR = Path(__file__).resolve().parent / "tabpfn3"
-OUTPUT_DIR = Path(__file__).resolve().parent.parent / "tests" / "data"
+REFERENCE_DIR = Path(__file__).resolve().parent.parent / "tests" / "data"
 
 CHECKPOINTS = {
     "tabpfn_v3_classifier_default": {
-        "path": CHECKPOINT_DIR / "tabpfn-v3-classifier-v3_default.ckpt",
+        "filename": "tabpfn-v3-classifier-v3_default.ckpt",
         "factory": tm.tabpfn_v3_classifier_default,
         "task_type": "classification",
     },
     "tabpfn_v3_classifier_binary": {
-        "path": CHECKPOINT_DIR / "tabpfn-v3-classifier-v3_20260417_binary.ckpt",
+        "filename": "tabpfn-v3-classifier-v3_20260417_binary.ckpt",
         "factory": tm.tabpfn_v3_classifier_binary,
         "task_type": "classification",
     },
     "tabpfn_v3_classifier_multiclass": {
-        "path": CHECKPOINT_DIR / "tabpfn-v3-classifier-v3_20260417_multiclass.ckpt",
+        "filename": "tabpfn-v3-classifier-v3_20260417_multiclass.ckpt",
         "factory": tm.tabpfn_v3_classifier_multiclass,
         "task_type": "classification",
     },
     "tabpfn_v3_classifier_ood": {
-        "path": CHECKPOINT_DIR / "tabpfn-v3-classifier-v3_20260506_ood.ckpt",
+        "filename": "tabpfn-v3-classifier-v3_20260506_ood.ckpt",
         "factory": tm.tabpfn_v3_classifier_ood,
         "task_type": "classification",
     },
     "tabpfn_v3_regressor_default": {
-        "path": CHECKPOINT_DIR / "tabpfn-v3-regressor-v3_default.ckpt",
+        "filename": "tabpfn-v3-regressor-v3_default.ckpt",
         "factory": tm.tabpfn_v3_regressor_default,
         "task_type": "regression",
     },
     "tabpfn_v3_regressor_mediumdata": {
-        "path": CHECKPOINT_DIR / "tabpfn-v3-regressor-v3_20260417_mediumdata.ckpt",
+        "filename": "tabpfn-v3-regressor-v3_20260417_mediumdata.ckpt",
         "factory": tm.tabpfn_v3_regressor_mediumdata,
         "task_type": "regression",
     },
     "tabpfn_v3_regressor_ood": {
-        "path": CHECKPOINT_DIR / "tabpfn-v3-regressor-v3_20260506_ood.ckpt",
+        "filename": "tabpfn-v3-regressor-v3_20260506_ood.ckpt",
         "factory": tm.tabpfn_v3_regressor_ood,
         "task_type": "regression",
     },
     "tabpfn_v3_regressor_timeseries": {
-        "path": CHECKPOINT_DIR / "tabpfn-v3-regressor-v3_20260506_timeseries.ckpt",
+        "filename": "tabpfn-v3-regressor-v3_20260506_timeseries.ckpt",
         "factory": tm.tabpfn_v3_regressor_timeseries,
         "task_type": "regression",
     },
@@ -90,12 +103,11 @@ IGNORED_TORCH_KEYS = {"regression_borders", "column_aggregator.rope.freqs"}
 # fixture: on an earlier one with three training classes, their all-logit MAE
 # (at most 2e-8 over 160 logits, so at most 1.1e-6 over the class logits) and
 # the regressors' 7e-6 (mediumdata) fit these bounds.
-TOLERANCES = {"classification": 1e-5, "regression": 5e-5}
+TOLERANCES = {
+    "classification": Tolerance(max_mean_absolute_error=1e-5),
+    "regression": Tolerance(max_mean_absolute_error=5e-5),
+}
 FIXTURE_CLASSES = 4
-
-
-def _to_numpy(tensor):
-    return np.asarray(tensor.detach().cpu().numpy(), dtype=np.float32)
 
 
 def _rename_common(name: str) -> str:
@@ -235,7 +247,7 @@ def convert_torch_to_meristax(model, torch_model, *, task_type: str):
         if torch_name not in state:
             raise KeyError(f"No TabPFN conversion rule for {name!r} -> {torch_name!r}.")
 
-        array = _to_numpy(state[torch_name])
+        array = to_numpy(state[torch_name]).astype(np.float32, copy=False)
         if tuple(array.shape) != tuple(leaf.shape):
             raise ValueError(
                 f"{name}: expected shape {tuple(leaf.shape)}, got {array.shape} "
@@ -250,7 +262,7 @@ def convert_torch_to_meristax(model, torch_model, *, task_type: str):
     if leftover:
         raise KeyError(f"Unconverted Torch params: {leftover}")
     if task_type == "regression":
-        stored = _to_numpy(state["regression_borders"])
+        stored = to_numpy(state["regression_borders"]).astype(np.float32, copy=False)
         if not np.array_equal(
             stored, np.asarray(regression_borders(model.num_buckets))
         ):
@@ -290,11 +302,11 @@ def torch_forward(torch_model, x, y, n_train: int, task_type: str):
 
     with torch.no_grad():
         out = torch_model(torch_x, torch_y)
-    return _to_numpy(out.squeeze(1))
+    return to_numpy(out.squeeze(1))
 
 
-def reference_path(output_dir: Path, identifier: str) -> Path:
-    return output_dir / f"{identifier}_reference.npz"
+def reference_path(reference_dir: Path, identifier: str) -> Path:
+    return reference_dir / f"{identifier}_reference.npz"
 
 
 def generate_reference(
@@ -307,26 +319,28 @@ def generate_reference(
     print(f"Saved TabPFN reference to {path}")
 
 
-def compare(model, torch_model, *, task_type: str, seed: int = 42) -> float:
-    key = jax.random.PRNGKey(seed)
+def forward(model, *, task_type: str, seed: int = 42):
+    """Run *model* on the conversion fixture."""
     x, y, n_train = make_fixture(task_type, seed)
-    torch_out = torch_forward(torch_model, x, y, n_train, task_type)
-    jax_out = model(
+    return model(
         jnp.asarray(x),
         jnp.asarray(y),
         n_train,
-        key=key,
+        key=jax.random.PRNGKey(seed),
         inference=True,
     )
-    error = np.abs(np.asarray(jax_out) - torch_out)
+
+
+def compare(
+    outputs, torch_model, *, task_type: str, label: str, seed: int = 42
+) -> dict[str, float]:
+    """Check *outputs*, the converted model's :func:`forward`, against Torch's."""
+    x, y, n_train = make_fixture(task_type, seed)
+    expected = torch_forward(torch_model, x, y, n_train, task_type)
+    actual = to_numpy(outputs)
     if task_type == "classification":
-        error = error[:, :FIXTURE_CLASSES]
-    return float(np.mean(error))
-
-
-def _model_config(identifier: str) -> dict:
-    base_cfg, variant_cfg = TABPFN_MODULE._TABPFN_REGISTRY[identifier]
-    return base_cfg | variant_cfg
+        actual, expected = actual[:, :FIXTURE_CLASSES], expected[:, :FIXTURE_CLASSES]
+    return TOLERANCES[task_type].check(actual, expected, label)
 
 
 def parse_args(argv=None):
@@ -335,19 +349,15 @@ def parse_args(argv=None):
     )
     parser.add_argument("identifiers", nargs="*", choices=sorted(CHECKPOINTS))
     parser.add_argument("--references-only", action="store_true")
+    add_output_arguments(parser)
+    add_checkpoint_arguments(parser, required=False)
+    parser.set_defaults(checkpoint_root=CHECKPOINT_DIR)
     parser.add_argument(
-        "--save-dir",
-        type=Path,
-        default=Path("~/.cache/meristax/tabpfn").expanduser(),
+        "--reference-dir",
+        type=resolved_path,
+        default=REFERENCE_DIR,
+        help="Directory to write the reference arrays into.",
     )
-    checkpoints = parser.add_mutually_exclusive_group()
-    checkpoints.add_argument("--checkpoint-root", type=Path)
-    checkpoints.add_argument(
-        "--checkpoint",
-        type=Path,
-        help="Checkpoint path when processing exactly one identifier.",
-    )
-    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--upstream-revision", default=UPSTREAM_REVISION)
     parser.add_argument(
@@ -357,34 +367,19 @@ def parse_args(argv=None):
     )
     args = parser.parse_args(argv)
 
-    args.identifiers = args.identifiers or sorted(CHECKPOINTS)
-    if args.checkpoint is not None and len(args.identifiers) != 1:
-        parser.error("--checkpoint requires exactly one identifier")
-    if args.checkpoint is not None:
-        paths = {args.identifiers[0]: args.checkpoint.expanduser().resolve()}
-    elif args.checkpoint_root is not None:
-        root = args.checkpoint_root.expanduser().resolve()
-        paths = {
-            identifier: root / CHECKPOINTS[identifier]["path"].name
-            for identifier in args.identifiers
-        }
-    else:
-        paths = {
-            identifier: CHECKPOINTS[identifier]["path"].resolve()
-            for identifier in args.identifiers
-        }
-    args.checkpoint_paths = paths
-    args.output_dir = args.output_dir.expanduser().resolve()
-    args.save_dir = args.save_dir.expanduser().resolve()
+    identifiers = args.identifiers or sorted(CHECKPOINTS)
+    args.checkpoint_paths = resolve_checkpoints(
+        parser,
+        args,
+        identifiers,
+        {name: info["filename"] for name, info in CHECKPOINTS.items()},
+    )
+    args.identifiers = (
+        identifiers
+        if args.references_only
+        else pending_variants(parser, args, identifiers)
+    )
     return args
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def main(argv=None):
@@ -393,7 +388,8 @@ def main(argv=None):
         print(
             f"{identifier}: checkpoint={args.checkpoint_paths[identifier]} "
             f"upstream_revision={args.upstream_revision} seed={args.seed} "
-            f"output={reference_path(args.output_dir, identifier)}"
+            f"reference={reference_path(args.reference_dir, identifier)} "
+            f"output={args.output_dir / identifier}"
         )
     if args.dry_run:
         return
@@ -408,20 +404,14 @@ def main(argv=None):
         checkpoint = args.checkpoint_paths[identifier]
         print(f"Loading {checkpoint}...")
         expected_sha256 = REFERENCE_CHECKPOINT_SHA256.get(identifier)
-        if expected_sha256 is not None:
-            actual_sha256 = _sha256(checkpoint)
-            if actual_sha256 != expected_sha256:
-                raise ValueError(
-                    f"{checkpoint} SHA-256 is {actual_sha256}, expected "
-                    f"{expected_sha256}"
-                )
+        checkpoint_sha256 = verify_upstream(checkpoint, expected_sha256)
         torch_model, _, _, _ = load_tabpfn_model(path=checkpoint)
         torch_model.eval()
 
         if expected_sha256 is not None:
             generate_reference(
                 torch_model,
-                reference_path(args.output_dir, identifier),
+                reference_path(args.reference_dir, identifier),
                 task_type=info["task_type"],
                 seed=args.seed,
             )
@@ -436,20 +426,28 @@ def main(argv=None):
             task_type=info["task_type"],
         )
 
-        error = compare(model, torch_model, task_type=info["task_type"], seed=args.seed)
-        tolerance = TOLERANCES[info["task_type"]]
-        assert error < tolerance, f"{identifier} conversion MAE: {error:.2e}"
-        print(f"{identifier} conversion MAE: {error:.2e}")
+        task_type = info["task_type"]
+        probe = partial(forward, task_type=task_type, seed=args.seed)
+        outputs = probe(model)
+        errors = compare(
+            outputs, torch_model, task_type=task_type, label=identifier, seed=args.seed
+        )
 
-        save_model(
-            args.save_dir / identifier,
+        save_converted(
+            args.output_dir,
+            identifier,
             model,
-            _model_config(identifier),
-            torch_hub_cfg={
-                "checkpoint": str(checkpoint),
+            variant_config(TABPFN_MODULE._TABPFN_REGISTRY, identifier),
+            provenance={
+                "upstream_repo": "Prior-Labs/tabpfn_3",
                 "upstream_revision": args.upstream_revision,
+                "checkpoint": checkpoint.name,
+                "checkpoint_sha256": checkpoint_sha256,
+                "validation": errors,
+                "tolerance": asdict(TOLERANCES[task_type]),
             },
-            compression=True,
+            probe=probe,
+            outputs=outputs,
         )
 
 

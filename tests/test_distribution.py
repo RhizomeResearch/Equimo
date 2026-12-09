@@ -27,7 +27,7 @@ EXPECTED_LICENSE_FILES = [
     "LICENSES/pretrained/siglip2-Apache-2.0.txt",
     "LICENSES/pretrained/t0-alpha-Apache-2.0.txt",
     "LICENSES/pretrained/tabpfn-3-License-v1.0.txt",
-    "LICENSES/pretrained/tips-CC-BY-4.0.txt",
+    "LICENSES/pretrained/tips-Apache-2.0.txt",
     "LICENSES/tfc-t0-APACHE-2.0.txt",
     "NOTICE",
 ]
@@ -103,6 +103,7 @@ def test_built_distributions_contain_all_package_modules(built_distributions):
 
     assert wheel_modules == source_modules
     assert "meristax/language/data/bpe_simple_vocab_16e6.txt.gz" in wheel_contents
+    assert "meristax/_hub_manifest.json" in wheel_contents
     assert {path.split(".dist-info/licenses/", 1)[1] for path in wheel_licenses} == set(
         EXPECTED_LICENSE_FILES
     )
@@ -117,6 +118,7 @@ def test_built_distributions_contain_all_package_modules(built_distributions):
         f"{sdist_root}/models/huggingface/NOTICE",
         f"{sdist_root}/models/huggingface/README.md",
         f"{sdist_root}/models/huggingface/convnext-conversion.json",
+        f"{sdist_root}/models/huggingface/repositories.toml",
         f"{sdist_root}/README.md",
         f"{sdist_root}/docs/migration-v2.md",
         f"{sdist_root}/docs/migration-v3.md",
@@ -124,6 +126,7 @@ def test_built_distributions_contain_all_package_modules(built_distributions):
         f"{sdist_root}/docs/timeseries.md",
         f"{sdist_root}/pyproject.toml",
         f"{sdist_root}/src/meristax/language/data/bpe_simple_vocab_16e6.txt.gz",
+        f"{sdist_root}/src/meristax/_hub_manifest.json",
     } <= sdist_contents
 
 
@@ -165,6 +168,11 @@ for name in (
 ):
     module = importlib.import_module(name)
     assert Path(module.__file__).resolve().is_relative_to(environment)
+
+# The packaged manifest resolves pinned weights; importing it must not need the Hub client.
+from meristax import _hub
+assert set(_hub.load_manifest()) == {"schema_version", "models", "tokenizers"}
+assert "huggingface_hub" not in sys.modules
 """
     subprocess.run(
         [str(python), "-I", "-c", smoke_test, project["version"]],

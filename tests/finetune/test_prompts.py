@@ -1220,7 +1220,7 @@ def test_load_delta_rejects_a_deep_prompt_bundle_missing_a_layer_prompt(tmp_path
         base, mxft.VPTDeepConfig(num_tokens=2), key=jr.PRNGKey(0)
     )
     bundle = mxft.save_delta(
-        prompted, tmp_path / "vpt_deep.eqft", base_model=base, method="prompt"
+        prompted, tmp_path / "vpt_deep", base_model=base, method="prompt"
     )
     stale = dataclasses.replace(
         bundle,

@@ -1,31 +1,88 @@
 """Manifest-driven parity against trusted upstream numerical references."""
 
-import json
-import os
-from pathlib import Path
-
 import numpy as np
 import pytest
+from models.validate_references import (
+    DEFAULT_DATA_DIR,
+    DEFAULT_MANIFEST,
+    fixture_variants,
+    load_manifest,
+)
 
 from cases.pretrained_cases import PRETRAINED_PATH_CASES
 from cases.reference_cases import REFERENCE_CASES
+from meristax import _hub
+from support.hub import use_manifest
+from support.reference_cache import REQUIRE_ENV_VAR, require_cached_variant
 
-DATA_DIR = Path(__file__).parent / "data"
-PROVENANCE = json.loads(
-    (DATA_DIR / "reference_provenance.json").read_text(encoding="utf-8")
+PROVENANCE = load_manifest(DEFAULT_MANIFEST)
+
+REVISION = "0123456789abcdef0123456789abcdef01234567"
+PINNED_FILES = ("vision/config.json", "vision/model.safetensors")
+
+
+@pytest.fixture
+def hub_cache(tmp_path, monkeypatch):
+    """An empty Hugging Face cache, and the manifest publishing ``tips`` there."""
+    monkeypatch.setattr("huggingface_hub.constants.HF_HUB_CACHE", str(tmp_path))
+    monkeypatch.delenv(REQUIRE_ENV_VAR, raising=False)
+    use_manifest(
+        monkeypatch,
+        models={
+            "tips": {
+                "repo_id": "org/tips",
+                "subfolder": "vision",
+                "revision": REVISION,
+                "files": dict.fromkeys(PINNED_FILES, "0" * 64),
+            }
+        },
+    )
+    return tmp_path / "models--org--tips" / "snapshots" / REVISION
+
+
+@pytest.mark.parametrize("required", [False, True])
+@pytest.mark.parametrize(
+    ("variant", "cached", "message"),
+    [
+        ("unknown", (), "not published"),
+        ("tips", (), "lacks vision/config.json, vision/model.safetensors"),
+        ("tips", PINNED_FILES[:1], "lacks vision/model.safetensors"),
+    ],
 )
+def test_missing_reference_skips_or_fails_when_required(
+    hub_cache, monkeypatch, variant, cached, message, required
+):
+    for name in cached:
+        (hub_cache / name).parent.mkdir(parents=True, exist_ok=True)
+        (hub_cache / name).touch()
+    if required:
+        monkeypatch.setenv(REQUIRE_ENV_VAR, "1")
+    outcome = pytest.fail.Exception if required else pytest.skip.Exception
+
+    with pytest.raises(outcome, match=message):
+        require_cached_variant(variant)
 
 
-def _require_checkpoint(identifier):
-    archive = Path(
-        f"~/.cache/meristax/{identifier.split('_')[0]}/{identifier}.tar.lz4"
-    ).expanduser()
-    if archive.is_file():
-        return
-    message = f"Converted checkpoint {identifier!r} is not cached locally."
-    if os.environ.get("MERISTAX_REQUIRE_REFERENCE_CACHE") == "1":
-        pytest.fail(message)
-    pytest.skip(message)
+def test_cached_reference_is_available(hub_cache, monkeypatch):
+    monkeypatch.setenv(REQUIRE_ENV_VAR, "1")
+    for name in PINNED_FILES:
+        (hub_cache / name).parent.mkdir(parents=True, exist_ok=True)
+        (hub_cache / name).touch()
+
+    require_cached_variant("tips")
+
+
+def test_reference_fixtures_name_published_variants():
+    # Holds once a release publishes its checkpoints in _hub_manifest.json.
+    published = _hub.load_manifest()["models"]
+    unpublished = {
+        (fixture, name)
+        for fixture, provenance in PROVENANCE["fixtures"].items()
+        for name in fixture_variants(provenance)
+        if name not in published
+    }
+
+    assert unpublished == set()
 
 
 def test_reference_matrix_tracks_every_available_pretrained_path_fixture():
@@ -69,14 +126,15 @@ def test_reference_matrix_tracks_every_available_pretrained_path_fixture():
     ids=lambda case: f"{case.family}-{case.identifier}",
 )
 def test_pretrained_model_matches_trusted_upstream_reference(case):
-    _require_checkpoint(case.identifier)
     provenance = PROVENANCE["fixtures"][case.fixture]
     assert provenance["identifier"] == case.identifier
+    for identifier in fixture_variants(provenance):
+        require_cached_variant(identifier)
     comparison = provenance.get(
         "comparison",
         {"metric": "mean_absolute_error", "atol": provenance["tolerance"]},
     )
-    with np.load(DATA_DIR / case.fixture, allow_pickle=False) as fixture:
+    with np.load(DEFAULT_DATA_DIR / case.fixture, allow_pickle=False) as fixture:
         reference = {name: fixture[name] for name in fixture.files}
     actual = case.evaluate(reference)
 

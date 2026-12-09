@@ -194,7 +194,7 @@ def test_set_dropout_rate_survives_a_prefix_bundle_round_trip(
         mxft.PrefixConfig(num_prefix_tokens=2, prefix_dropout=0.1),
         key=jr.PRNGKey(0),
     )
-    path = tmp_path / "prefix.eqft"
+    path = tmp_path / "prefix"
 
     mxft.save_delta(
         mxft.set_dropout_rate(prefixed, 0.3),

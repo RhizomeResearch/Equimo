@@ -79,6 +79,19 @@ def get_model_cls(
     )
 
 
+def registered_key(cls: type) -> tuple[str, str | None] | None:
+    """Return the ``(name, modality)`` key *cls* was first registered under.
+
+    Returns ``None`` for a class that was never registered. Defining a class
+    runs its ``register_model`` decorator, so no module needs importing.
+    """
+    for name, entries in _MODEL_REGISTRY.items():
+        for modality, registered in entries.items():
+            if registered is cls:
+                return name, modality
+    return None
+
+
 def _format_modalities(entries: dict[str | None, type[eqx.Module]]) -> list[str]:
     values = sorted(m for m in entries if m is not None)
     if None in entries:

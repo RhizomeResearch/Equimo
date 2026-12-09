@@ -74,10 +74,9 @@ followed by test rows) and returns predictions for the test rows.
   `models/tabpfn3.py`, which checksum-verifies both reference checkpoints (`REFERENCE_CHECKPOINT_SHA256`).
 - `eps` defaults to `meristax.tabular.layers.blocks._NORM_EPS` (float32 machine epsilon), for `TabPFN` and in
   `_TABPFN_BASE_CFG`, matching TabPFN v3's `nn.RMSNorm(eps=None)`, and `norm_layer` defaults to `"tabularrmsnorm"`
-  (weight-only, resolved through `meristax.tabular.layers.registry.get_layer`). The pinned archives store a zero norm
-  `bias`, which `load_weights` drops through the legacy layout. The default classifier and regressor have upstream's
-  53,153,144 and 58,274,944 parameters (Prior-Labs/tabpfn_3 at e923ba9b) minus the 8 computed RoPE frequencies
-  [tabpfn.py:\_TABPFN_BASE_CFG].
+  (weight-only, resolved through `meristax.tabular.layers.registry.get_layer`); the published checkpoints store only the
+  norm weight. The default classifier and regressor have upstream's 53,153,144 and 58,274,944 parameters
+  (Prior-Labs/tabpfn_3 at e923ba9b) minus the 8 computed RoPE frequencies [tabpfn.py:\_TABPFN_BASE_CFG].
 - Parity: the classifier fixture (seed 42, training labels covering all four classes) is checked element-wise
   (`atol=2e-6`, `rtol=0`; measured max 6e-7 on the class logits, the 156 floor logits exact). The converter's
   classification gate in `models/tabpfn3.py:TOLERANCES` is an MAE below 1e-5 over the fixture's four class logits only,
@@ -102,7 +101,7 @@ followed by test rows) and returns predictions for the test rows.
 - Regressor variants switch to `linearlabelembedding`, `regressiondecoder`, and no decoder softmax scaling
   [tabpfn.py:\_TABPFN_REGRESSOR_CFG].
 - `tabpfn` and `tabpfn_regressor` load the `tabpfn_v3_classifier_default` and `tabpfn_v3_regressor_default` checkpoints
-  when pretrained [tabpfn.py:\_TABPFN_PRETRAINED_IDENTIFIERS].
+  when pretrained, and `_build_tabpfn` passes `pretrained_label="TabPFN"` [tabpfn.py:\_TABPFN_PRETRAINED_IDENTIFIERS].
 
 ## Side Effects
 

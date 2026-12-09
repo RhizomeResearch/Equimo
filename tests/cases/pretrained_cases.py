@@ -1,4 +1,4 @@
-"""Pretrained archive-family and conversion-path inventory."""
+"""Pretrained checkpoint-family and conversion-path inventory."""
 
 from dataclasses import dataclass
 from typing import Any

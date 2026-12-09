@@ -57,10 +57,10 @@ family today is the Audio Spectrogram Transformer (AST).
   AST; the factories set their own [ast.py:\_AST_REGISTRY].
 - Keys are split with `split_for_mode`, so forward methods run without a key only when `inference=True`
   [ast.py:AudioSpectrogramTransformer.features].
-- `pretrained=True` is accepted only for `ast_base_patch16_audioset_10_10_0_4593` and
-  `ast_base_patch16_speechcommands_v2_10_10_0_9812` [ast.py:\_AST_PRETRAINED_VARIANTS, ast.py:\_build_ast]. These two
-  variants use `exactgelu`, a LayerNorm head norm, and `eps=1e-12`; the SpeechCommands variant uses `input_tdim=128` and
-  35 classes [ast.py:\_AST_REGISTRY].
+- `pretrained=True` is accepted for the variants the release manifest publishes,
+  `ast_base_patch16_audioset_10_10_0_4593` and `ast_base_patch16_speechcommands_v2_10_10_0_9812` \[ast.py:\_build_ast,
+  ../../core/factory.py:build_model_variant\]. These two variants use `exactgelu`, a LayerNorm head norm, and
+  `eps=1e-12`; the SpeechCommands variant uses `input_tdim=128` and 35 classes [ast.py:\_AST_REGISTRY].
 - `ast_tiny_patch16_224`, `ast_small_patch16_224`, `ast_base_patch16_224`, and `ast_base_patch16_384` use
   `_AST_REFERENCE_CFG`, the reference AST (YuanGongND/ast: a timm 0.4.5 DeiT backbone plus `mlp_head`): `exactgelu`,
   `eps=1e-6` in the blocks and final norm, and a LayerNorm head norm with `head_norm_eps=1e-5` (PyTorch's default eps in

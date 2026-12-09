@@ -1448,18 +1448,10 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
             f"Expected a LoRA bundle, got method={bundle.method!r}."
         )
 
-    if bundle.architecture_hash and not matches_architecture_hash(
-        bundle.architecture_hash, base_model
-    ):
-        raise FineTuneBundleError(
-            "LoRA delta architecture hash mismatch: "
-            f"expected {bundle.architecture_hash}, "
-            f"got {architecture_hash(base_model)}."
-        )
+    check_architecture_hash(base_model, bundle, "LoRA")
 
     updated = base_model
-    entries = bundle.adapter_config.get("entries", ())
-    for entry in entries:
+    for entry in bundle.adapter_config["entries"]:
         path = str_to_path(entry["path"])
         module = _bundle_get_path(updated, path, method_name="LoRA")
         if not _is_linear_like(module):
@@ -1504,7 +1496,7 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
                 coefficient_dtype=entry["coefficient_dtype"],
                 reconstruction=entry["reconstruction"],
                 frequency_selection=entry["frequency_selection"],
-                seed=entry.get("seed"),
+                seed=entry["seed"],
                 scale=float(entry["scale"]),
                 train_base=bool(entry["train_base"]),
                 mergeable=bool(entry["mergeable"]),
@@ -1512,7 +1504,7 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
                 coefficients_imag=entry["coefficients_imag"],
             )
         elif entry["class"] == "AdaLoRAModule":
-            metadata = entry.get("metadata", {})
+            metadata = entry["metadata"]
             lora_module = AdaLoRAModule(
                 module,
                 rank=int(entry["rank"]),
@@ -1523,14 +1515,13 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
                 P=entry["P"],
                 singular=entry["singular"],
                 Q=entry["Q"],
-                final_mask=entry.get("final_mask"),
+                final_mask=entry["final_mask"],
                 metadata=AdaLoRAMetadata(
-                    logical_id=str(metadata.get("logical_id", "")),
-                    profile_id=str(metadata.get("profile_id", "safe_default")),
+                    logical_id=str(metadata["logical_id"]),
+                    profile_id=str(metadata["profile_id"]),
                 ),
             )
         elif entry["class"] == "RandLoRALinear":
-            entry_metadata = _entry_metadata(entry)
             lora_module = RandLoRALinear(
                 module,
                 rank=int(entry["rank"]),
@@ -1541,18 +1532,18 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
                 train_base=bool(entry["train_base"]),
                 mergeable=bool(entry["mergeable"]),
                 key=jr.PRNGKey(0),
-                seed=entry.get("seed"),
+                seed=entry["seed"],
                 random_A=entry["random_A"],
                 random_B=entry["random_B"],
                 basis_scales=entry["basis_scales"],
                 merged=False,
                 projection_segments=_common.segments_from_entries(
-                    entry.get("projection_segments", ())
+                    entry["projection_segments"]
                 ),
-                metadata=tuple(sorted(entry_metadata.items())),
+                metadata=_metadata_pairs(entry["metadata"]),
             )
         else:
-            base_weight_delta = entry.get("base_weight_delta")
+            base_weight_delta = entry["base_weight_delta"]
             if base_weight_delta is not None:
                 module = eqx.tree_at(
                     lambda linear: linear.weight,
@@ -1561,7 +1552,6 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
                     + base_weight_delta.astype(_linear_weight(module).dtype),
                 )
 
-            entry_metadata = _entry_metadata(entry)
             wrapper_type = (
                 LoRAMergedLinear if entry["class"] == "LoRAMergedLinear" else LoRALinear
             )
@@ -1573,17 +1563,17 @@ def load_lora_delta(base_model: PyTree, bundle: FineTuneBundle) -> PyTree:
                 dropout=float(entry["dropout"]),
                 train_base=bool(entry["train_base"]),
                 mergeable=bool(entry["mergeable"]),
-                fan_in_fan_out=bool(entry.get("fan_in_fan_out", False)),
+                fan_in_fan_out=bool(entry["fan_in_fan_out"]),
                 key=jr.PRNGKey(0),
                 lora_A=entry["lora_A"],
                 lora_B=entry["lora_B"],
-                rank_mask=entry.get("rank_mask"),
+                rank_mask=entry["rank_mask"],
                 base_weight_delta=base_weight_delta,
                 merged=False,
                 projection_segments=_common.segments_from_entries(
-                    entry.get("projection_segments", ())
+                    entry["projection_segments"]
                 ),
-                metadata=tuple(sorted(entry_metadata.items())),
+                metadata=_metadata_pairs(entry["metadata"]),
             )
         if entry["merged"]:
             lora_module = lora_module.merge()
@@ -1723,31 +1713,32 @@ def apply_lora_rank_pattern(
 def architecture_hash(model: PyTree) -> str:
     """Hash parameter paths, shapes, and dtypes for compatibility checks."""
 
-    return _architecture_hash(model, legacy_layout=False)
-
-
-def matches_architecture_hash(expected: str, model: PyTree) -> bool:
-    """Return whether *expected* is the architecture hash of *model*.
-
-    Hashes recorded before Equimo 2.8 also cover values Meristax now computes,
-    such as RoPE frequencies, and are accepted too.
-    """
-
-    return any(
-        expected == _architecture_hash(model, legacy_layout=legacy)
-        for legacy in (False, True)
-    )
-
-
-def _architecture_hash(model: PyTree, *, legacy_layout: bool) -> str:
     return hash_inexact_pytree(
         model,
         include_head=True,
         include_values=False,
         logical_ids_only=False,
         prefix="",
-        legacy_layout=legacy_layout,
     )
+
+
+def check_architecture_hash(
+    base_model: PyTree, bundle: FineTuneBundle, method_name: str
+) -> None:
+    """Raise ``FineTuneBundleError`` if *bundle* was saved for another architecture.
+
+    Every saved bundle records its hash; a bundle built by hand without one is
+    not checked.
+    """
+
+    if not bundle.architecture_hash:
+        return
+    actual = architecture_hash(base_model)
+    if actual != bundle.architecture_hash:
+        raise FineTuneBundleError(
+            f"{method_name} delta architecture hash mismatch: "
+            f"expected {bundle.architecture_hash}, got {actual}."
+        )
 
 
 def _target_linear_module_paths(
@@ -1780,11 +1771,8 @@ def _lora_targets(
     return replace(targets, paths=tuple(sorted(paths, key=path_to_str)))
 
 
-def _entry_metadata(entry: Mapping[str, Any]) -> dict[str, str]:
-    metadata = entry.get("metadata", ())
-    if isinstance(metadata, Mapping):
-        return {str(key): str(value) for key, value in metadata.items()}
-    return {str(key): str(value) for key, value in tuple(metadata)}
+def _metadata_pairs(metadata: Any) -> tuple[tuple[str, str], ...]:
+    return tuple(sorted(_common.metadata_strings(metadata).items()))
 
 
 def _projection_segments_for_target(

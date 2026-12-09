@@ -404,11 +404,6 @@ _AST_REGISTRY: dict[str, tuple[dict, dict]] = {
     ),
 }
 
-_AST_PRETRAINED_VARIANTS = {
-    "ast_base_patch16_audioset_10_10_0_4593",
-    "ast_base_patch16_speechcommands_v2_10_10_0_9812",
-}
-
 
 def _catalog_model_variants():
     """Derive the representative catalog entry from the AST authority."""
@@ -442,10 +437,7 @@ def _catalog_model_variants():
                     ),
                 ),
             ),
-            pretrained=PretrainedWeights(
-                available=variant in _AST_PRETRAINED_VARIANTS,
-                identifier=variant if variant in _AST_PRETRAINED_VARIANTS else None,
-            ),
+            pretrained=PretrainedWeights.from_manifest(variant),
             provenance=ModelProvenance(
                 conversion="models/ast.py",
                 reference=(
@@ -478,7 +470,6 @@ def _build_ast(
         pretrained=pretrained,
         inference_mode=inference_mode,
         key=key,
-        pretrained_variants=frozenset(_AST_PRETRAINED_VARIANTS),
         pretrained_label="AST",
         **overrides,
     )

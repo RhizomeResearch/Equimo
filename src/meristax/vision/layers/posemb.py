@@ -351,8 +351,8 @@ class PosEmbMLPSwinv1D(eqx.Module):
         cpb_mlp: MLP network for computing position embeddings
     """
 
-    # Checkpoints written before Equimo 2.8 stored these computed values as leaves.
-    _legacy_stored_leaves: ClassVar[tuple[str, ...]] = ("relative_coords_table",)
+    # Identity hashes include the static fields its computed tables follow from.
+    _has_computed_tables: ClassVar[bool] = True
 
     rank: int = eqx.field(static=True)
     seq_len: int = eqx.field(static=True)
@@ -448,11 +448,8 @@ class PosEmbMLPSwinv2D(eqx.Module):
         cpb_mlp: MLP for computing position bias
     """
 
-    # Checkpoints written before Equimo 2.8 stored these computed values as leaves.
-    _legacy_stored_leaves: ClassVar[tuple[str, ...]] = (
-        "relative_coords_table",
-        "relative_position_index",
-    )
+    # Identity hashes include the static fields its computed tables follow from.
+    _has_computed_tables: ClassVar[bool] = True
 
     ct_correct: bool = eqx.field(static=True)
     num_heads: int = eqx.field(static=True)
@@ -631,8 +628,8 @@ class RoPE(eqx.Module):
         base: Frequency base
     """
 
-    # Checkpoints written before Equimo 2.8 stored these computed values as leaves.
-    _legacy_stored_leaves: ClassVar[tuple[str, ...]] = ("rotations",)
+    # Identity hashes include the static fields its computed tables follow from.
+    _has_computed_tables: ClassVar[bool] = True
 
     shape: tuple[int, ...] = eqx.field(static=True)
     base: int = eqx.field(static=True)
@@ -724,8 +721,8 @@ class DinoRoPE(eqx.Module):
       quantized RoPE periods, but defaults to float32.
     """
 
-    # Checkpoints written before Equimo 2.8 stored these computed values as leaves.
-    _legacy_stored_leaves: ClassVar[tuple[str, ...]] = ("periods",)
+    # Identity hashes include the static fields its computed tables follow from.
+    _has_computed_tables: ClassVar[bool] = True
 
     D_head: int = eqx.field(static=True)
     normalize_coords: Literal["min", "max", "separate"] = eqx.field(static=True)
@@ -902,8 +899,8 @@ class VisionRoPE(eqx.Module):
     periods despite the generic name.
     """
 
-    # Checkpoints written before Equimo 2.8 stored these computed values as leaves.
-    _legacy_stored_leaves: ClassVar[tuple[str, ...]] = ("freqs",)
+    # Identity hashes include the static fields its computed tables follow from.
+    _has_computed_tables: ClassVar[bool] = True
 
     # common
     dtype: jnp.dtype = eqx.field(static=True)

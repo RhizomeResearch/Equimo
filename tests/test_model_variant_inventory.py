@@ -1,7 +1,7 @@
 """Integrity checks for every named model registry without large construction."""
 
 from cases.model_variant_cases import MODEL_VARIANT_REGISTRIES
-from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
+from meristax import _hub
 
 
 def test_every_named_variant_has_a_factory_and_two_part_configuration():
@@ -18,11 +18,11 @@ def test_every_named_variant_has_a_factory_and_two_part_configuration():
             assert merged, f"{case.family}:{variant} has an empty configuration"
 
 
-def test_trusted_archives_map_to_named_factories_or_the_explicit_tips_text_gap():
+def test_published_checkpoints_map_to_named_factories_or_the_tips_text_gap():
     named_variants = {
         variant for case in MODEL_VARIANT_REGISTRIES for variant in case.registry
     }
-    missing = set(PRETRAINED_ARCHIVE_SHA256) - named_variants
+    missing = set(_hub.load_manifest()["models"]) - named_variants
 
     assert missing
     assert all(

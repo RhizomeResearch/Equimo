@@ -149,13 +149,13 @@ Wrappers return the dtype of their input, so float32 parameters can run under fl
 
 ## Saving and loading the delta
 
-`save_delta` writes the factors to a small `.eqft` bundle, plus the head when `spec` trains it (which requires
+`save_delta` writes the factors to a small bundle directory, plus the head when `spec` trains it (which requires
 `base_model`, so the bundle can record the trained base leaves against it; with `base_model`, a changed head that `spec`
 does not select raises `ValueError` instead of being dropped); `load_delta` rebuilds the wrappers on a fresh base model:
 
 ```python
-mxft.save_delta(tuned, "adapter.eqft", base_model=model, spec=spec, method="lora")
-loaded = mxft.load_delta(model, "adapter.eqft")
+mxft.save_delta(tuned, "adapter", base_model=model, spec=spec, method="lora")
+loaded = mxft.load_delta(model, "adapter")
 assert jnp.allclose(loaded(image, inference=True), tuned(image, inference=True), atol=1e-6)
 ```
 

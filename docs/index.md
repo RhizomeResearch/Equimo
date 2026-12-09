@@ -8,8 +8,8 @@ This page maps the guides by task. Every Python example in these guides runs as 
 
 - [Getting started](getting-started.md): installation and extras, the unbatched-module and PRNG-key conventions, `jit`
   and `vmap`, and loading a first pretrained model.
-- [Pretrained models](pretrained.md): every checkpoint identifier, the factory that loads it, its license, the download
-  cache, and the experimental model catalog.
+- [Pretrained models](pretrained.md): every checkpoint identifier, the factory that loads it, its license, the Hub
+  repositories and cache, and the experimental model catalog.
 
 ## Models by Modality
 

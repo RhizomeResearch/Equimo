@@ -2,42 +2,30 @@
 
 from __future__ import annotations
 
-import json
+import functools
 import os
 from dataclasses import asdict
 from pathlib import Path
-from typing import cast
+from typing import Any
 
 import equinox as eqx
 import jax.numpy as jnp
 import jax.tree_util as jtu
 
-from meristax._checkpoint_limits import CheckpointLimits, resolve_limits
-from meristax.serialization import (
-    DEFAULT_REPOSITORY_URL,
-    _resolve_weights_dir,
-    inspect_checkpoint,
-    load_weights,
-    save_model,
-)
+from meristax._checkpoint_limits import CheckpointLimits
+from meristax.serialization import inspect_checkpoint, load_weights, save_model
 from meristax.vision._encoder_identity import encoder_array_digest
-from meristax.vision.models.pmd import (
-    PlainMaskDecoder,
-    PMTMaskState,
-    ReferenceBatchNorm,
-)
+from meristax.vision.models.pmd import PlainMaskDecoder, PMTMaskState
 from meristax.vision.models.pmt import PMT
 
 
 class _FullCheckpoint(eqx.Module):
     model: PMT
-    state: eqx.nn.State | None
     mask_state: PMTMaskState
 
 
 class _DecoderCheckpoint(eqx.Module):
     head: PlainMaskDecoder
-    state: eqx.nn.State | None
     mask_state: PMTMaskState
 
 
@@ -45,30 +33,17 @@ def _base_digest(model: PMT) -> str:
     return encoder_array_digest(model.backbone)
 
 
-def _matching_base_digest(model: PMT, recorded: object) -> str | None:
-    """Return the digest of *model*'s encoder that *recorded* names, if any.
+def _model_state(model: PMT, state: eqx.nn.State | None) -> eqx.nn.State | None:
+    """Return the state a checkpoint of *model* holds: none when stateless.
 
-    Artifacts saved before Equimo 2.8 hashed values Meristax now computes, such
-    as RoPE frequencies, so their digest is accepted too.
+    The empty state ``eqx.nn.make_with_state`` returns for a stateless PMT is
+    accepted, so callers need not special-case the lateral norm.
     """
-    for legacy_layout in (False, True):
-        digest = encoder_array_digest(model.backbone, legacy_layout=legacy_layout)
-        if digest == recorded:
-            return digest
-    return None
-
-
-def _check_state(model: PMT, state: eqx.nn.State | None) -> eqx.nn.State | None:
     if model.is_stateful():
-        if not isinstance(state, eqx.nn.State):
-            raise ValueError("BatchNorm PMT checkpoints require complete model state.")
-        for lateral in model.head.lateral:
-            norm = lateral.norm
-            if not isinstance(norm, ReferenceBatchNorm):
-                raise ValueError("PMT BatchNorm configuration disagrees with model.")
-            state.get(norm.mean_index)
-            state.get(norm.variance_index)
-            state.get(norm.count_index)
+        if state is None:
+            raise ValueError(
+                "BatchNorm PMT checkpoints hold the model state; pass state=."
+            )
         return state
     if state is not None and jtu.tree_leaves(state):
         raise ValueError("Stateless PMT checkpoints cannot contain model state.")
@@ -121,34 +96,30 @@ def _configuration(model: PMT, *, kind: str, base_digest: str) -> dict:
     return configuration
 
 
-def _recorded_configuration(
+def _load[C: eqx.Module](
     path: str | os.PathLike[str],
-    template: eqx.Module,
+    snapshot: C,
+    state: eqx.nn.State | None,
     *,
+    expected: dict[str, Any],
     limits: CheckpointLimits | None,
-) -> dict:
-    info = inspect_checkpoint(path, model=template, allow_legacy=False, limits=limits)
-    directory = _resolve_weights_dir(
-        None, info.path, DEFAULT_REPOSITORY_URL, None, resolve_limits(limits)
+) -> tuple[C, eqx.nn.State | None]:
+    """Load *snapshot* from a checkpoint whose configuration is *expected*.
+
+    ``load_weights`` compares the recorded configuration before reading any
+    tensor of the files it loads, so a mismatching checkpoint never loads.
+    """
+    load = functools.partial(
+        load_weights,
+        snapshot,
+        path=path,
+        inference_mode=False,
+        expected_model_config=expected,
+        limits=limits,
     )
-    with (directory / "metadata.json").open("r", encoding="utf-8") as source:
-        metadata = json.load(source)
-    config = metadata.get("model_config")
-    if not isinstance(config, dict):
-        raise ValueError("PMT checkpoint is missing its architecture configuration.")
-    return config
-
-
-def _check_configuration(recorded: dict, expected: dict, *, full: bool) -> None:
-    if full:
-        recorded = {
-            key: value for key, value in recorded.items() if key != "base_digest"
-        }
-        expected = {
-            key: value for key, value in expected.items() if key != "base_digest"
-        }
-    if recorded != json.loads(json.dumps(expected)):
-        raise ValueError("PMT checkpoint configuration or base identity mismatch.")
+    if state is None:
+        return load(), None
+    return load(state=state)
 
 
 def save_pmt_checkpoint(
@@ -159,13 +130,11 @@ def save_pmt_checkpoint(
     mask_state: PMTMaskState | None = None,
 ) -> Path:
     """Save all encoder/decoder parameters and optional BN/mask state."""
-    snapshot = _FullCheckpoint(
-        model, _check_state(model, state), _mask_state(model, mask_state)
-    )
     return save_model(
         path,
-        snapshot,
+        _FullCheckpoint(model, _mask_state(model, mask_state)),
         _configuration(model, kind="full", base_digest=_base_digest(model)),
+        state=_model_state(model, state),
     )
 
 
@@ -177,25 +146,27 @@ def load_pmt_checkpoint(
     limits: CheckpointLimits | None = None,
 ) -> tuple[PMT, eqx.nn.State | None, PMTMaskState]:
     """Restore a full native checkpoint into the same architecture template."""
-    snapshot = _FullCheckpoint(
-        template, _check_state(template, state), _mask_state(template, None)
+    state = _model_state(template, state)
+    recorded = inspect_checkpoint(path, limits=limits).model_config
+    # The encoder comes from the checkpoint, so its recorded digest is checked
+    # against the loaded arrays rather than the template's.
+    base_digest = recorded.get("base_digest", "")
+    loaded, loaded_state = _load(
+        path,
+        _FullCheckpoint(template, _mask_state(template, None)),
+        state,
+        expected=_configuration(template, kind="full", base_digest=base_digest),
+        limits=limits,
     )
-    recorded = _recorded_configuration(path, snapshot, limits=limits)
-    _check_configuration(
-        recorded, _configuration(template, kind="full", base_digest=""), full=True
-    )
-    loaded = cast(
-        _FullCheckpoint,
-        load_weights(snapshot, path=path, inference_mode=False, limits=limits),
-    )
-    if _matching_base_digest(loaded.model, recorded["base_digest"]) is None:
-        raise ValueError("Full PMT checkpoint encoder digest mismatch.")
+    if _base_digest(loaded.model) != base_digest:
+        raise ValueError(
+            f"{path}: the loaded encoder arrays do not match the base_digest "
+            "recorded in config.json."
+        )
     model = eqx.tree_at(
-        lambda candidate: candidate.backbone_digest,
-        loaded.model,
-        _base_digest(loaded.model),
+        lambda candidate: candidate.backbone_digest, loaded.model, base_digest
     )
-    return model, loaded.state, loaded.mask_state
+    return model, loaded_state, loaded.mask_state
 
 
 def save_pmt_decoder(
@@ -208,13 +179,11 @@ def save_pmt_decoder(
     """Save decoder parameters and state bound to exact encoder arrays."""
     if model.backbone_id == "unbound":
         raise ValueError("Decoder-only artifacts require a bound backbone_id.")
-    snapshot = _DecoderCheckpoint(
-        model.head, _check_state(model, state), _mask_state(model, mask_state)
-    )
     return save_model(
         path,
-        snapshot,
+        _DecoderCheckpoint(model.head, _mask_state(model, mask_state)),
         _configuration(model, kind="decoder", base_digest=_base_digest(model)),
+        state=_model_state(model, state),
     )
 
 
@@ -228,27 +197,18 @@ def load_pmt_decoder(
     """Restore a decoder only when encoder and ontology identities match."""
     if template.backbone_id == "unbound":
         raise ValueError("Decoder-only loading requires a bound backbone_id.")
-    snapshot = _DecoderCheckpoint(
-        template.head, _check_state(template, state), _mask_state(template, None)
-    )
-    recorded = _recorded_configuration(path, snapshot, limits=limits)
-    base_digest = _matching_base_digest(template, recorded.get("base_digest"))
-    expected = _configuration(
-        template, kind="decoder", base_digest=base_digest or _base_digest(template)
-    )
-    _check_configuration(recorded, expected, full=False)
-    loaded = cast(
-        _DecoderCheckpoint,
-        load_weights(
-            snapshot,
-            path=path,
-            inference_mode=False,
-            expected_model_config=expected,
-            limits=limits,
+    state = _model_state(template, state)
+    loaded, loaded_state = _load(
+        path,
+        _DecoderCheckpoint(template.head, _mask_state(template, None)),
+        state,
+        expected=_configuration(
+            template, kind="decoder", base_digest=_base_digest(template)
         ),
+        limits=limits,
     )
     model = eqx.tree_at(lambda candidate: candidate.head, template, loaded.head)
-    return model, loaded.state, loaded.mask_state
+    return model, loaded_state, loaded.mask_state
 
 
 __all__ = [

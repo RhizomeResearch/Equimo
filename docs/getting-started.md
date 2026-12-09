@@ -154,9 +154,10 @@ Calling the compiled function with a model of the same structure reuses the comp
 ## Load Pretrained Weights
 
 Factories with published checkpoints accept `pretrained=True`; other factories raise `ValueError` when given it. They
-build the model, download the checkpoint from Meristax's Hugging Face repository at a pinned revision, verify its
-SHA-256 digest, and load it. Archives are cached under `~/.cache/meristax/`, so later calls work offline.
-[Pretrained models](pretrained.md) lists every identifier and the factory that loads it.
+trace the model without allocating random weights, download the checkpoint from its `RhizomeResearch` repository on the
+Hugging Face Hub at the commit this release pins, verify every file's SHA-256 digest, and stream the weights in. Files
+are cached in the Hugging Face cache, so later calls work offline. `dtype=` and `device=` load straight to the precision
+and device you need. [Pretrained models](pretrained.md) lists every identifier and the factory that loads it.
 
 ```python docs-test:network
 import jax.random as jr

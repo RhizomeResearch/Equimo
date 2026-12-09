@@ -8,67 +8,95 @@ import os
 import shutil
 import tempfile
 import warnings
-from collections.abc import Generator, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Literal, Protocol
 
-_COPY_CHUNK_SIZE = 1024 * 1024
+from meristax import __version__
+
+# Messages name at most this many items of a long list.
+_PREVIEW = 8
 
 
 class _BinaryReader(Protocol):
     def read(self, size: int = -1, /) -> bytes: ...
+
+    def readinto(self, buffer: memoryview, /) -> int | None: ...
 
 
 class _BinaryWriter(Protocol):
     def write(self, data: bytes, /) -> object: ...
 
 
-class _SeekableBinaryReader(_BinaryReader, Protocol):
-    def tell(self) -> int: ...
-
-    def seek(self, offset: int, whence: int = 0, /) -> int: ...
-
-
 def sha256_file(path: Path) -> str:
     """Return the lowercase SHA-256 digest of *path*."""
 
     with path.open("rb") as handle:
-        return HashingReader(handle).hexdigest()
+        return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-class HashingReader:
-    """Read a binary stream while hashing every byte read from it.
+def read_verified(
+    path: Path, expected: str | None, *, max_bytes: int, label: str
+) -> bytearray:
+    """Read all of *path*, at most *max_bytes*, through one open handle.
 
-    Whatever consumes the stream through this reader and the digest it returns
-    then cover the same bytes, even if the underlying file changes meanwhile.
+    With an *expected* SHA-256 or git blob ID (see :func:`require_digest`),
+    the bytes are checked against it, and the returned bytes are the bytes
+    hashed, so parsing them leaves no window in which the file could change
+    between its check and its use. ``None`` reads within the bounds alone.
     """
 
-    def __init__(self, source: _BinaryReader):
-        self._source = source
-        self._digest = hashlib.sha256()
-
-    def read(self, size: int = -1, /) -> bytes:
-        data = self._source.read(size)
-        self._digest.update(data)
-        return data
-
-    def hexdigest(self) -> str:
-        """Read the rest of the stream and return the SHA-256 of all of it."""
-
-        while self.read(_COPY_CHUNK_SIZE):
-            pass
-        return self._digest.hexdigest()
+    with path.open("rb") as handle:
+        size = os.fstat(handle.fileno()).st_size
+        if size > max_bytes:
+            raise ValueError(f"{label} exceeds the {max_bytes}-byte size limit.")
+        data = bytearray(size)
+        readinto_exact(handle, memoryview(data), label=label)
+        require_exhausted(handle, label=label)
+    if expected is not None:
+        require_digest(data, expected, label=label)
+    return data
 
 
-def sha256_stream(handle: _SeekableBinaryReader) -> str:
-    """Hash a seekable stream without changing its current position."""
+def readinto_exact(handle: _BinaryReader, buffer: memoryview, *, label: str) -> None:
+    """Fill *buffer* from *handle*, raising if the stream ends first."""
 
-    position = handle.tell()
-    handle.seek(0)
-    digest = HashingReader(handle).hexdigest()
-    handle.seek(position)
-    return digest
+    position = 0
+    while position < len(buffer):
+        read = handle.readinto(buffer[position:])
+        if not read:
+            raise ValueError(f"{label} was truncated while it was read.")
+        position += read
+
+
+def require_exhausted(handle: _BinaryReader, *, label: str) -> None:
+    """Raise if *handle*, read up to the size its file had when opened, holds more."""
+
+    if handle.read(1):
+        raise ValueError(f"{label} grew while it was read.")
+
+
+def require_digest(data: bytes | bytearray, expected: str, *, label: str) -> None:
+    """Check *data* against a trusted SHA-256 or git blob ID.
+
+    The Hugging Face Hub states a SHA-256 for files it stores in LFS and only
+    the git blob ID (40 hexadecimal digits, a SHA-1 over a ``blob <size>``
+    header and the content) for small files it stores in git, such as JSON
+    configuration.
+    """
+
+    digest = new_digest(expected, len(data))
+    digest.update(data)
+    require_sha256(digest.hexdigest(), expected, label=label)
+
+
+def new_digest(expected: str, size: int) -> hashlib._Hash:
+    """Return the hash to feed *size* bytes that :func:`require_digest` checks."""
+
+    if len(expected) == 40:
+        return hashlib.sha1(b"blob %d\0" % size, usedforsecurity=False)
+    return hashlib.sha256()
 
 
 def validate_sha256(value: str, *, label: str) -> str:
@@ -97,18 +125,15 @@ def sha256_record_path(path: Path) -> Path:
     return path.with_name(f"{path.name}.sha256")
 
 
-def read_sha256_record(path: Path) -> tuple[str, tuple[int, int] | None]:
-    """Return the digest in a checksum record and the size and mtime it covers.
+def read_sha256_record(path: Path) -> tuple[str, tuple[int, int]]:
+    """Return the digest in a checksum record and the size and mtime it covers."""
 
-    A record holding only a hexadecimal digest has no size and mtime, so the
-    file it covers is hashed again before it is trusted.
-    """
-
-    payload = path.read_text().strip()
     try:
-        record = json.loads(payload)
-    except json.JSONDecodeError:
-        return validate_sha256(payload, label=f"Checksum file {path!s}"), None
+        record = json.loads(path.read_text())
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            f"Checksum file {path!s} is not valid JSON: {error}"
+        ) from error
     if not isinstance(record, dict):
         raise ValueError(f"Checksum file {path!s} must contain a JSON object.")
     checksum = record.get("sha256")
@@ -158,29 +183,37 @@ def write_sha256_record(
 
 def verify_cached_file(
     path: Path, expected_sha256: str | None, *, content: bytes | None = None
-) -> str | None:
+) -> Literal["recorded", "hashed"] | None:
     """Check a cached download against a trusted SHA-256.
 
     *expected_sha256* is a digest trusted independently of the cache, given by
     the caller or pinned for the file. A file that does not match it is stale,
-    and ``None`` tells the caller to download it again. Without it, the file
-    must match the digest recorded when it was downloaded; a missing record or
-    a mismatch raises, since nothing else says what the file should be.
+    and ``None`` tells the caller to download it again; an unreadable record
+    then counts as missing. Without it, the file must match the digest
+    recorded when it was downloaded; a missing or unreadable record or a
+    mismatch raises, since nothing else says what the file should be.
 
     A file whose size and mtime match its record is not hashed again, unless
     *content*, the bytes the caller read from it and will use, is given: those
     bytes are then hashed. A verified file without a current record gets one.
 
     Returns:
-        The trusted digest the file matched, so a caller that reads the file
-        again can check those bytes against it, or ``None`` if it is stale.
+        ``"recorded"`` if the file's record vouched for it, ``"hashed"`` if
+        its bytes were hashed, or ``None`` if it is stale.
     """
 
     record_path = sha256_record_path(path)
     recorded: str | None = None
     recorded_stat: tuple[int, int] | None = None
     if record_path.exists():
-        recorded, recorded_stat = read_sha256_record(record_path)
+        try:
+            recorded, recorded_stat = read_sha256_record(record_path)
+        except ValueError as error:
+            if expected_sha256 is None:
+                raise ValueError(
+                    f"{error} Delete {path!s} and its checksum file to download it "
+                    "again."
+                ) from error
     trusted = expected_sha256 or recorded
     if trusted is None:
         raise ValueError(
@@ -189,10 +222,9 @@ def verify_cached_file(
             "or delete the file to download it again."
         )
 
-    stat = path.stat()
-    current_stat = (stat.st_size, stat.st_mtime_ns)
+    current_stat = _size_and_mtime(path)
     if content is None and recorded_stat == current_stat:
-        return trusted if recorded == trusted else None
+        return "recorded" if recorded == trusted else None
 
     actual = (
         sha256_file(path) if content is None else hashlib.sha256(content).hexdigest()
@@ -214,7 +246,7 @@ def verify_cached_file(
                 RuntimeWarning,
                 stacklevel=2,
             )
-    return trusted
+    return "hashed"
 
 
 class _HttpResponse(Protocol):
@@ -229,7 +261,7 @@ class _StreamingResponse(Protocol):
     @property
     def headers(self) -> Mapping[str, str]: ...
 
-    def iter_content(self, chunk_size: int) -> Iterable[bytes]: ...
+    def iter_bytes(self, chunk_size: int | None = None) -> Iterable[bytes]: ...
 
 
 def response_sha256(response: _HttpResponse) -> str | None:
@@ -270,7 +302,7 @@ def copy_response(
         raise ValueError(f"{label} exceeds the {max_bytes}-byte size limit.")
     digest = hashlib.sha256()
     total = 0
-    for chunk in response.iter_content(chunk_size=65_536):
+    for chunk in response.iter_bytes(chunk_size=65_536):
         if not chunk:
             continue
         total += len(chunk)
@@ -329,60 +361,144 @@ def atomic_directory(path: Path) -> Generator[Path]:
             shutil.rmtree(temporary, ignore_errors=True)
 
 
-def read_limited(handle: _BinaryReader, max_bytes: int, *, label: str) -> bytes:
-    """Read at most *max_bytes* and reject larger streams."""
+def canonical_json(payload: Any, *, label: str) -> bytes:
+    """Encode *payload* as compact, key-sorted UTF-8 JSON, so equal values give equal bytes.
 
-    payload = handle.read(max_bytes + 1)
-    if len(payload) > max_bytes:
-        raise ValueError(f"{label} exceeds the {max_bytes}-byte size limit.")
+    Raises:
+        ValueError: If *payload* holds anything but objects with string keys,
+            arrays, strings, finite numbers, booleans and null.
+    """
+
+    try:
+        text = json.dumps(
+            payload,
+            allow_nan=False,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        )
+    except (TypeError, ValueError) as error:
+        raise ValueError(
+            f"{label} must hold only JSON values (objects with string keys, "
+            f"arrays, strings, finite numbers, booleans and null): {error}"
+        ) from error
+    return text.encode()
+
+
+def unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """``object_pairs_hook`` that rejects duplicate keys instead of keeping the last."""
+
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"JSON object contains duplicate key {key!r}.")
+        result[key] = value
+    return result
+
+
+def parse_json_object(data: bytes | bytearray, *, label: str) -> dict[str, Any]:
+    """Parse *data* as one JSON object whose keys are unique.
+
+    Raises:
+        ValueError: If *data* is not valid JSON or not an object.
+    """
+
+    try:
+        payload = json.loads(data, object_pairs_hook=unique_json_object)
+    except (UnicodeDecodeError, ValueError) as error:
+        raise ValueError(f"{label} is not valid JSON: {error}") from error
+    if not isinstance(payload, dict):
+        raise ValueError(f"{label} must hold a JSON object.")
     return payload
 
 
-def copy_limited(
-    source: _BinaryReader,
-    destination: _BinaryWriter,
-    max_bytes: int,
+def parse_document(
+    data: bytes | bytearray,
     *,
+    format: str,
+    version: int,
+    fields: Collection[str],
+    artifact: str,
     label: str,
-) -> int:
-    """Copy a stream while enforcing an upper byte bound."""
+) -> dict[str, Any]:
+    """Parse the JSON document of a Meristax *artifact*, such as a ``config.json``.
 
-    total = 0
-    while chunk := source.read(_COPY_CHUNK_SIZE):
-        total += len(chunk)
-        if total > max_bytes:
-            raise ValueError(f"{label} exceeds the {max_bytes}-byte size limit.")
-        destination.write(chunk)
-    return total
+    It must hold exactly ``format``, ``format_version`` and *fields*, with
+    the given *format* and *version*.
+
+    Raises:
+        ValueError: If the document is not such an object; a newer
+            ``format_version`` asks to upgrade Meristax.
+    """
+
+    document = parse_json_object(data, label=label)
+    found = document.get("format")
+    if found != format:
+        raise ValueError(
+            f"{label} has format {found!r} instead of {format!r}, so it is not a "
+            f"{artifact}."
+        )
+    found = document.get("format_version")
+    if type(found) is not int or found != version:
+        raise ValueError(
+            f"{label} uses format_version {found!r}; Meristax {__version__} reads "
+            f"version {version}. Upgrade Meristax."
+        )
+    return require_fields(document, {"format", "format_version", *fields}, label=label)
 
 
-@contextmanager
-def file_lock(path: Path) -> Generator[None]:
-    """Hold a portable exclusive process lock for *path*."""
+def require_fields(
+    payload: object, fields: Collection[str], *, label: str
+) -> dict[str, Any]:
+    """Return *payload* if it is a JSON object holding exactly *fields*.
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        if os.name == "nt":  # pragma: no cover - exercised on Windows CI.
-            import msvcrt
+    Raises:
+        ValueError: Naming the missing and unknown fields otherwise.
+    """
 
-            if path.stat().st_size == 0:
-                handle.write(b"\0")
-                handle.flush()
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
-            try:
-                yield
-            finally:
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
+    if not isinstance(payload, dict):
+        raise ValueError(f"{label} must be a JSON object.")
+    missing = sorted(set(fields) - payload.keys())
+    unknown = sorted(payload.keys() - set(fields))
+    if missing or unknown:
+        raise ValueError(
+            f"{label} is missing {missing or 'nothing'} and has unknown fields "
+            f"{unknown or 'none'}."
+        )
+    return payload
 
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+def preview(names: Collection[str]) -> str:
+    """Name up to a few of *names*, counting the rest."""
+
+    shown = sorted(names)[:_PREVIEW]
+    rest = len(names) - len(shown)
+    return ", ".join(shown) + (f" and {rest} more" if rest else "")
+
+
+def require_replaceable(
+    path: Path, is_own_file: Callable[[str], object], *, artifact: str
+) -> None:
+    """Refuse to let a save replace *path* unless it holds only files of *artifact*.
+
+    A save replaces its whole directory, so a directory that also holds other
+    files, such as the ``README.md`` of a downloaded repository, is refused
+    instead of emptied.
+    """
+
+    if not path.exists():
+        return
+    if not path.is_dir():
+        raise ValueError(
+            f"{path} exists and is not a directory; save the {artifact} elsewhere."
+        )
+    foreign = [entry.name for entry in path.iterdir() if not is_own_file(entry.name)]
+    if foreign:
+        raise ValueError(
+            f"{path} holds files that are not part of a {artifact}: "
+            f"{preview(foreign)}. Saving replaces the whole directory, so save to "
+            "a new or empty directory, or move those files out first."
+        )
 
 
 def _replace_directory(source: Path, destination: Path) -> None:
@@ -410,3 +526,8 @@ def _replace_directory(source: Path, destination: Path) -> None:
         else:
             with suppress(FileNotFoundError):
                 backup.unlink()
+
+
+def _size_and_mtime(path: Path) -> tuple[int, int]:
+    stat = path.stat()
+    return stat.st_size, stat.st_mtime_ns

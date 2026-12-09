@@ -154,8 +154,8 @@ loss stayed finite and decreased in every run that completed.
 
 Rematerialization is `encode_image(x, checkpoint_trunk=True)`, which the benchmark's training steps pass. LoRA with XLA
 attention and no rematerialization fails trying to allocate 15.4 GB. Run
-`benchmarks/sam3_image.py {inference,head,lora} --archive-dir DIR --implementation {xla,cudnn}` from the devenv shell
-with the CUDA wheels.
+`benchmarks/sam3_image.py {inference,head,lora} --implementation {xla,cudnn}` from the devenv shell with the CUDA
+wheels; it loads the published SAM 3.1 checkpoints.
 
 ## SAM 3.1 video tracking
 
@@ -175,8 +175,8 @@ in a fresh process except the first two XLA rows, which ran in one process.
 
 At 4 buckets, cuDNN attention peaks at 4.5 GB, well inside the 15 GB target. XLA attention fails trying to allocate 6.9
 GB for memory attention, so bfloat16 tracking past two buckets needs cuDNN attention. Run
-`benchmarks/sam3_video.py --archive-dir DIR --fixture FILE --implementation {xla,cudnn} --buckets N` from the devenv
-shell with the CUDA wheels.
+`benchmarks/sam3_video.py --implementation {xla,cudnn} --buckets N` from the devenv shell with the CUDA wheels; it loads
+the published SAM 3.1 checkpoints and the pinned video fixture.
 
 Two latency ideas from the reference were measured with a throwaway script on the same GPU, in bfloat16 with cuDNN
 attention on 32 frames of the fixture, and left out because neither reaches the 20% frame-time gain that would justify

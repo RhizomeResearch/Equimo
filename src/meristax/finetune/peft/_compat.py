@@ -13,7 +13,7 @@ import jax.random as jr
 import jax.tree_util as jtu
 import numpy as np
 
-from meristax._legacy_layouts import computed_value_settings, legacy_leaves_with_path
+from meristax.core.paths import computed_value_settings
 
 from .._typing import Path, PyTree
 from ..config import FineTuneBundleError
@@ -100,29 +100,22 @@ def hash_inexact_pytree(
     include_values: bool,
     logical_ids_only: bool,
     prefix: str,
-    legacy_layout: bool = False,
     tagger: Tagger | None = None,
 ) -> str:
     """Hash inexact leaves using explicit persisted-format policies.
 
     Without *include_head*, leaves that :func:`is_head_leaf` gives to the head
     under *tagger* are left out, and so are the settings of modules whose
-    computed values it gives to the head.
+    path it gives to the head, which *tagger* is asked about with
+    ``leaf=None``.
 
     With *include_values*, the hash also covers the settings of modules that
-    compute values from their configuration, such as RoPE periods. With
-    *legacy_layout*, hash the leaves an older version of *model* had,
-    including those values (see :mod:`meristax._legacy_layouts`), to check
-    hashes recorded by older bundles.
+    compute values from their configuration, such as RoPE periods, since
+    those values are not leaves.
     """
 
     digest = hashlib.sha256()
-    entries = (
-        legacy_leaves_with_path(model)
-        if legacy_layout
-        else jtu.tree_leaves_with_path(model)
-    )
-    for key_path, leaf in entries:
+    for key_path, leaf in jtu.tree_leaves_with_path(model):
         if not eqx.is_inexact_array(leaf):
             continue
         path = key_path_to_path(key_path)
@@ -135,31 +128,14 @@ def hash_inexact_pytree(
         digest.update(str(tuple(leaf.shape)).encode())
         digest.update(str(leaf.dtype).encode())
         if include_values:
-            digest.update(np.asarray(leaf).tobytes())
-    if include_values and not legacy_layout:
-        head_modules = set() if include_head else _head_value_modules(model, tagger)
+            # A byte view of the host copy, so hashing makes no second copy.
+            digest.update(np.ascontiguousarray(leaf).reshape(-1).view(np.uint8))
+    if include_values:
         for key_path, name, setting in computed_value_settings(model):
             path = key_path_to_path(key_path)
-            if path not in head_modules:
+            if include_head or not is_head_leaf(path, None, tagger):
                 digest.update(f"{path_to_str(path)}.{name}={setting}".encode())
     return f"{prefix}{digest.hexdigest()}"
-
-
-def _head_value_modules(model: PyTree, tagger: Tagger | None) -> set[Path]:
-    """Return the paths of modules whose computed values belong to the head.
-
-    Those values are the leaves older versions stored, so the settings that
-    now produce them follow :func:`is_head_leaf` for those leaves, as hashes of
-    the older layout do.
-    """
-
-    current = {key_path for key_path, _ in jtu.tree_leaves_with_path(model)}
-    return {
-        key_path_to_path(key_path[:-1])
-        for key_path, leaf in legacy_leaves_with_path(model)
-        if key_path not in current
-        and is_head_leaf(key_path_to_path(key_path), leaf, tagger)
-    }
 
 
 def hash_json(payload: Any) -> str:
@@ -178,10 +154,13 @@ def is_head_path(path: Path) -> bool:
 
 
 def is_head_leaf(path: Path, leaf: Any, tagger: Tagger | None = None) -> bool:
-    """Return whether a leaf belongs to the head.
+    """Return whether a leaf, or the module at *path* when *leaf* is ``None``, is head.
 
-    Without *tagger* the path decides (:func:`is_head_path`), as in hashes
-    stored by earlier versions; with one, its ``head`` tag does.
+    Without *tagger* the path decides (:func:`is_head_path`); with one, its
+    ``head`` tag does. Hashes that leave the head out ask this with
+    ``leaf=None`` for each module that computes tables from its settings,
+    such as RoPE, since those settings are not leaves; a tagger used there
+    must then decide from the path alone.
     """
 
     if tagger is None:

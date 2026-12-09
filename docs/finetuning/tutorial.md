@@ -226,18 +226,18 @@ print(f"accuracy after:  {float(accuracy(finetuned, images, labels)):.2f}")
 ## 7. Save and reload the delta
 
 The base backbone stays unchanged, so the run's result is the LoRA factors plus the new head. `mxft.save_delta` writes
-them to a `.eqft` archive (pickle-free, LZ4-compressed) and returns the `FineTuneBundle` it wrote. Pass
-`base_model=model`, the model before LoRA was applied, and `spec=spec`, the `TrainableSpec` used for the plan: with
-both, the archive also records the trained head as a difference from the base, and it stores the base's checkpoint hash
-so loading onto the wrong base fails. With `base_model` but without `spec`, saving raises `ValueError` naming the
-trained head leaves instead of writing a bundle that drops them; with `spec` but no `base_model`, or with neither,
-saving raises `ValueError` too.
+them to a bundle directory (`adapter_config.json` beside the arrays in `adapter_model.safetensors`) and returns the
+`FineTuneBundle` it wrote. Pass `base_model=model`, the model before LoRA was applied, and `spec=spec`, the
+`TrainableSpec` used for the plan: with both, the bundle also records the trained head as a difference from the base,
+and it stores the base's checkpoint hash so loading onto the wrong base fails. With `base_model` but without `spec`,
+saving raises `ValueError` naming the trained head leaves instead of writing a bundle that drops them; with `spec` but
+no `base_model`, or with neither, saving raises `ValueError` too.
 
 ```python docs-test:requires=optax
-bundle = mxft.save_delta(finetuned, "adapter.eqft", base_model=model, spec=spec, method="lora")
+bundle = mxft.save_delta(finetuned, "adapter", base_model=model, spec=spec, method="lora")
 print([entry["path"] for entry in bundle.delta_tree["entries"]])  # ['head.linear.bias', 'head.linear.weight']
 
-restored = mxft.load_delta(model, "adapter.eqft")
+restored = mxft.load_delta(model, "adapter")
 print(jnp.allclose(restored(image, inference=True), finetuned(image, inference=True), atol=1e-5))  # True
 ```
 

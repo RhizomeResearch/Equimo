@@ -55,8 +55,9 @@ exposed both as a raw backbone over flattened variates and through a `predict` r
   t0.py:\_scale_input, t0.py:\_rescale_predictions, t0.py:\_weighted_quantile\].
 - `predict` always runs with `inference=True` and a fixed internal key `jr.PRNGKey(42)`, and uses host-side Python
   control flow for the rollout loop [t0.py:T0.predict, t0.py:\_predict_step].
-- Pretrained builds accept no config overrides (`allow_pretrained_overrides=False`); both `t0` and `t0_alpha` load the
-  `t0_alpha` checkpoint [t0.py:\_build_t0, t0.py:\_T0_PRETRAINED_IDENTIFIERS].
+- Pretrained builds accept no config overrides (`allow_pretrained_overrides=False`); `t0` loads the `t0_alpha`
+  checkpoint through `_T0_PRETRAINED_IDENTIFIERS = {"t0": "t0_alpha"}`; both accept `pretrained=True` once `t0_alpha` is
+  published [t0.py:\_build_t0, t0.py:\_T0_PRETRAINED_IDENTIFIERS].
 
 ## Side Effects
 

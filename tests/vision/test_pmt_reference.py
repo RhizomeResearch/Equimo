@@ -17,7 +17,6 @@ import pytest
 
 from meristax.core.layers.rotary import RotaryFactors
 from meristax.finetune.vision import pmt_head_finetune
-from meristax.serialization import load_weights
 from meristax.vision.models import (
     PMT,
     dinov3_vits16_pretrain_lvd1689m,
@@ -29,6 +28,7 @@ from meristax.vision.models.pmd import (
     PMTFeatures,
     ReferenceBatchNorm,
 )
+from support.reference_cache import require_cached_variant
 
 DATA = Path(__file__).parents[1] / "data"
 REFERENCE = DATA / "pmt_tiny_reference.npz"
@@ -237,34 +237,33 @@ def test_author_decoder_numerical_parity(masked: bool, decoder_rope: bool):
 
 
 @pytest.mark.live_reference_parity
-@pytest.mark.parametrize("provider", ["dinov3", "lingbot"])
-def test_pretrained_small_composition_reference_and_decoder_fit(provider: str):
-    if provider == "dinov3":
-        archive = (
-            Path.home()
-            / ".cache/meristax/dinov3/dinov3_vits16_pretrain_lvd1689m.tar.lz4"
-        )
-        if not archive.is_file():
-            pytest.skip("DINOv3 Small native checkpoint is not cached locally")
-        backbone = dinov3_vits16_pretrain_lvd1689m(pretrained=True)
-        fixture_path = DATA / "pmt_dinov3_taps_reference.npz"
-    else:
-        archive = Path.home() / ".cache/meristax/lingbot/lingbot_vits16.tar.lz4"
-        record_path = archive.with_suffix("").with_suffix(".conversion.json")
-        if not archive.is_file() or not record_path.is_file():
-            pytest.skip("LingBot-Vision Small native checkpoint is not cached locally")
-        record = json.loads(record_path.read_text())
-        backbone = load_weights(
-            lingbot_vits16(),
-            path=archive,
-            expected_sha256=record["converted_archive_sha256"],
-            expected_model_config=record["model_config"],
-        )
-        fixture_path = DATA / "lingbot_vits16_reference.npz"
-
-    model = PMT(backbone, 3, key=jr.PRNGKey(12), backbone_id=provider)
-    with np.load(fixture_path) as reference:
-        image = jnp.asarray(reference["image" if provider == "dinov3" else "input"])
+@pytest.mark.parametrize(
+    ("provider", "variant", "factory", "fixture", "input_key"),
+    [
+        (
+            "dinov3",
+            "dinov3_vits16_pretrain_lvd1689m",
+            dinov3_vits16_pretrain_lvd1689m,
+            "pmt_dinov3_taps_reference.npz",
+            "image",
+        ),
+        (
+            "lingbot",
+            "lingbot_vits16",
+            lingbot_vits16,
+            "lingbot_vits16_reference.npz",
+            "input",
+        ),
+    ],
+    ids=["dinov3", "lingbot"],
+)
+def test_pretrained_small_composition_reference_and_decoder_fit(
+    provider: str, variant: str, factory, fixture: str, input_key: str
+):
+    require_cached_variant(variant)
+    model = PMT(factory(pretrained=True), 3, key=jr.PRNGKey(12), backbone_id=provider)
+    with np.load(DATA / fixture) as reference:
+        image = jnp.asarray(reference[input_key])
         features = model.encode(image)
         assert features.taps == (2, 5, 8, 11)
         assert features.prefix_tokens == (

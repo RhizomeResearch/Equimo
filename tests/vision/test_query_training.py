@@ -696,9 +696,7 @@ def test_query_loss_update_respects_plan_and_resumes_from_checkpoint(kind, tmp_p
             updated.backbone.patch_embed.proj.weight,
             model.backbone.patch_embed.proj.weight,
         )
-        path = save_model(
-            tmp_path / "model", updated, model_config={"step": 2}, compression=False
-        )
+        path = save_model(tmp_path / "model", updated, model_config={"step": 2})
         template, _ = _native_model(kind)
         restored = load_weights(
             template, path=path, expected_model_config={"step": 2}, inference_mode=False

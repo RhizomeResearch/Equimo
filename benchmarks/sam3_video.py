@@ -3,11 +3,10 @@
 Run from the devenv shell with the CUDA wheels, for example:
 
     XLA_PYTHON_CLIENT_PREALLOCATE=false XLA_PYTHON_CLIENT_MEM_FRACTION=1.0 \\
-    uv run --with "jax[cuda12]==0.11.2" python benchmarks/sam3_video.py \\
-    --archive-dir /path/to/archives --fixture /path/to/sam31_video_reference.tar.lz4
+    uv run --with "jax[cuda12]==0.11.2" python benchmarks/sam3_video.py
 
-``--archive-dir`` holds ``sam31_multiplex.tar.lz4`` and ``sam31_text.tar.lz4``.
-The clip and concept come from the hosted video fixture. Buckets are padded to
+The published SAM 3.1 checkpoints load in bfloat16. The clip and concept come
+from the hosted video fixture, downloaded at its pinned commit. Buckets are padded to
 ``--buckets``: the state and attention arrays have the shapes of a clip with that
 many used buckets, so peak memory is representative, and time is a lower bound
 because empty buckets attend to no keys.
@@ -26,7 +25,6 @@ import numpy as np
 
 from meristax.core.layers.attention import with_attention_implementation
 from meristax.language import sam31_text
-from meristax.serialization import load_weights
 from meristax.vision.models.sam3 import (
     ConceptPrompt,
     pad_tracker_buckets,
@@ -36,7 +34,7 @@ from meristax.vision.models.sam3.video import Sam3VideoTracker
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "tests"))
 
-from cases.sam31_video_fixture import load_fixture  # noqa: E402
+from cases.sam31_video_fixture import download_fixture, load_fixture  # noqa: E402
 
 WARMUP_FRAMES = 3
 
@@ -92,23 +90,16 @@ def measure(vision, text, reference, buckets: int, frames: int) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--archive-dir", required=True, type=Path)
-    parser.add_argument("--fixture", required=True, type=Path)
     parser.add_argument("--implementation", choices=("xla", "cudnn"), default="xla")
     parser.add_argument("--buckets", default="1,2,4")
     parser.add_argument("--frames", type=int, default=12)
     args = parser.parse_args()
 
-    vision = load_weights(
-        sam31_multiplex(), path=args.archive_dir / "sam31_multiplex.tar.lz4"
-    )
-    vision = _bfloat16(vision)
+    vision = sam31_multiplex(pretrained=True, dtype=jnp.bfloat16)
     if args.implementation == "cudnn":
         vision = with_attention_implementation(vision, "cudnn")
-    text = _bfloat16(
-        load_weights(sam31_text(), path=args.archive_dir / "sam31_text.tar.lz4")
-    )
-    reference = load_fixture(args.fixture)
+    text = sam31_text(pretrained=True, dtype=jnp.bfloat16)
+    reference = load_fixture(download_fixture())
     for buckets in (int(item) for item in args.buckets.split(",")):
         record = {
             "implementation": args.implementation,

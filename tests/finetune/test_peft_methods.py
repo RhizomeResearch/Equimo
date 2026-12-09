@@ -512,24 +512,18 @@ def test_orthogonal_adapter_delta_round_trips_from_merged_model(
 
     unmerged_bundle = mxft.save_delta(
         trained,
-        tmp_path / "unmerged.eqft",
+        tmp_path / "unmerged",
         base_model=tiny_vision_transformer,
         method="adapter",
     )
     merged_bundle = mxft.save_delta(
         merged,
-        tmp_path / "merged.eqft",
+        tmp_path / "merged",
         base_model=tiny_vision_transformer,
         method="adapter",
     )
-    loaded = mxft.load_delta(tiny_vision_transformer, tmp_path / "merged.eqft")
-    merged_entry = next(
-        entry
-        for entry in merged_bundle.adapter_config["entries"]
-        if entry["class"] == "OrthogonalLinear"
-    )
+    loaded = mxft.load_delta(tiny_vision_transformer, tmp_path / "merged")
 
-    assert merged_entry["orthogonal"]["merged"] is False
     assert jnp.allclose(loaded(x), merged(x), atol=1e-6)
     assert not jnp.allclose(loaded(x), tiny_vision_transformer(x), atol=1e-6)
     assert merged_bundle.base_checkpoint_id == unmerged_bundle.base_checkpoint_id

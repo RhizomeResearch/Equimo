@@ -108,7 +108,6 @@ import equinox as eqx
 import jax.random as jr
 from jaxtyping import PRNGKeyArray
 
-from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
 from meristax.core.factory import build_model_variant
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.generic import BlockChunk
@@ -511,15 +510,6 @@ for _identifier, (_base_variant, _num_classes) in _CONVNEXT_TAGGED_VARIANTS.item
     )
 
 
-# Variants with a real trusted archive in PRETRAINED_ARCHIVE_SHA256 today.
-# Keep this in sync with what's actually published;
-# pretrained=True on anything else raises a clear error
-# instead of a 404 at download time.
-_CONVNEXT_PRETRAINED_VARIANTS = (
-    _CONVNEXT_REGISTRY.keys() & PRETRAINED_ARCHIVE_SHA256.keys()
-)
-
-
 def _build_convnext(
     variant: str,
     pretrained: bool = False,
@@ -541,7 +531,6 @@ def _build_convnext(
         pretrained=pretrained,
         inference_mode=inference_mode,
         key=key,
-        pretrained_variants=frozenset(_CONVNEXT_PRETRAINED_VARIANTS),
         pretrained_label="ConvNeXt",
         **overrides,
     )

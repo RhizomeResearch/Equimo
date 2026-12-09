@@ -4,7 +4,7 @@ Calibration collectors accumulate the activation statistics that EVA initializat
 bounded memory and without a training loop. They are pure state transitions: you run the model, capture the inputs of
 the layers you care about, and feed them to `update_calibration_collector`; Meristax installs no hooks and never calls
 the model. The finalized `CalibrationArtifact`s carry their provenance (checkpoint hash, data fingerprint, sample count)
-and can be saved in a pickle-free archive.
+and can be saved as pickle-free `calibration.json` and `calibration.safetensors` files.
 
 ## Collector kinds
 
@@ -145,13 +145,13 @@ merged = mxft.regmean_merge(
 
 ## Save and load artifacts
 
-Artifact sets use their own versioned archive format (`meristax.finetune.calibration`), with the same pickle-free array
-encoding as fine-tuning bundles. Saving and loading validate logical IDs, statistic shapes, checkpoint hashes, data
-fingerprints, accumulation dtypes, and reduction metadata:
+Artifact sets are saved to a directory holding `calibration.json` (format `meristax.finetune.calibration`) and
+`calibration.safetensors`, like fine-tuning bundles. Saving and loading validate logical IDs, statistic shapes,
+checkpoint hashes, data fingerprints, accumulation dtypes, and reduction metadata:
 
 ```python
-mxft.save_calibration_artifacts("eva-calibration.eqft", artifacts)
-restored = mxft.load_calibration_artifacts("eva-calibration.eqft")
+mxft.save_calibration_artifacts("eva-calibration", artifacts)
+restored = mxft.load_calibration_artifacts("eva-calibration")
 assert restored.keys() == artifacts.keys()
 ```
 

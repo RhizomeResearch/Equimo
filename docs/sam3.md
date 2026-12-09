@@ -19,7 +19,8 @@ pip install "meristax[clip]"  # the tokenizer needs ftfy and regex
 ```
 
 `sam31_multiplex(pretrained=True)` downloads the vision model (2.1 GB) and `sam31_text(pretrained=True)` the text model
-(1.4 GB). Both are float32; cast them to bfloat16 after loading, as shown below.
+(1.4 GB). Both are stored in float32; pass `dtype=jnp.bfloat16` to load their floating-point weights straight to
+bfloat16, as shown below, without a float32 copy in memory.
 
 Meristax's code is under `MIT AND Apache-2.0`. The weights are SAM Materials under the
 [SAM License](../LICENSES/pretrained/sam-License.md), which applies to anyone who uses them. Among other terms, it
@@ -57,20 +58,12 @@ output_size = (source.height, source.width)
 
 ```python docs-test:network docs-test:requires=PIL,ftfy,regex
 import equinox as eqx
-import jax
 import jax.numpy as jnp
 from meristax.language import ClipBpeTokenizer, sam31_text
 from meristax.vision.models.sam3 import decode_concepts, encode_concept, sam31_multiplex
 
-def to_bfloat16(tree):
-    return jax.tree.map(
-        lambda leaf: leaf.astype(jnp.bfloat16) if eqx.is_inexact_array(leaf) else leaf,
-        tree,
-    )
-
-
-vision = to_bfloat16(sam31_multiplex(pretrained=True))
-text = to_bfloat16(sam31_text(pretrained=True))
+vision = sam31_multiplex(pretrained=True, dtype=jnp.bfloat16)
+text = sam31_text(pretrained=True, dtype=jnp.bfloat16)
 image = image.astype(jnp.bfloat16)
 tokenizer = ClipBpeTokenizer()
 
@@ -151,7 +144,7 @@ otherwise it is the single-mask output unless its stability score is below 0.98.
 
 ## Low precision and memory
 
-The examples above cast the models and the image to bfloat16 after loading, the supported mode on a GPU. Float32 at 1008
+The examples above load the models in bfloat16 and cast the image to match, the supported mode on a GPU. Float32 at 1008
 x 1008 with XLA attention can run out of memory on a 16 GB GPU, because its attention logits are float32 either way;
 float32 is for numerical comparisons on smaller inputs or the CPU.
 
@@ -249,8 +242,6 @@ ffmpeg -ss 5 -t 5 -i clip.mp4 -an -vf fps=12 frames/%04d.png
 ```python docs-test:skip
 from pathlib import Path
 
-import equinox as eqx
-import jax
 import jax.numpy as jnp
 import numpy as np
 from meristax.core.layers.attention import with_attention_implementation
@@ -259,17 +250,9 @@ from meristax.vision.models.sam3 import encode_concept, sam31_multiplex
 from meristax.vision.models.sam3.video import Sam3VideoTracker
 from PIL import Image
 
-
-def to_bfloat16(tree):
-    return jax.tree.map(
-        lambda leaf: leaf.astype(jnp.bfloat16) if eqx.is_inexact_array(leaf) else leaf,
-        tree,
-    )
-
-
-vision = to_bfloat16(sam31_multiplex(pretrained=True))
+vision = sam31_multiplex(pretrained=True, dtype=jnp.bfloat16)
 vision = with_attention_implementation(vision, "cudnn")
-text = to_bfloat16(sam31_text(pretrained=True))
+text = sam31_text(pretrained=True, dtype=jnp.bfloat16)
 
 images = [Image.open(p).convert("RGB") for p in sorted(Path("frames").glob("*.png"))]
 tracker = Sam3VideoTracker(

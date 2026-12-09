@@ -3,13 +3,15 @@
 Fine-tuning produces two kinds of artifacts. A PEFT run (LoRA, DoRA, adapters, prompts, prefixes, scale/shift, IA3,
 VeRA) is best stored as a small delta bundle that is applied to a base model at load time. Probes and full or partial
 fine-tunes change base weights or add new heads, and are stored as complete models with `meristax.serialization`. Both
-formats are pickle-free archives with bounded readers.
+are directories of JSON beside named `safetensors` tensors, read by bounded, pickle-free readers.
 
 ## Save and load a PEFT delta
 
-`save_delta` writes a `FineTuneBundle` to an `.eqft` file: an LZ4-compressed tar holding `manifest.json` (method,
-adapter config, architecture hash, target paths, lineage, metadata) and `arrays.eqx` (the trained arrays). `load_delta`
-rebuilds the wrappers on a fresh base model and fills in the arrays.
+`save_delta` writes a `FineTuneBundle` to a directory holding `adapter_config.json` (method, adapter config,
+architecture hash, target paths, lineage, metadata, and the SHA-256 of every tensor file) and
+`adapter_model.safetensors` (the trained arrays, named by their path). `load_delta` rebuilds the wrappers on a fresh
+base model and fills in the arrays. Repeated saves of the same bundle are byte-identical, and tensor files larger than
+`max_shard_bytes` (4 GiB by default) are split into numbered shards such as `adapter_model-00001-of-00002.safetensors`.
 
 ```python
 from dataclasses import replace
@@ -34,8 +36,8 @@ lora_model = eqx.tree_at(
     lambda m: m.blocks[0].blocks[0].attn.qkv.lora_B, lora_model, replace_fn=lambda b: b + 0.01
 )
 
-bundle = mxft.save_delta(lora_model, "delta.eqft", base_model=base_model, spec=spec)
-restored = mxft.load_delta(base_model, "delta.eqft")
+bundle = mxft.save_delta(lora_model, "delta", base_model=base_model, spec=spec)
+restored = mxft.load_delta(base_model, "delta")
 
 assert jnp.allclose(restored(image, inference=True), lora_model(image, inference=True))
 print(bundle.method, bundle.metadata["trainable_params"])
@@ -68,16 +70,61 @@ mismatch:
 ```python
 wider = mxvm.VisionTransformer(**{**vit_config, "dim": 48}, key=jr.PRNGKey(0))
 try:
-    mxft.load_delta(wider, "delta.eqft")
+    mxft.load_delta(wider, "delta")
 except mxft.FineTuneBundleError as error:
     print("rejected:", error)
 ```
 
-Bundles saved before Equimo 2.8, whose hashes also covered values Meristax now computes (RoPE frequencies, coordinate
-tables), still load, unless their trained delta changed one of those values (for example through weight decay in a full
-fine-tune); such bundles raise `FineTuneBundleError` and need `equimo<2.8`. TabPFN bundles saved before Meristax 3.0
-whose delta trained a norm bias, which TabPFN v3 does not have and 3.0 no longer stores, raise the same error and need
-the version that saved them.
+The `.eqft` archives that earlier versions wrote are no longer read; loading one raises `FineTuneBundleError` saying so.
+Load them with the version that saved them.
+
+## Stateful models
+
+A model with `eqx.nn.StateIndex` leaves, such as a BatchNorm PMT decoder, keeps its running statistics in an
+`eqx.nn.State`. Pass it as `model_state=` (for example `plan.model_state` of a `FineTunePlan`) and the bundle stores its
+arrays in `state.safetensors`, named by the path of each `StateIndex`. `load_delta(base, path, state=template_state)`
+then returns `(model, state)`, with the stored state bound to the `StateIndex` leaves of the adapted model, so it loads
+in a fresh process:
+
+```python
+def build_normed():
+    return eqx.nn.Sequential(
+        [eqx.nn.Linear(4, 4, key=jr.PRNGKey(4)), eqx.nn.BatchNorm(4, axis_name="batch", mode="batch")]
+    )
+
+
+norm_base, norm_state = eqx.nn.make_with_state(build_normed)()
+lora_target = mxft.TargetSpec(predicate=mxft.is_linear)
+normed = mxft.apply_lora(norm_base, mxft.LoRAConfig(rank=2, alpha=4.0, target=lora_target), key=jr.PRNGKey(5))
+# Stand-in for training: running statistics that differ from their initial values.
+norm_state = norm_state.set(norm_base[1].batch_state_index, (jnp.zeros(4), jnp.full(4, 2.0, jnp.float32)))
+mxft.save_delta(
+    normed,
+    "norm-delta",
+    base_model=norm_base,
+    spec=mxft.TrainableSpec(mode="peft", method_name="lora", train_head=False),
+    model_state=norm_state,
+)
+
+fresh_base, fresh_state = eqx.nn.make_with_state(build_normed)()
+restored_normed, restored_state = mxft.load_delta(fresh_base, "norm-delta", state=fresh_state)
+print(restored_state.get(restored_normed[1].batch_state_index)[1])  # [2. 2. 2. 2.]
+```
+
+## Share a bundle on the Hub
+
+`push_bundle_to_hub(repo_id, path_or_bundle, *, base_model=None, ...)` uploads a bundle to a Hugging Face model
+repository in one commit, creating the repository when missing and replacing the bundle already at the target folder.
+`base_model` is the Hub repository of the model it adapts (for example
+`"RhizomeResearch/dinov3-vitl16-pretrain-lvd1689m"`); the model card records it, sets `library_name: meristax`, and
+shows how to load the adapter. A saved directory is checked as `load_finetune_bundle` checks it, and a tensor file that
+changed after the save is refused before anything is uploaded.
+
+```python docs-test:skip
+mxft.push_bundle_to_hub(
+    "your-name/vit-lora", "delta", base_model="RhizomeResearch/dinov2-vits14-reg"
+)
+```
 
 ## Work with bundles directly
 
@@ -86,11 +133,11 @@ the version that saved them.
 bundle you already hold:
 
 ```python
-loaded_bundle = mxft.load_finetune_bundle("delta.eqft")
+loaded_bundle = mxft.load_finetune_bundle("delta")
 print(loaded_bundle.method, loaded_bundle.architecture_hash, loaded_bundle.lineage.base_checkpoint_hash)
 
-mxft.save_finetune_bundle("delta-copy.eqft", loaded_bundle)
-from_copy = mxft.load_finetune_bundle("delta-copy.eqft", base_model)
+mxft.save_finetune_bundle("delta-copy", loaded_bundle)
+from_copy = mxft.load_finetune_bundle("delta-copy", base_model)
 ```
 
 A bundle from `mxft.task_vector_bundle` keeps an Equinox module layout in its delta and cannot be saved this way; save
@@ -108,8 +155,8 @@ feature_spec = mxft.FeatureSpec(
     token_selection="cls",
     pooling=None,
 )
-bundle = mxft.save_delta(lora_model, "delta-with-spec.eqft", base_model=base_model, feature_spec=feature_spec)
-assert mxft.load_finetune_bundle("delta-with-spec.eqft").feature_spec == feature_spec
+bundle = mxft.save_delta(lora_model, "delta-with-spec", base_model=base_model, feature_spec=feature_spec)
+assert mxft.load_finetune_bundle("delta-with-spec").feature_spec == feature_spec
 ```
 
 The feature-spec codec is versioned and rejects unknown fields or values instead of silently changing extraction.
@@ -121,7 +168,7 @@ complete models with `meristax.serialization.save_model`. Rebuild the same archi
 `load_weights`, and pass `expected_model_config` so a checkpoint recorded for another configuration is rejected:
 
 ```python
-checkpoint = save_model(Path("tuned_vit"), base_model, vit_config)  # appends .tar.lz4
+checkpoint = save_model(Path("tuned_vit"), base_model, vit_config)  # the tuned_vit/ directory
 template = mxvm.VisionTransformer(**vit_config, key=jr.PRNGKey(42))
 tuned = load_weights(template, path=checkpoint, expected_model_config=vit_config)
 ```
@@ -133,7 +180,7 @@ format.
 
 ## Calibration artifacts
 
-Calibration statistics use a separate versioned archive with the same pickle-free array encoding; see
+Calibration statistics are saved to a directory holding `calibration.json` and `calibration.safetensors`; see
 [calibration collectors](calibration_collectors.md):
 
 ```python
@@ -146,32 +193,32 @@ state = mxft.initialize_calibration_collector(
 state = mxft.update_calibration_collector(
     state, {"head.weight": jr.normal(jr.PRNGKey(3), (16, 32))}, sample_count=16
 )
-mxft.save_calibration_artifacts("calibration.eqft", mxft.finalize_calibration_collector(state))
-artifacts = mxft.load_calibration_artifacts("calibration.eqft")
+mxft.save_calibration_artifacts("calibration", mxft.finalize_calibration_collector(state))
+artifacts = mxft.load_calibration_artifacts("calibration")
 ```
 
 ## Bound what a reader allocates
 
-Model, delta, bundle, and calibration readers accept `limits=` with a `CheckpointLimits` value. Its ceilings cover
-archive bytes, metadata, members, tensor count and shape, and total array allocation, and are checked before arrays are
-deserialized. The defaults allow large checkpoints; lower them for untrusted files:
+Model, delta, bundle, and calibration readers accept `limits=` with a `CheckpointLimits` value. Its ceilings cover file
+and metadata bytes, shard count, tensor count, rank and shape, and total array allocation, and are checked against file
+sizes and `safetensors` headers before any array is read. The defaults allow large checkpoints; lower them for untrusted
+files:
 
 ```python
 limits = replace(
     CheckpointLimits(),
-    max_archive_bytes=1 << 20,
-    max_member_bytes=1 << 20,
-    max_expanded_bytes=1 << 20,
+    max_file_bytes=1 << 20,
+    max_metadata_bytes=1 << 16,
     max_total_array_bytes=1 << 20,
 )
-restored = mxft.load_delta(base_model, "delta.eqft", limits=limits)
+restored = mxft.load_delta(base_model, "delta", limits=limits)
 tuned = load_weights(template, path=checkpoint, expected_model_config=vit_config, limits=limits)
 
 try:
-    mxft.load_delta(base_model, "delta.eqft", limits=replace(limits, max_total_array_bytes=16))
+    mxft.load_delta(base_model, "delta", limits=replace(limits, max_total_array_bytes=16))
 except mxft.FineTuneBundleError as error:
     print("rejected:", error)
 ```
 
-Limits protect the reader; they do not establish where an archive came from. Check an independently obtained digest
+Limits protect the reader; they do not establish where a checkpoint came from. Check an independently obtained digest
 (`load_weights(..., expected_sha256=...)`) before trusting a checkpoint's contents.

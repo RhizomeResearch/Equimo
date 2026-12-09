@@ -14,6 +14,7 @@ from meristax.conversion.utils import (
     convert_params_from_torch,
     convert_torch_to_equinox,
 )
+from meristax.serialization import inspect_checkpoint
 from support.optional import require_extra
 
 
@@ -128,7 +129,8 @@ def test_convnext_zepto_overlap_conversion_matches_timm(tmp_path, monkeypatch):
     torch, timm = _require_torch_extra()
     from huggingface_hub import HfApi
 
-    import meristax.vision.models as mxvm
+    from meristax import from_pretrained
+    from meristax.vision.models.convnext import _CONVNEXT_REGISTRY
 
     script = Path(__file__).parents[2] / "models" / "convnext.py"
     spec = importlib.util.spec_from_file_location("convnext_conversion", script)
@@ -158,14 +160,18 @@ def test_convnext_zepto_overlap_conversion_matches_timm(tmp_path, monkeypatch):
         assert pretrained_cfg_overlay["hf_hub_id"].endswith("@" + "a" * 40)
         return reference
 
-    factory = getattr(mxvm, identifier)
+    base, variant = _CONVNEXT_REGISTRY[identifier]
     monkeypatch.setattr(timm, "create_model", create_model)
-    monkeypatch.setattr(mxvm, identifier, lambda **kw: factory(**dimensions, **kw))
+    monkeypatch.setitem(_CONVNEXT_REGISTRY, identifier, (base, variant | dimensions))
 
     error = converter.convert_one(identifier, entry, tmp_path, seed=42)
 
     assert error < 1e-6
-    assert (tmp_path / f"{identifier}.tar.lz4").is_file()
+    info = inspect_checkpoint(tmp_path / identifier)
+    assert (info.architecture, info.variant) == ("convnext", identifier)
+    assert info.model_config["dims"] == dimensions["dims"]
+    restored = from_pretrained(tmp_path / identifier)
+    assert restored(jnp.zeros((3, 32, 32)), inference=True).shape == (7,)
 
 
 @pytest.mark.parametrize("conv_mlp", [False, True], ids=["linear-mlp", "conv-mlp"])
@@ -271,9 +277,7 @@ def test_dinov3_convnext_huggingface_conversion_matches_transformers():
     model = dinov3_convnext_tiny_pretrain_lvd1689m(
         pretrained=False, depths=depths, dims=dims, key=jr.PRNGKey(42)
     )
-    replace_cfg, expand_cfg = converter.convnext_conversion_config(
-        depths, source="huggingface"
-    )
+    replace_cfg, expand_cfg = converter.huggingface_convnext_conversion_config(depths)
     model = convert_torch_to_equinox(
         model,
         replace_cfg=replace_cfg,

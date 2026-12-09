@@ -32,6 +32,7 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [config.py:IdentityStability] [continued_ssl.py:UnfreezePolicy] [\_typing.py:ActivationName]
 - Paths: `key_path_to_path`, `path_to_str`, `str_to_path`, `is_path_prefix`, `iter_param_leaves`, `iter_param_paths`,
   `extract_param_paths`, `make_path_tree`, `make_param_info_tree` [paths.py:path_to_str] [paths.py:str_to_path]
+  (re-exported from `meristax.core.paths`)
 - Tags: `CANONICAL_TAGS`, `Tagger`, `canonical_tags_for_path`, `infer_depth`, `infer_depth_from_tags`, and
   `resolve_tagger` (re-exported from `meristax.core.tags`), `make_tag_tree`, `iter_param_infos`, `make_param_info`,
   `infer_role`, `merge_taggers` [../core/tags.py:canonical_tags_for_path] [../core/tags.py:infer_depth_from_tags]
@@ -120,11 +121,19 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   model's leaves, or `ValueError` is raised. It selects the mask's paths as resolved under the plan's tagger, records
   `plan.report.to_dict()` as `metadata["spec"]` and stores `plan.labels` as `trainable_labels`. A `TrainableSpec` is
   resolved with `tagger` [serialization.py:\_selected_trainable_paths]
-  [serialization.py:\_require_base_for_unrepresented_trainables]. `load_delta`, `save_finetune_bundle`,
-  `load_finetune_bundle`, `save_calibration_artifacts`, `load_calibration_artifacts` [serialization.py:save_delta]
-  [serialization.py:load_delta] [serialization.py:load_finetune_bundle]. The private `_serialization_codecs.py` defines
-  the `DeltaCodec` descriptor and the registry builder that `serialization.py` uses for its built-in codecs, and
-  `supported_methods_text` formats the method names for the save error [\_serialization_codecs.py:DeltaCodec]
+  [serialization.py:\_require_base_for_unrepresented_trainables].
+  `save_delta(..., model_state=None, ..., max_shard_bytes=4 GiB)` also stores an `eqx.nn.State` (or a mapping) given as
+  `model_state`. `load_delta(base_model, path_or_bundle, *, state=None, limits=None)` returns the adapted model, or
+  `(model, state)` with the stored state bound to it when `state=` is given (typed by overloads)
+  [serialization.py:\_restore_model_state]. `save_finetune_bundle(path, bundle, *, max_shard_bytes)`,
+  `load_finetune_bundle`, `save_calibration_artifacts`, `load_calibration_artifacts`, and
+  `push_bundle_to_hub(repo_id, path_or_bundle, *, base_model=None, subfolder=None, private=None, token=None, commit_message=..., card_metadata=None, limits=None)`,
+  which uploads a bundle in one commit through `meristax._hub.push_artifact_to_hub(kind="bundle", digests=)` after
+  checking the SHA-256 each tensor file's document records, with a card linking `base_model`
+  [serialization.py:save_delta] [serialization.py:load_delta] [serialization.py:load_finetune_bundle]
+  [serialization.py:push_bundle_to_hub]. The private `_serialization_codecs.py` defines the `DeltaCodec` descriptor and
+  the registry builder that `serialization.py` uses for its built-in codecs, and `supported_methods_text` formats the
+  method names for the save error [\_serialization_codecs.py:DeltaCodec]
   [\_serialization_codecs.py:build_codec_registry] [\_serialization_codecs.py:supported_methods_text]. Public path
   parameters take `str | os.PathLike[str]`.
 - Package surface: `__init__.py` eagerly re-exports the symbols above and the PEFT exports, except
@@ -380,9 +389,9 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 - Head leaves for merging are those on a `head` or `classifier` path part, or, when `interpolate_models`,
   `uniform_soup`, `task_vector`, or `apply_task_vector` receive a `tagger` or the (first) base model declares one, those
   it tags `head`. The architecture, checkpoint, and logical-ID hashes skip head leaves by the same rule, and also the
-  RoPE and Swin settings they hash in place of computed values when that rule gives the module's legacy stored leaves to
-  the head, so a vector extracted with a tagger fails the hash check unless applied with it; without a tagger, hashes
-  match earlier versions [merging.py:interpolate_models] [peft/\_compat.py:is_head_leaf]
+  RoPE and Swin settings they hash in place of computed values when that rule, asked about the module's path with
+  `leaf=None`, gives it to the head, so a vector extracted with a tagger fails the hash check unless applied with it;
+  without a tagger, hashes match earlier versions [merging.py:interpolate_models] [peft/\_compat.py:is_head_leaf]
   [peft/\_compat.py:hash_inexact_pytree] [peft/\_compat.py:\_head_value_modules]
 - Accepted but currently unused: `WiSEFTConfig.mask`, `UniformSoupConfig.mask`, `TaskVectorConfig.mask`,
   `BreadcrumbsConfig.require_same_base_hash`, `FisherMergeConfig.require_statistics`,
@@ -400,15 +409,25 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   `jax_enable_x64`), combine with Chan's update only when every provenance field matches, and refuse to finalize with
   zero samples [calibration.py:initialize_calibration_collector] [calibration.py:combine_calibration_collectors]
   [calibration.py:finalize_calibration_collector]
-- Bundle archives contain exactly `manifest.json` and `arrays.eqx`, use format `meristax.finetune.bundle` version 1, and
-  never pickle; size limits, the arrays SHA-256, schema version, architecture hash, `sha256:` base-checkpoint hash, and
-  the lineage's logical-ID table hash, quantization fingerprint, and preprocessing fingerprint (against `feature_spec`)
-  are checked on load and raise `FineTuneBundleError`. Architecture and base-checkpoint hashes recorded before Meristax
-  2.8, which also covered values Meristax now computes such as RoPE frequencies, are accepted; a trained delta entry for
-  such a value (a module's `_legacy_stored_leaves`) raises `FineTuneBundleError` [serialization.py:\_read_archive]
-  [serialization.py:\_encode_value] [serialization.py:\_check_schema] [serialization.py:\_check_hash]
+- Bundles are directories: `adapter_config.json` (format `meristax.finetune.bundle` version 1, `has_state`, `files` with
+  the SHA-256 of every tensor file, and exactly the `FineTuneBundle` fields, some renamed: `base_model`, `base_digest`,
+  `peft_config`, `trainable_spec`) beside `adapter_model.safetensors` and, for a `model_state`, `state.safetensors`;
+  never pickled [serialization.py:\_BUNDLE] [serialization.py:\_Layout]. Each tensor file (stems `adapter_model`,
+  `state`, `calibration`) is written whole or as `<stem>-0000i-of-0000N.safetensors` shards past `max_shard_bytes`,
+  byte-identical across saves [serialization.py:\_write_artifact] [serialization.py:\_tensor_files]. The reader requires
+  one whole file or a complete shard set per stem [serialization.py:\_files_by_stem], and the shards of a stem together
+  hold exactly the tensors the document refers to [serialization.py:\_open_artifact]. A path that is a file raises
+  `FineTuneBundleError` saying `.tar.lz4` archives are no longer read. An `eqx.nn.State` `model_state` is stored as
+  `{tensor_name(StateIndex path + subpath): array}` [../core/paths.py:state_arrays] and restored with `bind_state`.
+  Delta entries are read through `_Entry` views, so a missing field raises `FineTuneBundleError` naming its place
+  [serialization.py:\_with_checked_entries]. `load_delta` runs the codec loader, which checks the architecture hash,
+  before `_check_base_checkpoint`. The document is parsed with `meristax._io.parse_document`, and the lineage,
+  `FeatureSpec` and calibration objects with `meristax._io.require_fields`. Size limits, file digests, schema version,
+  architecture hash, `sha256:` base-checkpoint hash, and the lineage's logical-ID table hash, quantization fingerprint,
+  and preprocessing fingerprint (against `feature_spec`) are checked on load and raise `FineTuneBundleError`
+  [serialization.py:\_open_artifact] [serialization.py:\_encode_value] [serialization.py:\_check_schema]
   [serialization.py:\_check_base_checkpoint] [serialization.py:\_check_bundle_lineage_consistency]
-  [serialization.py:\_apply_trainable_delta] [peft/lora.py:matches_architecture_hash]
+  [serialization.py:\_apply_trainable_delta]
 - `l2_sp_loss`, `adapter_norm_loss`, `task_vector_norm_loss`, and `ewc_loss` read each leaf's `ParamInfo` tags (the
   tagger's, else the declared tagger's, plus module tags) and leave buffers out, so buffers are never penalized.
   `l2_sp_loss` describes *reference* with the tags of *model*; `ewc_loss` still pairs every inexact leaf of the model,
@@ -419,8 +438,8 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   include `head`, the same rule as the shared mask, so fields such as `iou_head` are not pulled toward zero without that
   tag [regularization.py:\_trainable_entries] [regularization.py:ewc_loss] [regularization.py:adapter_norm_loss]
   [regularization.py:\_PEFT_TAGS] [regularization.py:\_include_l2_new_path]
-- Calibration archives use the same two members, size limits, and arrays SHA-256 check, with format
-  `meristax.finetune.calibration` version 1 and the encoded artifacts under the manifest's `artifacts` key.
+- Calibration directories use the same layout and checks, with `calibration.json` (format
+  `meristax.finetune.calibration` version 1, the encoded artifacts under `artifacts`) and `calibration.safetensors`.
   `load_calibration_artifacts` raises `FineTuneBundleError` on another format or version and validates the loaded
   artifacts [serialization.py:save_calibration_artifacts] [serialization.py:load_calibration_artifacts]
 - Delta method dispatch uses the codec registry (`lora`, `dora`, `adapter`, `prompt`, `prefix`, `scale_shift`, `ia3`,
@@ -453,11 +472,11 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
 
 ## Side Effects
 
-- Disk I/O only in `serialization.py`: saves create parent directories, stage `manifest.json` and `arrays.eqx` in a
-  system `tempfile.TemporaryDirectory()`, and write an LZ4-compressed tar atomically through `meristax._io.atomic_file`;
-  loads stream the archive and spool `arrays.eqx` to a temporary file above 64 MiB
-  [serialization.py:save_finetune_bundle] [serialization.py:\_write_archive] [serialization.py:\_read_archive]
-- `RuntimeWarning` when loading a legacy archive without an arrays checksum [serialization.py:\_read_archive]
+- Disk I/O only in `serialization.py`: saves write the directory through `meristax._io.atomic_directory`, replacing only
+  a missing, empty or same-artifact directory (`meristax._io.require_replaceable`); loads read the document and stream
+  each tensor file once [serialization.py:save_finetune_bundle] [serialization.py:\_write_artifact]
+  [serialization.py:\_open_artifact]. `push_bundle_to_hub` uploads to the Hugging Face Hub (network), and stages an
+  in-memory bundle in a `tempfile.TemporaryDirectory()` first [serialization.py:push_bundle_to_hub]
 - Importing `serialization` builds the codec registry and can raise `RuntimeError` if it disagrees with `PEFTConfig`;
   bundle enrichment reads installed package metadata for the Meristax version
   [serialization.py:\_validate_codec_config_families] [serialization.py:\_meristax_version]
@@ -475,9 +494,7 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   [serialization.py:\_checkpoint_hash] [merging.py:\_checkpoint_hash]. These value hashes also cover the static fields
   of modules that compute values from their configuration (RoPE and Swin position embeddings), so base models that
   differ only in RoPE settings do not match [peft/\_compat.py:hash_inexact_pytree]
-  [../\_legacy_layouts.py:computed_value_settings]. A base-checkpoint or architecture hash that does not match is
-  computed again in the older layout (pre-2.8 computed tables, TabPFN's zero norm bias), which evaluates the computed
-  tables on the CPU backend [serialization.py:\_check_base_checkpoint] [../\_legacy_layouts.py:legacy_leaves_with_path]
+  [../core/paths.py:computed_value_settings]
 
 ## Verification
 

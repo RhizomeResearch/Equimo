@@ -14,8 +14,7 @@ tabular layer registry.
   layers does not change the core norm registry.
 - `TabularRMSNorm(dim, eps=_NORM_EPS)`: `eqx.nn.RMSNorm` with `use_bias=False` (a scale and no shift, as TabPFN v3's
   `nn.RMSNorm`, tabpfn 10.3.0 `tabpfn_v3.py` lines 521-537), registered in the tabular `_LAYER_REGISTRY` as
-  `"tabularrmsnorm"` (not in the core norm registry). It declares `_legacy_stored_leaves = ("bias",)` and
-  `_legacy_stored_value` returns `zeros_like(weight)` [blocks.py:TabularRMSNorm].
+  `"tabularrmsnorm"` (not in the core norm registry); it holds only `weight` [blocks.py:TabularRMSNorm].
 - The blocks, `ColumnAggregator` and `TabPFN` resolve `norm_layer` through `get_layer` (tabular `_LAYER_REGISTRY` first,
   then `meristax.core.layers.get_layer`), so a norm registered (or force-re-registered) with `register_layer` is what
   they build [registry.py:get_layer].
@@ -88,8 +87,8 @@ tabular layer registry.
   `nn.RMSNorm(eps=None)` uses for float32 and lower-precision inputs, which TabPFN v3 builds its norms with (tabpfn
   10.3.0 `tabpfn_v3.py` lines 1705-1710); float64 inputs keep the float32 epsilon, unlike torch's float64 opmath path
   [blocks.py:\_NORM_EPS]. Tabular blocks and encoders default to `norm_layer="tabularrmsnorm"`, so their norms hold only
-  `weight`, as upstream's `nn.RMSNorm` does (lines 521-537). Checkpoints that also store the old always-zero `bias` load
-  through `meristax._legacy_layouts`; a nonzero stored bias raises `ValueError` [blocks.py:TabularRMSNorm].
+  `weight`, as upstream's `nn.RMSNorm` does (lines 521-537); the published checkpoints store only the norm weight
+  [blocks.py:TabularRMSNorm].
 - Family registration checks collisions in both the family registry and `_LAYER_REGISTRY` before writing either, so a
   rejected registration leaves both unchanged; `force=True` overrides [registry.py:\_register_module].
 - Attention layers require `head_dim * num_heads == dim` (`ValueError` otherwise) and validate `implementation` with

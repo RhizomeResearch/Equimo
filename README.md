@@ -32,8 +32,9 @@ to its rights holders and is not covered by Meristax's licenses.*
   plus `BlockChunk` for staged architectures ([customization](docs/customization.md)).
 - **Numerically careful.** Softmax, norms, and losses compute in float32 under `bfloat16`, with opt-in cuDNN attention
   ([mixed precision](docs/precision.md)).
-- **Safe checkpoints.** Deterministic archives with digest verification and resource limits
-  ([checkpoints](docs/checkpoints.md)), and ONNX export of feature extractors ([export](docs/export.md)).
+- **Safe, shareable checkpoints.** `config.json` plus named `safetensors`, streamed to any dtype and device, verified
+  against pinned digests within resource limits, and pushed to or loaded from the Hugging Face Hub
+  ([checkpoints](docs/checkpoints.md)); ONNX export of feature extractors ([export](docs/export.md)).
 
 ## Supported Models
 
@@ -108,7 +109,8 @@ images = jr.normal(jr.key(1), (4, 3, 64, 64))  # (batch, channels, height, width
 logits = classify(model, images)  # (4, 10)
 ```
 
-Pretrained factories download and verify their weights on first use, then load them from `~/.cache/meristax/`:
+Pretrained weights are published under [`RhizomeResearch`](https://huggingface.co/RhizomeResearch) on the Hugging Face
+Hub. Factories download and verify them on first use, then load them from the Hugging Face cache:
 
 ```python docs-test:network
 import jax.random as jr
@@ -119,6 +121,18 @@ image = jr.normal(jr.key(0), (3, 518, 518))  # use a normalized RGB image
 features = dinov2.forward_features(image, inference=True)
 cls_token = features["x_norm_cls_token"]  # (384,)
 patch_tokens = features["x_norm_patchtokens"]  # (1369, 384)
+```
+
+`meristax.from_pretrained` builds any checkpoint from its `config.json`: a published variant, a Hub repository, or a
+local directory written by `save_model`. Loading streams tensors straight to the requested `dtype=` and `device=`, and
+`verify=` (or `MERISTAX_VERIFY`) chooses whether cached files are hashed again on each load:
+
+```python docs-test:network
+import jax.numpy as jnp
+import meristax
+
+backbone = meristax.from_pretrained("dinov3_vits16_pretrain_lvd1689m", dtype=jnp.bfloat16)
+text_encoder = meristax.from_pretrained("RhizomeResearch/tips-vits14-hr", subfolder="text")
 ```
 
 [Getting started](docs/getting-started.md) covers these conventions in depth.

@@ -28,9 +28,12 @@ into the provenance file.
 ## Generate and review
 
 Never generate directly into `tests/data`. Use the exact command recorded for the fixture, replacing documented
-`/path/to/...` placeholders, and target a temporary directory such as `/tmp/meristax-references`.
+`/path/to/...` placeholders, and target a temporary directory such as `/tmp/meristax-references`. `models/ast.py`,
+`models/t0.py` and `models/tabpfn3.py` write into `tests/data` unless `--reference-dir` says otherwise, so keep the
+recorded `--reference-dir`.
 
-First validate the committed set and its provenance:
+First validate the committed set and its provenance. The validator also requires every fixture's `identifier` (the
+published variant its parity check loads) to be a variant `models/huggingface/repositories.toml` publishes:
 
 ```bash
 uv run python models/validate_references.py
@@ -84,9 +87,9 @@ reference's detections for one box exemplar with no text, generated with:
 The image is `skimage/data/coins.png` (Greek coins from Pompeii, Brooklyn Museum Collection, no known copyright
 restrictions), and the fixture stores it resized to 1008 x 1008. The checks run on CPU in the scheduled job. To run them
 on a GPU, set `JAX_DEFAULT_MATMUL_PRECISION=highest`; the default XLA GPU matmul precision alone exceeds the 5e-4 mean
-absolute error. The checks read the hosted archives through `pretrained=True`, from the cache filled by
+absolute error. The checks read the published checkpoints through `pretrained=True`, from the cache filled by
 `models/prefetch_reference_checkpoints.py`, and skip without them unless `MERISTAX_REQUIRE_REFERENCE_CACHE=1`, which
-makes a missing archive fail.
+makes a missing checkpoint fail.
 
 The tiny clip's decision trace is in `sam3_tiny_reference.json`. Its detection and track masks are a fixed script,
 because random weights produce nothing the association policy would act on; the real detector and tracker still run and
@@ -99,9 +102,11 @@ the object added with points.
 full-weight fixture triggers. Two tracks go empty on different frames and then land on one mask, so the reference
 suppresses the more recently occluded object. The `tiny` command writes it along with the tiny clip.
 
-The hosted full-weight video fixture is `sam31_video_reference.tar.lz4` in `poiretclement/equimo`, a `tar` holding one
-`npz`: the 48 preprocessed frames, the concept's token ids, the reference's decision trace in the `decisions` array, and
-the masks and IDs it emits per frame. `tests/cases/sam31_video_fixture.py` pins its digest and reads it. The clip is
+The hosted full-weight video fixture is `sam31/sam31_video_reference.safetensors` in the
+`RhizomeResearch/meristax-test-fixtures` dataset: the 48 preprocessed frames, the concept's token ids, the reference's
+decision trace (string entries such as `decisions` are kept in the `safetensors` metadata, which holds single strings
+only), and the masks and IDs it emits per frame. `tests/cases/sam31_video_fixture.py` pins its commit (`REVISION`) and
+SHA-256 and reads it. The clip is
 "[Pigeon feeding, Jardim da Estrela, 2025 01](https://commons.wikimedia.org/wiki/File:Pigeon_feeding,_Jardim_da_Estrela,_2025_01.webm)"
 (CC0), non-square, with several objects of one concept and one track removed as unmatched. Decode 48 frames, every
 second one, from 13 s, and write the float32 fixture with the concept `pigeon`:
@@ -110,8 +115,11 @@ second one, from 13 s, and write the float32 fixture with the concept `pigeon`:
 ffmpeg -ss 13 -i Pigeon_feeding.webm -vf "select='not(mod(n\,2))',setpts=N/TB,scale=640:-2" -fps_mode passthrough \
   -frames:v 48 -start_number 0 -q:v 2 frames/%05d.jpg
 /path/to/environment/bin/python models/sam31_reference.py video --checkpoint /path/to/sam3.1_multiplex.pt --frames-dir frames --concept pigeon --output-dir /path/to/output
-uv run python tests/cases/sam31_video_fixture.py /path/to/output/sam31_video_reference.npz /path/to/output/sam31_video_reference.tar.lz4
+uv run python tests/cases/sam31_video_fixture.py /path/to/output/sam31_video_reference.npz /path/to/output/sam31_video_reference.safetensors
 ```
+
+The conversion is byte-identical for equal arrays. A new fixture needs a new upload to the dataset, with the commit
+pinned as `REVISION` and the digest as `SHA256`.
 
 `sam31_video_exemplar_reference.npz` holds seeded subsets of the reference's detector masks and boxes on the first four
 frames of that clip, for one box exemplar on frame 0. The box is on a pigeon the text-prompted run detected on frame 0:

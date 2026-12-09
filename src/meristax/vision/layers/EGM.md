@@ -280,11 +280,10 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   index tables are properties computed from static fields, not PyTree leaves, so optimizers never see them and
   `eqx.tree_at` cannot replace them: build a module with other constructor arguments (`base`, `min_period`,
   `max_period`, `periods_dtype`, or the mode fields) instead. `VisionRoPE(custom_freqs=...)` stores the values as a
-  static tuple, so they must be concrete at construction. Each class names the tables in `_legacy_stored_leaves`;
-  checkpoints written before Equimo 2.8 stored them and load through `meristax._legacy_layouts`, which raises
-  `ValueError` when a stored value differs from the computed one by more than rounding (for example after weight decay).
-  Pre-2.8 Swin coordinate tables follow the old formulas, so checkpoints that stored them now fail `load_weights`.
-  `[posemb.py:VisionRoPE]`, `[posemb.py:PosEmbMLPSwinv2D]`
+  static tuple, so they must be concrete at construction. Each table-computing class declares
+  `_has_computed_tables: ClassVar[bool] = True`, so `meristax.core.paths.computed_value_settings` adds its static fields
+  to model-identity hashes (fine-tuning bundles, LoRA deltas, PMT digests). `[posemb.py:VisionRoPE]`,
+  `[posemb.py:PosEmbMLPSwinv2D]`
 - `[posemb.py:_static_table]` evaluates those tables even while tracing, so `jax.jit` programs and ONNX exports hold
   them as constants; `tests/interop/test_onnx_export.py::test_posemb_tables_export_as_constants` checks that each table
   exports as a constant. Exporting `RoPE` and the Swin tables needs jax2onnx 0.19.0 or newer (enpasos/jax2onnx#291).
@@ -330,7 +329,7 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `tests/conversion/test_optional.py` builds a `ConvNeXtOverlapStem` only when the `torch` extra is installed.
 - The computed position-embedding tables are also covered by
   `devenv shell -- uv run pytest tests/interop/test_onnx_export.py::test_posemb_tables_export_as_constants tests/test_serialization.py tests/test_checkpoint_signature_stability.py -q`
-  (constant export, which needs jax2onnx 0.19.0 or newer, and loading pre-2.8 checkpoints).
+  (constant export, which needs jax2onnx 0.19.0 or newer, and checkpoint signatures without the tables).
   `tests/vision/test_posemb.py::TestLearnedPosEmbed::test_resample_matches_torch_interpolate` checks
   `LearnedPosEmbed.resample` against a NumPy transcription of PyTorch's CPU `F.interpolate` kernels for every
   interpolation, antialias and offset combination, and

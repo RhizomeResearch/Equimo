@@ -2,15 +2,31 @@ from __future__ import annotations
 
 import argparse
 import sys
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 if __name__ == "__main__":
-    script_dir = Path(__file__).resolve().parent
-    if sys.path and Path(sys.path[0]).resolve() == script_dir:
-        sys.path.pop(0)
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where ``models/ast.py`` would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 
+from dataclasses import asdict
 
-VARIANTS = {
+from models._conversion import (
+    Tolerance,
+    add_output_arguments,
+    existing_directory,
+    existing_file,
+    image_features,
+    pending_variants,
+    reference_convnext_conversion_config,
+    save_converted,
+    variant_config,
+    vit_conversion_config,
+)
+
+VARIANTS: dict[str, dict[str, Any]] = {
     "eupe_vitt16": {"family": "vit"},
     "eupe_vits16": {"family": "vit"},
     "eupe_vitb16": {"family": "vit"},
@@ -19,6 +35,7 @@ VARIANTS = {
     "eupe_convnext_base": {"family": "convnext", "depths": [3, 3, 27, 3]},
 }
 IMG_SIZE = 224
+TOLERANCE = Tolerance(max_mean_absolute_error=5e-4)
 DEFAULT_UPSTREAM_REVISION = "7319b8be9be7f38e6c8dff822695cd62f8e4cada"
 
 
@@ -29,16 +46,12 @@ def parse_args():
     parser.add_argument("variant", choices=sorted(VARIANTS))
     parser.add_argument(
         "--source-dir",
-        type=Path,
+        type=existing_directory,
         required=True,
         help="Path to the upstream EUPE repository used by torch.hub.",
     )
-    parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        default=Path("~/.cache/meristax/eupe").expanduser(),
-    )
+    parser.add_argument("--checkpoint", type=existing_file, required=True)
+    add_output_arguments(parser)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--upstream-revision",
@@ -56,14 +69,7 @@ def parse_args():
         help="Validate inputs and print the resolved conversion work.",
     )
     args = parser.parse_args()
-
-    args.source_dir = args.source_dir.expanduser().resolve()
-    args.checkpoint = args.checkpoint.expanduser().resolve()
-    args.output_dir = args.output_dir.expanduser().resolve()
-    if not args.source_dir.is_dir():
-        parser.error(f"source directory does not exist: {args.source_dir}")
-    if not args.checkpoint.is_file():
-        parser.error(f"checkpoint does not exist: {args.checkpoint}")
+    args.variants = pending_variants(parser, args, [args.variant])
     return args
 
 
@@ -199,69 +205,22 @@ def trace_model_divergence_convnext(jax_model, pt_model, arr, key):
 def conversion_config(variant):
     info = VARIANTS[variant]
     if info["family"] == "vit":
-        return (
-            {
-                "reg_tokens": "storage_tokens",
-                "blocks.0.blocks": "blocks",
-                ".prenorm.": ".norm1.",
-                ".norm.": ".norm2.",
-            },
-            {"patch_embed.proj.bias": ["after", 2]},
-            {"pos_embed": 0, "cls_token": 0, "storage_tokens": 0},
-            [],
-        )
-
-    replace_cfg = {
-        "blocks.0.downsample.conv": "downsample_layers.0.0",
-        "blocks.0.downsample.norm": "downsample_layers.0.1",
-        "blocks.1.downsample.norm": "downsample_layers.1.0",
-        "blocks.1.downsample.conv": "downsample_layers.1.1",
-        "blocks.2.downsample.norm": "downsample_layers.2.0",
-        "blocks.2.downsample.conv": "downsample_layers.2.1",
-        "blocks.3.downsample.norm": "downsample_layers.3.0",
-        "blocks.3.downsample.conv": "downsample_layers.3.1",
-        ".blocks.": ".",
-        "blocks.": "stages.",
-        "ls.gamma": "gamma",
-    }
-    expand_cfg = {
-        "downsample_layers.0.0.bias": ["after", 2],
-        "downsample_layers.1.1.bias": ["after", 2],
-        "downsample_layers.2.1.bias": ["after", 2],
-        "downsample_layers.3.1.bias": ["after", 2],
-    }
-    for stage_index, depth in enumerate(info["depths"]):
-        for block_index in range(depth):
-            base_path = f"stages.{stage_index}.{block_index}"
-            expand_cfg[f"{base_path}.dwconv.bias"] = ["after", 2]
-            expand_cfg[f"{base_path}.pwconv1.weight"] = ["after", 2]
-            expand_cfg[f"{base_path}.pwconv1.bias"] = ["after", 2]
-            expand_cfg[f"{base_path}.pwconv2.weight"] = ["after", 2]
-            expand_cfg[f"{base_path}.pwconv2.bias"] = ["after", 2]
-    return replace_cfg, expand_cfg, {}, []
-
-
-def compare(jax_array, torch_tensor) -> float:
-    import numpy as np
-
-    return float(
-        np.mean(np.abs(np.asarray(jax_array) - torch_tensor.squeeze().detach().numpy()))
-    )
+        return vit_conversion_config("storage_tokens")
+    return *reference_convnext_conversion_config(info["depths"]), {}
 
 
 def convert(args):
     try:
-        import equinox as eqx
         import jax
-        import jax.numpy as jnp
         import numpy as np
         import torch
     except ImportError as exc:
-        raise ImportError("`torch`, Equinox, JAX, and NumPy are required") from exc
+        raise ImportError("`torch`, JAX, and NumPy are required") from exc
 
     import meristax.vision.models as mxvm
     from meristax.conversion.utils import convert_torch_to_equinox
-    from meristax.serialization import save_model
+    from meristax.vision.models.convnext import _CONVNEXT_REGISTRY
+    from meristax.vision.models.vit import _VIT_REGISTRY
 
     info = VARIANTS[args.variant]
     key = jax.random.PRNGKey(args.seed)
@@ -274,24 +233,15 @@ def convert(args):
         "pretrained": True,
         "weights": str(args.checkpoint),
     }
-    replace_cfg, expand_cfg, squeeze_cfg, jax_whitelist = conversion_config(
-        args.variant
-    )
     eupe, torch_model = convert_torch_to_equinox(
         eupe,
-        replace_cfg,
-        expand_cfg,
-        squeeze_cfg,
-        [],
-        jax_whitelist,
+        *conversion_config(args.variant),
         strict=True,
         torch_hub_cfg=torch_hub_cfg,
         return_torch=True,
     )
-    eupe = eqx.nn.inference_mode(eupe, True)
 
     arr = np.random.default_rng(args.seed).standard_normal((3, IMG_SIZE, IMG_SIZE))
-    jax_arr = jnp.array(arr)
     torch_arr = torch.tensor(arr).unsqueeze(0).float()
     if args.diagnose:
         diagnostic = (
@@ -301,27 +251,39 @@ def convert(args):
         )
         diagnostic(eupe, torch_model, arr, key)
 
-    torch_features = torch_model.forward_features(torch_arr)
+    with torch.no_grad():
+        torch_features = torch_model.forward_features(torch_arr)
     if isinstance(torch_features, dict):
         torch_features = torch_features["x_prenorm"]
-    error = compare(
-        eupe.features(jax_arr, inference=True, key=key),
-        torch_features,
-    )
-    assert error < 5e-4, f"Conversion error: {error}"
-    print("err:", error)
+    del torch_model
 
-    save_model(
-        args.output_dir / args.variant,
+    probe = partial(image_features, image=arr, key=key)
+    outputs = probe(eupe)
+    errors = TOLERANCE.check(outputs, torch_features[0], args.variant)
+
+    registry = _VIT_REGISTRY if info["family"] == "vit" else _CONVNEXT_REGISTRY
+    save_converted(
+        args.output_dir,
+        args.variant,
         eupe,
-        {},
-        torch_hub_cfg | {"upstream_revision": args.upstream_revision},
-        compression=True,
+        variant_config(registry, args.variant),
+        provenance={
+            "upstream_repo": "facebookresearch/EUPE",
+            "upstream_revision": args.upstream_revision,
+            "checkpoint": args.checkpoint.name,
+            "torch_version": torch.__version__,
+            "validation": errors,
+            "tolerance": asdict(TOLERANCE),
+        },
+        probe=probe,
+        outputs=outputs,
     )
 
 
 def main():
     args = parse_args()
+    if not args.variants:
+        return
     print(
         f"{args.variant}: source={args.source_dir} "
         f"checkpoint={args.checkpoint} "

@@ -4,22 +4,27 @@ from __future__ import annotations
 
 import argparse
 import gc
-import hashlib
 import json
 import sys
 from pathlib import Path
 
-if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
-    sys.path.pop(0)
+if __name__ == "__main__":
+    # Import siblings as ``models.*`` from the root, not ``models/`` itself,
+    # where ``models/ast.py`` would shadow the standard library's ``ast``.
+    sys.path[0] = str(Path(__file__).resolve().parents[1])
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
+from models._conversion import checkpoint_digests, variant_config
 
 import meristax.finetune as mxft
+from meristax._io import sha256_file
 from meristax.serialization import load_weights
 from meristax.vision.models import lingbot_vits16
+from meristax.vision.models.vit import _VIT_REGISTRY
 
 ATOL = 1.5e-4
 RTOL = 1e-4
@@ -27,7 +32,12 @@ RTOL = 1e-4
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archive-dir", type=Path, required=True)
+    parser.add_argument(
+        "--converted-dir",
+        type=Path,
+        required=True,
+        help="Directory holding the checkpoint directories models/lingbot.py wrote.",
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     try:
@@ -41,14 +51,11 @@ def main() -> None:
 
     jax.config.update("jax_default_matmul_precision", "highest")
     identifier = "lingbot_vits16"
-    record = json.loads(
-        (args.archive_dir / f"{identifier}.conversion.json").read_text()
-    )
+    checkpoint = args.converted_dir / identifier
     backbone = load_weights(
-        lingbot_vits16(),
-        path=args.archive_dir / f"{identifier}.tar.lz4",
-        expected_sha256=record["converted_archive_sha256"],
-        expected_model_config=record["model_config"],
+        eqx.filter_eval_shape(lingbot_vits16),
+        path=checkpoint,
+        expected_model_config=variant_config(_VIT_REGISTRY, identifier),
     )
     probe = mxft.vision.make_dense_probe(
         backbone,
@@ -84,8 +91,7 @@ def main() -> None:
             onnx.checker.check_model(graph)
             graph_path = args.output_dir / f"{identifier}_{name}.onnx"
             onnx.save_model(graph, graph_path)
-            with graph_path.open("rb") as stream:
-                graph_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            graph_digest = sha256_file(graph_path)
             session = ort.InferenceSession(
                 graph.SerializeToString(), providers=["CPUExecutionProvider"]
             )
@@ -117,7 +123,7 @@ def main() -> None:
 
     report = {
         "variant": identifier,
-        "converted_archive_sha256": record["converted_archive_sha256"],
+        "checkpoint_sha256": checkpoint_digests(checkpoint),
         "input_shape": [3, 32, 48],
         "opset": 18,
         "tolerance": {"atol": ATOL, "rtol": RTOL},

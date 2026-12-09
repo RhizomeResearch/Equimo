@@ -11,26 +11,17 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import numpy as np
-import requests
 
+from meristax import _hub
 from meristax._io import (
     atomic_file,
     copy_response,
+    read_verified,
     require_sha256,
     response_sha256,
     validate_sha256,
     verify_cached_file,
     write_sha256_record,
-)
-from meristax._pretrained import (
-    DEFAULT_REPOSITORY_REVISION,
-    PRETRAINED_TOKENIZER_SHA256,
-    pinned_sha256,
-)
-
-DEFAULT_TOKENIZER_REPOSITORY = (
-    "https://huggingface.co/poiretclement/equimo/resolve/"
-    f"{DEFAULT_REPOSITORY_REVISION}/models/tokenizers"
 )
 
 # SentencePiece models are a few megabytes at most.
@@ -78,7 +69,10 @@ def _fetch_tokenizer(url: str, expected_sha256: str | None) -> tuple[Path, bytes
                 "download it again."
             )
 
-    with requests.get(url, stream=True, timeout=60) as response:
+    # Imported on first download so importing Meristax never pays for it.
+    import httpx
+
+    with httpx.stream("GET", url, follow_redirects=True, timeout=60) as response:
         response.raise_for_status()
         trusted_checksum = expected_sha256 or response_sha256(response)
         if trusted_checksum is None:
@@ -133,44 +127,63 @@ class SentencePieceTokenizer:
         identifier: str | None = None,
         url: str | None = None,
         path: str | os.PathLike[str] | None = None,
-        repository: str = DEFAULT_TOKENIZER_REPOSITORY,
         expected_sha256: str | None = None,
     ):
-        """Load a tokenizer from a Meristax identifier, a URL, or a local path.
+        """Load a published, downloaded or local SentencePiece model.
 
-        A download must match a trusted SHA-256: ``expected_sha256``, the
-        digest pinned for an identifier in the default repository, or the one
-        the server sends as its ETag. ``expected_sha256`` is also checked
-        against a local ``path``.
+        Pass exactly one source:
+
+        - *identifier*: a tokenizer this release publishes, such as
+          ``"sentencepiece_tips"``. It is fetched into the Hugging Face cache
+          at the commit this release pins and checked against the pinned
+          SHA-256.
+        - *url*: an ``http://`` or ``https://`` file, cached under
+          ``~/.cache/meristax/tokenizers`` and checked against
+          *expected_sha256*, else against the SHA-256 the server sends as its
+          ETag.
+        - *path*: a local file, checked against *expected_sha256* when given.
+
+        Raises:
+            ValueError: If not exactly one source is given, *expected_sha256*
+                is given with *identifier*, *identifier* is not published in
+                this release, or the file does not match its trusted SHA-256.
+            FileNotFoundError: If *path* does not exist.
+            ImportError: If the ``language`` extra is not installed.
         """
-        if not identifier and not path and not url:
-            raise ValueError("At least one of identifier, path, or url is required.")
+        sources = {"identifier": identifier, "url": url, "path": path}
+        given = [name for name, value in sources.items() if value]
+        if len(given) != 1:
+            raise ValueError(
+                "Pass exactly one of identifier, url or path; got "
+                f"{', '.join(given) or 'none'}."
+            )
+        if identifier and expected_sha256 is not None:
+            raise ValueError(
+                "expected_sha256 applies to url= and path=: a published tokenizer "
+                "is checked against the SHA-256 this release pins."
+            )
         _, tensorflow_text = _require_tensorflow_text()
 
-        if identifier:
-            repository = repository.rstrip("/")
-            url = f"{repository}/{identifier}.model"
-            if expected_sha256 is None:
-                expected_sha256 = pinned_sha256(
-                    PRETRAINED_TOKENIZER_SHA256,
-                    identifier,
-                    repository,
-                    default_repository=DEFAULT_TOKENIZER_REPOSITORY,
-                )
         if url:
             _, model = _fetch_tokenizer(url, expected_sha256)
         else:
-            assert path
-            model_file_path = Path(path).expanduser()
-            if not model_file_path.exists():
-                raise FileNotFoundError(f"Tokenizer file not found: {path}")
-            model = model_file_path.read_bytes()
-            if expected_sha256 is not None:
-                require_sha256(
-                    hashlib.sha256(model).hexdigest(),
-                    validate_sha256(expected_sha256, label="expected_sha256"),
-                    label=f"Tokenizer {model_file_path!s}",
+            if identifier:
+                # download_single_file checked the cached file, but it can
+                # change before it is read, so the bytes loaded are hashed again.
+                file, expected_sha256 = _hub.download_single_file(identifier)
+                label = f"Tokenizer {identifier!r}"
+            else:
+                assert path is not None
+                file, label = Path(path).expanduser(), f"Tokenizer {path!s}"
+                if expected_sha256 is not None:
+                    expected_sha256 = validate_sha256(
+                        expected_sha256, label="expected_sha256"
+                    )
+            model = bytes(
+                read_verified(
+                    file, expected_sha256, max_bytes=_MAX_TOKENIZER_BYTES, label=label
                 )
+            )
         self.tokenizer = tensorflow_text.SentencepieceTokenizer(
             model=model, add_eos=False, add_bos=False
         )

@@ -70,7 +70,7 @@ def test_pissa_delta_roundtrip_preserves_residual_base(
         ),
         key=jr.PRNGKey(0),
     )
-    path = tmp_path / "pissa.eqft"
+    path = tmp_path / "pissa"
 
     mxft.save_delta(model, path, base_model=tiny_vision_transformer, method="lora")
     bundle = mxft.extract_lora_delta(model)

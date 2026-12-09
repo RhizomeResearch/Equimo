@@ -127,7 +127,7 @@ def test_save_delta_without_base_model_stores_only_declared_adapter_trainables(
         TinyVisionTransformer(key=jr.PRNGKey(0)), train_base=train_base
     )
     spec = spec(lora)
-    path = tmp_path / "delta.eqft"
+    path = tmp_path / "delta"
 
     if error is not None:
         with pytest.raises(ValueError, match=error):
@@ -142,18 +142,12 @@ def test_lora_delta_roundtrip(tmp_path):
     model = TinyVisionTransformer(key=jr.PRNGKey(0))
     lora = _trained_like_lora(model)
     x = jnp.ones((2, 3))
-    path = tmp_path / "delta.eqft"
+    path = tmp_path / "delta"
 
     mxft.save_delta(lora, path, base_model=model)
     loaded = mxft.load_delta(model, path)
 
     assert jnp.allclose(lora(x), loaded(x), atol=1e-6)
-
-
-class _StoredFreqs(eqx.Module):
-    """``VisionRoPE`` as models before Equimo 2.8 held it."""
-
-    freqs: jax.Array
 
 
 def _rope_vision_transformer(*, base: float = 100.0):
@@ -176,53 +170,11 @@ def _rope_vision_transformer(*, base: float = 100.0):
     )
 
 
-def test_lora_delta_saved_with_stored_rope_frequencies_loads(tmp_path):
-    model = _rope_vision_transformer()
-    old_base = eqx.tree_at(
-        lambda base: base.local_pos_embed.patch_rope,
-        model,
-        _StoredFreqs(model.local_pos_embed.patch_rope.freqs),
-    )
-    old_lora = mxft.apply_lora(old_base, mxft.LoRAConfig(rank=2), key=jr.PRNGKey(1))
-    path = tmp_path / "delta.eqft"
-    bundle = mxft.save_delta(old_lora, path, base_model=old_base)
-    assert bundle.architecture_hash and bundle.base_checkpoint_id
-
-    loaded = mxft.load_delta(model, path)
-
-    assert jnp.array_equal(
-        loaded.blocks[0].blocks[0].attn.qkv.lora_A,
-        old_lora.blocks[0].blocks[0].attn.qkv.lora_A,
-    )
-
-
-def test_delta_that_changed_stored_rope_frequencies_raises_targeted_error(tmp_path):
-    model = _rope_vision_transformer()
-    freqs = model.local_pos_embed.patch_rope.freqs
-    old_base = eqx.tree_at(
-        lambda base: base.local_pos_embed.patch_rope, model, _StoredFreqs(freqs)
-    )
-    # Weight decay shrank the stored frequencies during a full fine-tune.
-    old_trained = eqx.tree_at(
-        lambda trained: trained.local_pos_embed.patch_rope.freqs, old_base, freqs * 0.9
-    )
-    path = tmp_path / "full.eqft"
-    mxft.save_delta(
-        old_trained, path, base_model=old_base, spec=mxft.TrainableSpec(mode="full")
-    )
-
-    with pytest.raises(
-        mxft.FineTuneBundleError,
-        match=r"local_pos_embed\.patch_rope\.freqs.*version that saved it",
-    ):
-        mxft.load_delta(model, path)
-
-
 def test_lora_delta_incompatible_shape_raises(tmp_path):
     model = TinyVisionTransformer(key=jr.PRNGKey(0))
     lora = _trained_like_lora(model)
     incompatible = TinyVisionTransformer(dim=5, hidden_dim=10, key=jr.PRNGKey(1))
-    path = tmp_path / "delta.eqft"
+    path = tmp_path / "delta"
     mxft.save_delta(lora, path, base_model=model)
 
     with pytest.raises(mxft.FineTuneBundleError, match="architecture hash mismatch"):
@@ -233,7 +185,7 @@ def test_lora_delta_rejects_a_base_with_other_rope_periods(tmp_path):
     model = _rope_vision_transformer()
     other = _rope_vision_transformer(base=1000.0)
     lora = mxft.apply_lora(model, mxft.LoRAConfig(rank=2), key=jr.PRNGKey(1))
-    path = tmp_path / "delta.eqft"
+    path = tmp_path / "delta"
     mxft.save_delta(lora, path, base_model=model)
 
     arrays = [
@@ -298,7 +250,7 @@ def test_lora_family_delta_roundtrip(method, tmp_path):
         expected_type = mxft.FourierFTLinear
         trained_leaf = "coefficients_real"
 
-    path = tmp_path / f"{method}.eqft"
+    path = tmp_path / f"{method}"
     bundle = mxft.save_delta(adapted, path, base_model=model, method="lora")
     loaded = mxft.load_delta(model, path)
 
@@ -342,7 +294,7 @@ def test_delta_roundtrip_preserves_trainable_head_and_base_weight(tmp_path):
         method_name="lora",
         train_head=True,
     )
-    path = tmp_path / "trained-base-and-head.eqft"
+    path = tmp_path / "trained-base-and-head"
 
     bundle = mxft.save_delta(adapted, path, base_model=base, spec=spec, method="lora")
     loaded = mxft.load_delta(base, path)
@@ -379,7 +331,7 @@ def test_save_delta_with_a_plan_keeps_the_leaves_its_tagger_selected(tmp_path):
         plan.combine(),
         (lora.head.weight + head_step, lora.norm.weight + norm_step),
     )
-    path = tmp_path / "delta.eqft"
+    path = tmp_path / "delta"
 
     bundle = mxft.save_delta(trained, path, base_model=base, spec=plan)
     loaded = mxft.load_delta(base, path)
@@ -394,7 +346,7 @@ def test_save_delta_with_a_plan_keeps_the_leaves_its_tagger_selected(tmp_path):
     with pytest.raises(ValueError, match=r"not selected by spec.*norm\.weight"):
         mxft.save_delta(
             trained,
-            tmp_path / "spec.eqft",
+            tmp_path / "spec",
             base_model=base,
             spec=mxft.TrainableSpec(mode="peft", method_name="lora"),
         )
@@ -407,7 +359,7 @@ def test_save_delta_rejects_a_plan_prepared_for_another_model(tmp_path, with_bas
     # Prompts add a base wrapper, so none of the plan's paths are LoRA's.
     other = mxft.apply_prompts(base, mxft.PromptConfig(num_tokens=2), key=jr.PRNGKey(5))
     plan = mxft.prepare_finetune(other, trainable=mxft.TrainableSpec(mode="peft"))
-    path = tmp_path / "delta.eqft"
+    path = tmp_path / "delta"
 
     with pytest.raises(ValueError, match="plan prepared for this model"):
         mxft.save_delta(lora, path, base_model=base if with_base else None, spec=plan)
@@ -429,7 +381,7 @@ def test_save_delta_without_base_model_requires_the_method_that_stores_the_adapt
         key=jr.PRNGKey(5),
     )
     plan = mxft.prepare_finetune(prompted, trainable=_ADAPTERS_ONLY)
-    path = tmp_path / "delta.eqft"
+    path = tmp_path / "delta"
 
     if error is not None:
         with pytest.raises(ValueError, match=error):
@@ -455,7 +407,7 @@ def test_save_delta_rejects_changed_leaves_that_spec_does_not_select(tmp_path, s
         lora,
         lora.head.weight + jr.normal(jr.PRNGKey(2), lora.head.weight.shape),
     )
-    path = tmp_path / "delta.eqft"
+    path = tmp_path / "delta"
 
     with pytest.raises(ValueError, match=r"not selected by spec.*head\.weight"):
         mxft.save_delta(trained, path, base_model=base, spec=spec)
@@ -491,7 +443,7 @@ def merged_pissa():
 
 def test_save_delta_accepts_merged_pissa_with_a_base_model(tmp_path, merged_pissa):
     base, merged = merged_pissa
-    path = tmp_path / "delta.eqft"
+    path = tmp_path / "delta"
 
     bundle = mxft.save_delta(merged, path, base_model=base)
     loaded = mxft.load_delta(base, path)
@@ -514,7 +466,7 @@ def test_save_delta_rejects_a_changed_head_on_merged_pissa(tmp_path, merged_piss
     )
 
     with pytest.raises(ValueError, match="not selected by spec") as excinfo:
-        mxft.save_delta(trained, tmp_path / "delta.eqft", base_model=base)
+        mxft.save_delta(trained, tmp_path / "delta", base_model=base)
     assert excinfo.value.args[0].count("head.weight") == 1
     assert ".base.weight" not in excinfo.value.args[0]
 
@@ -524,7 +476,7 @@ def test_save_delta_without_spec_accepts_a_base_model_when_only_adapters_changed
 ):
     base = TinyVisionTransformer(key=jr.PRNGKey(0))
     lora = _trained_like_lora(base)
-    path = tmp_path / "delta.eqft"
+    path = tmp_path / "delta"
 
     bundle = mxft.save_delta(lora, path, base_model=base)
     loaded = mxft.load_delta(base, path)
@@ -540,7 +492,7 @@ def test_soft_prompt_delta_preserves_config_subclass(tmp_path, tiny_text_encoder
         mxft.SoftPromptConfig(num_tokens=2),
         key=jr.PRNGKey(0),
     )
-    path = tmp_path / "soft_prompt.eqft"
+    path = tmp_path / "soft_prompt"
 
     mxft.save_delta(model, path, base_model=tiny_text_encoder, method="prompt")
     loaded = mxft.load_delta(tiny_text_encoder, path)
@@ -565,7 +517,7 @@ def test_scale_shift_delta_roundtrip(tmp_path, tiny_vision_transformer):
         jnp.ones_like(wrapper.scale_shift.shift) * 0.25,
     )
     model = eqx.tree_at(lambda m: m.norm.scale_shift, model, scale_shift)
-    path = tmp_path / "scale_shift.eqft"
+    path = tmp_path / "scale_shift"
 
     mxft.save_delta(
         model, path, base_model=tiny_vision_transformer, method="scale_shift"
@@ -583,7 +535,7 @@ def test_scale_shift_delta_incompatible_shape_raises_bundle_error(
         tiny_vision_transformer,
         mxft.ScaleShiftConfig(target=mxft.TargetSpec(include=("*.norm",))),
     )
-    path = tmp_path / "scale_shift.eqft"
+    path = tmp_path / "scale_shift"
     bundle = mxft.save_delta(
         model, path, base_model=tiny_vision_transformer, method="scale_shift"
     )
@@ -596,33 +548,6 @@ def test_scale_shift_delta_incompatible_shape_raises_bundle_error(
         mxft.load_delta(tiny_vision_transformer, bad_bundle)
 
 
-def test_legacy_merged_orthogonal_delta_raises_targeted_error(
-    tiny_vision_transformer,
-):
-    model = mxft.apply_orthogonal_adapters(
-        tiny_vision_transformer,
-        mxft.OrthogonalAdapterConfig(
-            target=mxft.TargetSpec(tags_any=("attention.proj",), max_depth=0),
-        ),
-    )
-    module = model.blocks[0].attn.proj
-    trained_module = eqx.tree_at(
-        lambda m: m.skew,
-        module,
-        module.skew.at[0, 1].set(0.05),
-    )
-    trained = eqx.tree_at(lambda m: m.blocks[0].attn.proj, model, trained_module)
-    bundle = mxft.extract_adapter_delta(trained)
-    entries = [dict(entry) for entry in bundle.adapter_config["entries"]]
-    orthogonal = dict(entries[0]["orthogonal"])
-    orthogonal["merged"] = True
-    entries[0]["orthogonal"] = orthogonal
-    legacy_bundle = replace(bundle, adapter_config={"entries": entries})
-
-    with pytest.raises(mxft.FineTuneBundleError, match="merged=True"):
-        mxft.load_adapter_delta(tiny_vision_transformer, legacy_bundle)
-
-
 def test_ia3_delta_roundtrip(tmp_path, tiny_vision_transformer):
     model = mxft.apply_ia3(
         tiny_vision_transformer,
@@ -633,7 +558,7 @@ def test_ia3_delta_roundtrip(tmp_path, tiny_vision_transformer):
     )
     ia3 = jnp.arange(4, dtype=jnp.float32) + 1.0
     model = eqx.tree_at(lambda m: m.blocks[0].attn.proj.ia3, model, ia3)
-    path = tmp_path / "ia3.eqft"
+    path = tmp_path / "ia3"
 
     mxft.save_delta(model, path, base_model=tiny_vision_transformer, method="ia3")
     loaded = mxft.load_delta(tiny_vision_transformer, path)
@@ -646,7 +571,7 @@ def test_ia3_segment_delta_roundtrip(tmp_path, tiny_vision_transformer):
     model = mxft.apply_ia3(tiny_vision_transformer)
     ia3 = jnp.arange(model.blocks[0].attn.qkv.ia3.shape[0], dtype=jnp.float32) + 1.0
     model = eqx.tree_at(lambda m: m.blocks[0].attn.qkv.ia3, model, ia3)
-    path = tmp_path / "ia3_segments.eqft"
+    path = tmp_path / "ia3_segments"
 
     bundle = mxft.save_delta(
         model, path, base_model=tiny_vision_transformer, method="ia3"
@@ -691,7 +616,7 @@ def test_scale_shift_delta_roundtrip_on_a_layer_sized_by_its_scale(tmp_path):
         base,
         mxft.ScaleShiftWrapper(base.features, scale_shift),
     )
-    path = tmp_path / "scale_shift.eqft"
+    path = tmp_path / "scale_shift"
 
     mxft.save_delta(model, path, base_model=base, method="scale_shift")
     loaded = mxft.load_delta(base, path)
@@ -714,7 +639,7 @@ def test_vera_delta_roundtrip(tmp_path, tiny_vision_transformer):
         model,
         output_scale,
     )
-    path = tmp_path / "vera.eqft"
+    path = tmp_path / "vera"
 
     bundle = mxft.save_delta(
         model, path, base_model=tiny_vision_transformer, method="vera"
@@ -758,7 +683,7 @@ def test_dora_delta_incompatible_architecture_raises(tmp_path):
         key=jr.PRNGKey(0),
     )
     incompatible = TinyVisionTransformer(dim=5, hidden_dim=10, key=jr.PRNGKey(1))
-    path = tmp_path / "dora.eqft"
+    path = tmp_path / "dora"
     mxft.save_delta(dora, path, base_model=model, method="dora")
 
     with pytest.raises(

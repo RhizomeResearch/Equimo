@@ -33,8 +33,10 @@ Repository-specific reference for `Meristax` (`meristax`, Python 3.12–3.14 mul
 - **Parameters, buffers, and static tables:** Optimizers update every trainable array leaf (weight decay moves leaves
   even through `stop_gradient`). Compute static-config tables (RoPE frequencies, coordinate grids) via properties
   instead of storing them; declare non-trained stored arrays with `meristax.core.parameters.buffer()` and read them
-  through `jax.lax.stop_gradient`. Removing a previously stored trailing leaf requires listing it in
-  `_legacy_stored_leaves` ([src/meristax/EGM.md](src/meristax/EGM.md)).
+  through `jax.lax.stop_gradient`. Modules that compute static tables declare `_has_computed_tables = True` so
+  model-identity hashes include their settings (`meristax.core.paths.computed_value_settings`). Checkpoints name tensors
+  by PyTree path, so renaming or reshaping a leaf breaks every published checkpoint of that model: re-convert and
+  republish it ([src/meristax/EGM.md](src/meristax/EGM.md)).
 - **Low-precision (`bfloat16`) numerics:** Compute numerically sensitive ops (attention logits, softmax, norms, scan
   exponents, pooling accumulators) in at least `float32` and cast back to the input dtype; for a matmul such as
   attention logits, pass `preferred_element_type=jnp.float32` so a bfloat16 product is accumulated in float32, not
@@ -98,6 +100,23 @@ devenv shell -- uv run pytest -q                                                
   `mx`-prefixed aliases (`mxvm`, `mxam`, `mxtm`, `mxtsm`, `mxft` for `meristax.finetune`), never Equimo-era names such
   as `eqft` or `em`. Verify the Auxinax guide with `PYTHONPATH=<auxinax checkout>/src`, since Auxinax is not a
   dependency.
+- **Pretrained weights & publishing:** `src/meristax/_hub_manifest.json` pins every published checkpoint (repository,
+  subfolder, 40-character commit, per-file SHA-256); `pretrained=True` accepts exactly the variants it lists, and
+  `models/hub_publish.py` is its only writer. Publish staged `save_model` directories (one per variant under
+  `--staging`) with
+  `MERISTAX_PUBLISH_HF_TOKEN=... devenv shell -- uv run python models/hub_publish.py --staging <dir> --expected-user <hf-user> [--only <repo-or-variant> ...]`
+  (`--dry-run` renders every card offline); it never reads ambient Hugging Face credentials, skips repositories whose
+  files already match the manifest, and rewrites the manifest atomically. Repositories, licenses and cards are data in
+  `models/huggingface/repositories.toml`; conversion scripts share `models/_conversion.py` and write to
+  `artifact-staging/converted` by default. Tests that need manifest entries patch them with
+  `tests/support/hub.py:use_manifest`; only the coverage tests listed in `docs/testing.md` read the shipped manifest.
+  `MERISTAX_VERIFY=auto|fast|strict` sets how cached Hub files are re-hashed on load. Multi-GB uploads need `TMPDIR` and
+  `HF_XET_CACHE` on a writable disk path (`/tmp` is RAM-backed). The Hub allows 100 collection creations a day, and
+  creating one that exists still counts, so `--collections` stops instead of sleeping on a long rate limit; rerun it
+  without `--staging` once the limit resets.
+- **`models/` imports:** scripts there put the repository root at `sys.path[0]` (never `models/`, where `models/ast.py`
+  shadows the standard library) before any import that reaches `ast` (`dataclasses`, `inspect`, `unittest.mock`), and
+  import shared code as `models._conversion`; pytest already puts the root on `sys.path`.
 - **Markdown licenses, `artifact-staging/`, and large fixtures:** Escape numbered legal clauses as `4\.` in Markdown
   licenses so `mdformat --wrap 120` does not renumber them to `1.`. `artifact-staging/` is Syncthing-ignored but **not**
   git- or pytest-ignored—clean scratch files there (or add a local `.gitignore` / `conftest.py` `collect_ignore_glob`)

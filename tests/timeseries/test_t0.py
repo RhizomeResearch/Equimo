@@ -14,7 +14,9 @@ from meristax.core.layers import Attention, BlockChunk, Mlp, SwiGluFused
 from meristax.registry import get_model_cls
 from meristax.timeseries.models import T0, Forecast, t0, t0_alpha
 from meristax.timeseries.models.t0 import _T0_REGISTRY, _prepare_input
+from support.hub import use_manifest
 from support.init_stats import assert_normal, assert_uniform
+from support.reference_cache import require_cached_variant
 
 KEY = jr.PRNGKey(0)
 
@@ -267,23 +269,25 @@ def test_t0_pretrained_alias_loads_t0_alpha(monkeypatch):
         "group_every_n": 3,
         "dropout": 0.0,
     }
-    loaded = {}
+    loaded = []
 
-    def fake_load_weights(model, *, identifier, inference_mode):
-        loaded.update(identifier=identifier, inference_mode=inference_mode)
-        return model
+    def load_built(make, identifier, **options):
+        loaded.append((identifier, options["inference_mode"]))
+        return make()
 
     monkeypatch.setitem(_T0_REGISTRY, "t0", (cfg, {}))
-    monkeypatch.setattr(serialization, "load_weights", fake_load_weights)
+    use_manifest(monkeypatch, {"t0_alpha": {}})
+    monkeypatch.setattr(serialization, "_load_built", load_built)
 
     model = t0(pretrained=True, key=KEY)
 
     assert isinstance(model, T0)
-    assert loaded == {"identifier": "t0_alpha", "inference_mode": True}
+    assert loaded == [("t0_alpha", True)]
 
 
 @pytest.mark.parametrize("factory", [t0, t0_alpha])
-def test_pretrained_variants_reject_overridden_configs(factory):
+def test_pretrained_variants_reject_overridden_configs(monkeypatch, factory):
+    use_manifest(monkeypatch, {"t0_alpha": {}})
     with pytest.raises(ValueError, match="do not accept configuration overrides"):
         factory(pretrained=True, embed_dim=16)
 
@@ -297,8 +301,7 @@ def test_predict_matches_tfc_t0_alpha():
     snapshot = checkpoint_path if checkpoint_path.is_dir() else checkpoint_path.parent
     if not (snapshot / "model.safetensors").is_file():
         pytest.skip(f"upstream T0 checkpoint is missing from {snapshot}")
-    if not Path("~/.cache/meristax/t0/t0_alpha.tar.lz4").expanduser().is_file():
-        pytest.skip("converted T0-alpha weights are not cached locally")
+    require_cached_variant("t0_alpha")
 
     torch = pytest.importorskip("torch")
     upstream = pytest.importorskip("t0")

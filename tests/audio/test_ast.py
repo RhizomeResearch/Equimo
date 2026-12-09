@@ -8,6 +8,7 @@ import pytest
 import meristax.audio.models as am
 import meristax.finetune as mxft
 from meristax.registry import get_model_cls
+from support.hub import use_manifest
 from support.init_stats import assert_normal
 
 KEY = jr.PRNGKey(0)
@@ -246,8 +247,15 @@ def test_ast_weight_init_matches_reference():
             assert np.abs(values).max() > 0.5 * bound
 
 
-def test_ast_unsupported_pretrained_variant_raises():
-    with pytest.raises(ValueError, match="Supported AST pretrained variants"):
+def test_ast_unsupported_pretrained_variant_raises(monkeypatch):
+    published = (
+        "ast_base_patch16_audioset_10_10_0_4593",
+        "ast_base_patch16_speechcommands_v2_10_10_0_9812",
+    )
+    use_manifest(monkeypatch, {name: {} for name in published})
+    with pytest.raises(
+        ValueError, match=f"Supported AST pretrained variants: {', '.join(published)}"
+    ):
         am.ast_base_patch16_224(pretrained=True)
 
 

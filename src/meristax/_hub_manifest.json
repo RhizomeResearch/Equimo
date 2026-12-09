@@ -1,0 +1,1811 @@
+{
+  "models": {
+    "ast_base_patch16_audioset_10_10_0_4593": {
+      "family": "ast",
+      "files": {
+        "config.json": "2485f10c306b0bdb97199e47631927db348cdf07c077b4e9ba77d763d81ef6dc",
+        "model.safetensors": "c3d9fe3ea55ca8d897db806ebfd5854db94e204ca6ab6de68165d887f55e3ae3"
+      },
+      "license": "bsd-3-clause",
+      "modality": "audio",
+      "repo_id": "RhizomeResearch/ast-base-patch16-audioset-10-10-0-4593",
+      "revision": "29d1fc4542dfa0655343368ceed20a22c06612ea",
+      "subfolder": null,
+      "total_weight_bytes": 346392180
+    },
+    "ast_base_patch16_speechcommands_v2_10_10_0_9812": {
+      "family": "ast",
+      "files": {
+        "config.json": "e1865fdd6d7f697a6c97873f1e666ca2fbc7fbdb6c2893c12605d6143e6d9bab",
+        "model.safetensors": "1eb2e5a8d270f14e4a7b8917870cd8216791e408ecaf849c96f301e4a36f4d2b"
+      },
+      "license": "bsd-3-clause",
+      "modality": "audio",
+      "repo_id": "RhizomeResearch/ast-base-patch16-speechcommands-v2-10-10-0-9812",
+      "revision": "42bb476d0b1074b4d1bc8da01ba2ac980e8f3452",
+      "subfolder": null,
+      "total_weight_bytes": 341597892
+    },
+    "convnext_atto": {
+      "family": "convnext",
+      "files": {
+        "config.json": "96e77a472e6426eda8d4c555fc77cc06690c50d62ed9a0240bfc8a17ab742f3e",
+        "model.safetensors": "c3ac2702a0025d8d5513bdce06cb37c86aece34b6b2eda4b661e1b1ff0fd0b0c"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-atto",
+      "revision": "1037eb624c3254fd93087c4f2f480c743d7592c2",
+      "subfolder": null,
+      "total_weight_bytes": 14794808
+    },
+    "convnext_atto_ols": {
+      "family": "convnext",
+      "files": {
+        "config.json": "b5364365ab4d5160ecae67d04cfaeb5c85afa7fac77d06eb9c37723656e3eb8d",
+        "model.safetensors": "2451ef82d43d5cde09b46e3de4d284e624c368d36b1f8e03848e5f6e010901d7"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-atto-ols",
+      "revision": "c27d22232b54ffb4a7ee4f89a1983a08e210a65f",
+      "subfolder": null,
+      "total_weight_bytes": 14824584
+    },
+    "convnext_base": {
+      "family": "convnext",
+      "files": {
+        "config.json": "5652152739e30b26fe02075e8411a4b1df1ae9696142623dfda63641b1805060",
+        "model.safetensors": "f97da004e4c8d524f62230329a6644d5f2f49be58f288adc25ec907ff0dfefb1"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-base",
+      "revision": "5d3943a96d059d14fffeae0f77d9dbc41f73ed68",
+      "subfolder": null,
+      "total_weight_bytes": 354401360
+    },
+    "convnext_base_fb_in22k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "279acbd98295a1e69e0bf367767b8945c34076e6a59162c76c678f7c106bd1fd",
+        "model.safetensors": "7449ecbf0425657c66e843c2e907ea5dfdc04f66f5a2e8f581be4981765ad230"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-base-fb-in22k",
+      "revision": "1b611e8e04e5db83cf134a09a4fa3514fb588290",
+      "subfolder": null,
+      "total_weight_bytes": 439849460
+    },
+    "convnext_base_fb_in22k_ft_in1k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "b7811bc8f54b581f5bb94aa135a568181f096e8340328f249aae6e0e4a33867d",
+        "model.safetensors": "cc58514e612d356da4be23e7bf3c87152a261abebdb0411bde2a3d2037c006fb"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-base-fb-in22k-ft-in1k",
+      "revision": "3bfd473bfb4daeea37034dd43c0fcd58a1ebdc14",
+      "subfolder": null,
+      "total_weight_bytes": 354401360
+    },
+    "convnext_base_fb_in22k_ft_in1k_384": {
+      "family": "convnext",
+      "files": {
+        "config.json": "e26c97d0c03fc3674dc1b435f2fe2d2eb9a2a0c501f255a1bc976c81f3f96fd9",
+        "model.safetensors": "426ff3d080d4905872933e0cd143617369e5d14402e6609f7465c2b5d499e8bc"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-base-fb-in22k-ft-in1k-384",
+      "revision": "90e3c48c699b21160308e45e1d311fcce9f29817",
+      "subfolder": null,
+      "total_weight_bytes": 354401360
+    },
+    "convnext_femto": {
+      "family": "convnext",
+      "files": {
+        "config.json": "b1fd27538883e16214330df548b1a915c0aa557cc1668db6ad111b8b82767535",
+        "model.safetensors": "2167ce2277906343a92403268e6785c4a16dd85487e572ff7264f8869764e94d"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-femto",
+      "revision": "429a18762669e4c0b45454c62bfa95f227c67c58",
+      "subfolder": null,
+      "total_weight_bytes": 20883896
+    },
+    "convnext_femto_ols": {
+      "family": "convnext",
+      "files": {
+        "config.json": "2d26fd87a2f3bdb9e3861fad9250aa36decac1e7214469679408982e4f24ddec",
+        "model.safetensors": "0fe3871fe92e1071d1ddca2b54c5a3efb58bfbd3cfaafd0de79059794b28266a"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-femto-ols",
+      "revision": "2340d1e96acb7a049e0d1edf7df8440f25582fb5",
+      "subfolder": null,
+      "total_weight_bytes": 20919040
+    },
+    "convnext_large": {
+      "family": "convnext",
+      "files": {
+        "config.json": "09c4fc57f762f98ec74b8f45bd20d203a5803c73e6b62bec8fd679537d602b82",
+        "model.safetensors": "ff98fddaf6b6f08ce7dcaa1b9d8c32dfeffa2c3027d0ced4e32ca8f464769318"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-large",
+      "revision": "1f725e503efadd03d720268c6fd58d516d0a9cbb",
+      "subfolder": null,
+      "total_weight_bytes": 791105016
+    },
+    "convnext_large_fb_in22k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "388ff29807b9a32c30868abeb8a37b4c81147cad2d3ecd0d9c2442da5a7be133",
+        "model.safetensors": "8dd4923af5f03babc785179c632856f5e24de16e8a73aaf32c21e3b69a070ef8"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-large-fb-in22k",
+      "revision": "4a9b6b2535159a09a0eefd5c9aef9eb6affebd6b",
+      "subfolder": null,
+      "total_weight_bytes": 919235492
+    },
+    "convnext_large_fb_in22k_ft_in1k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "847fc15f0f5910e93404e7298b4ec8ffebc95461814335e983754e92a2c31513",
+        "model.safetensors": "cb2e4f3039c5c8ba090c1e495f11e4efc3d4794bf47bdb4bd34d9d069dd427f5"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-large-fb-in22k-ft-in1k",
+      "revision": "e5c98284ac08cabeb0c084bcb9be38901ea12561",
+      "subfolder": null,
+      "total_weight_bytes": 791105016
+    },
+    "convnext_large_fb_in22k_ft_in1k_384": {
+      "family": "convnext",
+      "files": {
+        "config.json": "50b4ca20e7ac3168d766b95305c8e52d029c49b1027277383d8e5e857942456a",
+        "model.safetensors": "bae1112e2b56193ce2fd1fe8ff515662a0f717326185ea60926258de58d366c0"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-large-fb-in22k-ft-in1k-384",
+      "revision": "d8d3dd4010237b384c67e5f5beb0daf738516f01",
+      "subfolder": null,
+      "total_weight_bytes": 791105016
+    },
+    "convnext_nano": {
+      "family": "convnext",
+      "files": {
+        "config.json": "7715072474dddca534b955d94dda8e27c8de64bd4f4da1fd66c425494aa1ddc4",
+        "model.safetensors": "22c5acf095b9e73e014517cc178463c2d8e109c326443b8f22959b2681a56494"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-nano",
+      "revision": "357c5499ddaa586e6aaad7a6f0b34dd7154e41ac",
+      "subfolder": null,
+      "total_weight_bytes": 62389008
+    },
+    "convnext_nano_in12k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "7c99d41e46b976f2196a4ae4cdea47619287b54cba357d7762f5ed2c49180c2c",
+        "model.safetensors": "599adc68501ba44c983648b30c3b350702596b4275b51202bf45cca9b9de3941"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-nano-in12k",
+      "revision": "94d6e80dd1e7d683f8b94dc58452dfab1aec02bd",
+      "subfolder": null,
+      "total_weight_bytes": 90134060
+    },
+    "convnext_nano_in12k_ft_in1k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "86e0db07c541d5adae47e140b7ade890b306a9c167355be1ed07989e68bf9c3a",
+        "model.safetensors": "caaf2841e228faf9645923987b006a5c99cb9a1b213c8f13bfdecb269e330fac"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-nano-in12k-ft-in1k",
+      "revision": "4c4a1d19de8ede54533f6b87ce7671b32a64a61b",
+      "subfolder": null,
+      "total_weight_bytes": 62389008
+    },
+    "convnext_nano_ols": {
+      "family": "convnext",
+      "files": {
+        "config.json": "1a46386a4a6444ff2c193f301d0eddf83bddcbf7deb9e87e717eaa69cf6ca99a",
+        "model.safetensors": "bac682f85db8070a9c1f5e13b9a16ead660d5bba18f2d60591e40f5dc7e36f50"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-nano-ols",
+      "revision": "5cd9b4e09f045ab1e80754269b7a5a0d285a04da",
+      "subfolder": null,
+      "total_weight_bytes": 62613216
+    },
+    "convnext_nano_r384_ad_in12k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "67d6661cee7a851e983aa5ab4ada105171a93e0155dbf009009d1eaf7cdb0798",
+        "model.safetensors": "bedb40ad9fb08ed0938804abd19f02223cb532e48e029071ea9063a60ffd0e31"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-nano-r384-ad-in12k",
+      "revision": "58f46f6def8ee2e5cd1359c955c36dfd3b02dd56",
+      "subfolder": null,
+      "total_weight_bytes": 90134060
+    },
+    "convnext_nano_r384_in12k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "5261353bc11c992230abcc28bcef3b2613cae97df88ceac6b265b9eeaf898c7f",
+        "model.safetensors": "7da70ecd42dc3d112eb77612304937ebbba5b54b9c356933a183cceeee3a25bb"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-nano-r384-in12k",
+      "revision": "696b2ac74e60d39c1926a03c635256b30aa9e6aa",
+      "subfolder": null,
+      "total_weight_bytes": 90134060
+    },
+    "convnext_nano_r384_in12k_ft_in1k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "ee357f18cee14faabfe318064962a196aa16e8cc4ff13cfef625eb9479903e27",
+        "model.safetensors": "66716a99ce5ba7b1c62b4138ded5a1fa2f5d60331729d26f09ec826e908113e4"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-nano-r384-in12k-ft-in1k",
+      "revision": "38630c1023d0c3262517d74be3fb9ec56a329eb6",
+      "subfolder": null,
+      "total_weight_bytes": 62389008
+    },
+    "convnext_pico": {
+      "family": "convnext",
+      "files": {
+        "config.json": "f2b83ddac3effb03dfcd99c2a1dd478d5573825ce54508b7161fe54fa7aab5ad",
+        "model.safetensors": "02cb35246905987106a0b2d4c6c7064f3c34d27904aa8bb5328c5b2a8311d617"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-pico",
+      "revision": "7cf50d842d851526fca044e0c32dde62fa8e1dfe",
+      "subfolder": null,
+      "total_weight_bytes": 36195592
+    },
+    "convnext_pico_ols": {
+      "family": "convnext",
+      "files": {
+        "config.json": "a844d795f4a825756b57d2c4b814279bc87318c311b444b4b63010b7316797ae",
+        "model.safetensors": "260863e1e4a5126ff4071febb4e2f9137250add9d2bb5afb3a58a46f6b9317c8"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-pico-ols",
+      "revision": "2bb1812ec9f657fac21e4ff82285a90dba44b85b",
+      "subfolder": null,
+      "total_weight_bytes": 36260816
+    },
+    "convnext_small": {
+      "family": "convnext",
+      "files": {
+        "config.json": "ae085917919c3d7397306d01e70d94954eb15c0fb3518d965cfcd781da3831a7",
+        "model.safetensors": "7b3c1dd1885089616ec9da4c1a83c6dbefbacb1d8d69698c30d94aab3e2ebdd0"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-small",
+      "revision": "c72f67f5e5530bd6d36da7d95b0c4f35651db788",
+      "subfolder": null,
+      "total_weight_bytes": 200929976
+    },
+    "convnext_small_fb_in22k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "d02c0b707fa5a4247f5a380314fe0b4f7c15d83cafb8f620df2a0dc6773f1a21",
+        "model.safetensors": "0053ea6cb98dd518abc63fe42d984994d51d8fdda5476824638cff183922cdea"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-small-fb-in22k",
+      "revision": "59aa9d31b092a1e492428b4d2cd7fa21c6f00b1d",
+      "subfolder": null,
+      "total_weight_bytes": 265036892
+    },
+    "convnext_small_fb_in22k_ft_in1k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "0b1a65ceb00ffe2716787cc5031dd36ce317175edee5d773b903b20cd7633a82",
+        "model.safetensors": "72c2f00de76be720a6245bae4fbebbeb86f406bde2f5b00fa33b7d548afb717b"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-small-fb-in22k-ft-in1k",
+      "revision": "ba11d8eeb4870fbaaada04f2a49f802b690979b1",
+      "subfolder": null,
+      "total_weight_bytes": 200929976
+    },
+    "convnext_small_fb_in22k_ft_in1k_384": {
+      "family": "convnext",
+      "files": {
+        "config.json": "2351cef9acbd030f24e522f47503a870d5e32c7114242b21198456eb559d4a2d",
+        "model.safetensors": "6aac74b645772a2f68dc3b124364c8894cade03f1d057e5cba88451f87351503"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-small-fb-in22k-ft-in1k-384",
+      "revision": "655441d63408c2d91c03a3a1dabe3a4d1caad29c",
+      "subfolder": null,
+      "total_weight_bytes": 200929976
+    },
+    "convnext_small_in12k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "3f569e8d303055589f136c8fa479112bbebbbf71714597b326f2d2b94d3684ac",
+        "model.safetensors": "69c905fa4fc79b81a9edca1607ddd61d6c85ebdd70d5e8e3d2b67f05e12ee018"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-small-in12k",
+      "revision": "cff21de3e04b0b2b60abc94d718f37b04a199490",
+      "subfolder": null,
+      "total_weight_bytes": 234215372
+    },
+    "convnext_small_in12k_ft_in1k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "7da7cc1b567e4bf427fb08d2ecedb33b866f72c71f2d9d8a4c3e2438f575a3ae",
+        "model.safetensors": "27dbfd706b0efa765c08d32ee02286734680eb984f7444ae95b4215a6bed7e19"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-small-in12k-ft-in1k",
+      "revision": "888a71d0e809c9d76d3f25616a1d37761957bdb2",
+      "subfolder": null,
+      "total_weight_bytes": 200929976
+    },
+    "convnext_small_in12k_ft_in1k_384": {
+      "family": "convnext",
+      "files": {
+        "config.json": "b4503239db2eaf26b30a12ee103c6dbd3ae3bfa6bd176a61e23ee30ad96bfc78",
+        "model.safetensors": "1044a2a721b49b65b565a563f433af8281bab2ff3888143bc6c9b2981ad2355e"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-small-in12k-ft-in1k-384",
+      "revision": "6f452cd2085dfb144179e4822946b7934f433d0c",
+      "subfolder": null,
+      "total_weight_bytes": 200929976
+    },
+    "convnext_tiny": {
+      "family": "convnext",
+      "files": {
+        "config.json": "50ed85c019a0692a9310d09670c6396ebdf1a18d9de0c07ead27f5df10401ed6",
+        "model.safetensors": "4fadac7865c547bffd3d3d20151dd234c2ea09146407e663d811835f7b9e45c2"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-tiny",
+      "revision": "dc9a5c694c53889fc1a2db9573384acad333d9ea",
+      "subfolder": null,
+      "total_weight_bytes": 114374920
+    },
+    "convnext_tiny_fb_in22k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "a0f3c9c4d7f65b1ff6b0ccbb37ad5566b9af076c7d8aa5423436ea3108ed2a84",
+        "model.safetensors": "0105027fad785128e720d13b4393f688775990907a0ac1597f96c064265c9a8d"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-tiny-fb-in22k",
+      "revision": "81d9f9e000e4792bf3fb080ee7c9353411807dca",
+      "subfolder": null,
+      "total_weight_bytes": 178481844
+    },
+    "convnext_tiny_fb_in22k_ft_in1k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "9c53de4a750b83f35e4391cb233ab7d068ebcbbd75f16d3954f301c624180a9d",
+        "model.safetensors": "d8e527e062f422f9aceb3d07f0994b0d1d1ca3d458e8d3c939e593da389c0387"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-tiny-fb-in22k-ft-in1k",
+      "revision": "f4d0c384d351990a4ee5f3cf6566a030bfe4f160",
+      "subfolder": null,
+      "total_weight_bytes": 114374920
+    },
+    "convnext_tiny_fb_in22k_ft_in1k_384": {
+      "family": "convnext",
+      "files": {
+        "config.json": "21693d031878cd6fb49a797c9217b75f93e8a0098635e72f817976c45afbe193",
+        "model.safetensors": "0563c96cfe2c0b921dd4ab400b50816c0d6fb1525c04223f750df39607660651"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-tiny-fb-in22k-ft-in1k-384",
+      "revision": "61c3c42fa5f26bbb55a72efacecfbd70ab374c9b",
+      "subfolder": null,
+      "total_weight_bytes": 114374920
+    },
+    "convnext_tiny_in12k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "e148500d80fb24ef8213e575bec54f2bacbde68b882ba536e5db49e5087a294e",
+        "model.safetensors": "51fb1b1e2e298b54786a42b8303fea16401a0229d5f2167f734b605bd51c1963"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-tiny-in12k",
+      "revision": "acaf3032af0ba66ce26484f87117e85062f0c9e9",
+      "subfolder": null,
+      "total_weight_bytes": 147660324
+    },
+    "convnext_tiny_in12k_ft_in1k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "ac89f59240c2b6f5fec3899de979d6ffb921a73bf8ba14a5a6afbf2d48e648ee",
+        "model.safetensors": "3477dfd526e3db2c2348385b1b68434a163f8ccbc43d62b33e20454c45649541"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-tiny-in12k-ft-in1k",
+      "revision": "9be719481e941131fa25dae49e546dfc5841bc2a",
+      "subfolder": null,
+      "total_weight_bytes": 114374920
+    },
+    "convnext_tiny_in12k_ft_in1k_384": {
+      "family": "convnext",
+      "files": {
+        "config.json": "7c10fc8d5ebd0fadded64c217f6e6eb416c0b920dc5803eb9c582005a32a87fd",
+        "model.safetensors": "153f916345b73ac99890305d4d050f9d85443ff4b8452a0edc9344abf7abce39"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-tiny-in12k-ft-in1k-384",
+      "revision": "81d945d8d512ff2ba2d21c261274d622919c6b39",
+      "subfolder": null,
+      "total_weight_bytes": 114374920
+    },
+    "convnext_xlarge": {
+      "family": "convnext",
+      "files": {
+        "config.json": "b5ee69e9b297a2342f200086bea765f4221426bd1d580e6294029e75cf54af93",
+        "model.safetensors": "db94c8519ccfe5884114fa78f584d338415ca46269aa4825c1d624afbf7f584e"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-xlarge",
+      "revision": "20007caa0034ccdececb1528d59af9242d78c274",
+      "subfolder": null,
+      "total_weight_bytes": 1400823912
+    },
+    "convnext_xlarge_fb_in22k": {
+      "family": "convnext",
+      "files": {
+        "config.json": "a984176e56fd7d81f8cec96dbde54655a3f14b6c0c070b5d4ca5cc27f29e9e74",
+        "model.safetensors": "d03da81d14650a760e50ef4834686c5909613a1911c2ba8618a48786a84df6b9"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-xlarge-fb-in22k",
+      "revision": "2e3e71eb734962da01fa4491e07273a1830229d5",
+      "subfolder": null,
+      "total_weight_bytes": 1571636748
+    },
+    "convnext_xlarge_fb_in22k_ft_in1k_384": {
+      "family": "convnext",
+      "files": {
+        "config.json": "0e6f3d4d92bb77b89c82fdf99ab3b4313128bcb28e677205cebd6b37f2111a14",
+        "model.safetensors": "00652308a8adbdbca57b63d300f16ce03addf3d64694ece14f2e8c785090f536"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-xlarge-fb-in22k-ft-in1k-384",
+      "revision": "6990ad78f22099322f4aac445486212c684f4c09",
+      "subfolder": null,
+      "total_weight_bytes": 1400823912
+    },
+    "convnext_zepto_rms": {
+      "family": "convnext",
+      "files": {
+        "config.json": "c29bbd89476d4681985e03cec2aedb072e18e0255d462bb003668f9a067746f2",
+        "model.safetensors": "0696669ef8d588365be00c3cae239121103018d189c63c4c863064851733253a"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-zepto-rms",
+      "revision": "12c6a84104c1fad22e51e13aed4a9f8148821b07",
+      "subfolder": null,
+      "total_weight_bytes": 8632160
+    },
+    "convnext_zepto_rms_ols": {
+      "family": "convnext",
+      "files": {
+        "config.json": "c78ade6735061b9be04933f9d42d47ad60f630ee8cad97babe9c4963d69c15ba",
+        "model.safetensors": "d39c4c629d388c8a81eed1d6e392b092124c1ddda1132bb6a574ef7b02009efc"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnext-zepto-rms-ols",
+      "revision": "97bc7be4870696d3780683df8e83f4a82980b20e",
+      "subfolder": null,
+      "total_weight_bytes": 8666680
+    },
+    "convnextv2_atto": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "c6cf2585e3884069f9521be60f2b95883b9daa32c2a6eddf921a5d9184a1c705",
+        "model.safetensors": "42f59ade8400a4c33dffe35f5422efd82158221e0851ff9c9695e3928a07c3c1"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-atto",
+      "revision": "f4b971a9ec28a0143f0575ab871daac518aa2da0",
+      "subfolder": null,
+      "total_weight_bytes": 14847456
+    },
+    "convnextv2_atto_fcmae": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "688c914e6d28212467a2115b621405352033ea20ecd365fef88395447d6ec0ea",
+        "model.safetensors": "c7242a8d8288762e202b2f88e20b90874074b9a2969b56f18c5644a475b0f6a0"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-atto-fcmae",
+      "revision": "4d02521c65d19ace6450559b943c02b816c6df68",
+      "subfolder": null,
+      "total_weight_bytes": 13563288
+    },
+    "convnextv2_base": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "8c22df7a2ba8f5ecc9ffc44aae527b9fc61fb115eefc6ffbf8c7f4a82b867eac",
+        "model.safetensors": "6babd32386661f6cc3eb5b215991ba0c2df20fc87c5bb938f3f848d1bdcf68c0"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-base",
+      "revision": "b225b4712f9ab199e2e8072a6daf101ce9e76380",
+      "subfolder": null,
+      "total_weight_bytes": 354910256
+    },
+    "convnextv2_base_fcmae": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "3d2ddbc613aada270c848f499061dcd6b3b21ce0d3637178ad5496a6b89ec602",
+        "model.safetensors": "a51f0190a50a59e2dfaf7eb85a18db4a421b3cf32a2cb3e6a284aba814562d64"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-base-fcmae",
+      "revision": "c1030002ba0aabde0bfa92e1093a2ac3365b2de8",
+      "subfolder": null,
+      "total_weight_bytes": 350810088
+    },
+    "convnextv2_base_fcmae_ft_in22k_in1k": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "90e30747be16582d643d15ed050a70cb0af4f27ad49ad8e586108e74308a6942",
+        "model.safetensors": "09d26400f27216ed605392498b98e8485775962364e8557e5675e94eeb1aa4e0"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-base-fcmae-ft-in22k-in1k",
+      "revision": "652f4c5f6161de8707234da63909cebb71de18c5",
+      "subfolder": null,
+      "total_weight_bytes": 354910256
+    },
+    "convnextv2_base_fcmae_ft_in22k_in1k_384": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "bc08ae00a1b4deb2dfa6f1e31ca5423b705031abdbbc35ff32e87038ec8a20d5",
+        "model.safetensors": "d28b8badf72970655e7ae92121f124a1d7e9d7104b046d0752e2efea4705ed46"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-base-fcmae-ft-in22k-in1k-384",
+      "revision": "3fedc78c5789f343df654368e86892ac9262a914",
+      "subfolder": null,
+      "total_weight_bytes": 354910256
+    },
+    "convnextv2_femto": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "0ee339e1cd2a57a97a9dcb13028d16d007e9ffe58b01aa3862b4fe59576467ee",
+        "model.safetensors": "2d3f781106a7b2ad3332368de9be33d513487a8710dbdb2e28ad85d51209917e"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-femto",
+      "revision": "8698226c4e8f157cccaa758351a73dccb904c534",
+      "subfolder": null,
+      "total_weight_bytes": 20946848
+    },
+    "convnextv2_femto_fcmae": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "39c2e7cc61520c6b6cbccf50cf5d753438747e6660496e7abce885b47b3b4a66",
+        "model.safetensors": "ae296f66b2da80d05b3b0c5f74410903dedbe890ec00908be2c641c3050b728b"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-femto-fcmae",
+      "revision": "a752e10139eba66027373a4c87f8e99b7cf303a7",
+      "subfolder": null,
+      "total_weight_bytes": 19406680
+    },
+    "convnextv2_huge": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "d910d5b332ce1db6d81eeb38a19028ee0652aaab3f2d8f45373c1edd1f26a84d",
+        "model.safetensors": "a0ebeb983bd3080e8c3da9000ac7e51c27dd1ed1b5c2235435374f63b0f795ec"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-huge",
+      "revision": "b78dee6343e8a69a06aa3aeee2f813fcbb07c750",
+      "subfolder": null,
+      "total_weight_bytes": 2641198488
+    },
+    "convnextv2_huge_fcmae": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "87d1384efd62869b5f08c32fbb2afbe850cb319336025e6fc22a44e6e3cfb05d",
+        "model.safetensors": "569255d34922a0bbea69fa2534412ff58bc88640279361efdf4b68d6e24e32b2"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-huge-fcmae",
+      "revision": "4a5b16a427146a666cfa27240a9f4ab10b5102a7",
+      "subfolder": null,
+      "total_weight_bytes": 2629930312
+    },
+    "convnextv2_huge_fcmae_ft_in22k_in1k_384": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "7d6ff37c593bc7c0a86325e9b64a00ddb97619bdead7641175d2a453c89b8001",
+        "model.safetensors": "75431d151e2d4ff1311ca78181d3a92ce5225392f9f5f549a8f1432e3f39881a"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-huge-fcmae-ft-in22k-in1k-384",
+      "revision": "6736f3a2d2c6f49b246913187b1c6a1b189cc5c7",
+      "subfolder": null,
+      "total_weight_bytes": 2641198488
+    },
+    "convnextv2_huge_fcmae_ft_in22k_in1k_512": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "75fae0095d51c2b13df38c0456318ab550a72bbbb56233b3fee31de46336cb38",
+        "model.safetensors": "601cec1fbd6aba3c2fe20734bc48975fb97e350a19bf2871b80d4732376e01ad"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-huge-fcmae-ft-in22k-in1k-512",
+      "revision": "7c7c3eb840adebe9ffca6e1ee596607e541a2ae7",
+      "subfolder": null,
+      "total_weight_bytes": 2641198488
+    },
+    "convnextv2_large": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "67afc5a1d043d44380d439426f9eeb0681ce699f994bfc1889b77155520c24be",
+        "model.safetensors": "71868b82d5b4337fdf842f69a9b1362e8d6b430cc05773cde84047496f5a7c2c"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-large",
+      "revision": "f01e9993ddd437a9f3523450e5127264869a9906",
+      "subfolder": null,
+      "total_weight_bytes": 791866608
+    },
+    "convnextv2_large_fcmae": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "82c0059554d9b1badbcfe00c7c74018df8c3293ea26dc142fe0659958c21b643",
+        "model.safetensors": "e1ed76727a172142c4b2d143e82946186b592d67ffa34655b134921d89ad9fc2"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-large-fcmae",
+      "revision": "badccf5929fa2a69ab4df5b76753d1f535a07a84",
+      "subfolder": null,
+      "total_weight_bytes": 785718440
+    },
+    "convnextv2_large_fcmae_ft_in22k_in1k": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "faf9ac5cc5ae928113ca3add21b0b746a74d6ffb81e810e34b609f11fd7a1af7",
+        "model.safetensors": "cdd15889886226daecfcc2428ec093c2e9168bcb324097dfb08906ac43d90049"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-large-fcmae-ft-in22k-in1k",
+      "revision": "7490f5b80795a06f29a93fd24a71c4bccea4a912",
+      "subfolder": null,
+      "total_weight_bytes": 791866608
+    },
+    "convnextv2_large_fcmae_ft_in22k_in1k_384": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "5d643af72be044405a16abccb74b0d1369884e16adcea9e5a74252ff6f30286a",
+        "model.safetensors": "dc2f67d43dbe9b8b5390676c3b0aac4c4bce4f8f77d48cdba5bb9f4bcfdfd3bb"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-large-fcmae-ft-in22k-in1k-384",
+      "revision": "4a3b603fd74abba972ec6a5dbdeef69d140f75fe",
+      "subfolder": null,
+      "total_weight_bytes": 791866608
+    },
+    "convnextv2_nano": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "66408ecc7420ae09610a10d95a6bc28374635f12f2a1c56a19b27dc99ecb7262",
+        "model.safetensors": "f7fddb338b46f586ce393bf5cbfedce5509a59ea6cd272ca2e35e6a5716acc15"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-nano",
+      "revision": "90522a2f9c6cf575ff8baad543cf0d448513f49c",
+      "subfolder": null,
+      "total_weight_bytes": 62511312
+    },
+    "convnextv2_nano_fcmae": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "4bc3565c7fdd43f00fef7fdc83bb14b104e9f5e339c1471a39be22085b0370aa",
+        "model.safetensors": "46c3253159b06d5875a538e12d87b2fd3457e1792c66c26531804d22cf95d30f"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-nano-fcmae",
+      "revision": "7b08e93699ee33e1e35d871b343047aa8844c6ea",
+      "subfolder": null,
+      "total_weight_bytes": 59947152
+    },
+    "convnextv2_nano_fcmae_ft_in22k_in1k": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "99fc9275f6267c9e7fcb4550377b66a21bfc828628b87f0f35271721adb57955",
+        "model.safetensors": "fd12b35851815ca7be8708a1a2371fd15713a8435871274df1bca50b7fd1ecce"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-nano-fcmae-ft-in22k-in1k",
+      "revision": "f33808bb7b6927d706f24ddbb9168b116556b710",
+      "subfolder": null,
+      "total_weight_bytes": 62511312
+    },
+    "convnextv2_nano_fcmae_ft_in22k_in1k_384": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "90fe799760c894269fe5f3800dbc188171dab4d23fb3f2af1e4fd0de5f90a417",
+        "model.safetensors": "b966d45cab5aa28d640d61c9f565ca83084ac1826af82a47b0431127d6866262"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-nano-fcmae-ft-in22k-in1k-384",
+      "revision": "c3772eed9d2a696d314e903923f627beefb11aa3",
+      "subfolder": null,
+      "total_weight_bytes": 62511312
+    },
+    "convnextv2_pico": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "03cf7583fde886a2baf66e28ebad09d9ecc6b6dce179cb9d2cfaa3c7d7d48f9e",
+        "model.safetensors": "aa36d0c688d98ef54c6f0dd8692ab3fd44e53c7bd7e7c396ba4d1f8f440ef75c"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-pico",
+      "revision": "f276a0af59427443ba84fb2b7e12cf71735f5a93",
+      "subfolder": null,
+      "total_weight_bytes": 36279168
+    },
+    "convnextv2_pico_fcmae": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "cfd902aa0d58360cceabe84315ded9d17895e68bbfed7b11c3b9ac612313484e",
+        "model.safetensors": "0e77604e8e501028fecdd60a9b20c198a17c7eec1048587d39cad50f4d760d41"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-pico-fcmae",
+      "revision": "cf244dc52fa72f7a747571f925ed4fa552d0143e",
+      "subfolder": null,
+      "total_weight_bytes": 34227000
+    },
+    "convnextv2_tiny": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "da80dbbf11b762682efc8a9c562cb9338331f5cea2e5a8039a832b814d11c3f6",
+        "model.safetensors": "616f5b64241bbe9ef0c96ea46db4cd1164da4914279832a42afc2546c18a2686"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-tiny",
+      "revision": "16c9bc162608e60ea37370b1a43e46d995f3a7c5",
+      "subfolder": null,
+      "total_weight_bytes": 114562128
+    },
+    "convnextv2_tiny_fcmae": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "ffc888a960db4020ed554f00b7896df63d88fd61fa77ad10a9a1768726984d3c",
+        "model.safetensors": "5094f29cd6b1869f00376b6a32dae62069db05dc5b5446b44c5c7619f17e7ffb"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-tiny-fcmae",
+      "revision": "f135db4e82554885db68818e96d1faa7bcb508a1",
+      "subfolder": null,
+      "total_weight_bytes": 111485960
+    },
+    "convnextv2_tiny_fcmae_ft_in22k_in1k": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "72d88d2c7e6c223411904ed251872b233cc1e7e4f048b60e3e2c54d890420f71",
+        "model.safetensors": "03a7daa5676d50b21b46731d6b3260d6d05c71ce2e169f641c3bcd7e87e34268"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-tiny-fcmae-ft-in22k-in1k",
+      "revision": "fd819f91363870ac1f7b665d23e72a6bba7b2568",
+      "subfolder": null,
+      "total_weight_bytes": 114562128
+    },
+    "convnextv2_tiny_fcmae_ft_in22k_in1k_384": {
+      "family": "convnextv2",
+      "files": {
+        "config.json": "cd5a5f643b001981bce980afc11b3c99d3ac4e8a816310606cf0fe82322b79fc",
+        "model.safetensors": "e1d47d5b0b4f622b053bb9e8170ad5b417f3b4e7d6999861232774d028c4032d"
+      },
+      "license": "cc-by-nc-4.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/convnextv2-tiny-fcmae-ft-in22k-in1k-384",
+      "revision": "4889e5d7a06558bd8134b4f4e94cc587965b64a1",
+      "subfolder": null,
+      "total_weight_bytes": 114562128
+    },
+    "dinov2_vitb14": {
+      "family": "dinov2",
+      "files": {
+        "config.json": "d6c346fb586a626a083399544f1a5dd3aee314ba05b0cc6e19a58a75ea3cdde1",
+        "model.safetensors": "091652cd047c3af44e13b5e3c4288cc6cff0c2bcd243b0b05832a8ab2bfee94a"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov2-vitb14",
+      "revision": "8e2fdfff9a2acf4c9c8c6c99f8041dd1a35de556",
+      "subfolder": null,
+      "total_weight_bytes": 346339840
+    },
+    "dinov2_vitb14_reg": {
+      "family": "dinov2",
+      "files": {
+        "config.json": "ae716f9dfadf76b9534e27bf15656a3ca843222e96e142f8391daee88b28e410",
+        "model.safetensors": "d9ddd539946bffed5acb9a3aff3f3df4a12fc47b257686bea29d8129b3b23966"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov2-vitb14-reg",
+      "revision": "ec8e22ca66472ac2031cd239ed882c855a30883f",
+      "subfolder": null,
+      "total_weight_bytes": 346352208
+    },
+    "dinov2_vitg14": {
+      "family": "dinov2",
+      "files": {
+        "config.json": "df56529f47d898b60f6f2a2508ebe614c4f237999d72f76273fed708feab817c",
+        "model-00001-of-00002.safetensors": "75e34232b1cdf88624d4dc5148c14d0b2dc0b13aa1a65d24e2ece59de0030f0d",
+        "model-00002-of-00002.safetensors": "c0fbc68f7c1e0ceaf9744ece0f4516cd8891dbc13d8f3ac9c050bc88806d9868",
+        "model.safetensors.index.json": "8f879234999ec69a8af3cdf8fbe398db8d8971de0347fd3d987c239f0e4cc8ae"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov2-vitg14",
+      "revision": "38e932c8ae9ed4e60fa1219af9979b05b8f84519",
+      "subfolder": null,
+      "total_weight_bytes": 4545983000
+    },
+    "dinov2_vitg14_reg": {
+      "family": "dinov2",
+      "files": {
+        "config.json": "bad2d2c0c69fe14a2cb8ce01cf95d091e942c92586a0a4cbab25dcf3b3818e9b",
+        "model-00001-of-00002.safetensors": "3d86a85b91bfa90524c1728414b30e5bb17217f9ccaf9643bf01636be584f855",
+        "model-00002-of-00002.safetensors": "40d49bbb27766f39c4b2729801070e2df84f664f49e4662eb003e6aa0eba63b2",
+        "model.safetensors.index.json": "a1bce7d60b27eeb0236da336d826990792bf6448a77d09a80513c28dcc14dc4e"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov2-vitg14-reg",
+      "revision": "6282972ee66372ae992954f245af1c0598a0e86d",
+      "subfolder": null,
+      "total_weight_bytes": 4546007664
+    },
+    "dinov2_vitl14": {
+      "family": "dinov2",
+      "files": {
+        "config.json": "f6e3dbc44017e2ce640c940b0a3580ec2762097746150fc0546fdc7acfeca71b",
+        "model.safetensors": "01f9a42bba61d44a50eb703a843b6d212219fea9726913503d0529928a18b523"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov2-vitl14",
+      "revision": "1fca202cd6580ba63c168e68817ee740d5ac4869",
+      "subfolder": null,
+      "total_weight_bytes": 1217510288
+    },
+    "dinov2_vitl14_reg": {
+      "family": "dinov2",
+      "files": {
+        "config.json": "519605f548acec0ae6a8afb0fa11205daed98d7677154958e06edc2781875d2b",
+        "model.safetensors": "4ece00a53c92ac883c3d2b5c91b52a398831e5fa191429d3046b036462204aad"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov2-vitl14-reg",
+      "revision": "56aa01ec5af2476a556b4c89f10db4e6c2828a3d",
+      "subfolder": null,
+      "total_weight_bytes": 1217526752
+    },
+    "dinov2_vits14": {
+      "family": "dinov2",
+      "files": {
+        "config.json": "b6ed5c427e19f291e4da28183f25c8d48c16a2f4b011315c9e844f4fc31da5d1",
+        "model.safetensors": "f787bab9ff364cc142b9c6265c805ee95fb24597af7bb63542ba9963ffa283ea"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov2-vits14",
+      "revision": "8ba7048929000033272f3b6827f627b9f25310e9",
+      "subfolder": null,
+      "total_weight_bytes": 88243944
+    },
+    "dinov2_vits14_reg": {
+      "family": "dinov2",
+      "files": {
+        "config.json": "b02a3e96428d56648d77e6b126a234c268a9b609548c8fd45f462dab86015940",
+        "model.safetensors": "8e2fde76d8ab2bce1a314a4e9d79f9c52d0bfd27396604b8ac73082d4641078e"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov2-vits14-reg",
+      "revision": "67bb60bfa7b63f3c669d2391312e74aa0db16ae1",
+      "subfolder": null,
+      "total_weight_bytes": 88250168
+    },
+    "dinov3_convnext_base_pretrain_lvd1689m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "b6f04f3b1aef145e16714a4f88a23f72a49ffc8b0c66e8e866ba31467ca130d5",
+        "model.safetensors": "39118c3fee0bb41f25e3bf27a3b562651158de946e19e50df9246bcd17d09b53"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-convnext-base-pretrain-lvd1689m",
+      "revision": "0ff2c841d01b2f0aaea8e7d026461ce323919e91",
+      "subfolder": null,
+      "total_weight_bytes": 350301192
+    },
+    "dinov3_convnext_large_pretrain_lvd1689m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "e2f7bf2b19535d257b79e22eeca3b880bc9d8f03fe1de5da895174a4bf97a867",
+        "model.safetensors": "17e8480fa2bf591938db6f2b4658b93b330e463c1a2a1157b20d98992a2343ec"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-convnext-large-pretrain-lvd1689m",
+      "revision": "95f40c13dcbbc13cec56eb5a0f55e9c2de142b6a",
+      "subfolder": null,
+      "total_weight_bytes": 784956856
+    },
+    "dinov3_convnext_small_pretrain_lvd1689m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "4e695fa73a8a8087862296a2ee651927ba64cdd9d76b481e75f25b971defaced",
+        "model.safetensors": "8ed43bbae55e50bf256a020bae5ec949d3da1e5208421587804c486644f45381"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-convnext-small-pretrain-lvd1689m",
+      "revision": "1ab677b0b2c40b9cebd797572079e0e222e6753e",
+      "subfolder": null,
+      "total_weight_bytes": 197853808
+    },
+    "dinov3_convnext_tiny_pretrain_lvd1689m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "7a5f975b392982494687eff64d8c20ed552a4a0d3a81ed6048a720f8a499a6bc",
+        "model.safetensors": "a53abdb3bdb4d9fb711179712f456e275854d5fc5b521a87d5d8380ba845c12a"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-convnext-tiny-pretrain-lvd1689m",
+      "revision": "061fe9d721b890f2d85361e0e732b512090a7c67",
+      "subfolder": null,
+      "total_weight_bytes": 111298760
+    },
+    "dinov3_vit7b16_pretrain_lvd1689m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "d4342205f5d66aabafe2d03373263f56b4895bd953dda1857270cb83de26a4ca",
+        "model-00001-of-00007.safetensors": "bbe379b906097a7e7c7e0773d3fe54827a5c2fce98719b5c4e38244e1454e65b",
+        "model-00002-of-00007.safetensors": "aeb3abfcef50ac46314b2fcaa817ff1b94ef3842f2c7ab4ce1010f92d44a17ce",
+        "model-00003-of-00007.safetensors": "c5145eb066b07185232a2381c547e4aa5d70947df429daeb74e4a34c313c2329",
+        "model-00004-of-00007.safetensors": "918f048727746837fef782ffdd2d8fbebbd5276deb8ad65d172dcf5fe9638707",
+        "model-00005-of-00007.safetensors": "18204819b4a3f050bf3d23571cdbf4ac46e45dc564f9d4e9745c27dd2db6a268",
+        "model-00006-of-00007.safetensors": "8a8571c937173051ba476d54c918dfcd76b98f0a03cfaaa4658e40a8e68be71c",
+        "model-00007-of-00007.safetensors": "5e5f794bd496dc5d368702d7bb7dcdcdee08e99ac554a27046fd535f0fadea52",
+        "model.safetensors.index.json": "ae81ce411245792e0aa99ae448c3c73874c45d808f363f2b236edaa72bb5a61a"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-vit7b16-pretrain-lvd1689m",
+      "revision": "8a73c7c3e49c4e323fc18ea56dd59ebb5d6bce50",
+      "subfolder": null,
+      "total_weight_bytes": 26864239024
+    },
+    "dinov3_vit7b16_pretrain_sat493m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "3533d2841d013db47cbd94ec37ce03e796a23e64c4fdbae5377c8a263a76c78f",
+        "model-00001-of-00007.safetensors": "28e34ead0ad63f72e44069f3e93be5acc610d49680bbca1986335cdf444aa1e8",
+        "model-00002-of-00007.safetensors": "1aaa32c740bc3b59ac9948a621ecdce7e8d222333bbe6218800aed3f56e65c0f",
+        "model-00003-of-00007.safetensors": "d035ca6210550f221daf5b98ccae46e4c04c0febe46e6fdb448ab8caeed37005",
+        "model-00004-of-00007.safetensors": "a526e97def4747ae337fe43a081d77eb8ae2a6840972f11dd64bb100ba0f71d9",
+        "model-00005-of-00007.safetensors": "e117ce39aa36a0075630313c3d82154c3681c599de808f47b8e1a609ca378e5e",
+        "model-00006-of-00007.safetensors": "c7cf7623566f7adef2dbac0bd07898d3e558b0df8dbe61a02637d28112acf96b",
+        "model-00007-of-00007.safetensors": "f560dc8934d9bf4f338a4f0163c7d2981219a1b49e93b2e3278d72c9711c192f",
+        "model.safetensors.index.json": "ae81ce411245792e0aa99ae448c3c73874c45d808f363f2b236edaa72bb5a61a"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-vit7b16-pretrain-sat493m",
+      "revision": "5e6e7a658187ddd9acb2611e5578b97f72a60c5d",
+      "subfolder": null,
+      "total_weight_bytes": 26864239024
+    },
+    "dinov3_vitb16_pretrain_lvd1689m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "663f31457448dd0167b90ca0ae1660bbf97a6723bee5cb43dddd3bfde8759ff5",
+        "model.safetensors": "f230f094adaa4a3a0f749e02eadb1fec7b3244b85838595290a8a9dc08682d60"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-vitb16-pretrain-lvd1689m",
+      "revision": "a9be81334f8ff584a48724992d8d6a9d59c2e3aa",
+      "subfolder": null,
+      "total_weight_bytes": 342696432
+    },
+    "dinov3_vith16plus_pretrain_lvd1689m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "4589117d7c52825a96e25ca1047531fe9d4284b7dec9efc084e5ed3d61e8928c",
+        "model.safetensors": "d8c93f0601ee7ac5d8d19f475a95e777f270044c4d8315f42210ddcfa40e0738"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-vith16plus-pretrain-lvd1689m",
+      "revision": "d72126baa00a488cc2cc3897e68c11ec297aa985",
+      "subfolder": null,
+      "total_weight_bytes": 3362588904
+    },
+    "dinov3_vitl16_pretrain_lvd1689m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "3454665bfe7bad196e4713d1e0d371ec369f2a61964c8d57ba8670e92f856698",
+        "model.safetensors": "58ed7ce93d3c2fd61dd1f0641d3e2f87358c3502571d570d171929fc8d97794d"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-vitl16-pretrain-lvd1689m",
+      "revision": "567b05a62ee83aaac906f9602bae55fadd008aab",
+      "subfolder": null,
+      "total_weight_bytes": 1212652416
+    },
+    "dinov3_vitl16_pretrain_sat493m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "7e87f9409543df8e1a5cd5645b2d66206cd6dec422cac85f063bd04156995afb",
+        "model.safetensors": "404f9ada78735fc8713032ad946bbccc49146e95d1efec08accb9c98ba9281fe"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-vitl16-pretrain-sat493m",
+      "revision": "82e587d1f58704761bd2cba9d5fd3f110ddbbad7",
+      "subfolder": null,
+      "total_weight_bytes": 1212660792
+    },
+    "dinov3_vits16_pretrain_lvd1689m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "35854f7d517e73fdd79ae22df6e98a0b5e1fa2da228510c008d73df94c55b3c4",
+        "model.safetensors": "8189b46d56dabcf0ce7bd7c1ce71e86f1d770846475e59efbbaa488492721233"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-vits16-pretrain-lvd1689m",
+      "revision": "a6a26698fada9cd7005b22d156a6a6d31369c577",
+      "subfolder": null,
+      "total_weight_bytes": 86422232
+    },
+    "dinov3_vits16plus_pretrain_lvd1689m": {
+      "family": "dinov3",
+      "files": {
+        "config.json": "59572651397b6484f1a239eeab2248768d747a7ab5f99f6373d65b66dd5bd9ef",
+        "model.safetensors": "2188b5e3cb733a364b3db17067121d3b99e984aeab8f544dc8062816a8105d8e"
+      },
+      "license": "dinov3-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/dinov3-vits16plus-pretrain-lvd1689m",
+      "revision": "6e545b2f06ba53ecc7e6e1a3f336cef2e1dbe34d",
+      "subfolder": null,
+      "total_weight_bytes": 114809960
+    },
+    "eupe_convnext_base": {
+      "family": "eupe",
+      "files": {
+        "config.json": "563a1341c82781072c827d766b1a812ef619f6cc1c20d34c6abac1cf2a85fc49",
+        "model.safetensors": "f20711ec18fc623f7c6479218be7848fc3565d3d4c92f354ffe4d21c28f62cc1"
+      },
+      "license": "fair-noncommercial-research-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/eupe-convnext-base",
+      "revision": "14b14217d0093e539a65e23a38007c6ff76561af",
+      "subfolder": null,
+      "total_weight_bytes": 350301192
+    },
+    "eupe_convnext_small": {
+      "family": "eupe",
+      "files": {
+        "config.json": "bc74c4d053cd5b3f2563420691194481eb5d4ae4720854302f302d6f1a174511",
+        "model.safetensors": "caeecd17b45c51c0c1859ccdba4b98233513595200cc7a0cbf4f769735804d64"
+      },
+      "license": "fair-noncommercial-research-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/eupe-convnext-small",
+      "revision": "132493e75a06cf869a2a8f714a7a0284996cf6bc",
+      "subfolder": null,
+      "total_weight_bytes": 197853808
+    },
+    "eupe_convnext_tiny": {
+      "family": "eupe",
+      "files": {
+        "config.json": "29af63a971a9f94b8c459d2ed83a4974f0002fea7f85a751b4172a1ed8671b61",
+        "model.safetensors": "f7930dd3fdfdd801fd76225ee99fe806fe93130db2a315aaf5ebf6b3737a6dbb"
+      },
+      "license": "fair-noncommercial-research-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/eupe-convnext-tiny",
+      "revision": "5fdd9aad96dde38c5fabc5b0baf39c8007baf8a1",
+      "subfolder": null,
+      "total_weight_bytes": 111298760
+    },
+    "eupe_vitb16": {
+      "family": "eupe",
+      "files": {
+        "config.json": "265dd20ac1b92198838ebe70198e6c66720074201f34c1aa92002559e4dc5083",
+        "model.safetensors": "47d1403c25ec5161feb08600cc75e42c05a8a87e448897474df5f2c9770be3fd"
+      },
+      "license": "fair-noncommercial-research-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/eupe-vitb16",
+      "revision": "ce8d9b499d403063852cdc09fe4f53c572f76334",
+      "subfolder": null,
+      "total_weight_bytes": 342696432
+    },
+    "eupe_vits16": {
+      "family": "eupe",
+      "files": {
+        "config.json": "124bedd336ba561ae1859de502147d2b2768c8a8af11d7377f5c68667fc8f1d0",
+        "model.safetensors": "b29eb2c18019fa32adf886915730ffb4fc0acc1905f9d53e9387e751361c2ef5"
+      },
+      "license": "fair-noncommercial-research-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/eupe-vits16",
+      "revision": "da5d68b9f6bfb9b9ba549c4543d1516177329fa9",
+      "subfolder": null,
+      "total_weight_bytes": 86422232
+    },
+    "eupe_vitt16": {
+      "family": "eupe",
+      "files": {
+        "config.json": "ed04a662a6532b9d487237b1c3072a17b177bcca51372a87e3f3d9ed55190ccb",
+        "model.safetensors": "475de89164c6f49511e15f41d62d89e17756f18ef77917415e90470d41e984a9"
+      },
+      "license": "fair-noncommercial-research-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/eupe-vitt16",
+      "revision": "015cc9dd472054b6fdb463c9ad0ff7df1cfa1142",
+      "subfolder": null,
+      "total_weight_bytes": 21986080
+    },
+    "lingbot_vitb16": {
+      "family": "lingbot",
+      "files": {
+        "config.json": "19f6b3691ddb8594f1c5bab7ded85be672a4937b0d55732944653b611db77f4f",
+        "model.safetensors": "4750f2c38f979da24f207dffbf0346153eb6370ba4f57bed22e3e810da4a8749"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/lingbot-vitb16",
+      "revision": "c986447cddf5f8c48e29e94110d4efb288eb6a59",
+      "subfolder": null,
+      "total_weight_bytes": 342696432
+    },
+    "lingbot_vitg16": {
+      "family": "lingbot",
+      "files": {
+        "config.json": "6b122ecdd4cee4f902b351c31f2050715d48a4ac31a5b268dc78bfbb675be955",
+        "model-00001-of-00002.safetensors": "93e270a4b2af1e4db76d1dcf837f293b10b0b9ec3e716e5350420b315dbe9a0b",
+        "model-00002-of-00002.safetensors": "ac8c9405f10088e1bbd3e4e07d4f6157822dc35f921090c634c93800398a1722",
+        "model.safetensors.index.json": "d94b5fc02f7cd4f28143550f6dfc88287d8cfd26aa6f3e1aa8c18b94d5d8165a"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/lingbot-vitg16",
+      "revision": "13c245c4c4a12882ffed73d7f06e94db532f2d54",
+      "subfolder": null,
+      "total_weight_bytes": 4537963128
+    },
+    "lingbot_vitl16": {
+      "family": "lingbot",
+      "files": {
+        "config.json": "247cddeb1a245b14e0762e478c952038378817aee2629f845a7d5c25e73329be",
+        "model.safetensors": "d6e4a04f839d9c1514fb30251bc3ae596e378e614559a7a987bab5b2922da219"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/lingbot-vitl16",
+      "revision": "7c400cad878b8325ec7bd7978916f3538dbc077c",
+      "subfolder": null,
+      "total_weight_bytes": 1212652416
+    },
+    "lingbot_vits16": {
+      "family": "lingbot",
+      "files": {
+        "config.json": "1e0fb9dc5774e3cd9aa971b8b0aed820ea98c22c2b63f4ab623a2594ab1b2e3f",
+        "model.safetensors": "f8460d2f2ee8c082e61a66e10f3ec6adc3cc9bcf7337b05bd6b95b43a24040a8"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/lingbot-vits16",
+      "revision": "1dcdca9ce29ca305c408664cf4090c66c1abd997",
+      "subfolder": null,
+      "total_weight_bytes": 86422232
+    },
+    "sam31_multiplex": {
+      "family": "sam31",
+      "files": {
+        "multiplex/config.json": "cd453156733738f85bad80c73883a32898e6ce41ee37e32814faa32c54797831",
+        "multiplex/model.safetensors": "8576989ffd2be1309db9a9a28063af44e04de82118a92636465ba9cfa7df8324"
+      },
+      "license": "sam-license",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/sam3.1",
+      "revision": "a86a1965a982a59c0ee156ee5d684b77e11dd60a",
+      "subfolder": "multiplex",
+      "total_weight_bytes": 2075654340
+    },
+    "sam31_text": {
+      "family": "sam31",
+      "files": {
+        "text/config.json": "37b10717de26478662969abf9d8e299c2e96568d99d755f301bd0278ea2aef23",
+        "text/model.safetensors": "edac82e24a95473ff961f9c9cb86b505aaf1ec41dd26563e4921a56ea8fb13a5"
+      },
+      "license": "sam-license",
+      "modality": "language",
+      "repo_id": "RhizomeResearch/sam3.1",
+      "revision": "a86a1965a982a59c0ee156ee5d684b77e11dd60a",
+      "subfolder": "text",
+      "total_weight_bytes": 1412833416
+    },
+    "siglip2_vitb16_224": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "03a47d2cd77ab74eb52790eea238261836defd507b99e0c73b3d7e81f1b5c0d7",
+        "model.safetensors": "b02811deaedbd3bb9e9b47e64cacc3ca0369055f03645cbf5bfedf2cb7934779"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitb16-224",
+      "revision": "68ab2c4c8aa5e9f87364e000d684bf890e19c47f",
+      "subfolder": null,
+      "total_weight_bytes": 343203928
+    },
+    "siglip2_vitb16_256": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "f2e354b79263fa9f77145dd01313ddbf9610cfaf1ac4ab26ff321555bcc9e27e",
+        "model.safetensors": "1c3620866d5517a4861f625f2bb62b27a41138de0405febbe8e39465da2e1582"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitb16-256",
+      "revision": "d2f9ec35eb5db2afe4dde4289a86efec0936676d",
+      "subfolder": null,
+      "total_weight_bytes": 343388248
+    },
+    "siglip2_vitb16_384": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "76d5760115a3d6092719937642e2d784e455bdbe36a18f7526f284809e9a9abb",
+        "model.safetensors": "c4ddf2b410b9b9bd27dc51774d9a145a76b4ba64eaf803d9fe97496ea6dbbe4d"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitb16-384",
+      "revision": "950a4fc797c5c92f4fab59e4941d5b59acdbcbe6",
+      "subfolder": null,
+      "total_weight_bytes": 344371288
+    },
+    "siglip2_vitb16_512": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "a8f62991c4f559b2a63256c16dc6ee3644a1a6e2ad1a65456aca15dd3fd19186",
+        "model.safetensors": "26d0e719b3200f67fe22db84d252f6cfb5ea2e1593a199ea6ba62e0fa95722c2"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitb16-512",
+      "revision": "5c0016416b3767e49cc890fb33243b1e7e441820",
+      "subfolder": null,
+      "total_weight_bytes": 345747544
+    },
+    "siglip2_vitb32_256": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "b97070f52b00fe01e4a3cee1662794f743cc9b3a7824a629ffc04baf705ffb67",
+        "model.safetensors": "7f68d47976a0619898849a6f746c4f0d8ecf4c26b0b4fe28bc96d9df9965e9a4"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitb32-256",
+      "revision": "c868ef853990a6810133d2d98afd3c78472cad50",
+      "subfolder": null,
+      "total_weight_bytes": 349876304
+    },
+    "siglip2_vitgiantopt16_256": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "990224b2865272de71baf985850ca6be70323096011fcdaf6547b9db6769826f",
+        "model-00001-of-00002.safetensors": "946ee0a49a11d50219ea063fc0f9130ad33855812d0b3677dca30cae5a3a610b",
+        "model-00002-of-00002.safetensors": "a736cbf4b7f156c965d42f7cb7cb2eddb7cd1bfec6c5fa1ea161af3fd80204a0",
+        "model.safetensors.index.json": "afef0482e87047556a6cc0231c566d006b27fac0d2971615258c9503bed7e863"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitgiantopt16-256",
+      "revision": "6e49f174312cb314c1b3f135b36867c3835c5570",
+      "subfolder": null,
+      "total_weight_bytes": 4539404928
+    },
+    "siglip2_vitgiantopt16_384": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "e62d17c7206336b35fa02a4cab5c04a32a32f5e2d0dfafc3e06b432a16d6895e",
+        "model-00001-of-00002.safetensors": "f7f52702d4af0313fb1b1491670702db1203d011099ab697b9d6af87ec5f7b03",
+        "model-00002-of-00002.safetensors": "82ee04cb55f771a62f767b1058454ffe29a2984851f8a1fc881de42006866762",
+        "model.safetensors.index.json": "36c98548f48e5dbee42ca9a188c20a48df9dba7642ee6c9495242f59cf76393b"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitgiantopt16-384",
+      "revision": "569ae0ff6789948ee61cf182a504f55c2dda53f1",
+      "subfolder": null,
+      "total_weight_bytes": 4541371008
+    },
+    "siglip2_vitl16_256": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "f5d123346e655e277c5dde9d804efb531f6cd91e8d0cd89f04dba6719eb8fc32",
+        "model.safetensors": "531b69c8d4da639b34eba202492130b6af199593ce00bb0fb0a13d03499562ad"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitl16-256",
+      "revision": "4dae8379cd61e729130a7ee90496b2c785f913af",
+      "subfolder": null,
+      "total_weight_bytes": 1213474912
+    },
+    "siglip2_vitl16_384": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "6cb82f08fca855dad4599a6db171fe837b953d928461719a0c0fd93c2a5358dd",
+        "model.safetensors": "9af54f5de789915759c87b57e766ac8fd9daeb95a5a0d800e5fd1b4df7a743a0"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitl16-384",
+      "revision": "13d8720a9d9a82559034d3c46b2f89b9305deaf8",
+      "subfolder": null,
+      "total_weight_bytes": 1214785632
+    },
+    "siglip2_vitl16_512": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "ded198428e96b9f5dbecf7899b6dacf283d86e90bb295f65a6d24b2012851cd4",
+        "model.safetensors": "5c1be89803eaf81fadcd0847424845fdfcadbb1002b5a912013bc1b0e2df6967"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitl16-512",
+      "revision": "474c0873a411d3e94bfbb4d57aaae8f66e9fc5a3",
+      "subfolder": null,
+      "total_weight_bytes": 1216620640
+    },
+    "siglip2_vitso400m14_224": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "8c5a0655285d0a9512202bb6cfda95c764278426a42870d9082ee555d35e2fa8",
+        "model.safetensors": "27038e6fb0aaf540f1d3b43245bd274febd7fd7227387a6340869a1975d40ed2"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitso400m14-224",
+      "revision": "664d1e887702e797b649593dbd4a1b24a89e88f3",
+      "subfolder": null,
+      "total_weight_bytes": 1649804144
+    },
+    "siglip2_vitso400m14_378": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "264c840edd9e1cbe2311f3f8fb7ff8b529e021db5120971388a4601afc172524",
+        "model.safetensors": "c6926ab2e0a1985a7be87ed419192d410728460e2d032357212052725f3562a1"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitso400m14-378",
+      "revision": "548b19e8b89c52e0ada5b8db2ded88b93e165e82",
+      "subfolder": null,
+      "total_weight_bytes": 1651983728
+    },
+    "siglip2_vitso400m16_256": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "eced63be1fd6d3d7d34d0bc262bfb8b520e977bd7476e6dc03e7ebd19dac4a0f",
+        "model.safetensors": "0d660a375b5b0c3f887d52b920405e556bf8b9aa20b10f9037e5d364a06f4715"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitso400m16-256",
+      "revision": "9652e723d5ff07b0688fa63d1bd91f76053880cf",
+      "subfolder": null,
+      "total_weight_bytes": 1650633584
+    },
+    "siglip2_vitso400m16_384": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "92bdc48d3caceb635cef8b2ff1c07df6f2c8066f5e37368bdc8ab16a6b615dad",
+        "model.safetensors": "34d1c3fbfb308663e8d0ddcb6a11063a77d2eee67a0a73320622809b90f7ccbc"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitso400m16-384",
+      "revision": "0b6d50c99dfa6251827aee5abe1ca4036193bc1c",
+      "subfolder": null,
+      "total_weight_bytes": 1652108144
+    },
+    "siglip2_vitso400m16_512": {
+      "family": "siglip2",
+      "files": {
+        "config.json": "f86eb99f28b0533708f49af8e4431755fa1ee3661af2d0f391ab81d45007946d",
+        "model.safetensors": "062ae5a833f65a77531711eb18fa90216ea40421b59bac00f75680cd8e3d6668"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/siglip2-vitso400m16-512",
+      "revision": "3790e816e4121ff5260e499c72a09c622bc3d622",
+      "subfolder": null,
+      "total_weight_bytes": 1654172528
+    },
+    "t0_alpha": {
+      "family": "t0",
+      "files": {
+        "config.json": "352ac549151679912eb9955ffaae4e236f2a0a6b4164d3f752e6d157cb516432",
+        "model.safetensors": "30c88fbe08d1d253db62362ffb07b2a6bad6a3dc4a4daece48a734a7363e76bd"
+      },
+      "license": "apache-2.0",
+      "modality": "timeseries",
+      "repo_id": "RhizomeResearch/t0-alpha",
+      "revision": "e07a5e9a37fcd5a36ad2697d95e463ed0f862cc2",
+      "subfolder": null,
+      "total_weight_bytes": 406598800
+    },
+    "tabpfn_v3_classifier_binary": {
+      "family": "tabpfn",
+      "files": {
+        "config.json": "44a508218fed0b20dbcfdca47701b492e12cae693722dcc64c8355edc0113015",
+        "model.safetensors": "688e356865863719527b1a6749957af98d092f7276412ec8a9535927a4fb073e"
+      },
+      "license": "tabpfn-3-license-v1.0",
+      "modality": "tabular",
+      "repo_id": "RhizomeResearch/tabpfn-v3-classifier-binary",
+      "revision": "182bd8731825f041e259a8698cbaa95c8413be1a",
+      "subfolder": null,
+      "total_weight_bytes": 212673296
+    },
+    "tabpfn_v3_classifier_default": {
+      "family": "tabpfn",
+      "files": {
+        "config.json": "c424b91be4eae65e9ba8c0ed6c5de8aa31e333e2791bc4d11412fe053ae0f0b7",
+        "model.safetensors": "ad0bd55b826d9a4163f4dd0103d9e157b3ad9463ae8ee8cdc56e849831a465e6"
+      },
+      "license": "tabpfn-3-license-v1.0",
+      "modality": "tabular",
+      "repo_id": "RhizomeResearch/tabpfn-v3-classifier-default",
+      "revision": "d2d6349e49f2a3d412edbd84435c6457952a4baf",
+      "subfolder": null,
+      "total_weight_bytes": 212673296
+    },
+    "tabpfn_v3_classifier_multiclass": {
+      "family": "tabpfn",
+      "files": {
+        "config.json": "2f0648729bceafdf4995c0de28f1d1ba7339e6fca3788c385e28b617d9a55da3",
+        "model.safetensors": "80dbe9cad713cbce2faf716129f5cb188acac9da56bb38e83c96aa934ef141dd"
+      },
+      "license": "tabpfn-3-license-v1.0",
+      "modality": "tabular",
+      "repo_id": "RhizomeResearch/tabpfn-v3-classifier-multiclass",
+      "revision": "8fe82a52784d175abbe3e129bc8c9a402b310c7a",
+      "subfolder": null,
+      "total_weight_bytes": 212673296
+    },
+    "tabpfn_v3_classifier_ood": {
+      "family": "tabpfn",
+      "files": {
+        "config.json": "b46d608b1cf720f7015f6494baeb4d8f7c7af733cd030f2beb2570690a43db4c",
+        "model.safetensors": "017e65110ca35696763ecee3a545ee173e1d889b35097154cc04bea7b017e3d2"
+      },
+      "license": "tabpfn-3-license-v1.0",
+      "modality": "tabular",
+      "repo_id": "RhizomeResearch/tabpfn-v3-classifier-ood",
+      "revision": "d49c7ea12e4406edf26a4cfb46f0e237ddd949f5",
+      "subfolder": null,
+      "total_weight_bytes": 212673296
+    },
+    "tabpfn_v3_regressor_default": {
+      "family": "tabpfn",
+      "files": {
+        "config.json": "2844033d501f9cb265fc49b30d8f7bca303e518811c95ad62ff3689bfa1d2df6",
+        "model.safetensors": "01f7e4e4343756122e1ea5bd061503b8b9b1cafb99f09f92bf10fc07a5cf6b48"
+      },
+      "license": "tabpfn-3-license-v1.0",
+      "modality": "tabular",
+      "repo_id": "RhizomeResearch/tabpfn-v3-regressor-default",
+      "revision": "bca816d8a91490aa4b8a45c69377adf0f403d4e6",
+      "subfolder": null,
+      "total_weight_bytes": 233159824
+    },
+    "tabpfn_v3_regressor_mediumdata": {
+      "family": "tabpfn",
+      "files": {
+        "config.json": "e392f94d841f0ff29074e18916d9d1c05d943f676b1661e8687c675ed27c5942",
+        "model.safetensors": "17b5a9bda06923afe46fb5da3e2ed377b3ec40f6d5c3f7b08a624e5d59d3faeb"
+      },
+      "license": "tabpfn-3-license-v1.0",
+      "modality": "tabular",
+      "repo_id": "RhizomeResearch/tabpfn-v3-regressor-mediumdata",
+      "revision": "1de7e7e0b0af9c5ed723437fbd6983c7f2879f59",
+      "subfolder": null,
+      "total_weight_bytes": 233159824
+    },
+    "tabpfn_v3_regressor_ood": {
+      "family": "tabpfn",
+      "files": {
+        "config.json": "fd2aee20b6e07228b79c3dce3859244e9c892a4fa676a940857194dd6a556ceb",
+        "model.safetensors": "9c0bedf62587f965ff89d53aa4c18d5c367faa3f8ec95af41f7d299194479e65"
+      },
+      "license": "tabpfn-3-license-v1.0",
+      "modality": "tabular",
+      "repo_id": "RhizomeResearch/tabpfn-v3-regressor-ood",
+      "revision": "cf6e9036c98a4b1dd3d3a74cf7f2c8b506e26d99",
+      "subfolder": null,
+      "total_weight_bytes": 233159824
+    },
+    "tabpfn_v3_regressor_timeseries": {
+      "family": "tabpfn",
+      "files": {
+        "config.json": "ea1a9d244a6aa4d73421d8b1b131080703b6f71d9f67c80869d2240a07da4729",
+        "model.safetensors": "5fc15281bcabeef24ced3e848fffb62cd8cc50c69689c169d9de2b4ceb18125c"
+      },
+      "license": "tabpfn-3-license-v1.0",
+      "modality": "tabular",
+      "repo_id": "RhizomeResearch/tabpfn-v3-regressor-timeseries",
+      "revision": "dae7645c70cc214c94ecd3fe29e2a8657de2931c",
+      "subfolder": null,
+      "total_weight_bytes": 233159824
+    },
+    "tips_vitb14_hr": {
+      "family": "tips",
+      "files": {
+        "vision/config.json": "90acccb63baab19c3b2efaed58133b77fcdc8f4d4ad0dae446f8a574a537350f",
+        "vision/model.safetensors": "c77ebf4c7983c1303bcde99e31f395e05783621383788276403ee8881161d4df"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/tips-vitb14-hr",
+      "revision": "a17f5f82bb681ca04be7b11418b56c1736e14ead",
+      "subfolder": "vision",
+      "total_weight_bytes": 345283152
+    },
+    "tips_vitb14_hr_text": {
+      "family": "tips",
+      "files": {
+        "text/config.json": "ff67ff9b017a336c98e7810faba49ccbad89270061fd8b5fc6fbc13f5c4d8a43",
+        "text/model.safetensors": "9fcd2f676e475e6008995614bd6c5bbfcbcdc52fe5b8ae911ec9c0fd2e78ce42"
+      },
+      "license": "apache-2.0",
+      "modality": "language",
+      "repo_id": "RhizomeResearch/tips-vitb14-hr",
+      "revision": "a17f5f82bb681ca04be7b11418b56c1736e14ead",
+      "subfolder": "text",
+      "total_weight_bytes": 438543784
+    },
+    "tips_vitg14_hr": {
+      "family": "tips",
+      "files": {
+        "vision/config.json": "258ddc882c46c71d711380b6f4e6fc13ddd6ae65aee9406d3167abd259e9bfdd",
+        "vision/model-00001-of-00002.safetensors": "3ce24f1e72c8fbf3c75b9497b481f902412f35f059ab6c100e670bbdc6b1fd79",
+        "vision/model-00002-of-00002.safetensors": "8c8d8c99d04394346e5e702e65eb29fd8488829f66bc15a3868bde2aad908152",
+        "vision/model.safetensors.index.json": "4fb676b223a192eb29cb039705d45e162c3c00a98a95593a93b7b74eff190b08"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/tips-vitg14-hr",
+      "revision": "bbda2a7cd2a3db02a1c2a9cee7b9ad74fce61a5b",
+      "subfolder": "vision",
+      "total_weight_bytes": 4543869552
+    },
+    "tips_vitg14_hr_text": {
+      "family": "tips",
+      "files": {
+        "text/config.json": "a40251dc2c8c6484514ba1c86ee3b703d850b74467f77f532cc4be1b3af97c23",
+        "text/model.safetensors": "e46f9131401ce54b11af3792934d3831574ddb0405ba1728e10324eea0d981cf"
+      },
+      "license": "apache-2.0",
+      "modality": "language",
+      "repo_id": "RhizomeResearch/tips-vitg14-hr",
+      "revision": "bbda2a7cd2a3db02a1c2a9cee7b9ad74fce61a5b",
+      "subfolder": "text",
+      "total_weight_bytes": 1556549288
+    },
+    "tips_vitg14_lr": {
+      "family": "tips",
+      "files": {
+        "vision/config.json": "5000e97b91887b3757844b273456e6f93044a09e903a289e5d74b57fe2bdfd8d",
+        "vision/model-00001-of-00002.safetensors": "014cdf04eb69369b80df492028873274682ad7b47f306ee68faa96012287bcbb",
+        "vision/model-00002-of-00002.safetensors": "b8b62260f7338b38d229316262ad9c18027472eca8832bcfd8d2c81eabb30abe",
+        "vision/model.safetensors.index.json": "d5cf03935258e0dfbf3cfecac4dd3dbebf0bfe58781a68930f6437543b583043"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/tips-vitg14-lr",
+      "revision": "b8172250a8102e5fa9fe6c24f19391206a9ff7ea",
+      "subfolder": "vision",
+      "total_weight_bytes": 4539150960
+    },
+    "tips_vitg14_lr_text": {
+      "family": "tips",
+      "files": {
+        "text/config.json": "a6f86f8d253a3502b3468a4fba2a8411a93c495232d1dab1068a925c5e3101d0",
+        "text/model.safetensors": "6fc09c90ec2b338b1fe047d24772e1920846b1eaabe73c675eddeb6d21f0bbfd"
+      },
+      "license": "apache-2.0",
+      "modality": "language",
+      "repo_id": "RhizomeResearch/tips-vitg14-lr",
+      "revision": "b8172250a8102e5fa9fe6c24f19391206a9ff7ea",
+      "subfolder": "text",
+      "total_weight_bytes": 1556549288
+    },
+    "tips_vitl14_hr": {
+      "family": "tips",
+      "files": {
+        "vision/config.json": "ae8b851ce350f1aad52733f78ed56547d56410b71b168737f75db8d756f6d77d",
+        "vision/model.safetensors": "64c9164f88d80a3f9662fffbe7dc37802d4acf982ef405d251dc18bf09bf043f"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/tips-vitl14-hr",
+      "revision": "fa75364751c1b3e44081d4fc5116c5592b1d9c7f",
+      "subfolder": "vision",
+      "total_weight_bytes": 1216101344
+    },
+    "tips_vitl14_hr_text": {
+      "family": "tips",
+      "files": {
+        "text/config.json": "8588ec8cfba6d597ec95700821498137570fc706dfd66826cfd8cdc971366d96",
+        "text/model.safetensors": "2ceb7e8782d878dcd1e1353f64f8d845ab9e411757c53efa787f6b3387da93c6"
+      },
+      "license": "apache-2.0",
+      "modality": "language",
+      "repo_id": "RhizomeResearch/tips-vitl14-hr",
+      "revision": "fa75364751c1b3e44081d4fc5116c5592b1d9c7f",
+      "subfolder": "text",
+      "total_weight_bytes": 735714864
+    },
+    "tips_vits14_hr": {
+      "family": "tips",
+      "files": {
+        "vision/config.json": "a034cd9a3d7fed308dc3a014e07173e11f95e09a840752c8e44bf179675ca510",
+        "vision/model.safetensors": "1b35d4009132e11a0e174b53292025c1a79f75d08ec5094deb5973501f5719e7"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/tips-vits14-hr",
+      "revision": "babc6e038ab1227900c20c8684fafc45c74379a7",
+      "subfolder": "vision",
+      "total_weight_bytes": 87715640
+    },
+    "tips_vits14_hr_text": {
+      "family": "tips",
+      "files": {
+        "text/config.json": "541499c37412aa7da2037c39824c408fdbb860f9dbe5de97055a9eee42e83410",
+        "text/model.safetensors": "c9058585d45ada0a5d48d18cb1a40f9b82138de679b1bdbb783c55bcbe242fc8"
+      },
+      "license": "apache-2.0",
+      "modality": "language",
+      "repo_id": "RhizomeResearch/tips-vits14-hr",
+      "revision": "babc6e038ab1227900c20c8684fafc45c74379a7",
+      "subfolder": "text",
+      "total_weight_bytes": 134344960
+    },
+    "tips_vitso400m14_hr": {
+      "family": "tips",
+      "files": {
+        "vision/config.json": "fad9d235815e6633cf8138e861de9a9b765f12c878760aea7ee491eed28f037c",
+        "vision/model.safetensors": "b8c841b1680792cb81e573fb31815672e15d4961004902fbb69674bff6bda55e"
+      },
+      "license": "apache-2.0",
+      "modality": "vision",
+      "repo_id": "RhizomeResearch/tips-vitso400m14-hr",
+      "revision": "346d8c57f8ac6d0937e42d7d321a8aad1e6c1a7c",
+      "subfolder": "vision",
+      "total_weight_bytes": 1653615968
+    },
+    "tips_vitso400m14_hr_text": {
+      "family": "tips",
+      "files": {
+        "text/config.json": "4845205a93d8442bd791a93c70ab18ad224744c435387ef12d328e0384be4146",
+        "text/model.safetensors": "9759d2778e5e9bd386e8f85a3c95c6e8dfc7fa5621426037d0cdab560c65afb6"
+      },
+      "license": "apache-2.0",
+      "modality": "language",
+      "repo_id": "RhizomeResearch/tips-vitso400m14-hr",
+      "revision": "346d8c57f8ac6d0937e42d7d321a8aad1e6c1a7c",
+      "subfolder": "text",
+      "total_weight_bytes": 1793367272
+    }
+  },
+  "schema_version": 1,
+  "tokenizers": {
+    "sentencepiece_tips": {
+      "files": {
+        "text/sentencepiece.model": "4c40e7723348d5d9a3d3c2bdcec5120d97fb29edfe1bf118b4494bce02fc7624"
+      },
+      "repo_id": "RhizomeResearch/tips-vitb14-hr",
+      "revision": "a17f5f82bb681ca04be7b11418b56c1736e14ead",
+      "subfolder": "text"
+    }
+  }
+}

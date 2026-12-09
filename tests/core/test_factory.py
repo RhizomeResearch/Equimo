@@ -1,11 +1,16 @@
+import importlib
+
 import equinox as eqx
+import jax
 import jax.numpy as jnp
+import jax.random as jr
 import numpy as np
 import pytest
 
-from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
 from meristax.core.factory import build_model_variant
 from meristax.core.layers.activation import get_act
+from meristax.serialization import CheckpointLimits, save_model
+from support.hub import install_fake_hub, use_manifest
 
 
 class _ToyModel(eqx.Module):
@@ -16,35 +21,39 @@ class _ToyModel(eqx.Module):
         self.width = width
 
 
-def test_rejects_unsupported_pretrained_variant_before_construction():
-    constructed = False
+class _ToyClassifier(eqx.Module):
+    backbone: eqx.nn.Linear
+    head: eqx.nn.Linear
 
-    def model_cls(**kwargs):
-        nonlocal constructed
-        constructed = True
-        return _ToyModel(**kwargs)
+    def __init__(self, width: int, num_classes: int, *, key):
+        backbone_key, head_key = jr.split(key)
+        self.backbone = eqx.nn.Linear(width, width, key=backbone_key)
+        self.head = eqx.nn.Linear(width, num_classes, key=head_key)
 
-    with pytest.raises(ValueError, match="Supported Toy pretrained variants: other"):
-        build_model_variant(
-            model_cls,
-            {"tiny": ({"width": 1}, {})},
-            "tiny",
-            pretrained=True,
-            pretrained_variants=frozenset({"other"}),
-            pretrained_label="Toy",
-        )
 
-    assert not constructed
+@pytest.fixture
+def loads(monkeypatch):
+    """Record pretrained loads instead of downloading, returning the built model."""
+
+    calls = []
+
+    def load_built(make, identifier, **options):
+        calls.append((identifier, options))
+        return make()
+
+    monkeypatch.setattr("meristax.serialization._load_built", load_built)
+    return calls
 
 
 @pytest.mark.parametrize(
     ("published", "message"),
     [
         ({"other"}, "Supported Toy pretrained variants: other"),
+        ({"other", "published"}, "Supported Toy pretrained variants: mapped, other"),
         (set(), "No Toy variant has published pretrained weights"),
     ],
 )
-def test_defaults_pretrained_variants_to_published_archives(
+def test_rejects_variants_the_manifest_does_not_publish_before_construction(
     monkeypatch, published, message
 ):
     constructed = False
@@ -54,21 +63,25 @@ def test_defaults_pretrained_variants_to_published_archives(
         constructed = True
         return _ToyModel(**kwargs)
 
-    for name in published:
-        monkeypatch.setitem(PRETRAINED_ARCHIVE_SHA256, name, "0" * 64)
+    use_manifest(monkeypatch, {name: {} for name in published})
     with pytest.raises(ValueError, match=message):
         build_model_variant(
             model_cls,
-            {"tiny": ({"width": 1}, {}), "other": ({"width": 2}, {})},
+            {
+                "tiny": ({"width": 1}, {}),
+                "other": ({"width": 2}, {}),
+                "mapped": ({"width": 3}, {}),
+            },
             "tiny",
             pretrained=True,
+            pretrained_identifiers={"mapped": "published"},
             pretrained_label="Toy",
         )
 
     assert not constructed
 
 
-def test_rejects_pretrained_overrides_before_construction():
+def test_rejects_pretrained_overrides_before_construction(monkeypatch):
     constructed = False
 
     def model_cls(**kwargs):
@@ -76,13 +89,13 @@ def test_rejects_pretrained_overrides_before_construction():
         constructed = True
         return _ToyModel(**kwargs)
 
+    use_manifest(monkeypatch, {"tiny": {}})
     with pytest.raises(ValueError, match=r"overrides; got: depth, width\."):
         build_model_variant(
             model_cls,
             {"tiny": ({"width": 1}, {})},
             "tiny",
             pretrained=True,
-            pretrained_variants=frozenset({"tiny"}),
             pretrained_label="Toy",
             allow_pretrained_overrides=False,
             depth=3,
@@ -92,15 +105,8 @@ def test_rejects_pretrained_overrides_before_construction():
     assert not constructed
 
 
-def test_maps_pretrained_identifier_and_allows_overrides_by_default(monkeypatch):
-    loaded = {}
-
-    def fake_load_weights(model, *, identifier, inference_mode):
-        loaded.update(identifier=identifier, inference_mode=inference_mode)
-        return model
-
-    monkeypatch.setattr("meristax.serialization.load_weights", fake_load_weights)
-    monkeypatch.setitem(PRETRAINED_ARCHIVE_SHA256, "published", "0" * 64)
+def test_maps_pretrained_identifier_and_allows_overrides_by_default(monkeypatch, loads):
+    use_manifest(monkeypatch, {"published": {}})
     model = build_model_variant(
         _ToyModel,
         {"default": ({"width": 1}, {})},
@@ -112,7 +118,139 @@ def test_maps_pretrained_identifier_and_allows_overrides_by_default(monkeypatch)
     )
 
     assert model.width == 2
-    assert loaded == {"identifier": "published", "inference_mode": False}
+    assert [identifier for identifier, _ in loads] == ["published"]
+    assert loads[0][1]["inference_mode"] is False
+
+
+def test_forwards_loading_options(monkeypatch, loads):
+    use_manifest(monkeypatch, {"tiny": {}})
+    options = {
+        "dtype": jnp.bfloat16,
+        "device": jax.devices("cpu")[0],
+        "ignore_mismatched_head": True,
+        "verify": "strict",
+        "revision": "main",
+        "limits": CheckpointLimits(max_tensor_count=7),
+    }
+
+    build_model_variant(
+        _ToyModel, {"tiny": ({"width": 1}, {})}, "tiny", pretrained=True, **options
+    )
+
+    assert loads == [("tiny", options | {"inference_mode": True})]
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        {"dtype": jnp.bfloat16},
+        {"device": jax.devices("cpu")[0]},
+        {"ignore_mismatched_head": True},
+        {"verify": "fast"},
+        {"revision": "main"},
+        {"limits": CheckpointLimits()},
+    ],
+)
+def test_loading_options_require_pretrained(option):
+    with pytest.raises(
+        ValueError,
+        match=rf"Loading options \({next(iter(option))}\) need pretrained=True",
+    ):
+        build_model_variant(_ToyModel, {"tiny": ({"width": 1}, {})}, "tiny", **option)
+
+
+def test_pretrained_variant_streams_published_weights_into_a_traced_model(
+    tmp_path, monkeypatch
+):
+    hub = install_fake_hub(tmp_path, monkeypatch)
+    trained = _ToyClassifier(4, 3, key=jr.PRNGKey(1))
+    hub.publish("RhizomeResearch/toy", save_model(tmp_path / "toy", trained, {}))
+    use_manifest(monkeypatch, {"toy": hub.manifest_entry("RhizomeResearch/toy")})
+    registry = {"toy": ({"width": 4}, {"num_classes": 3})}
+    built = []
+
+    def model_cls(**kwargs):
+        built.append(kwargs)
+        return _ToyClassifier(**kwargs)
+
+    model = build_model_variant(
+        model_cls, registry, "toy", pretrained=True, dtype=jnp.bfloat16
+    )
+
+    assert model.backbone.weight.dtype == jnp.bfloat16
+    np.testing.assert_array_equal(
+        model.head.weight, trained.head.weight.astype(jnp.bfloat16)
+    )
+    resized = build_model_variant(
+        model_cls,
+        registry,
+        "toy",
+        pretrained=True,
+        num_classes=5,
+        ignore_mismatched_head=True,
+        key=jr.PRNGKey(7),
+    )
+    np.testing.assert_array_equal(resized.backbone.weight, trained.backbone.weight)
+    np.testing.assert_array_equal(
+        resized.head.weight, _ToyClassifier(4, 5, key=jr.PRNGKey(7)).head.weight
+    )
+
+
+def test_family_factory_forwards_loading_options_to_a_resized_head(
+    tmp_path, monkeypatch
+):
+    from meristax.vision.models import convnext_atto
+
+    hub = install_fake_hub(tmp_path, monkeypatch)
+    dimensions = {"depths": [1, 1, 1, 1], "dims": [8, 16, 32, 64]}
+    trained = convnext_atto(**dimensions, num_classes=3, key=jr.PRNGKey(1))
+    hub.publish("RhizomeResearch/atto", save_model(tmp_path / "atto", trained, {}))
+    use_manifest(
+        monkeypatch, {"convnext_atto": hub.manifest_entry("RhizomeResearch/atto")}
+    )
+
+    model = convnext_atto(
+        pretrained=True,
+        **dimensions,
+        num_classes=10,
+        ignore_mismatched_head=True,
+        dtype=jnp.bfloat16,
+        verify="strict",
+    )
+
+    assert model.head.weight.shape == (10, 64)
+    assert model.head.weight.dtype == jnp.bfloat16
+    np.testing.assert_array_equal(
+        model.norm.weight, trained.norm.weight.astype(jnp.bfloat16)
+    )
+    with pytest.raises(ValueError, match="ignore_mismatched_head"):
+        convnext_atto(pretrained=True, **dimensions, num_classes=10)
+
+
+def test_pretrained_variant_ignores_a_local_directory_of_the_same_name(
+    tmp_path, monkeypatch
+):
+    hub = install_fake_hub(tmp_path, monkeypatch)
+    published = _ToyClassifier(4, 3, key=jr.PRNGKey(1))
+    hub.publish(
+        "RhizomeResearch/toy", save_model(tmp_path / "published", published, {})
+    )
+    use_manifest(monkeypatch, {"toy": hub.manifest_entry("RhizomeResearch/toy")})
+    monkeypatch.chdir(tmp_path)
+    save_model(tmp_path / "toy", _ToyClassifier(4, 3, key=jr.PRNGKey(2)), {})
+
+    model = build_model_variant(
+        _ToyClassifier,
+        {"toy": ({"width": 4}, {"num_classes": 3})},
+        "toy",
+        pretrained=True,
+    )
+
+    np.testing.assert_array_equal(model.head.weight, published.head.weight)
+    assert [name for _, name, _, _ in hub.downloads] == [
+        "config.json",
+        "model.safetensors",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -124,17 +262,11 @@ def test_maps_pretrained_identifier_and_allows_overrides_by_default(monkeypatch)
     ],
 )
 def test_convnext_pretrained_factories_preserve_exact_gelu(
-    monkeypatch, factory_name, identifier
+    monkeypatch, loads, factory_name, identifier
 ):
     from meristax.vision import models
 
-    loaded = {}
-
-    def load_weights(model, **kwargs):
-        loaded.update(kwargs)
-        return model
-
-    monkeypatch.setattr("meristax.serialization.load_weights", load_weights)
+    use_manifest(monkeypatch, {identifier: {}})
     factory = getattr(models, factory_name)
     dimensions = {"depths": [1, 1, 1, 1], "dims": [8, 16, 32, 64]}
     # Abstract builds keep the static activation fields without allocating weights.
@@ -144,7 +276,9 @@ def test_convnext_pretrained_factories_preserve_exact_gelu(
     arr = jnp.array([-2.0, -1.0, 1.0, 2.0])
     expected = get_act("exactgelu")(arr)
 
-    assert loaded == {"identifier": identifier, "inference_mode": False}
+    assert [(name, options["inference_mode"]) for name, options in loads] == [
+        (identifier, False)
+    ]
     np.testing.assert_array_equal(model.blocks[0].blocks[0].act(arr), expected)
     if identifier.endswith("_ols"):
         np.testing.assert_array_equal(model.blocks[0].downsample.act(arr), expected)
@@ -171,36 +305,56 @@ def test_convnext_pretrained_factories_preserve_exact_gelu(
     ],
 )
 def test_unpublished_factories_reject_pretrained_without_download(
-    monkeypatch, factory_name, label
+    loads, factory_name, label
 ):
     from meristax.vision import models
 
-    def load_weights(model, **kwargs):
-        pytest.fail(f"unexpected download of {kwargs.get('identifier')!r}")
-
-    monkeypatch.setattr("meristax.serialization.load_weights", load_weights)
     with pytest.raises(
-        ValueError, match=rf"No pretrained weights are available.* {label} "
+        ValueError, match=rf"not published in this release of Meristax .*{label} "
     ):
         getattr(models, factory_name)(pretrained=True)
+    assert loads == []
 
 
-def test_mapped_published_identifier_loads_with_default_guard(monkeypatch):
+@pytest.mark.parametrize(
+    ("module", "factory_name", "variant", "label"),
+    [
+        ("meristax.vision.models", "convnext_atto", "convnext_atto", "ConvNeXt"),
+        ("meristax.vision.models", "dinov2_vits14_reg", "dinov2_vits14_reg", "ViT"),
+        ("meristax.vision.models", "sam31_multiplex", "sam31_multiplex", "SAM 3.1"),
+        ("meristax.language", "sam31_text", "sam31_text", "SAM 3.1 text"),
+        (
+            "meristax.audio.models",
+            "ast_base_patch16_audioset_10_10_0_4593",
+            "ast_base_patch16_audioset_10_10_0_4593",
+            "AST",
+        ),
+        ("meristax.tabular.models", "tabpfn", "tabpfn", "TabPFN"),
+        ("meristax.timeseries.models", "t0", "t0", "T0"),
+    ],
+)
+def test_published_families_reject_variants_missing_from_the_manifest(
+    monkeypatch, loads, module, factory_name, variant, label
+):
+    factory = getattr(importlib.import_module(module), factory_name)
+    use_manifest(monkeypatch)
+
+    with pytest.raises(
+        ValueError,
+        match=rf"Pretrained weights for '{variant}' are not published in this "
+        rf"release .* No {label} variant has published pretrained weights\.",
+    ):
+        factory(pretrained=True, dtype=jnp.bfloat16)
+    assert loads == []
+
+
+def test_mapped_published_identifier_loads_with_default_guard(monkeypatch, loads):
     from meristax.tabular.models import tabpfn
 
-    loaded = {}
-
-    def load_weights(model, **kwargs):
-        loaded.update(kwargs)
-        return model
-
-    monkeypatch.setattr("meristax.serialization.load_weights", load_weights)
+    use_manifest(monkeypatch, {"tabpfn_v3_classifier_default": {}})
     eqx.filter_eval_shape(tabpfn, pretrained=True)
 
-    assert loaded == {
-        "identifier": "tabpfn_v3_classifier_default",
-        "inference_mode": True,
-    }
+    assert [identifier for identifier, _ in loads] == ["tabpfn_v3_classifier_default"]
 
 
 @pytest.mark.parametrize(
@@ -213,21 +367,18 @@ def test_mapped_published_identifier_loads_with_default_guard(monkeypatch):
     ],
 )
 def test_convnext_tagged_factories_select_checkpoint_heads(
-    monkeypatch, identifier, num_classes
+    monkeypatch, loads, identifier, num_classes
 ):
     from meristax.vision import models
 
-    def load_weights(model, **kwargs):
-        assert kwargs["identifier"] == identifier
-        return model
-
-    monkeypatch.setattr("meristax.serialization.load_weights", load_weights)
+    use_manifest(monkeypatch, {identifier: {}})
     model = eqx.filter_eval_shape(
         getattr(models, identifier),
         pretrained=True,
         depths=[1, 1, 1, 1],
         dims=[8, 16, 32, 64],
     )
+    assert [name for name, _ in loads] == [identifier]
     if num_classes == 0:
         assert isinstance(model.head, eqx.nn.Identity)
     else:
@@ -256,10 +407,11 @@ def test_convnext_tagged_factories_select_checkpoint_heads(
     ],
 )
 def test_dinov3_convnext_factories_build_headless_exactgelu_backbones(
-    monkeypatch, identifier, expected_depths, expected_dims
+    monkeypatch, loads, identifier, expected_depths, expected_dims
 ):
     from meristax.vision import models
 
+    use_manifest(monkeypatch, {identifier: {}})
     factory = getattr(models, identifier)
     abstract = eqx.filter_eval_shape(factory, pretrained=False)
     assert [len(stage.blocks) for stage in abstract.blocks] == expected_depths
@@ -269,13 +421,6 @@ def test_dinov3_convnext_factories_build_headless_exactgelu_backbones(
     assert isinstance(abstract.head, eqx.nn.Identity)
     assert abstract.norm.shape == (expected_dims[-1],)
 
-    loaded = {}
-
-    def fake_load_weights(model, **kwargs):
-        loaded.update(kwargs)
-        return model
-
-    monkeypatch.setattr("meristax.serialization.load_weights", fake_load_weights)
     tiny = eqx.filter_eval_shape(
         factory,
         pretrained=True,
@@ -283,7 +428,9 @@ def test_dinov3_convnext_factories_build_headless_exactgelu_backbones(
         depths=[1, 1, 1, 1],
         dims=[8, 16, 32, 64],
     )
-    assert loaded == {"identifier": identifier, "inference_mode": False}
+    assert [(name, options["inference_mode"]) for name, options in loads] == [
+        (identifier, False)
+    ]
     assert isinstance(tiny.head, eqx.nn.Identity)
     arr = jnp.array([-2.0, 2.0])
     np.testing.assert_array_equal(
