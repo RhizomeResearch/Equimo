@@ -22,9 +22,10 @@ migration from `poiretclement/equimo` for `meristax`. It covers four connected s
   loading straight to caller-selected `dtype` and `device`/`sharding`, lazy-imported `huggingface_hub` (`hf-xet`)
   transport, per-repository commit and SHA-256 manifest pinning, and configurable warm-cache verification.
 - **Cross-account migration:** A one-time migration path that reads the 136 verified checkpoints and tokenizer from
-  frozen `poiretclement/equimo`, re-exports them without pre-2.8 legacy stored leaves, publishes them under a
-  potentially separate Hugging Face login with explicit token preflight checks, records source provenance in each
-  `config.json`, and deletes the temporary migration script once verification passes.
+  frozen `poiretclement/equimo`, re-exports them without older-layout stored leaves (pre-2.8 computed tables and
+  TabPFN's always-zero norm biases), publishes them under a potentially separate Hugging Face login with explicit token
+  preflight checks, records source provenance in each `config.json`, and deletes the temporary migration script once
+  verification passes.
 
 ## The Problem
 
@@ -48,10 +49,10 @@ format create operational, legal, performance, and developer-experience failures
   - Pretrained factories currently allocate and randomly initialize all parameters (`model_cls(**cfg, key=key)`) before
     deserializing weights, causing 2× peak device memory and wasted initialization compute.
 - **Fragile positional weight streams:** `eqx.tree_serialise_leaves` writes unnamed arrays strictly by PyTree traversal
-  order. Removing computed buffers (RoPE frequencies and Swin coordinate tables) broke positional compatibility across
-  checkpoints and required `_legacy_layouts.py` plus CPU recomputation checks. Positional streams also prevent
-  head-mismatch loading (for example, loading a pretrained ConvNeXt backbone with `num_classes=10`) and bind stateful
-  `eqx.nn.State` entries to implicit order rather than stable module paths.
+  order. Removing computed buffers (RoPE frequencies and Swin coordinate tables) and TabPFN's always-zero norm `bias`
+  broke positional compatibility across checkpoints and required `_legacy_layouts.py` plus CPU recomputation and zero
+  checks. Positional streams also prevent head-mismatch loading (for example, loading a pretrained ConvNeXt backbone
+  with `num_classes=10`) and bind stateful `eqx.nn.State` entries to implicit order rather than stable module paths.
 - **Coupled revisions and raw HTTP transport:** One global `DEFAULT_REPOSITORY_REVISION` couples all 136 checkpoints and
   tokenizers, so updating one model bumps the revision for everything. Downloading via raw `requests.get` cannot use
   `HF_TOKEN` for private or gated repositories, `HF_HUB_OFFLINE`, `HF_ENDPOINT`, shared Hugging Face caches, or `hf-xet`
@@ -86,15 +87,17 @@ format create operational, legal, performance, and developer-experience failures
   SHA-256. Verify SHA-256 on every download, enforce `CheckpointLimits` on `safetensors` headers before array
   allocation, and provide configurable warm-cache verification (`fast` vs `strict`).
 - **Safe cross-account migration with full cleanup:** Migrate all 136 checkpoints and the TIPS SentencePiece tokenizer
-  under an explicit target HF login/token (never ambient CLI credentials), drop pre-2.8 legacy stored leaves and
-  v2-alpha compatibility code, record source archive provenance in every migrated `config.json`, verify bit-exact output
-  parity against the source checkpoints, and delete the temporary migration script once migration finishes.
+  under an explicit target HF login/token (never ambient CLI credentials), drop older-layout stored leaves (pre-2.8
+  computed tables and TabPFN's always-zero norm biases, rejecting any stored value that differs from what Meristax
+  computes) and v2-alpha compatibility code, record source archive provenance in every migrated `config.json`, verify
+  bit-exact output parity between each source checkpoint, as current Meristax loads it, and its re-export, and delete
+  the temporary migration script once migration finishes.
 
 ## Non-Goals
 
-- **Backward compatibility with `equimo` `.tar.lz4` / v2-alpha / pre-2.8 checkpoints at runtime:** `meristax` starts
-  without `_legacy_layouts.py` or `.tar.lz4` archive readers. Legacy `equimo` checkpoints are read only during the
-  one-time migration.
+- **Backward compatibility with `equimo` `.tar.lz4` / v2-alpha / older-layout checkpoints at runtime:** `meristax`
+  starts without `_legacy_layouts.py` (which reads pre-2.8 computed tables and the always-zero TabPFN norm bias) or
+  `.tar.lz4` archive readers. Legacy `equimo` checkpoints are read only during the one-time migration.
 - **Distributed multi-host training checkpoints (Orbax / TensorStore):** Multi-host optimizer-state and async Zarr
   checkpointing remain outside scope; `safetensors` targets single-host/sharded model weight distribution and local
   fine-tuning artifacts.
@@ -169,10 +172,12 @@ format create operational, legal, performance, and developer-experience failures
   Face account, and the `RhizomeResearch` organization is managed by a different Hugging Face account with a
   fine-grained token in `MERISTAX_PUBLISH_HF_TOKEN`.
 - **When:** The maintainer runs the temporary migration script, which downloads the 136 Equimo archives anonymously,
-  validates their digests, loads and strips pre-2.8 legacy buffers, re-exports `config.json` (recording source archive
-  SHA-256 and commit) + `model.safetensors`, verifies forward-pass output parity, publishes to `RhizomeResearch/*` after
-  confirming `HfApi(token=...).whoami()`, updates Collections, and writes `src/meristax/_hub_manifest.json`; and then
-  deletes the temporary migration script once the manifest verification test passes.
+  validates their digests, loads them and strips older-layout stored leaves (pre-2.8 computed tables and TabPFN's
+  always-zero norm biases, each checked against the value Meristax computes), re-exports `config.json` (recording source
+  archive SHA-256 and commit) + `model.safetensors`, verifies forward-pass output parity, publishes to
+  `RhizomeResearch/*` after confirming `HfApi(token=...).whoami()`, updates Collections, and writes
+  `src/meristax/_hub_manifest.json`; and then deletes the temporary migration script once the manifest verification test
+  passes.
 - **Then:** All 136 models and the TIPS tokenizer load directly from `RhizomeResearch/*` with pinned digests,
   `poiretclement/equimo` remains untouched for `equimo==2.x` users, no personal `poiretclement` git or HF credentials
   were used on `RhizomeResearch/*`, and the temporary migration script is removed from the repository.
@@ -603,8 +608,11 @@ Two separate tools keep ongoing publishing cleanly separated from one-time Equim
      PyTorch file must ever be re-fetched under the old login.
    - Runs in an isolated staging directory under `artifact-staging/meristax-migration/` (outside git and Syncthing):
      extracts each verified Equimo archive, deserializes using a self-contained legacy reader inside the temporary
-     script (handling v2-alpha and pre-2.8 `_legacy_stored_leaves` checks so none of that legacy code stays in
-     `src/meristax/`), constructs the clean `meristax` model, writes `config.json` (recording `equimo_repo`,
+     script (handling v2-alpha archives and both kinds of older-layout `_legacy_stored_leaves` so none of that legacy
+     code stays in `src/meristax/`: pre-2.8 computed tables, checked against their recomputed values, and the
+     always-zero `bias` of every TabPFN norm, checked to be zero), constructs the clean `meristax` model from the
+     current factory configuration (not the archive's recorded `model_config`, which for TabPFN still names
+     `norm_layer="rmsnorm"` and `eps=1e-5`), writes that configuration to `config.json` (recording `equimo_repo`,
      `equimo_revision`, and `equimo_archive_sha256` in `provenance`) + `model.safetensors`, and asserts exact float32
      forward-pass equality before and after reload.
    - Invokes `models/hub_publish.py` in resumable batches to publish all 129 repos and populate
@@ -696,8 +704,8 @@ Two separate tools keep ongoing publishing cleanly separated from one-time Equim
 ### Alternative H: Keeping the Temporary Migration Script Permanently in `models/`
 
 - **Pros:** Retains an executable Equimo-to-Meristax archive converter in the repository permanently.
-- **Cons:** Leaves dead `.tar.lz4`, v2-alpha, and pre-2.8 `_legacy_stored_leaves` code and `lz4` tooling dependencies in
-  the repository once migration finishes.
+- **Cons:** Leaves dead `.tar.lz4`, v2-alpha, and older-layout `_legacy_stored_leaves` code (pre-2.8 computed tables,
+  the pre-3.0 TabPFN norm bias) and `lz4` tooling dependencies in the repository once migration finishes.
 - **Reason for Rejection:** Rejected by author: recording `equimo_repo`, `equimo_revision`, and `equimo_archive_sha256`
   in each migrated `config.json` preserves provenance without retaining legacy migration code.
 
@@ -831,9 +839,11 @@ temporary migration script.
 
 #### 7. `src/meristax/_pretrained.py` (Delete) and `src/meristax/_legacy_layouts.py` (Delete)
 
-- **Type / Scope:** Obsolete monorepo digest table and pre-2.8 Equimo layout compatibility module.
-- **Proposed Changes:** Delete both files. All pinned digests move to `src/meristax/_hub_manifest.json`, and pre-2.8
-  stored-leaf compatibility is handled strictly inside the temporary migration script before deletion.
+- **Type / Scope:** Obsolete monorepo digest table and older-layout compatibility module (pre-2.8 Equimo computed tables
+  and the always-zero TabPFN norm `bias` that pre-3.0 checkpoints store).
+- **Proposed Changes:** Delete both files. All pinned digests move to `src/meristax/_hub_manifest.json`, and both kinds
+  of older stored leaves (pre-2.8 computed tables and TabPFN's zero norm `bias`) are handled strictly inside the
+  temporary migration script before deletion.
 
 #### 8. `src/meristax/serialization.py` (Modify) and `src/meristax/__init__.py` (Modify)
 
@@ -868,12 +878,17 @@ temporary migration script.
   `eqx.filter_eval_shape(model_cls, **cfg, key=key)` (or `make_with_state` for stateful factories) instead of allocating
   random arrays on device, forwards `dtype`, `device`, `ignore_mismatched_head`, `verify`, `revision`, and `limits` to
   `load_weights`, and passes `key` only for initializing mismatched head leaves when `ignore_mismatched_head=True`.
+  Derive the default `pretrained_variants` (variants whose `pretrained_identifiers`-mapped identifier is published) from
+  `meristax._hub.load_manifest()["models"]` instead of `meristax._pretrained.PRETRAINED_ARCHIVE_SHA256`.
 
-#### 10. `src/meristax/vision/layers/posemb.py` (Modify) and `src/meristax/vision/_encoder_identity.py` (Modify)
+#### 10. `src/meristax/vision/layers/posemb.py`, `src/meristax/tabular/layers/blocks.py`, and `src/meristax/vision/_encoder_identity.py` (Modify)
 
-- **Type / Scope:** Position-embedding computed-table markers and frozen-encoder content digest.
+- **Type / Scope:** Position-embedding computed-table markers, TabPFN norm older-layout hooks, and frozen-encoder
+  content digest.
 - **Proposed Changes:** Replace `_legacy_stored_leaves` on the five position-embedding classes in `posemb.py` with
-  `_has_computed_tables: ClassVar[bool] = True`. Update `_encoder_identity.py` to import `computed_value_settings` from
+  `_has_computed_tables: ClassVar[bool] = True`. Remove `_legacy_stored_leaves`, `_legacy_stored_value`, and the
+  `meristax._legacy_layouts` docstring reference from `TabularRMSNorm` in `blocks.py`; it computes no table, so it gets
+  no `_has_computed_tables` marker. Update `_encoder_identity.py` to import `computed_value_settings` from
   `meristax.core.paths` and drop the `legacy_layout` parameter and branch.
 
 #### 11. `src/meristax/vision/pmt_checkpoint.py` (Modify)
@@ -913,8 +928,11 @@ temporary migration script.
     removing `lz4`, `tarfile`, `arrays.eqx`, and `is_legacy_stored_leaf` checks. Add `push_bundle_to_hub` (writing
     `base_model` and `library_name: meristax` YAML frontmatter).
   - Migrate `CalibrationArtifact` save/load to `calibration.json` + `calibration.safetensors`.
-  - Remove `legacy_layout` and `_head_value_modules` pre-2.8 branches from `src/meristax/finetune/peft/_compat.py` and
-    import `computed_value_settings` from `meristax.core.paths`.
+  - Remove the `legacy_layout` parameter and the `_head_value_modules` older-layout branch from
+    `src/meristax/finetune/peft/_compat.py` and import `computed_value_settings` from `meristax.core.paths`. Drop the
+    older-layout fallbacks of its callers: the `_checkpoint_hash(base_model, legacy_layout=True)` retry in
+    `_check_base_checkpoint` (`src/meristax/finetune/serialization.py`) and the `legacy_layout` loop of
+    `matches_architecture_hash` / `_architecture_hash` in `src/meristax/finetune/peft/lora.py`.
 
 #### 15. `models/hub_publish.py` (Create — Permanent)
 
@@ -936,15 +954,19 @@ temporary migration script.
 
 - **Type / Scope:** Temporary one-shot migration script (must be deleted before concluding migration).
 - **Proposed Changes:**
-  - **Create:** Build a self-contained script (holding a minimal local Equimo `.tar.lz4` + `_legacy_stored_leaves`
-    reader so zero legacy code enters `src/meristax/`) that:
+  - **Create:** Build a self-contained script (holding a minimal local Equimo `.tar.lz4` reader and its own table of
+    older stored leaves, namely the pre-2.8 computed tables and the always-zero `TabularRMSNorm` `bias` stored after
+    `weight`, so zero legacy code enters `src/meristax/`) that:
     1. Downloads all 136 archives, `sentencepiece_tips.model`, and `sam31_video_reference.tar.lz4` anonymously
        (`token=False`) from `poiretclement/equimo@8add307d131813078a1707eaa0923b32eac7ba27`, checking every Equimo
        SHA-256 digest (accepting `--source-token-env` only if gated raw upstream files must ever be re-fetched).
-    1. Deserializes each archive into its clean `meristax` model (stripping and validating pre-2.8 legacy leaves),
-       writes `config.json` (recording `equimo_repo`, `equimo_revision`, and `equimo_archive_sha256` under `provenance`)
-       \+ `model.safetensors` (sharded at 4 GiB) into `artifact-staging/meristax-migration/`, and asserts exact float32
-       forward-pass output equality on reload.
+    1. Deserializes each archive into its clean `meristax` model (stripping and validating older stored leaves: pre-2.8
+       computed tables must match recomputed CPU values, and every TabPFN `norm` / `norm_q` / `norm_kv` / `norm_mlp`
+       `bias` must be exactly zero), builds the model and its `config.json` `model_config` from the current factory
+       configuration rather than the archive's recorded `model_config` (the TabPFN archives record
+       `norm_layer="rmsnorm"` and `eps=1e-5`), writes `config.json` (recording `equimo_repo`, `equimo_revision`, and
+       `equimo_archive_sha256` under `provenance`) + `model.safetensors` (sharded at 4 GiB) into
+       `artifact-staging/meristax-migration/`, and asserts exact float32 forward-pass output equality on reload.
     1. Converts `sam31_video_reference.tar.lz4` to `sam31/sam31_video_reference.safetensors` and uploads it to
        `RhizomeResearch/meristax-test-fixtures` (`repo_type="dataset"`) under `MERISTAX_PUBLISH_HF_TOKEN`.
     1. Invokes `models/hub_publish.py` in resumable batches to publish all 129 model repositories, sync Collections, and
@@ -972,7 +994,7 @@ temporary migration script.
   `RhizomeResearch/meristax-test-fixtures`. Convert `models/huggingface/README.md` and `models/huggingface/NOTICE` to
   organization-level templates/sources consumed by `models/hub_publish.py` and `tests/test_pretrained_licenses.py`.
 
-#### 18. Tests and CI Shard Registry (Create / Modify)
+#### 18. Tests (Create / Modify / Delete)
 
 - **`tests/test_stateful_serialization.py` (Create):** Test Option A stateful save/load/inspect (`eqx.nn.BatchNorm`,
   `ReferenceBatchNorm`, nested PyTree state tuples, cross-process / remapped `StateIndex.marker` reload, `PMT.head`
@@ -987,33 +1009,46 @@ temporary migration script.
 - **`tests/test_serialization.py` (Modify):** Replace `.tar.lz4` / `requests` tests with `safetensors` sharding,
   `CheckpointLimits` header scanning, `from_pretrained` / `push_to_hub` (mocked `hf_hub_download` / `HfApi`), zero-alloc
   `filter_eval_shape` + `dtype`/`device` placement, `ignore_mismatched_head`, `strict=False`, and lazy import assertion
-  (`"huggingface_hub" not in sys.modules` after `import meristax`).
+  (`"huggingface_hub" not in sys.modules` after `import meristax`); remove the v2-alpha and `_ScaleOnly` /
+  `_StoredShift` older-layout tests and the `legacy_leaves_with_path` import.
 - **`tests/test_checkpoint_expectations.py` (Modify):** Test `verify="strict"` single-fd buffer TOCTOU defense,
   `verify="fast"` stat+header reuse, `verify="auto"` 1 GiB threshold switching, `MERISTAX_VERIFY` override, and
   `safetensors` header limit rejections; remove `.tar.lz4` / v2-alpha / pre-2.8 legacy tests.
 - **`tests/test_checkpoint_signature_stability.py` (Modify):** Update expected signature assertions for `safetensors`
-  keypath signatures.
+  keypath signatures and regenerate `tests/data/model_structure_signatures.json`. Delete `PRE_2_8_SIGNATURES` and
+  `test_pre_2_8_signature_is_still_accepted`, since `serialization._layout_for_signature` and its older-layout matching
+  are removed.
 - **Additional existing test updates (Modify):** `tests/test_pretrained_coverage.py`,
   `tests/test_pretrained_licenses.py`, `tests/core/test_factory.py`, `tests/test_catalog.py`,
   `tests/test_model_variant_inventory.py`, `tests/language/test_tokenizers.py`, `tests/vision/test_pmt.py`,
   `tests/vision/test_query_training.py`, `tests/conversion/test_cli.py`, `tests/test_reference_parity.py`,
   `tests/vision/test_sam3_reference.py`, `tests/test_distribution.py`, `tests/test_package_metadata.py`,
   `tests/finetune/test_serialization_bundle.py`, `tests/finetune/test_serialization_deltas.py`,
-  `tests/finetune/test_serialization_codecs.py`, `tests/finetune/test_calibration.py`, and
-  `tests/finetune/test_peft_compatibility_primitives.py`.
-- **`tests/ci_shards.py` (Modify):** Register `tests/test_stateful_serialization.py` and `tests/test_hub_manifest.py` so
-  shard validation covers every test file with zero missing or duplicate entries.
+  `tests/finetune/test_serialization_codecs.py`, `tests/finetune/test_calibration.py`,
+  `tests/finetune/test_peft_compatibility_primitives.py`, `tests/conversion/test_optional.py`,
+  `tests/finetune/test_dense_probe.py`, `tests/timeseries/test_t0.py`, `tests/vision/test_models.py`, and
+  `tests/vision/test_pmt_reference.py`.
+- **`tests/tabular/test_tabpfn.py` (Modify):** Remove the older-layout TabPFN norm-bias tests (zero-bias drop,
+  older-layout hashes, trained-bias rejection in `load_weights` and `load_delta`); reference parity covers the migrated
+  TabPFN weights.
+- **`tests/support/checkpoints.py` (Delete):** Its v2-alpha `drop_versioned_metadata` helper has no remaining users.
+- **`tests/ci_shards.py` (No change):** Shards are test directories and file patterns, so
+  `tests/test_stateful_serialization.py` and `tests/test_hub_manifest.py` join the `other` shard without edits; run
+  `tests/ci_shards.py validate` to confirm every test file belongs to exactly one shard.
 
 #### 19. Documentation and Per-Directory `EGM.md` Blueprints (Modify)
 
-- **User & maintainer docs:** `README.md`, `docs/usage.md`, `docs/stability.md`, `docs/model_catalog.md`,
-  `docs/testing.md`, `docs/sam3.md`, `docs/finetuning/serialization.md`, `docs/finetuning/pmt.md`,
+- **User & maintainer docs:** `README.md`, `docs/getting-started.md`, `docs/pretrained.md`, `docs/checkpoints.md`
+  (including its "Legacy Archives" section), `docs/migration-v3.md`, `docs/stability.md`, `docs/model_catalog.md`,
+  `docs/vision.md`, `docs/language.md`, `docs/segmentation.md`, `docs/testing.md`, `docs/sam3.md`,
+  `docs/finetuning/serialization.md`, `docs/finetuning/pmt.md`, `docs/finetuning/dense_probe.md`,
   `docs/finetuning/generate_api_reference.py` (regenerate `docs/finetuning/api/serialization.md`),
   `tests/data/README.md`, `LICENSES/pretrained/README.md`, and `AGENTS.md`.
 - **EGM contracts (sync after checks pass):** `src/meristax/EGM.md`, `src/meristax/core/EGM.md`,
   `src/meristax/vision/EGM.md`, `src/meristax/vision/layers/EGM.md`, `src/meristax/vision/models/EGM.md`,
-  `src/meristax/language/EGM.md`, `src/meristax/audio/models/EGM.md`, `src/meristax/tabular/models/EGM.md`,
-  `src/meristax/timeseries/models/EGM.md`, `src/meristax/finetune/EGM.md`, and `src/meristax/finetune/peft/EGM.md`.
+  `src/meristax/language/EGM.md`, `src/meristax/audio/models/EGM.md`, `src/meristax/tabular/layers/EGM.md`,
+  `src/meristax/tabular/models/EGM.md`, `src/meristax/timeseries/models/EGM.md`, `src/meristax/finetune/EGM.md`, and
+  `src/meristax/finetune/peft/EGM.md`.
 
 ### Verification Plan
 
@@ -1025,7 +1060,7 @@ temporary migration script.
   - `devenv shell -- uv run python tests/ci_shards.py validate`
   - `devenv shell -- uv run python docs/finetuning/generate_api_reference.py --check`
 - **Focused Unit & Contract Tests:**
-  - `devenv shell -- uv run pytest tests/test_serialization.py tests/test_checkpoint_expectations.py tests/test_checkpoint_signature_stability.py tests/test_stateful_serialization.py tests/test_hub_manifest.py tests/test_pretrained_coverage.py tests/test_pretrained_licenses.py tests/language/test_tokenizers.py tests/vision/test_pmt.py tests/finetune/test_serialization_bundle.py tests/finetune/test_calibration.py -q`
+  - `devenv shell -- uv run pytest tests/test_serialization.py tests/test_checkpoint_expectations.py tests/test_checkpoint_signature_stability.py tests/test_stateful_serialization.py tests/test_hub_manifest.py tests/test_pretrained_coverage.py tests/test_pretrained_licenses.py tests/language/test_tokenizers.py tests/vision/test_pmt.py tests/tabular/test_tabpfn.py tests/finetune/test_serialization_bundle.py tests/finetune/test_calibration.py -q`
 - **Full Offline Suite & Minimum-Dependency Matrix:**
   - `devenv shell -- uv run pytest -q` (Python 3.12, 3.13, 3.14)
   - `uv pip install --resolution lowest-direct -e .` check validating `safetensors==0.8.0` and `huggingface-hub==1.8.0`.
@@ -1034,12 +1069,13 @@ temporary migration script.
   - Measure peak device memory during `dinov3_vit7b16_pretrain_lvd1689m(pretrained=True, dtype=jnp.bfloat16)` to confirm
     ~1× bf16 VRAM (~14 GB) and zero `/tmp` staging writes.
 - **Post-Migration End-to-End Parity & Cleanup Verification:**
-  - Run `models/prefetch_reference_checkpoints.py` against a clean `HF_HOME` pointing at
-    `https://huggingface.co/RhizomeResearch`, then run
-    `pytest -m reference_parity tests/test_reference_parity.py tests/vision/test_sam3_reference.py tests/audio/test_preprocessing_parity.py`.
+  - With `HF_HOME` set to a fresh empty directory, run `models/prefetch_reference_checkpoints.py` so every pinned
+    checkpoint is fetched from `RhizomeResearch/*`, then run
+    `MERISTAX_REQUIRE_REFERENCE_CACHE=1 uv run pytest -m reference_parity tests/test_reference_parity.py tests/vision/test_sam3_reference.py tests/audio/test_preprocessing_parity.py`.
   - Confirm `models/migrate_equimo_to_meristax.py` and `artifact-staging/meristax-migration/` are deleted and absent
-    from VCS status, and confirm `rg -n "lz4|_legacy_layouts|poiretclement/equimo" src/ tests/` returns zero hits
-    outside historical design/doc references.
+    from VCS status, and confirm
+    `rg -n "lz4|legacy_layout|_legacy_stored|_layout_for_signature|PRE_2_8|poiretclement/equimo" src/ tests/` returns
+    zero hits outside historical design/doc references.
 
 ______________________________________________________________________
 
