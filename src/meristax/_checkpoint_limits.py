@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
+import struct
+from collections.abc import Iterable
 from dataclasses import dataclass, fields, replace
 from math import prod
-import struct
-from typing import BinaryIO, Iterable, Protocol
+from typing import BinaryIO, Protocol
 
 import jax
 import jax.numpy as jnp
 import numpy as np
-
 
 _GIB = 1024**3
 _MIB = 1024**2

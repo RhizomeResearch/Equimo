@@ -295,7 +295,7 @@ def test_sentencepiece_oversized_cache_is_downloaded_again_with_a_digest(
 def test_sentencepiece_loads_the_cached_bytes_it_verified(
     fake_tensorflow_text, monkeypatch
 ):
-    import meristax.language.tokenizers as tokenizers
+    from meristax.language import tokenizers
 
     url = "https://example.com/tokenizer.model"
     _serve(monkeypatch, _FakeResponse(b"model"))

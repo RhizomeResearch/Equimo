@@ -4,14 +4,13 @@ __all__ = [
     "register_patch",
 ]
 
-from typing import Tuple
 
 import equinox as eqx
 from einops import rearrange
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.utils import make_2tuple
 from meristax.core.layers._registry import make_get, make_register
+from meristax.utils import make_2tuple
 
 _PATCH_REGISTRY: dict[str, type[eqx.Module]] = {}
 
@@ -31,10 +30,10 @@ class SpectrogramPatchEmbedding(eqx.Module):
     the same axes as the AST reference implementation.
     """
 
-    patch_size: Tuple[int, int] = eqx.field(static=True)
-    stride: Tuple[int, int] = eqx.field(static=True)
-    img_size: Tuple[int, int] = eqx.field(static=True)
-    grid_size: Tuple[int, int] = eqx.field(static=True)
+    patch_size: tuple[int, int] = eqx.field(static=True)
+    stride: tuple[int, int] = eqx.field(static=True)
+    img_size: tuple[int, int] = eqx.field(static=True)
+    grid_size: tuple[int, int] = eqx.field(static=True)
     num_patches: int = eqx.field(static=True)
 
     proj: eqx.nn.Conv
@@ -42,7 +41,7 @@ class SpectrogramPatchEmbedding(eqx.Module):
     def __init__(
         self,
         embed_dim: int,
-        patch_size: int | Tuple[int, int],
+        patch_size: int | tuple[int, int],
         *,
         input_fdim: int,
         input_tdim: int,

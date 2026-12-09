@@ -1,5 +1,5 @@
 from collections.abc import Callable, Mapping, Sequence
-from typing import Literal, Optional
+from typing import Literal, Protocol
 
 import equinox as eqx
 
@@ -7,9 +7,19 @@ type LayerRegistry = Mapping[str, type[eqx.Module]]
 type NamedLayerRegistry = tuple[str, LayerRegistry]
 
 
+class ClassDecorator(Protocol):
+    """A registration decorator that returns the decorated class unchanged.
+
+    Typed per call so checkers keep the concrete class instead of widening it to
+    the registry's base type.
+    """
+
+    def __call__[C: type[eqx.Module]](self, cls: C, /) -> C: ...
+
+
 def make_register[M: eqx.Module](
     registry: dict[str, type[M]],
-) -> Callable[..., Callable[[type[M]], type[M]]]:
+) -> Callable[..., ClassDecorator]:
     """Create a ``register(name=None, force=False)`` decorator bound to ``registry``.
 
     Why collision checking: prevents third-party extensions from silently
@@ -18,10 +28,10 @@ def make_register[M: eqx.Module](
     """
 
     def register(
-        name: Optional[str] = None,
+        name: str | None = None,
         force: bool = False,
-    ) -> Callable[[type[M]], type[M]]:
-        def decorator(cls: type[M]) -> type[M]:
+    ) -> ClassDecorator:
+        def decorator[C: type[eqx.Module]](cls: C) -> C:
             if not issubclass(cls, eqx.Module):
                 raise TypeError(
                     f"Registered class must be a subclass of eqx.Module, "

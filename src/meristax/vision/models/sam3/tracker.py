@@ -19,8 +19,6 @@ from meristax.vision.layers.convolution import ConvNeXtBlock
 from meristax.vision.layers.posemb import VisionRoPE, sine_position_encoding
 from meristax.vision.models.sam3.detector import DetectorOutput
 from meristax.vision.models.sam3.encoder import ImageFeatures
-from meristax.vision.ops import resize_bilinear, resize_bilinear_antialias
-from meristax.vision.segmentation import greedy_iom_nms, iom_matrix, iou_matrix
 from meristax.vision.models.sam3.interactive import (
     _NO_OBJECT_LOGIT,
     ImagePositionEncoding,
@@ -28,6 +26,8 @@ from meristax.vision.models.sam3.interactive import (
     InteractivePrompt,
     MultiplexMaskDecoder,
 )
+from meristax.vision.ops import resize_bilinear, resize_bilinear_antialias
+from meristax.vision.segmentation import greedy_iom_nms, iom_matrix, iou_matrix
 
 # Dense float32 logits against 52,144 keys take about 8.6 GB per layer.
 _ATTENTION_CHUNK_QUERIES = 1024
@@ -539,7 +539,7 @@ def _where_bucket(flags: jax.Array, a: TrackerState, b: TrackerState) -> Tracker
 
 
 def _pointer_time_encoding(
-    distances: Float[Array, "..."], dim: int
+    distances: Float[Array, ...], dim: int
 ) -> Float[Array, "... dim"]:
     """Encode frame distances, sines first and cosines second, without a 2 pi scale."""
     half = dim // 2

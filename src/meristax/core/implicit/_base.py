@@ -26,7 +26,7 @@ The resulting cell is explicit:
 """
 
 from abc import abstractmethod
-from typing import Any, TypeAlias
+from typing import Any
 
 import equinox as eqx
 import jax
@@ -35,7 +35,7 @@ from jaxtyping import PRNGKeyArray
 # Arbitrary PyTree produced by an injector/stabilizer's ``prepare`` method.
 # Kept deliberately permissive so concrete components can cache whatever they
 # need (projected tensors, (scale, shift) pairs, etc.).
-InputContext: TypeAlias = Any
+type InputContext = Any
 
 
 class AbstractInjector(eqx.Module):

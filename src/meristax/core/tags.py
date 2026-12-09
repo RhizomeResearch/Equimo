@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from typing import Any, Literal, TypeAlias
+from typing import Any, Literal
 
 import jax
 import jax.tree_util as jtu
 import numpy as np
 
-Path: TypeAlias = tuple[str | int, ...]
+type Path = tuple[str | int, ...]
 Tagger = Callable[[Path, Any], Iterable[str]]
 
 # ``pos_emb_funct`` holds the Swin-v2 continuous position-bias MLP.

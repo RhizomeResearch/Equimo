@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import meristax.finetune as mxft
 import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
+
+import meristax.finetune as mxft
 from meristax.finetune.peft.base import iter_wrappers
 from meristax.finetune.peft.merge import _MERGEABLE, _UNMERGEABLE
 from meristax.vision.models import VisionTransformer

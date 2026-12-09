@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-
 import jax
 
 from .._typing import PyTree
+from ..config import TargetSpec
 from ..feature_extraction import LinearProbe, make_linear_probe
 from ..heads import CTCHead, MultiLabelHead
-from ..config import TargetSpec
-from ..peft.lora import LoRAConfig, apply_lora
 from ..peft.adapters import AdapterConfig, AdapterPlacement, apply_adapters
+from ..peft.lora import LoRAConfig, apply_lora
 from ..pooling import MeanFramePool, PoolName
 
 
@@ -96,8 +95,8 @@ def lora_ast(
 
 
 __all__ = (
-    "ctc_head",
     "adapter_ast",
+    "ctc_head",
     "linear_probe_ast",
     "lora_ast",
     "mean_frame_pool",

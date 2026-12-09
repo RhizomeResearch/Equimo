@@ -1,9 +1,9 @@
-import json
-from dataclasses import replace
 import importlib
-from pathlib import Path
+import json
 import re
 import sys
+from dataclasses import replace
+from pathlib import Path
 
 import jax.numpy as jnp
 import pytest

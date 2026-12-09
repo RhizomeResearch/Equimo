@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import equinox as eqx
-import meristax.finetune as mxft
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
+
+import meristax.finetune as mxft
+from finetune.fixtures import TinyVisionTransformer, flat_graph_tagger
 from meristax.finetune.audio import selectors as audio_selectors
 from meristax.finetune.language import selectors as language_selectors
 from meristax.vision.models.vit import dinov2_vits14, dinov2_vits14_reg
-
-from finetune.fixtures import TinyVisionTransformer, flat_graph_tagger
 
 
 def _infos_by_path(model):

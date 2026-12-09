@@ -9,12 +9,11 @@ import jax.random as jr
 import pytest
 
 import meristax.finetune as mxft
-from meristax.finetune import feature_extraction, pooling
+from finetune.fixtures import TinyVisionTransformer, assert_tree_allclose
 from meristax.audio.models import AudioSpectrogramTransformer
+from meristax.finetune import feature_extraction, pooling
 from meristax.language.models import TextTransformerEncoder
 from meristax.vision.models import VisionTransformer
-
-from finetune.fixtures import TinyVisionTransformer, assert_tree_allclose
 
 
 class NoKwargFeatureModel(eqx.Module):

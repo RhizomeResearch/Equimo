@@ -13,13 +13,12 @@ if __name__ == "__main__":
 
 from meristax.serialization import DEFAULT_REPOSITORY_URL, download
 
-
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "tests" / "data" / "reference_provenance.json"
 
 sys.path.insert(0, str(ROOT / "tests"))
 
-from cases.sam31_video_fixture import IDENTIFIER, download_fixture  # noqa: E402
+from cases.sam31_video_fixture import IDENTIFIER, download_fixture
 
 
 def main() -> None:

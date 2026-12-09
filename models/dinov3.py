@@ -1,11 +1,10 @@
-# ruff: noqa: E402
 import argparse
 import gc
 import hashlib
 import os
+import sys
 import tempfile
 from pathlib import Path
-import sys
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if sys.path and Path(sys.path[0]).resolve() == SCRIPT_DIR:
@@ -492,9 +491,9 @@ def _convert_convnext_variant(
 
     if args.source_dir is None:
         try:
+            import transformers
             from huggingface_hub import hf_hub_download
             from transformers import AutoModel
-            import transformers
         except ImportError as exc:
             raise ImportError(
                 "`transformers` and `huggingface_hub` are required for Hugging Face "

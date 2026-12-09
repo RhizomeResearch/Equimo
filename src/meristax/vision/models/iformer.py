@@ -1,26 +1,26 @@
 __all__ = [
     "IFormer",
-    "iformer_t",
-    "iformer_s",
-    "iformer_m",
-    "iformer_m_faster",
     "iformer_l",
     "iformer_l_faster",
+    "iformer_m",
+    "iformer_m_faster",
+    "iformer_s",
+    "iformer_t",
 ]
 
-from typing import Callable, Tuple
+from collections.abc import Callable, Sequence
 
 import equinox as eqx
 import jax.random as jr
 from jaxtyping import PRNGKeyArray
 
-from meristax.vision.layers import get_layer
+from meristax.core.factory import build_model_variant
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.generic import BlockChunk
 from meristax.core.layers.norm import get_norm
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule
-from meristax.core.factory import build_model_variant
+from meristax.vision.layers import get_layer
 from meristax.vision.models._features import DenseStageFeatures
 
 
@@ -33,7 +33,7 @@ class IFormer(DenseStageFeatures, eqx.Module):
         Application. ICLR. https://arxiv.org/abs/2501.15369
     """
 
-    blocks: Tuple[BlockChunk, ...]
+    blocks: tuple[BlockChunk, ...]
     dropout: eqx.nn.Dropout
     norm: type[eqx.Module]
     head: eqx.nn.Linear | eqx.nn.Identity
@@ -42,13 +42,18 @@ class IFormer(DenseStageFeatures, eqx.Module):
         self,
         in_channels: int,
         *,
-        modules: list[str | type[eqx.Module] | None] = [None, None, None, None],
-        module_kwargs: list[dict] = [{}, {}, {}, {}],
-        downsamplers: list[str | type[eqx.Module] | None] = [None, None, None, None],
-        downsampler_kwargs: list[dict] = [{}, {}, {}, {}],
+        modules: Sequence[str | type[eqx.Module] | None] = (None, None, None, None),
+        module_kwargs: Sequence[dict] = ({}, {}, {}, {}),
+        downsamplers: Sequence[str | type[eqx.Module] | None] = (
+            None,
+            None,
+            None,
+            None,
+        ),
+        downsampler_kwargs: Sequence[dict] = ({}, {}, {}, {}),
         downsample_last: bool = False,
-        dims: list[int] = [64, 128, 256, 512],
-        depths: list[int] = [2, 2, 6, 2],
+        dims: Sequence[int] = (64, 128, 256, 512),
+        depths: Sequence[int] = (2, 2, 6, 2),
         dropout: float = 0.0,
         drop_path_rate: float = 0.0,
         drop_path_uniform: bool = False,
@@ -60,7 +65,7 @@ class IFormer(DenseStageFeatures, eqx.Module):
         key: PRNGKeyArray,
         **kwargs,
     ):
-        key_down, key_blk, key_head = jr.split(key, 3)
+        _key_down, key_blk, key_head = jr.split(key, 3)
 
         depth = sum(depths)
 

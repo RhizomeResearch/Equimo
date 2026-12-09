@@ -100,12 +100,12 @@ def _torch_interpolate_matrix(old, new, *, mode, antialias, offset):
 
 class TestLearnedPosEmbed:
     def _make(self, num_patches=64, dim=DIM, embed_size=8, **kwargs):
-        options = dict(
-            num_prefix_tokens=0,
-            num_embedded_prefix_tokens=0,
-            global_pos_embed_cls=False,
-            global_pos_embed_reg=False,
-        )
+        options = {
+            "num_prefix_tokens": 0,
+            "num_embedded_prefix_tokens": 0,
+            "global_pos_embed_cls": False,
+            "global_pos_embed_reg": False,
+        }
         options.update(kwargs)
         return LearnedPosEmbed(
             weight=jr.normal(KEY, (num_patches, dim)),
@@ -470,12 +470,12 @@ class TestVisionRoPE:
     """Tests for the unified VisionRoPE module."""
 
     def _make_period(self, **kwargs):
-        defaults = dict(strategy="period", dim=DIM, num_heads=NUM_HEADS)
+        defaults = {"strategy": "period", "dim": DIM, "num_heads": NUM_HEADS}
         defaults.update(kwargs)
         return VisionRoPE(**defaults)
 
     def _make_mode(self, **kwargs):
-        defaults = dict(strategy="mode", dim=DIM // 2)
+        defaults = {"strategy": "mode", "dim": DIM // 2}
         defaults.update(kwargs)
         return VisionRoPE(**defaults)
 
@@ -787,7 +787,7 @@ class TestCompositeVisionRoPE:
     D_HEAD = DIM // NUM_HEADS
 
     def _make_patch_rope(self, **kwargs):
-        defaults = dict(strategy="period", dim=DIM, num_heads=NUM_HEADS)
+        defaults = {"strategy": "period", "dim": DIM, "num_heads": NUM_HEADS}
         defaults.update(kwargs)
         return VisionRoPE(**defaults)
 

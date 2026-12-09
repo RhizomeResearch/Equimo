@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import Any
 
 import equinox as eqx
@@ -11,8 +11,8 @@ import jax.tree_util as jtu
 
 from meristax.core.tags import infer_block_depth, infer_depth, infer_depth_from_tags
 
-from ._typing import Path, PyTree
 from ._blocks import model_block_depth, vision_block_depths
+from ._typing import Path, PyTree
 from .config import GroupSpec, LLRDConfig, ParamInfo
 from .paths import iter_param_leaves, key_path_to_path
 from .tags import Tagger, _model_param_info

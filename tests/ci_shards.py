@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 # Shards are directories or file patterns, so new test files join a shard without edits;
 # "other" runs everything outside the named directories. SAM 3 is split from the rest of

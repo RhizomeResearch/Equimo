@@ -17,7 +17,6 @@ from meristax.tabular.layers.attention import InContextAttention
 from meristax.tabular.models import TabPFN
 from meristax.vision.models import VisionTransformer
 
-
 KEY = jr.PRNGKey(0)
 GPU = pytest.mark.skipif(
     jax.default_backend() != "gpu", reason="cuDNN attention requires a CUDA GPU"

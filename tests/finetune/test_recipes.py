@@ -10,15 +10,14 @@ import jax.random as jr
 import pytest
 
 import meristax.finetune as mxft
-from meristax.core.layers.dropout import DropPathAdd
-from meristax.finetune.audio import recipes as audio_recipes
-from meristax.finetune.language import recipes as language_recipes
-
 from finetune.fixtures import (
     FLAT_GRAPH_BUFFERS,
     assert_tree_allclose,
     flat_graph_tagger,
 )
+from meristax.core.layers.dropout import DropPathAdd
+from meristax.finetune.audio import recipes as audio_recipes
+from meristax.finetune.language import recipes as language_recipes
 
 
 class _StochasticBlock(eqx.Module):

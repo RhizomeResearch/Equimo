@@ -1,11 +1,10 @@
-from typing import Optional
-
 import equinox as eqx
 import jax
-import jax.lax as lax
 import jax.numpy as jnp
 import jax.random as jr
+from jax import lax
 from jaxtyping import Array, PRNGKeyArray
+
 from meristax.core.layers._registry import make_get, make_register
 
 _DROPOUT_REGISTRY: dict[str, type[eqx.Module]] = {}
@@ -73,8 +72,8 @@ class DropPath(eqx.Module, strict=True):
         self,
         x: Array,
         *,
-        key: Optional[PRNGKeyArray] = None,
-        inference: Optional[bool] = None,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Array:
         """**Arguments:**
 
@@ -137,8 +136,8 @@ class DropPathAdd(eqx.Module, strict=True):
         x1: Array,
         x2: Array,
         *,
-        key: Optional[PRNGKeyArray] = None,
-        inference: Optional[bool] = None,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Array:
         """**Arguments:**
 

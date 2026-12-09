@@ -9,14 +9,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
     sys.path.pop(0)
 
 import numpy as np
-
 
 SOURCE_REVISION = "114c1379950215c8b35dfcd4e90a5c251dde0d32"
 SOURCE_CHECKPOINT_SHA256 = (

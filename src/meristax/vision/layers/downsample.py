@@ -6,13 +6,13 @@ import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from meristax.core._prng import split_for_mode
+from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.activation import get_act
-from meristax.vision.layers.convolution import DoubleConvBlock, SingleConvBlock
 from meristax.core.layers.generic import Residual
 from meristax.core.layers.norm import get_norm
-from meristax.vision.layers.patch import SEPatchMerging
 from meristax.utils import make_divisible, nearest_power_of_2_divisor
-from meristax.core.layers._registry import make_get, make_register
+from meristax.vision.layers.convolution import DoubleConvBlock, SingleConvBlock
+from meristax.vision.layers.patch import SEPatchMerging
 
 _DOWNSAMPLER_REGISTRY: dict[str, type[eqx.Module]] = {}
 

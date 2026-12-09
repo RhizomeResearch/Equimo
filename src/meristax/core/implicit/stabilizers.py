@@ -21,17 +21,17 @@ Common strategies, increasing in strength:
 """
 
 import math
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 from jaxtyping import PRNGKeyArray
 
+from meristax.core.layers._registry import make_get, make_register
 from meristax.utils import nearest_power_of_2_divisor
 
 from ._base import AbstractStabilizer, InputContext
-from meristax.core.layers._registry import make_get, make_register
 
 _STABILIZER_REGISTRY: dict[str, type[AbstractStabilizer]] = {}
 
@@ -40,7 +40,7 @@ _typed_register_stabilizer = make_register(_STABILIZER_REGISTRY)
 
 
 def register_stabilizer(
-    name: Optional[str] = None,
+    name: str | None = None,
     force: bool = False,
 ) -> Callable[[type[AbstractStabilizer]], type[AbstractStabilizer]]:
     """Decorator to register a new stabilizer class under ``name``."""

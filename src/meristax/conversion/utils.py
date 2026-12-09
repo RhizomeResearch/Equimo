@@ -1,5 +1,6 @@
 import re
-from typing import Any, Dict, Literal, Optional, Tuple
+from collections.abc import Sequence
+from typing import Any, Literal
 
 import equinox as eqx
 import jax
@@ -8,7 +9,7 @@ from jax.tree_util import DictKey, GetAttrKey, SequenceKey
 from loguru import logger
 
 
-def stringify_name(path: Tuple) -> str:
+def stringify_name(path: tuple) -> str:
     """Convert a JAX tree path into a dot-separated parameter name."""
 
     stringified = []
@@ -28,7 +29,7 @@ def stringify_name(path: Tuple) -> str:
 _EQUINOX_WEIGHT_COMPONENT = re.compile(r"(?<![^.])(?:scale|kernel)(?![^.])")
 
 
-def torch_parameter_name(path: Tuple, replace_cfg: Dict[str, str]) -> str:
+def torch_parameter_name(path: tuple, replace_cfg: dict[str, str]) -> str:
     """Map an Equinox parameter path to the PyTorch parameter name it converts from."""
 
     name = _EQUINOX_WEIGHT_COMPONENT.sub("weight", stringify_name(path))
@@ -54,16 +55,16 @@ def expand_torch_tensor(tensor, pos: str, n: int):
 
 def convert_params_from_torch(
     jax_model: eqx.Module,
-    replace_cfg: Dict[str, str],
-    expand_cfg: Dict[str, list],
-    squeeze_cfg: Dict[str, int | None],
-    torch_whitelist: list[str],
-    jax_whitelist: list[str],
+    replace_cfg: dict[str, str],
+    expand_cfg: dict[str, list],
+    squeeze_cfg: dict[str, int | None],
+    torch_whitelist: Sequence[str],
+    jax_whitelist: Sequence[str],
     strict: bool = True,
     source: Literal["torchhub", "timm", "custom"] = "torchhub",
-    torch_hub_cfg: Optional[dict] = None,
+    torch_hub_cfg: dict | None = None,
     torch_model=None,
-    timm_cfg: Optional[list] = None,
+    timm_cfg: list | None = None,
     return_torch: bool = False,
 ):
     """
@@ -187,18 +188,18 @@ def convert_params_from_torch(
 
 def convert_torch_to_equinox(
     jax_model: eqx.Module,
-    replace_cfg: dict = {},
-    expand_cfg: dict = {},
-    squeeze_cfg: dict = {},
-    torch_whitelist: list[str] = [],
-    jax_whitelist: list[str] = [],
+    replace_cfg: dict | None = None,
+    expand_cfg: dict | None = None,
+    squeeze_cfg: dict | None = None,
+    torch_whitelist: Sequence[str] = (),
+    jax_whitelist: Sequence[str] = (),
     strict: bool = True,
     source: Literal["torchhub", "timm", "custom"] = "torchhub",
-    torch_hub_cfg: Optional[dict] = None,
+    torch_hub_cfg: dict | None = None,
     torch_model=None,
-    timm_cfg: Optional[list] = None,
+    timm_cfg: list | None = None,
     return_torch: bool = False,
-) -> eqx.Module | Tuple[eqx.Module, Any]:
+) -> eqx.Module | tuple[eqx.Module, Any]:
     """
     Convert a PyTorch model from torch.hub to Equinox format.
 
@@ -219,6 +220,9 @@ def convert_torch_to_equinox(
     Returns:
         eqx.Module: Converted Equinox model in inference mode
     """
+    replace_cfg = {} if replace_cfg is None else replace_cfg
+    expand_cfg = {} if expand_cfg is None else expand_cfg
+    squeeze_cfg = {} if squeeze_cfg is None else squeeze_cfg
     dynamic, static = eqx.partition(jax_model, eqx.is_array)
     converted_params = convert_params_from_torch(
         dynamic,

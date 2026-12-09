@@ -1,19 +1,19 @@
 __all__ = ["Mlla"]
 
-from typing import Callable, List, Tuple
+from collections.abc import Callable, Sequence
 
 import equinox as eqx
 import jax.random as jr
 from jaxtyping import PRNGKeyArray
 
 from meristax.core.layers.activation import get_act
-from meristax.vision.layers.convolution import Stem
 from meristax.core.layers.ffn import get_ffn
 from meristax.core.layers.generic import BlockChunk
 from meristax.core.layers.norm import get_norm
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule, to_list
 from meristax.vision.layers import get_layer
+from meristax.vision.layers.convolution import Stem
 from meristax.vision.models._features import TokenStemFeatures
 
 
@@ -24,9 +24,9 @@ def build_mlla_stack(
     key: PRNGKeyArray,
     dim: int,
     patch_size: int,
-    depths: List[int],
-    num_heads: List[int],
-    attentions_layers: Tuple[str | type[eqx.Module], ...] | str | type[eqx.Module],
+    depths: Sequence[int],
+    num_heads: Sequence[int],
+    attentions_layers: tuple[str | type[eqx.Module], ...] | str | type[eqx.Module],
     act_layer: str | Callable,
     ffn_layer: str | type[eqx.Module],
     norm_layer: str | type[eqx.Module],
@@ -37,7 +37,7 @@ def build_mlla_stack(
     eps: float,
     num_classes: int | None,
     use_dwc: bool,
-    head_dims: List[int] | None = None,
+    head_dims: list[int] | None = None,
 ) -> tuple[int, eqx.Module, eqx.Module, tuple, eqx.Module, eqx.Module]:
     """Build the shared MLLA/VSSD component stack.
 
@@ -131,7 +131,7 @@ class Mlla(TokenStemFeatures, eqx.Module):
 
     patch_embed: eqx.Module
     pos_drop: eqx.Module
-    blocks: Tuple[eqx.Module, ...]
+    blocks: tuple[eqx.Module, ...]
     norm: eqx.Module
     head: eqx.Module
 
@@ -143,9 +143,9 @@ class Mlla(TokenStemFeatures, eqx.Module):
         key: PRNGKeyArray,
         dim: int = 96,
         patch_size: int = 4,
-        depths: List[int] = [2, 2, 6, 2],
-        num_heads: List[int] = [3, 6, 12, 24],
-        attentions_layers: Tuple[str | type[eqx.Module], ...]
+        depths: Sequence[int] = (2, 2, 6, 2),
+        num_heads: Sequence[int] = (3, 6, 12, 24),
+        attentions_layers: tuple[str | type[eqx.Module], ...]
         | str
         | type[eqx.Module] = "linearattention",
         act_layer: str | Callable = "silu",

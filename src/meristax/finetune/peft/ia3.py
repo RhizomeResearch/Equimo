@@ -13,9 +13,9 @@ from .._typing import Path, PyTree
 from ..config import ProjectionSegment, TargetSpec
 from ..paths import path_to_str
 from ..tags import Tagger
+from . import _common
 from ._compat import linear_weight as _linear_weight
 from .base import get_path, iter_wrappers, map_wrappers
-from . import _common
 
 
 @dataclass(frozen=True)

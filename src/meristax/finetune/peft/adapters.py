@@ -15,24 +15,32 @@ from meristax.core._prng import split_optional_key
 from meristax.core.ops import softmax
 from meristax.core.parameters import buffer
 
-from .._typing import Path, PyTree
+from .._typing import ActivationName, Path, PyTree
 from ..config import FineTuneBundle, FineTuneBundleError, TargetSpec, TrainableSpec
-from ..heads import ActivationName
 from ..paths import path_to_str, str_to_path
 from ..selectors import resolve_target
 from ..tags import Tagger
+from . import _common
 from ._compat import (
     bundle_get_path as _bundle_get_path,
+)
+from ._compat import (
     is_linear_like as _is_linear_like,
+)
+from ._compat import (
     linear_bias as _linear_bias,
+)
+from ._compat import (
     linear_from_state as _linear_from_state,
+)
+from ._compat import (
     linear_state as _linear_state,
+)
+from ._compat import (
     linear_weight as _linear_weight,
 )
 from .base import get_path, iter_wrappers, map_wrappers
 from .lora import architecture_hash, matches_architecture_hash
-from . import _common
-
 
 AdapterPlacement = Literal["after_mlp", "parallel", "both"]
 AdapterMissingPolicy = Literal["error", "ignore"]
@@ -88,7 +96,7 @@ class AdaptFormerConfig:
         *,
         bottleneck: int = 64,
         target: TargetSpec = TargetSpec(tags_any=("block",)),
-    ) -> "AdaptFormerConfig":
+    ) -> AdaptFormerConfig:
         """Return Meristax's identity-preserving AdaptFormer recipe."""
 
         return cls(bottleneck=bottleneck, target=target)
@@ -99,7 +107,7 @@ class AdaptFormerConfig:
         *,
         bottleneck: int = 64,
         target: TargetSpec = TargetSpec(tags_any=("block",)),
-    ) -> "AdaptFormerConfig":
+    ) -> AdaptFormerConfig:
         """Return the Chen et al. AdaptFormer paper profile."""
 
         return cls(
@@ -1819,17 +1827,17 @@ __all__ = (
     "AdapterFusion",
     "AdapterFusionConfig",
     "BottleneckAdapter",
+    "OrthogonalAdapterConfig",
     "OrthogonalLinear",
     "OutputAdapterModule",
-    "OrthogonalAdapterConfig",
-    "ParallelAdapterConfig",
     "ParallelAdapterBlock",
+    "ParallelAdapterConfig",
     "SerialAdapterBlock",
-    "add_adapter",
     "adapter_fusion_trainable_spec",
+    "add_adapter",
+    "apply_adapter_fusion",
     "apply_adapters",
     "apply_adaptformer",
-    "apply_adapter_fusion",
     "apply_orthogonal_adapters",
     "configure_adapter_bank",
     "extract_adapter_delta",

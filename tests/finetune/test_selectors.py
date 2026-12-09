@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
 import equinox as eqx
 import jax.numpy as jnp
 import jax.random as jr
+import pytest
 
 import meristax.finetune as mxft
-
 from finetune.fixtures import flat_graph_tagger
 
 

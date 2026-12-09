@@ -6,27 +6,26 @@ import jax.random as jr
 import numpy as np
 import pytest
 
-import meristax.serialization as serialization
+from meristax import serialization
 from meristax.catalog import model_info
 from meristax.core.layers import Attention, BlockChunk, Mlp, SwiGluFused
 from meristax.registry import get_model_cls
-from meristax.timeseries.models import Forecast, T0, t0, t0_alpha
+from meristax.timeseries.models import T0, Forecast, t0, t0_alpha
 from meristax.timeseries.models.t0 import _T0_REGISTRY, _prepare_input
-
 
 KEY = jr.PRNGKey(0)
 
 
 def _tiny(**overrides):
-    cfg = dict(
-        embed_dim=16,
-        num_layers=3,
-        num_heads=2,
-        mlp_hidden_dim=32,
-        patch_size=4,
-        group_every_n=3,
-        dropout=0.0,
-    )
+    cfg = {
+        "embed_dim": 16,
+        "num_layers": 3,
+        "num_heads": 2,
+        "mlp_hidden_dim": 32,
+        "patch_size": 4,
+        "group_every_n": 3,
+        "dropout": 0.0,
+    }
     cfg.update(overrides)
     return T0(**cfg, key=KEY)
 
@@ -201,14 +200,14 @@ def test_reuses_meristax_blocks_and_t0_pattern(model):
 
 
 def test_factory_and_registry():
-    kwargs = dict(
-        embed_dim=16,
-        num_layers=3,
-        num_heads=2,
-        mlp_hidden_dim=32,
-        patch_size=4,
-        key=KEY,
-    )
+    kwargs = {
+        "embed_dim": 16,
+        "num_layers": 3,
+        "num_heads": 2,
+        "mlp_hidden_dim": 32,
+        "patch_size": 4,
+        "key": KEY,
+    }
     assert isinstance(t0(**kwargs), T0)
     assert isinstance(t0_alpha(**kwargs), T0)
     assert get_model_cls("t0", modality="timeseries") is T0

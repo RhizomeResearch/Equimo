@@ -18,8 +18,8 @@ from meristax.core.layers.rotary import RotaryFactors, apply_rotary_qk
 
 from .._typing import Path, PyTree
 from ..paths import key_path_to_path
-from .base import get_path, iter_wrappers, map_wrappers
 from . import _common
+from .base import get_path, iter_wrappers, map_wrappers
 
 
 @dataclass(frozen=True)

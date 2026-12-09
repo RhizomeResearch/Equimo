@@ -1,5 +1,6 @@
 import dataclasses
-from typing import Callable, List, Literal, Optional, TypeVar
+from collections.abc import Callable
+from typing import Literal
 
 import equinox as eqx
 import jax
@@ -9,12 +10,12 @@ from jaxtyping import Array, Float, PRNGKeyArray
 
 from meristax.core._prng import split_for_mode
 from meristax.core.layers._apply import _apply_linear, _apply_module_last_dim
+from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.dropout import DropPathAdd, split_drop_path
 from meristax.core.layers.ffn import get_ffn
 from meristax.core.layers.norm import LayerScale, get_norm, maybe_layer_scale
 from meristax.core.layers.rotary import RotaryFactors, apply_rotary, apply_rotary_qk
-from meristax.core.layers._registry import make_get, make_register
 
 _ATTN_REGISTRY: dict[str, type[eqx.Module]] = {}
 _ATTN_BLOCK_REGISTRY: dict[str, type[eqx.Module]] = {}
@@ -57,8 +58,6 @@ _IMPLEMENTATIONS = ("xla", "cudnn")
 # cuDNN's fused attention backward requires sequence lengths divisible by 64.
 _CUDNN_SEQUENCE_MULTIPLE = 64
 
-_Model = TypeVar("_Model")
-
 
 def _check_implementation(implementation: str) -> None:
     if implementation not in _IMPLEMENTATIONS:
@@ -68,7 +67,7 @@ def _check_implementation(implementation: str) -> None:
 
 
 def _check_cudnn_dropout(
-    dropout: eqx.nn.Dropout | None, inference: Optional[bool]
+    dropout: eqx.nn.Dropout | None, inference: bool | None
 ) -> None:
     """Reject attention-probability dropout, which the fused kernel cannot apply."""
     if dropout is None:
@@ -172,9 +171,9 @@ def _fused_attention(
     return jnp.swapaxes(out, -3, -2)
 
 
-def with_attention_implementation(
-    model: _Model, implementation: AttentionImplementation
-) -> _Model:
+def with_attention_implementation[Model](
+    model: Model, implementation: AttentionImplementation
+) -> Model:
     """Return ``model`` with every attention module using ``implementation``.
 
     ``"cudnn"`` runs core and tabular attention through NVIDIA cuDNN's fused
@@ -270,9 +269,9 @@ class Attention(eqx.Module):
         self,
         x: Float[Array, "... seqlen dim"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
-        mask: Optional[Array] = None,
-        rotary: Optional[RotaryFactors] = None,
+        inference: bool | None = None,
+        mask: Array | None = None,
+        rotary: RotaryFactors | None = None,
     ) -> Float[Array, "... seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
 
@@ -408,8 +407,8 @@ class CrossAttention(eqx.Module):
         values: Float[Array, "key kv_dim"] | None = None,
         rotary: RotaryFactors | None = None,
         key_rotary: RotaryFactors | None = None,
-        key_mask: Optional[Array] = None,
-        bias: Optional[Array] = None,
+        key_mask: Array | None = None,
+        bias: Array | None = None,
         key: PRNGKeyArray | None = None,
         inference: bool = True,
     ) -> Float[Array, "query dim"]:
@@ -485,7 +484,7 @@ class AttentionBlock(eqx.Module):
         *,
         key: PRNGKeyArray,
         mlp_ratio: float = 4.0,
-        drop_path: float | List[float] = 0.0,
+        drop_path: float | list[float] = 0.0,
         qkv_bias: bool = True,
         proj_bias: bool = True,
         qk_norm: bool = False,
@@ -496,13 +495,14 @@ class AttentionBlock(eqx.Module):
         ffn_layer: str | type[eqx.Module] = "mlp",
         ffn_bias: bool = True,
         ffn_norm: bool = False,
-        ffn_kwargs: dict = {},
+        ffn_kwargs: dict | None = None,
         norm_layer: str | type[eqx.Module] = "layernorm",
         post_attention_norm: bool = False,
         init_values: float | None = None,
         eps: float = 1e-5,
         **kwargs,
     ):
+        ffn_kwargs = {} if ffn_kwargs is None else ffn_kwargs
         key_attn, key_mlp = jr.split(key, 2)
         act_layer = get_act(act_layer)
         attn_layer = get_attn(attn_layer)
@@ -548,11 +548,11 @@ class AttentionBlock(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         *,
-        mask: Optional[Float[Array, ""]] = None,
-        attn_mask: Optional[Float[Array, ""]] = None,
-        ffn_mask: Optional[Float[Array, ""]] = None,
+        mask: Float[Array, ""] | None = None,
+        attn_mask: Float[Array, ""] | None = None,
+        ffn_mask: Float[Array, ""] | None = None,
         **kwargs,
     ) -> Float[Array, "seqlen dim"]:
         key_attn, key_mlp, key_dr1, key_dr2 = split_for_mode(

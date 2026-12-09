@@ -1,4 +1,5 @@
-from typing import Any, Callable, List, Literal, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
+from typing import Any, Literal
 
 import equinox as eqx
 import jax
@@ -9,12 +10,14 @@ from jaxtyping import Array, Float, PRNGKeyArray
 
 from meristax.core._prng import site_key, split_for_mode
 from meristax.core.layers._apply import _apply_linear, _apply_module_last_dim
+from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.attention import Attention, AttentionBlock
 from meristax.core.layers.dropout import DropPathAdd, split_drop_path
 from meristax.core.layers.ffn import get_ffn
 from meristax.core.layers.mamba import Mamba2Mixer
 from meristax.core.layers.norm import LayerScale, get_norm, maybe_layer_scale
+from meristax.utils import nearest_power_of_2_divisor
 from meristax.vision.layers.convolution import (
     DoubleConvBlock,
     MBConv,
@@ -26,8 +29,6 @@ from meristax.vision.layers.posemb import (
     PosEmbMLPSwinv2D,
     RoPE,
 )
-from meristax.utils import nearest_power_of_2_divisor
-from meristax.core.layers._registry import make_get, make_register
 
 _ATTN_REGISTRY: dict[str, type[eqx.Module]] = {}
 _ATTN_BLOCK_REGISTRY: dict[str, type[eqx.Module]] = {}
@@ -175,7 +176,7 @@ class WindowedAttention(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
 
@@ -245,15 +246,15 @@ class HATBlock(eqx.Module):
     drop_path2: DropPathAdd
     pos_embed: PosEmbMLPSwinv1D
 
-    hat_norm1: Optional[eqx.Module] = eqx.field(default=None)
-    hat_norm2: Optional[eqx.Module] = eqx.field(default=None)
-    hat_attn: Optional[eqx.Module] = eqx.field(default=None)
-    hat_mlp: Optional[eqx.Module] = eqx.field(default=None)
-    hat_drop_path: Optional[DropPathAdd] = eqx.field(default=None)
-    hat_pos_embed: Optional[PosEmbMLPSwinv1D] = eqx.field(default=None)
-    hat_ls1: Optional[LayerScale] = eqx.field(default=None)
-    hat_ls2: Optional[LayerScale] = eqx.field(default=None)
-    hat_ls3: Optional[LayerScale] = eqx.field(default=None)
+    hat_norm1: eqx.Module | None = eqx.field(default=None)
+    hat_norm2: eqx.Module | None = eqx.field(default=None)
+    hat_attn: eqx.Module | None = eqx.field(default=None)
+    hat_mlp: eqx.Module | None = eqx.field(default=None)
+    hat_drop_path: DropPathAdd | None = eqx.field(default=None)
+    hat_pos_embed: PosEmbMLPSwinv1D | None = eqx.field(default=None)
+    hat_ls1: LayerScale | None = eqx.field(default=None)
+    hat_ls2: LayerScale | None = eqx.field(default=None)
+    hat_ls3: LayerScale | None = eqx.field(default=None)
 
     def __init__(
         self,
@@ -263,7 +264,7 @@ class HATBlock(eqx.Module):
         *,
         key: PRNGKeyArray,
         mlp_ratio: float = 4.0,
-        drop_path: float | List[float] = 0.0,
+        drop_path: float | list[float] = 0.0,
         qkv_bias: bool = True,
         proj_bias: bool = True,
         qk_norm: bool = False,
@@ -402,13 +403,13 @@ class HATBlock(eqx.Module):
         x: Float[Array, "seqlen dim"],
         carrier_tokens: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
-    ) -> Tuple[Float[Array, "seqlen dim"], Float[Array, "..."]]:
+        inference: bool | None = None,
+    ) -> tuple[Float[Array, "seqlen dim"], Float[Array, "..."]]:
         key_attn, key_hattn, key_dr1, key_hdr1, key_dr2, key_hdr2, key_mlp, key_hmlp = (
             split_for_mode(key, 8, inference=inference)
         )
 
-        s, n = x.shape
+        _s, n = x.shape
         x = self.pos_embed(
             x, key=site_key(key, 0, inference=inference), inference=inference
         )
@@ -423,9 +424,11 @@ class HATBlock(eqx.Module):
                 and self.hat_mlp is not None
                 and self.hat_ls1 is not None
                 and self.hat_ls2 is not None
+                and self.hat_norm1 is not None
+                and self.hat_norm2 is not None
             )
             # first do attention for carrier tokens
-            ng, hg = ct.shape
+            _ng, _hg = ct.shape
 
             # ct are located quite differently
             ct = self.ct_dewindow(
@@ -600,10 +603,10 @@ class SHSA(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "channels height width"],
-        key: Optional[PRNGKeyArray] = None,
-        inference: Optional[bool] = None,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "channels height width"]:
-        C, H, W = x.shape
+        _C, H, W = x.shape
         x1, x2 = jnp.split(x, [self.pdim], axis=0)
         x1 = self.pre_norm(x1)
         qkv = self.qkv(x1)
@@ -709,7 +712,7 @@ class SHMA(eqx.Module):
         self.attn_drop = eqx.nn.Dropout(attn_drop)
 
     def _calculate_attention(
-        self, x, key: PRNGKeyArray | None, inference: Optional[bool] = None
+        self, x, key: PRNGKeyArray | None, inference: bool | None = None
     ):
         """Core attention logic applied to a single spatial map (image or window).
 
@@ -717,7 +720,7 @@ class SHMA(eqx.Module):
             x: Input tensor of shape (C, H, W)
         """
         key_q, key_kvg, key_drop, key_proj = split_for_mode(key, 4, inference=inference)
-        C, H, W = x.shape
+        _C, H, W = x.shape
 
         q = self.q(x, inference=inference, key=key_q)
         kvg = self.kv_fused(x, inference=inference, key=key_kvg)
@@ -749,13 +752,13 @@ class SHMA(eqx.Module):
         self,
         x: jax.Array,
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ):
         """
         Args:
             x: Input of shape (C, H, W)
         """
-        C, H, W = x.shape
+        _C, H, W = x.shape
         if self.window_size > 0:
             pad_h = (self.window_size - H % self.window_size) % self.window_size
             pad_w = (self.window_size - W % self.window_size) % self.window_size
@@ -826,7 +829,7 @@ class SHMABlock(eqx.Module):
         window_size: int = 0,
         act_layer: str | Callable = "gelu",
         norm_layer: str | type[eqx.Module] = "groupnorm",
-        drop_path: float | List[float] = 0.0,
+        drop_path: float | list[float] = 0.0,
         init_values: float | None = None,
         key: PRNGKeyArray,
         **kwargs,
@@ -873,7 +876,7 @@ class SHMABlock(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "channels height width"]:
         key_pe, key_attn, key_ffn, key_dr1, key_dr2 = split_for_mode(
             key, 5, inference=inference
@@ -931,7 +934,7 @@ class LinearAttention(eqx.Module):
 
     def __init__(
         self,
-        input_resolution: Tuple[int, int],
+        input_resolution: tuple[int, int],
         dim: int,
         num_heads: int,
         *,
@@ -957,10 +960,10 @@ class LinearAttention(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "seqlen dim"],
-        key: Optional[PRNGKeyArray] = None,
-        inference: Optional[bool] = None,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen dim"]:
-        n, c = x.shape
+        n, _c = x.shape
         h, w = self.rope.shape[:2]
         if n != h * w:
             raise ValueError(
@@ -1053,7 +1056,7 @@ class MllaBlock(eqx.Module):
         norm_layer: str | type[eqx.Module] = "layernorm",
         use_dwc: bool = True,  # For Mlla but not VMamba-2
         attn_layer: str | type[eqx.Module] = "linearattention",
-        drop_path: List[float] | float = 0.0,
+        drop_path: list[float] | float = 0.0,
         mlp_ratio: float = 4.0,
         ffn_layer: str | type[eqx.Module] = "mlp",
         ffn_bias: bool = True,
@@ -1146,8 +1149,8 @@ class MllaBlock(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "seqlen dim"],
-        inference: Optional[bool] = None,
-        key: Optional[PRNGKeyArray] = None,
+        inference: bool | None = None,
+        key: PRNGKeyArray | None = None,
     ) -> Float[Array, "seqlen dim"]:
         key_attn, key_dr1, key_dr2, key_mlp = split_for_mode(
             key, 4, inference=inference
@@ -1279,7 +1282,7 @@ class MMSA(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
 
@@ -1398,7 +1401,7 @@ class SQA(eqx.Module):
         x: Float[Array, "seqlen dim"],
         q: Float[Array, "1 dim"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen_x dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
 
@@ -1487,7 +1490,7 @@ class PartialFormerBlock(eqx.Module):
         proj_ratio: float = 4.0,
         act_layer: str | Callable = "silu",  # gelu in VSSD
         norm_layer: str | type[eqx.Module] = "layernorm",
-        drop_path: List[float] | float = 0.0,
+        drop_path: list[float] | float = 0.0,
         mlp_ratio: float = 4.0,
         ffn_layer: str | type[eqx.Module] = "mlp",
         ffn_bias: bool = True,
@@ -1562,9 +1565,9 @@ class PartialFormerBlock(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         qa: Float[Array, "1 dim"],
-        inference: Optional[bool] = None,
-        key: Optional[PRNGKeyArray] = None,
-    ) -> Tuple[Float[Array, "seqlen dim"], Float[Array, "1 dim"]]:
+        inference: bool | None = None,
+        key: PRNGKeyArray | None = None,
+    ) -> tuple[Float[Array, "seqlen dim"], Float[Array, "1 dim"]]:
         key_mmsa, key_sqa, key_dr1, key_dr2, key_mlp, key_posemb = split_for_mode(
             key, 6, inference=inference
         )
@@ -1720,7 +1723,7 @@ class LinearAngularAttention(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen dim"]:
         key1, key2 = split_for_mode(key, 2, inference=inference)
 
@@ -1796,7 +1799,7 @@ class RFAttention(eqx.Module):
     eps: float = eqx.field(static=True)
 
     qkv: eqx.nn.Conv2d
-    aggreg: Tuple[eqx.nn.Conv2d, ...]
+    aggreg: tuple[eqx.nn.Conv2d, ...]
     proj: SingleConvBlock
 
     def __init__(
@@ -1814,10 +1817,11 @@ class RFAttention(eqx.Module):
         proj_drop: float = 0.0,
         norm_layer: str | type[eqx.Module] = "groupnorm",
         norm_max_group: int = 32,
-        norm_kwargs: dict = {},
+        norm_kwargs: dict | None = None,
         eps: float = 1e-15,
         **kwargs,
     ):
+        norm_kwargs = {} if norm_kwargs is None else norm_kwargs
         key_qkv, key_aggreg, key_proj = jr.split(key, 3)
 
         self.kernel_func = kernel_func
@@ -1867,7 +1871,7 @@ class RFAttention(eqx.Module):
         self,
         x: Float[Array, "dim height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "dim height width"]:
         qkv_base = self.qkv(x)
 
@@ -1923,18 +1927,19 @@ class RFAttentionBlock(eqx.Module):
         scales: Sequence[int] = (5,),
         rfattn_norm_layer: str | type[eqx.Module] = "groupnorm",
         norm_max_group: int = 32,
-        norm_kwargs: dict = {},
+        norm_kwargs: dict | None = None,
         expand_ratio: float = 4.0,
         mbconv_norm_layers: tuple = (None, None, "groupnorm"),
         mbconv_act_layers: tuple = ("hard_swish", "hard_swish", None),
         fuse_mbconv: bool = False,
         context_drop: float = 0.0,
         local_drop: float = 0.0,
-        drop_path: float | List[float] = 0.0,
+        drop_path: float | list[float] = 0.0,
         init_values: float | None = None,
         residual: bool = True,
         **kwargs,
     ):
+        norm_kwargs = {} if norm_kwargs is None else norm_kwargs
         key_context, key_local = jr.split(key, 2)
         self.residual = residual
 
@@ -1976,7 +1981,7 @@ class RFAttentionBlock(eqx.Module):
         self,
         x: Float[Array, "dim height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ):
         key_context, key_local, key_dr1, key_dr2 = split_for_mode(
             key, 4, inference=inference
@@ -2097,7 +2102,7 @@ class ConvAttention(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "channels height width"]:
         qkv = self.qkv(x)
         _, h, w = qkv.shape
@@ -2225,7 +2230,7 @@ class LowFormerBlock(eqx.Module):
         self,
         x: Float[Array, "dim height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "dim height width"]:
         key_attn, key_local, key_dr1, key_dr2, key_dr3 = split_for_mode(
             key, 5, inference=inference

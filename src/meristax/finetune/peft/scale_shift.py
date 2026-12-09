@@ -50,7 +50,7 @@ class ScaleShiftConfig:
         axis: Literal["feature", "channel"] = "feature",
         train_head: bool = True,
         mergeable: bool = True,
-    ) -> "ScaleShiftConfig":
+    ) -> ScaleShiftConfig:
         """Return the exact-identity scale/shift preset."""
 
         return cls(
@@ -79,7 +79,7 @@ class ScaleShiftConfig:
         ),
         train_head: bool = True,
         mergeable: bool = True,
-    ) -> "ScaleShiftConfig":
+    ) -> ScaleShiftConfig:
         """Return the SSF ViT paper-profile initialization and insertion tags."""
 
         # SSF scales each embedding channel. The conv patch embedding returns a
@@ -107,7 +107,7 @@ class ScaleShiftConfig:
         init_std: float = 0.02,
         train_head: bool = True,
         mergeable: bool = True,
-    ) -> "ScaleShiftConfig":
+    ) -> ScaleShiftConfig:
         """Return the ConvNet scale/shift preset."""
 
         return cls(

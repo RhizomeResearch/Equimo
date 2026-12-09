@@ -36,14 +36,16 @@ def download_fixture() -> Path:
 
 def load_fixture(archive: Path) -> dict[str, np.ndarray]:
     """Read the arrays out of a fixture archive."""
-    with lz4.frame.open(archive, "rb") as stream:
-        with tarfile.open(fileobj=stream, mode="r|") as contents:
-            for member in contents:
-                if member.name != _MEMBER:
-                    continue
-                payload = contents.extractfile(member).read()
-                with np.load(io.BytesIO(payload), allow_pickle=False) as arrays:
-                    return {name: arrays[name] for name in arrays.files}
+    with (
+        lz4.frame.open(archive, "rb") as stream,
+        tarfile.open(fileobj=stream, mode="r|") as contents,
+    ):
+        for member in contents:
+            if member.name != _MEMBER:
+                continue
+            payload = contents.extractfile(member).read()
+            with np.load(io.BytesIO(payload), allow_pickle=False) as arrays:
+                return {name: arrays[name] for name in arrays.files}
     raise ValueError(f"{archive} does not contain {_MEMBER}.")
 
 
@@ -52,11 +54,13 @@ def write_fixture_archive(npz: Path, archive: Path) -> None:
     payload = npz.read_bytes()
     info = tarfile.TarInfo(name=_MEMBER)
     info.size = len(payload)
-    with lz4.frame.open(
-        archive, "wb", content_checksum=True, block_checksum=True
-    ) as output:
-        with tarfile.open(fileobj=output, mode="w", format=tarfile.PAX_FORMAT) as tar:
-            tar.addfile(info, io.BytesIO(payload))
+    with (
+        lz4.frame.open(
+            archive, "wb", content_checksum=True, block_checksum=True
+        ) as output,
+        tarfile.open(fileobj=output, mode="w", format=tarfile.PAX_FORMAT) as tar,
+    ):
+        tar.addfile(info, io.BytesIO(payload))
 
 
 if __name__ == "__main__":

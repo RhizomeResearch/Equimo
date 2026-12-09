@@ -2,12 +2,12 @@
 
 import sys
 
-import numpy as np
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import pytest
-import equinox as eqx
 
 from meristax.core.layers import Attention as CoreAttention
 from meristax.core.layers import AttentionBlock as CoreAttentionBlock
@@ -22,30 +22,30 @@ from meristax.core.layers import (
 from meristax.core.layers import get_layer as get_core_layer
 from meristax.core.layers.norm import LayerScale
 from meristax.vision.layers import get_layer as get_vision_layer
-from meristax.vision.models.partialformer import BlockChunk as PartialFormerChunk
-from meristax.vision.models.reduceformer import ReduceFormer
 from meristax.vision.layers.attention import (
-    Attention,
-    WindowedAttention,
-    AttentionBlock,
-    HATBlock,
-    SHSA,
-    SHMA,
-    SHMABlock,
-    LinearAttention,
-    MllaBlock,
     MMSA,
+    SHMA,
+    SHSA,
     SQA,
-    PartialFormerBlock,
-    LinearAngularAttention,
-    RFAttention,
-    RFAttentionBlock,
+    Attention,
+    AttentionBlock,
     ConvAttention,
+    HATBlock,
+    LinearAngularAttention,
+    LinearAttention,
     LowFormerBlock,
     MaskedKeyAttention,
+    MllaBlock,
+    PartialFormerBlock,
+    RFAttention,
+    RFAttentionBlock,
+    SHMABlock,
+    WindowedAttention,
     get_attn,
     get_attn_block,
 )
+from meristax.vision.models.partialformer import BlockChunk as PartialFormerChunk
+from meristax.vision.models.reduceformer import ReduceFormer
 from support.jaxpr import assert_prng_free_jaxpr
 
 KEY = jr.PRNGKey(0)

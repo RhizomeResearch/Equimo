@@ -1,8 +1,8 @@
-from typing import Callable
-
 import equinox as eqx
 import jax.numpy as jnp
 from jaxtyping import Array, Float
+
+from meristax.core.layers._registry import ClassDecorator
 
 from .registry import _register_family, _resolve_from_registry
 
@@ -12,7 +12,7 @@ _PREPROCESSOR_REGISTRY: dict[str, type[eqx.Module]] = {}
 def register_preprocessor(
     name: str | None = None,
     force: bool = False,
-) -> Callable[[type[eqx.Module]], type[eqx.Module]]:
+) -> ClassDecorator:
     """Register a tabular preprocessing layer class."""
 
     return _register_family(_PREPROCESSOR_REGISTRY, name, force)

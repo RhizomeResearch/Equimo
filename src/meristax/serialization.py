@@ -1,13 +1,13 @@
-from dataclasses import dataclass
 import hashlib
 import json
 import os
 import tarfile
 import tempfile
+import warnings
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, cast
-import warnings
 
 import equinox as eqx
 import jax
@@ -324,34 +324,36 @@ def _write_metadata(path: Path, metadata: dict) -> None:
 
 
 def _write_deterministic_archive(path: Path, directory: Path) -> None:
-    with lz4.frame.open(
-        path,
-        "wb",
-        block_size=lz4.frame.BLOCKSIZE_MAX4MB,
-        block_linked=True,
-        compression_level=0,
-        content_checksum=True,
-        block_checksum=True,
-        auto_flush=False,
-        source_size=0,
-    ) as output:
-        with tarfile.open(
+    with (
+        lz4.frame.open(
+            path,
+            "wb",
+            block_size=lz4.frame.BLOCKSIZE_MAX4MB,
+            block_linked=True,
+            compression_level=0,
+            content_checksum=True,
+            block_checksum=True,
+            auto_flush=False,
+            source_size=0,
+        ) as output,
+        tarfile.open(
             fileobj=output,
             mode="w",
             format=tarfile.PAX_FORMAT,
-        ) as archive:
-            for name in _CHECKPOINT_MEMBER_ORDER:
-                source = directory / name
-                info = tarfile.TarInfo(name=name)
-                info.size = source.stat().st_size
-                info.mtime = 0
-                info.mode = 0o644
-                info.uid = 0
-                info.gid = 0
-                info.uname = ""
-                info.gname = ""
-                with source.open("rb") as handle:
-                    archive.addfile(info, handle)
+        ) as archive,
+    ):
+        for name in _CHECKPOINT_MEMBER_ORDER:
+            source = directory / name
+            info = tarfile.TarInfo(name=name)
+            info.size = source.stat().st_size
+            info.mtime = 0
+            info.mode = 0o644
+            info.uid = 0
+            info.gid = 0
+            info.uname = ""
+            info.gname = ""
+            with source.open("rb") as handle:
+                archive.addfile(info, handle)
 
 
 def save_model(

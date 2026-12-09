@@ -7,17 +7,16 @@ and the offline regression tests do not import either package.
 from __future__ import annotations
 
 import argparse
-from functools import partial
 import json
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 
 if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
     sys.path.pop(0)
 
 import numpy as np
-
 
 SOURCE_REVISION = "7bd19ddd621c5c6adedcd260458a34783cd4a45f"
 

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import pytest
-import equinox as eqx
 
 from meristax.core.layers.rotary import (
     RotaryFactors,

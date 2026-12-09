@@ -8,7 +8,8 @@ from .._typing import Path, PyTree
 from ..config import ParamInfo, TargetSpec
 from ..selectors import resolve_target as _resolve_target
 from ..selectors import resolve_target_paths as _resolve_target_paths
-from ..tags import canonical_tags_for_path, make_tag_tree as _make_tag_tree
+from ..tags import canonical_tags_for_path
+from ..tags import make_tag_tree as _make_tag_tree
 
 
 def language_tags_for_path(path: Path, leaf: Any | None = None) -> frozenset[str]:

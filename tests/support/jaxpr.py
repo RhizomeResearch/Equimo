@@ -1,10 +1,9 @@
 """Assertions for recursively inspecting JAXPRs in tests."""
 
-from collections.abc import Mapping
-from typing import Any, Callable
+from collections.abc import Callable, Mapping
+from typing import Any
 
 import jax
-
 
 _PRNG_MARKERS = ("random", "prng", "threefry")
 

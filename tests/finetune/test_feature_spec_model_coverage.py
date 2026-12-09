@@ -12,8 +12,6 @@ import numpy as np
 import pytest
 
 import meristax.finetune as mxft
-from meristax.registry import _MODEL_REGISTRY
-from meristax.vision.models import VisionTransformer
 from cases.finetune_cases import shared_model_invocation
 from cases.model_cases import (
     MODEL_CASES,
@@ -21,7 +19,8 @@ from cases.model_cases import (
     assert_low_precision_matches_float32,
     extract_features,
 )
-
+from meristax.registry import _MODEL_REGISTRY
+from meristax.vision.models import VisionTransformer
 
 MODEL_REFERENCES = json.loads(
     (Path(__file__).parents[1] / "data" / "model_output_references.json").read_text(

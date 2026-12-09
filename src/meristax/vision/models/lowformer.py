@@ -2,29 +2,30 @@ __all__ = [
     "LowFormer",
     "lowformer_backbone_b0",
     "lowformer_backbone_b1",
-    "lowformer_backbone_b15",
     "lowformer_backbone_b2",
     "lowformer_backbone_b3",
+    "lowformer_backbone_b15",
 ]
 
-from typing import Callable, Literal, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
+from typing import Literal
 
 import equinox as eqx
 import jax.random as jr
 from einops import reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_linear
 from meristax.core._prng import split_for_mode
+from meristax.core.factory import build_model_variant
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
-from meristax.vision.layers.attention import LowFormerBlock
-from meristax.vision.layers.convolution import MBConv, SingleConvBlock
 from meristax.core.layers.generic import BlockChunk
 from meristax.core.layers.norm import get_norm
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule
-from meristax.core.factory import build_model_variant
+from meristax.vision.layers.attention import LowFormerBlock
+from meristax.vision.layers.convolution import MBConv, SingleConvBlock
 
 from ._features import _run_stages
 
@@ -149,7 +150,7 @@ class LowFormer(eqx.Module):
     """
 
     input_stem: eqx.nn.Sequential
-    blocks: Tuple[eqx.Module, ...]
+    blocks: tuple[eqx.Module, ...]
     head: eqx.nn.Linear | eqx.nn.Identity
 
     def __init__(
@@ -276,7 +277,7 @@ class LowFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "seqlen dim"]:
         """Extract features from input image.
@@ -304,7 +305,7 @@ class LowFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
         **kwargs,
@@ -333,7 +334,7 @@ class LowFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "num_classes"]:  # noqa: F821
         """Process input image through the full network.

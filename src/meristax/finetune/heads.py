@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from typing import Literal, cast
+from typing import cast
 
 import equinox as eqx
 import jax
@@ -14,10 +14,8 @@ import jax.random as jr
 from meristax.core._prng import split_optional_key
 from meristax.core.ops import softmax
 
+from ._typing import ActivationName
 from .peft import _common
-
-
-ActivationName = Literal["gelu", "relu", "silu", "tanh", "identity"]
 
 
 class IdentityHead(eqx.Module):

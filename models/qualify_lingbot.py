@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
     sys.path.pop(0)
@@ -16,13 +16,12 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
+from models.lingbot import SOURCE_REVISION, VARIANTS, sha256_file
 
+import meristax.vision.models as vision_models
 from meristax._io import atomic_file
 from meristax.serialization import load_weights
 from meristax.vision.layers.posemb import VisionRoPE
-import meristax.vision.models as vision_models
-from models.lingbot import SOURCE_REVISION, VARIANTS, sha256_file
-
 
 TAPS = {
     "small": (2, 5, 8, 11),
@@ -262,9 +261,11 @@ def compare_variant(
         assert fixture_arrays is not None
         fixture_dir.mkdir(parents=True, exist_ok=True)
         fixture_path = fixture_dir / f"{identifier}_reference.npz"
-        with atomic_file(fixture_path) as temporary:
-            with temporary.open("wb") as stream:
-                np.savez_compressed(stream, **fixture_arrays)
+        with (
+            atomic_file(fixture_path) as temporary,
+            temporary.open("wb") as stream,
+        ):
+            np.savez_compressed(stream, **fixture_arrays)
         report["fixture"] = fixture_path.name
         report["fixture_sha256"] = sha256_file(fixture_path)
     return report

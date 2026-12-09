@@ -1,6 +1,5 @@
 import io
 import os
-from typing import Optional
 
 import jax
 import jax.numpy as jnp
@@ -22,9 +21,9 @@ def _center_crop_square(array: Float[Array, "..."]) -> Float[Array, "..."]:
 
 def load_image(
     path: str | os.PathLike[str],
-    mean: Optional[list[float]] = None,
-    std: Optional[list[float]] = None,
-    size: Optional[int] = None,
+    mean: list[float] | None = None,
+    std: list[float] | None = None,
+    size: int | None = None,
     center_crop: bool = False,
 ) -> Float[Array, "channels height width"]:
     """Load an RGB image as a channel-first float32 JAX array."""

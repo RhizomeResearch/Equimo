@@ -48,7 +48,7 @@ def test_exactgelu_is_the_erf_gelu():
 
 
 def test_callables_pass_through_and_unknown_names_raise():
-    fn = lambda x: x  # noqa: E731
+    fn = lambda x: x
     assert get_act(fn) is fn
     with pytest.raises(ValueError, match="unknown activation string"):
         get_act("nonexistent_act")

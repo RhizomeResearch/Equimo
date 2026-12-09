@@ -14,16 +14,16 @@ import hashlib
 import re
 import sys
 import tempfile
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, NamedTuple
+from typing import Any, NamedTuple
 
 if __name__ == "__main__":
     script_dir = Path(__file__).resolve().parent
     if sys.path and Path(sys.path[0]).resolve() == script_dir:
         sys.path.pop(0)
 
-import numpy as np  # noqa: E402
-
+import numpy as np
 
 CHECKPOINT_NAME = "sam3.1_multiplex.pt"
 CHECKPOINT_SHA256 = "0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6"

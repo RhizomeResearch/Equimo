@@ -7,9 +7,8 @@ import jax.random as jr
 import pytest
 
 import meristax.finetune as mxft
-from meristax.vision.models.vit import VisionTransformer
-
 from finetune.fixtures import TinyConvNeXtLike, TinyVisionTransformer, flat_graph_tagger
+from meristax.vision.models.vit import VisionTransformer
 
 
 def test_llrd_multipliers_12_blocks():

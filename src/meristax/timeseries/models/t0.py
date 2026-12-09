@@ -1,11 +1,11 @@
 # Adapted from tfc-t0 and modified for JAX/Equinox; see NOTICE.
 """T0 patch-transformer time-series foundation model."""
 
-__all__ = ["Forecast", "T0", "t0", "t0_alpha"]
+__all__ = ["T0", "Forecast", "t0", "t0_alpha"]
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Optional, cast
+from typing import cast
 
 import equinox as eqx
 import jax
@@ -23,7 +23,6 @@ from meristax.timeseries.layers import (
     T0Block,
     get_layer,
 )
-
 
 DEFAULT_MAX_HORIZON = 1024
 _SCALER_EPS = 1e-1
@@ -479,7 +478,7 @@ class T0(eqx.Module):
         variate_type: Int[Array, "variates time"],
         *,
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "tokens embed_dim"]:
         """Return post-normalization latent tokens before quantile decoding.
 
@@ -508,7 +507,7 @@ class T0(eqx.Module):
         variate_type: Int[Array, "variates time"],
         *,
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "variates patches patch_size quantiles"]:
         key_encoder, key_blocks, key_decoder = split_for_mode(
             key, 3, inference=inference
@@ -738,8 +737,10 @@ def _catalog_model_variants():
                 ),
             ),
             notes=(
-                "Catalog inputs describe the raw T0 backbone; T0.predict also "
-                "provides the upstream scaling and rollout adapter.",
+                (
+                    "Catalog inputs describe the raw T0 backbone; T0.predict also "
+                    "provides the upstream scaling and rollout adapter."
+                ),
             ),
             field_status=(
                 ("inputs", "complete"),

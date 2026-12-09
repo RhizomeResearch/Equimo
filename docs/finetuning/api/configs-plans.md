@@ -229,7 +229,7 @@ Defined in `meristax.finetune.calibration`.
 ## `LeafPredicate`
 
 ```python
-type meristax.finetune.LeafPredicate = Callable[[tuple[str | int, ...], Any], bool]
+type meristax.finetune.LeafPredicate = Callable[[Path, Any], bool]
 ```
 
 <!-- meristax.finetune:LLRDConfig -->
@@ -253,7 +253,7 @@ Defined in `meristax.finetune.config`.
 ## `ModelLineage`
 
 ```python
-class meristax.finetune.ModelLineage(base_model_name: 'str | None' = None, architecture_hash: 'str | None' = None, base_checkpoint_id: 'str | None' = None, base_checkpoint_hash: 'str | None' = None, base_value_hash: 'str | None' = None, preprocessing_fingerprint: 'str | None' = None, model_state_hash: 'str | None' = None, logical_id_table_hash: 'str | None' = None, quantization_fingerprint: 'str | None' = None, sharding_fingerprint: 'str | None' = None, model_revision: 'str | None' = None, parent_bundle_ids: 'tuple[str, ...]' = (), identity_stability: 'IdentityStability' = 'path_derived', parent_lineages: "tuple['ModelLineage', ...]" = (), notes: 'Mapping[str, Any]' = <factory>) -> None
+class meristax.finetune.ModelLineage(base_model_name: 'str | None' = None, architecture_hash: 'str | None' = None, base_checkpoint_id: 'str | None' = None, base_checkpoint_hash: 'str | None' = None, base_value_hash: 'str | None' = None, preprocessing_fingerprint: 'str | None' = None, model_state_hash: 'str | None' = None, logical_id_table_hash: 'str | None' = None, quantization_fingerprint: 'str | None' = None, sharding_fingerprint: 'str | None' = None, model_revision: 'str | None' = None, parent_bundle_ids: 'tuple[str, ...]' = (), identity_stability: 'IdentityStability' = 'path_derived', parent_lineages: 'tuple[ModelLineage, ...]' = (), notes: 'Mapping[str, Any]' = <factory>) -> None
 ```
 
 Defined in `meristax.finetune.config`.

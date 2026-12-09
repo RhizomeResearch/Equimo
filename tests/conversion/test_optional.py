@@ -127,6 +127,7 @@ def test_conversion_preserves_weights_and_torch_eval_policy(return_torch):
 def test_convnext_zepto_overlap_conversion_matches_timm(tmp_path, monkeypatch):
     torch, timm = _require_torch_extra()
     from huggingface_hub import HfApi
+
     import meristax.vision.models as mxvm
 
     script = Path(__file__).parents[2] / "models" / "convnext.py"
@@ -246,6 +247,7 @@ def test_dinov3_convnext_huggingface_conversion_matches_transformers():
     torch, _ = _require_torch_extra()
     transformers = pytest.importorskip("transformers")
     from einops import rearrange
+
     from meristax.vision.models import dinov3_convnext_tiny_pretrain_lvd1689m
 
     script = Path(__file__).parents[2] / "models" / "dinov3.py"

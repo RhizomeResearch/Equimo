@@ -1,4 +1,4 @@
-from typing import Callable, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 import equinox as eqx
 import jax
@@ -108,7 +108,7 @@ class Residual(eqx.Module):
         x: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
         pass_args: bool = False,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "..."]:
         """Forward pass of the residual block.
 
@@ -140,7 +140,7 @@ class Residual(eqx.Module):
 class WindowedSequence(eqx.Module):
     """Apply image blocks independently over padded spatial windows."""
 
-    blocks: Tuple[eqx.Module, ...]
+    blocks: tuple[eqx.Module, ...]
     window_size: int = eqx.field(static=True)
 
     def __init__(
@@ -181,7 +181,7 @@ class WindowedSequence(eqx.Module):
         key: PRNGKeyArray | None = None,
         inference: bool = False,
     ) -> Float[Array, "C H W"]:
-        C, H, W = x.shape
+        _C, H, W = x.shape
 
         pad_h = (self.window_size - H % self.window_size) % self.window_size
         pad_w = (self.window_size - W % self.window_size) % self.window_size
@@ -288,7 +288,7 @@ class BlockChunk(eqx.Module):
     downsampler_needs_key: bool = eqx.field(static=True)
 
     posemb: eqx.Module
-    blocks: Tuple[eqx.Module, ...] | None
+    blocks: tuple[eqx.Module, ...] | None
     downsample: eqx.Module | None
 
     def __init__(
@@ -298,11 +298,11 @@ class BlockChunk(eqx.Module):
         in_channels: int | None = None,
         out_channels: int | None = None,
         module: str | type[eqx.Module] | None = None,
-        module_kwargs: dict = {},
+        module_kwargs: dict | None = None,
         posemb: str | type[eqx.Module] | None = None,
-        posemb_kwargs: dict = {},
+        posemb_kwargs: dict | None = None,
         downsampler: str | type[eqx.Module] | None = None,
-        downsampler_kwargs: dict = {},
+        downsampler_kwargs: dict | None = None,
         downsampler_needs_key: bool = False,
         downsample_last: bool = False,
         drop_path: float | Sequence[float] = 0.0,
@@ -310,6 +310,9 @@ class BlockChunk(eqx.Module):
         layer_resolver: LayerResolver = get_layer,
         key: PRNGKeyArray,
     ):
+        module_kwargs = {} if module_kwargs is None else module_kwargs
+        posemb_kwargs = {} if posemb_kwargs is None else posemb_kwargs
+        downsampler_kwargs = {} if downsampler_kwargs is None else downsampler_kwargs
         assert module is not None or downsampler is not None, (
             "At least one of `module` or `downsampler` must be specified."
         )
@@ -383,7 +386,7 @@ class BlockChunk(eqx.Module):
         x: Float[Array, "..."],
         *,
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         checkpoint: bool = False,
         **kwargs,
     ) -> Float[Array, "..."]:
@@ -416,7 +419,7 @@ class BlockChunk(eqx.Module):
         x: Float[Array, "..."],
         *,
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
         checkpoint: bool = False,

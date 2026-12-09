@@ -3,9 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 import numpy as np
-
+import pytest
 
 ROOT = Path(__file__).parents[2]
 SCRIPTS = ("tips.py", "tips_text.py", "eupe.py", "sam31.py")

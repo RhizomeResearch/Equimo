@@ -20,16 +20,15 @@ recommended override is:
 
 __all__ = ["DEQ", "deq_convnext_t"]
 
-from typing import Callable, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 import equinox as eqx
 import jax
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_linear
 from meristax.core._prng import split_for_mode
-from meristax.core.intermediates import intermediate_indices
+from meristax.core.factory import build_model_variant
 from meristax.core.implicit import (
     DEQBlock,
     DEQCell,
@@ -38,12 +37,13 @@ from meristax.core.implicit import (
     get_strategy,
 )
 from meristax.core.implicit.injectors import FiLM, PreNormAdd, ProjAdd
-from meristax.vision.layers import get_layer
+from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.norm import get_norm
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule
-from meristax.core.factory import build_model_variant
+from meristax.vision.layers import get_layer
 
 
 class BlockChunk(eqx.Module):
@@ -52,7 +52,7 @@ class BlockChunk(eqx.Module):
     block_type: str = eqx.field(static=True)
     downsample_last: bool = eqx.field(static=True)
 
-    blocks: Tuple[eqx.Module, ...] | None
+    blocks: tuple[eqx.Module, ...] | None
     z0_block: eqx.Module | None
     deq_block: DEQBlock | None
     downsample: eqx.Module | None
@@ -65,11 +65,11 @@ class BlockChunk(eqx.Module):
         *,
         block_type: str = "normal",
         module: type[eqx.Module] | None = None,
-        module_kwargs: dict = {},
+        module_kwargs: dict | None = None,
         downsampler: type[eqx.Module] | None = None,
-        downsampler_kwargs: dict = {},
+        downsampler_kwargs: dict | None = None,
         z0_module: type[eqx.Module] | None = None,
-        z0_module_kwargs: dict = {},
+        z0_module_kwargs: dict | None = None,
         downsample_last: bool = False,
         # Minimal defaults. Model presets override these for specific backbones.
         injector: str = "add",
@@ -80,6 +80,9 @@ class BlockChunk(eqx.Module):
         drop_path: float | Sequence[float] = 0.0,
         key: PRNGKeyArray,
     ):
+        module_kwargs = {} if module_kwargs is None else module_kwargs
+        downsampler_kwargs = {} if downsampler_kwargs is None else downsampler_kwargs
+        z0_module_kwargs = {} if z0_module_kwargs is None else z0_module_kwargs
         assert module is not None or downsampler is not None, (
             "Either `module` or `downsampler` must be defined."
         )
@@ -229,9 +232,9 @@ class BlockChunk(eqx.Module):
         *,
         z0: Float[Array, "..."] | None = None,
         key: PRNGKeyArray | None,
-        inference: Optional[bool] = False,
+        inference: bool | None = False,
         **kwargs,
-    ) -> Tuple[Float[Array, "..."], list]:
+    ) -> tuple[Float[Array, "..."], list]:
         key_down, key_z0, *keys = split_for_mode(
             key, self.n_blocks, inference=inference
         )
@@ -271,7 +274,7 @@ class DEQ(eqx.Module):
 
     fpi_index: list[int] = eqx.field(static=True)
 
-    blocks: Tuple[BlockChunk, ...]
+    blocks: tuple[BlockChunk, ...]
     dropout: eqx.nn.Dropout
     norm: eqx.Module
     head: eqx.nn.Linear | eqx.nn.Identity
@@ -280,16 +283,16 @@ class DEQ(eqx.Module):
         self,
         in_channels: int,
         *,
-        modules: list[str | None] = [None, None, None, None],
-        module_kwargs: list[dict] = [{}, {}, {}, {}],
-        downsamplers: list[str | None] = [None, None, None, None],
-        downsampler_kwargs: list[dict] = [{}, {}, {}, {}],
+        modules: Sequence[str | None] = (None, None, None, None),
+        module_kwargs: Sequence[dict] = ({}, {}, {}, {}),
+        downsamplers: Sequence[str | None] = (None, None, None, None),
+        downsampler_kwargs: Sequence[dict] = ({}, {}, {}, {}),
         downsample_last: bool = False,
         z0_module: str | None = None,
-        z0_module_kwargs: dict = {},
-        block_types: list[str] = ["normal", "normal", "normal", "normal"],
-        dims: list[int] = [64, 128, 256, 512],
-        depths: list[int] = [2, 2, 6, 2],
+        z0_module_kwargs: dict | None = None,
+        block_types: Sequence[str] = ("normal", "normal", "normal", "normal"),
+        dims: Sequence[int] = (64, 128, 256, 512),
+        depths: Sequence[int] = (2, 2, 6, 2),
         # --- FPI configuration ---
         # Minimal defaults. Presets override for specific backbones.
         fpi_injector: str = "add",
@@ -308,6 +311,7 @@ class DEQ(eqx.Module):
         key: PRNGKeyArray,
         **kwargs,
     ):
+        z0_module_kwargs = {} if z0_module_kwargs is None else z0_module_kwargs
         key_blk, key_head = jr.split(key, 2)
 
         act_layer = get_act(act_layer)
@@ -364,9 +368,9 @@ class DEQ(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
-    ) -> Tuple[Float[Array, "num_classes"], list]:  # noqa: F821
+    ) -> tuple[Float[Array, "num_classes"], list]:  # noqa: F821
         key_drop, *key_blocks = split_for_mode(
             key, len(self.blocks) + 1, inference=inference
         )
@@ -382,7 +386,7 @@ class DEQ(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
         **kwargs,
@@ -406,7 +410,7 @@ class DEQ(eqx.Module):
         self,
         z_star: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ):
         if len(self.fpi_index) == 0:
             raise ValueError("`readout` called but no fpi block is present.")
@@ -425,7 +429,7 @@ class DEQ(eqx.Module):
 
         return x
 
-    def get_fpi_cells(self) -> Tuple[DEQCell, ...]:
+    def get_fpi_cells(self) -> tuple[DEQCell, ...]:
         return tuple(
             b.deq_block.cell
             for b in self.blocks
@@ -436,9 +440,9 @@ class DEQ(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
-    ) -> Tuple[Float[Array, "num_classes"], list]:  # noqa: F821
+    ) -> tuple[Float[Array, "num_classes"], list]:  # noqa: F821
         x, auxs = self.features(x, inference=inference, key=key)
         x = self.norm(x.mean((1, 2)))
         x = _apply_linear(self.head, x, key=key, inference=inference)

@@ -10,7 +10,6 @@ from meristax.audio.layers.patch import (
     register_patch,
 )
 
-
 KEY = jr.PRNGKey(0)
 
 

@@ -16,6 +16,7 @@ from meristax.core._prng import (
     split_for_mode,
 )
 from meristax.core.layers._apply import _apply_linear
+from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.dropout import DropPathAdd, split_drop_path
 from meristax.core.layers.norm import (
@@ -26,9 +27,8 @@ from meristax.core.layers.norm import (
     get_norm,
     maybe_layer_scale,
 )
-from meristax.vision.layers.squeeze_excite import SEModule
 from meristax.utils import make_divisible, nearest_power_of_2_divisor
-from meristax.core.layers._registry import make_get, make_register
+from meristax.vision.layers.squeeze_excite import SEModule
 
 _CONV_REGISTRY: dict[str, type[eqx.Module]] = {}
 
@@ -95,7 +95,7 @@ class SingleConvBlock(eqx.Module):
         act_layer: str | Callable | None = None,
         dropout: float = 0.0,
         transposed: bool = False,
-        norm_kwargs: dict = {},
+        norm_kwargs: dict | None = None,
         **kwargs,
     ):
         """Initialize the SingleConvBlock.
@@ -110,6 +110,7 @@ class SingleConvBlock(eqx.Module):
                 weights of LayerNorm, which do not work well with conv layers
             **kwargs: Additional arguments passed to Conv layer
         """
+        norm_kwargs = {} if norm_kwargs is None else norm_kwargs
         if norm_layer is not None:
             norm_layer = get_norm(norm_layer)
         if act_layer is not None:
@@ -1823,7 +1824,7 @@ class GhostBottleneck(eqx.Module):
             kernel_size=1,
             ratio=2,
             dw_size=dw_kernel_size,
-            stride=1 if self.use_shortcut_mode_in_ghost1 else 1,
+            stride=1,
             act_layer=act_layer,
             num_conv_branches=3,
             mode="shortcut" if self.use_shortcut_mode_in_ghost1 else "original",
@@ -1992,7 +1993,7 @@ class GhostBottleneck(eqx.Module):
         return x
 
 
-def _pad_kernel_to_target(kernel: Array, target_size: tuple[int, int]) -> Array:
+def _pad_kernel_to_target(kernel: Array, target_size: tuple[int, ...]) -> Array:
     kh, kw = kernel.shape[-2], kernel.shape[-1]
     th, tw = target_size
     if (kh, kw) == (th, tw):
@@ -2085,8 +2086,8 @@ def _finalize_ghostmodule(module: "GenericGhostModule") -> "GenericGhostModule":
         return module
     fused = _update_ghostmodule(module)
     # Drop training-only branches and switch to inference
-    fused = eqx.tree_at(lambda m: m.primary_rpr_conv, fused, list())
-    fused = eqx.tree_at(lambda m: m.cheap_rpr_conv, fused, list())
+    fused = eqx.tree_at(lambda m: m.primary_rpr_conv, fused, [])
+    fused = eqx.tree_at(lambda m: m.cheap_rpr_conv, fused, [])
     fused = eqx.tree_at(lambda m: m.primary_rpr_scale, fused, eqx.nn.Identity())
     fused = eqx.tree_at(lambda m: m.cheap_rpr_scale, fused, eqx.nn.Identity())
     fused = eqx.tree_at(lambda m: m.inference, fused, True)
@@ -2125,7 +2126,7 @@ def _finalize_ghostbottleneck(module: "GhostBottleneck") -> "GhostBottleneck":
 
     # Drop depthwise training branches
     if fused.stride > 1:
-        fused = eqx.tree_at(lambda m: m.dw_rpr_conv, fused, list())
+        fused = eqx.tree_at(lambda m: m.dw_rpr_conv, fused, [])
         fused = eqx.tree_at(lambda m: m.dw_rpr_scale, fused, eqx.nn.Identity())
 
     # Finalize nested GhostModules
@@ -2346,7 +2347,7 @@ class FasterNetBlock(eqx.Module):
 
     residual: bool = eqx.field(static=True)
 
-    spatial_mixing: eqx.nn.Conv2d
+    spatial_mixing: PartialConv2d
     pw_conv1: eqx.nn.Conv2d
     pw_conv2: eqx.nn.Conv2d
     norm: eqx.Module
@@ -2691,7 +2692,7 @@ class ATConv(eqx.Module):
         kernels = self._apply_kernel_difference(kernels)
 
         x = self.x_proj(x)
-        C, H, W = x.shape
+        C, _H, _W = x.shape
         x = jax.lax.conv_general_dilated(
             x[None, ...],  # (N, C, H, W)
             kernels,  # (H, W, I=1, O=C)
@@ -3069,13 +3070,14 @@ class FreeNetBlock(eqx.Module):
         mixer_dilations: Sequence[int] = [2, 2],
         ffn_expansion: int = 2,
         norm_layer: str | type[eqx.Module] | None = "groupnorm",
-        norm_kwargs: dict = {},
+        norm_kwargs: dict | None = None,
         drop_path: float = 0.0,
         act_layer: str | Callable = "gelu",
         init_values: float | None = None,
         residual: bool = True,
         **kwargs,
     ):
+        norm_kwargs = {} if norm_kwargs is None else norm_kwargs
         act_layer = get_act(act_layer)
         if norm_layer is not None:
             norm_layer = get_norm(norm_layer)

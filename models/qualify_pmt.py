@@ -9,15 +9,14 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
     sys.path.pop(0)
 
 import numpy as np
-
 
 SOURCE_REVISION = "0e803722aa5737a242b383dec1b90c2c66b86baa"
 

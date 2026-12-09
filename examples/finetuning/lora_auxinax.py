@@ -5,7 +5,6 @@ import jax.random as jr
 
 import meristax.finetune as mxft
 
-
 model = eqx.nn.MLP(4, 2, 8, 2, key=jr.PRNGKey(0))
 lora_model = mxft.apply_lora(
     model,

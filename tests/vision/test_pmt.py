@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import equinox as eqx
 import jax
@@ -18,15 +18,15 @@ import pytest
 from meristax.finetune import extract_features
 from meristax.finetune.vision import pmt_head_finetune
 from meristax.utils import nearest_power_of_2_divisor
-from meristax.vision.models import PMT, PMTConfig, PlainMaskDecoder, VisionTransformer
+from meristax.vision import pmt_checkpoint
+from meristax.vision._encoder_identity import encoder_array_digest
+from meristax.vision.models import PMT, PlainMaskDecoder, PMTConfig, VisionTransformer
 from meristax.vision.models.eomt import anneal_mask_state
 from meristax.vision.models.pmd import (
     PMTMaskState,
     ReferenceBatchNorm,
     anneal_pmt_mask_state,
 )
-from meristax.vision import pmt_checkpoint
-from meristax.vision._encoder_identity import encoder_array_digest
 from meristax.vision.models.pmt import mask_free_pmt
 from meristax.vision.pmt_checkpoint import (
     load_pmt_checkpoint,
@@ -327,6 +327,7 @@ def test_reference_batchnorm_synchronizes_across_devices():
         [sys.executable, "tests/cases/pmt_batchnorm_distributed.py"],
         cwd=Path(__file__).parents[2],
         env=environment,
+        check=False,
         capture_output=True,
         text=True,
         timeout=120,

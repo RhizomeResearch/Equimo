@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
 
 import equinox as eqx
 
@@ -347,7 +347,7 @@ class ModelLineage:
     model_revision: str | None = None
     parent_bundle_ids: tuple[str, ...] = ()
     identity_stability: IdentityStability = "path_derived"
-    parent_lineages: tuple["ModelLineage", ...] = ()
+    parent_lineages: tuple[ModelLineage, ...] = ()
     notes: Mapping[str, Any] = field(default_factory=dict)
 
 
@@ -367,25 +367,25 @@ class LLRDConfig:
     embedding_label: str = "embed"
 
     @classmethod
-    def uniform(cls) -> "LLRDConfig":
+    def uniform(cls) -> LLRDConfig:
         """Return a preset with no layer-wise learning-rate decay."""
 
         return cls(decay=1.0)
 
     @classmethod
-    def vit_base(cls, *, decay: float = 0.65) -> "LLRDConfig":
+    def vit_base(cls, *, decay: float = 0.65) -> LLRDConfig:
         """Return the ViT-B-style LLRD preset."""
 
         return cls(decay=decay)
 
     @classmethod
-    def vit_large_or_huge(cls, *, decay: float = 0.75) -> "LLRDConfig":
+    def vit_large_or_huge(cls, *, decay: float = 0.75) -> LLRDConfig:
         """Return the ViT-L/H-style LLRD preset."""
 
         return cls(decay=decay)
 
     @classmethod
-    def audio_transformer(cls, *, decay: float = 0.75) -> "LLRDConfig":
+    def audio_transformer(cls, *, decay: float = 0.75) -> LLRDConfig:
         """Return the audio-transformer LLRD preset."""
 
         return cls(decay=decay)
@@ -583,8 +583,8 @@ __all__ = (
     "ParamInfo",
     "ProjectionSegment",
     "StatePolicy",
-    "TargetSpec",
     "TargetKind",
+    "TargetSpec",
     "TrainableMode",
     "TrainableReport",
     "TrainableSpec",

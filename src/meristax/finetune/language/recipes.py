@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-
 import jax
 
 from .._typing import PyTree

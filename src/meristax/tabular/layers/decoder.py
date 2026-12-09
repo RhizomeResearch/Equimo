@@ -1,6 +1,6 @@
 import math
 import statistics
-from typing import Callable
+from collections.abc import Callable
 
 import equinox as eqx
 import jax
@@ -10,6 +10,7 @@ import numpy as np
 from jaxtyping import Array, ArrayLike, Float, Int, PRNGKeyArray
 
 from meristax.core.layers._apply import _apply_linear
+from meristax.core.layers._registry import ClassDecorator
 from meristax.core.layers.activation import get_act
 from meristax.core.ops import softmax
 
@@ -23,7 +24,7 @@ _EMBEDDING_REGISTRY: dict[str, type[eqx.Module]] = {}
 def register_decoder(
     name: str | None = None,
     force: bool = False,
-) -> Callable[[type[eqx.Module]], type[eqx.Module]]:
+) -> ClassDecorator:
     """Register a tabular decoder layer class.
 
     ``TabPFN`` builds a decoder as ``cls(num_outputs, context_dim, *, key,
@@ -47,7 +48,7 @@ def get_decoder(module: str | type[eqx.Module]) -> type[eqx.Module]:
 def register_embedding(
     name: str | None = None,
     force: bool = False,
-) -> Callable[[type[eqx.Module]], type[eqx.Module]]:
+) -> ClassDecorator:
     """Register a tabular label-embedding layer class.
 
     ``TabPFN`` builds two label embeddings as ``cls(num_outputs, width, *,

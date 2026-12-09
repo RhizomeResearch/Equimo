@@ -29,7 +29,7 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   `IdentityStability` (`ModelLineage.identity_stability`), `UnfreezePolicy`
   (`ContinuedSSLAdaptationConfig.unfreeze_policy`), and `ActivationName` (the `activation` of `MLPHead`,
   `ProjectionHead`, `ContrastiveProjectionHead`, and `DenseFeatureAdapter`), which are in no `__all__`
-  [config.py:IdentityStability] [continued_ssl.py:UnfreezePolicy] [heads.py:ActivationName]
+  [config.py:IdentityStability] [continued_ssl.py:UnfreezePolicy] [\_typing.py:ActivationName]
 - Paths: `key_path_to_path`, `path_to_str`, `str_to_path`, `is_path_prefix`, `iter_param_leaves`, `iter_param_paths`,
   `extract_param_paths`, `make_path_tree`, `make_param_info_tree` [paths.py:path_to_str] [paths.py:str_to_path]
 - Tags: `CANONICAL_TAGS`, `Tagger`, `canonical_tags_for_path`, `infer_depth`, `infer_depth_from_tags`, and

@@ -6,7 +6,6 @@ import equinox as eqx
 import jax.random as jr
 
 import meristax.finetune as mxft
-
 from finetune.fixtures import extract_paths
 
 

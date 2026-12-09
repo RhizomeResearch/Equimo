@@ -20,7 +20,7 @@ Available injectors:
 """
 
 import math
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import equinox as eqx
 import jax
@@ -28,10 +28,10 @@ import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import PRNGKeyArray
 
+from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.norm import LayerNorm2d
 
 from ._base import AbstractInjector, InputContext
-from meristax.core.layers._registry import make_get, make_register
 
 _INJECTOR_REGISTRY: dict[str, type[AbstractInjector]] = {}
 
@@ -40,7 +40,7 @@ _typed_register_injector = make_register(_INJECTOR_REGISTRY)
 
 
 def register_injector(
-    name: Optional[str] = None,
+    name: str | None = None,
     force: bool = False,
 ) -> Callable[[type[AbstractInjector]], type[AbstractInjector]]:
     """Decorator to register a new injector class under ``name``."""

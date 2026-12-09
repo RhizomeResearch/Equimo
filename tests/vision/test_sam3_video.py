@@ -26,8 +26,8 @@ from meristax.vision.models.sam3 import (
     ConceptPrompt,
     DetectorOutput,
     Sam3,
+    video,
 )
-from meristax.vision.models.sam3 import video
 from meristax.vision.models.sam3.tracker import (
     SLOT_ACTIVE,
     SLOT_EMPTY,

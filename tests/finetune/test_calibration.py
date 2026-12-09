@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 
 import meristax.finetune as mxft
+from meristax.finetune import serialization
 from meristax.serialization import CheckpointLimits
-import meristax.finetune.serialization as serialization
 
 
 def _initialize(kind="activation_covariance", **overrides):

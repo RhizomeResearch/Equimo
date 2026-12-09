@@ -1,7 +1,7 @@
 import functools
 import math
 from collections.abc import Callable
-from typing import Any, ClassVar, Literal, Optional, Tuple
+from typing import Any, ClassVar, Literal
 
 import equinox as eqx
 import jax
@@ -49,9 +49,9 @@ def _static_table(method: Callable[[Any], jax.Array]) -> property:
 def _rope_periods(
     D_head: int,
     *,
-    base: Optional[float],
-    min_period: Optional[float],
-    max_period: Optional[float],
+    base: float | None,
+    min_period: float | None,
+    max_period: float | None,
     periods_dtype: jnp.dtype,
 ) -> jax.Array:
     """Return the ``D_head // 4`` axial RoPE periods in ``periods_dtype``."""
@@ -132,7 +132,7 @@ def dense_fourier_encoding(
 
 def _resample_grid(
     grid: Float[Array, "h w dim"],
-    new_size: Tuple[int, int],
+    new_size: tuple[int, int],
     *,
     interpolation: str,
     antialias: bool,
@@ -208,9 +208,9 @@ class LearnedPosEmbed(eqx.Module):
     def resample(
         self,
         *,
-        new_size: Tuple[int, int],
+        new_size: tuple[int, int],
         num_embedded_prefix_tokens: int | None = None,
-        old_size: Optional[Tuple[int, int]] = None,
+        old_size: tuple[int, int] | None = None,
     ) -> jax.Array:
         """Resample positional embeddings for different input sizes.
 
@@ -265,8 +265,8 @@ class LearnedPosEmbed(eqx.Module):
         self,
         x: jax.Array,
         *,
-        cls_token: Optional[jax.Array],
-        reg_tokens: Optional[jax.Array],
+        cls_token: jax.Array | None,
+        reg_tokens: jax.Array | None,
         dynamic_img_size: bool,
     ) -> jax.Array:
         """Compose tokens and add positional embeddings.
@@ -456,16 +456,16 @@ class PosEmbMLPSwinv2D(eqx.Module):
     ct_correct: bool = eqx.field(static=True)
     num_heads: int = eqx.field(static=True)
     seq_len: int = eqx.field(static=True)
-    window_size: Tuple[int, int] = eqx.field(static=True)
-    pretrained_window_size: Tuple[int, int] = eqx.field(static=True)
+    window_size: tuple[int, int] = eqx.field(static=True)
+    pretrained_window_size: tuple[int, int] = eqx.field(static=True)
     no_log: bool = eqx.field(static=True)
 
     cpb_mlp: eqx.nn.Sequential
 
     def __init__(
         self,
-        window_size: Tuple[int, int],
-        pretrained_window_size: Tuple[int, int],
+        window_size: tuple[int, int],
+        pretrained_window_size: tuple[int, int],
         num_heads: int,
         seq_len: int,
         *,
@@ -728,13 +728,13 @@ class DinoRoPE(eqx.Module):
 
     D_head: int = eqx.field(static=True)
     normalize_coords: Literal["min", "max", "separate"] = eqx.field(static=True)
-    shift_coords: Optional[float] = eqx.field(static=True)
-    jitter_coords: Optional[float] = eqx.field(static=True)
-    rescale_coords: Optional[float] = eqx.field(static=True)
+    shift_coords: float | None = eqx.field(static=True)
+    jitter_coords: float | None = eqx.field(static=True)
+    rescale_coords: float | None = eqx.field(static=True)
     dtype: jnp.dtype = eqx.field(static=True)
-    base: Optional[float] = eqx.field(static=True)
-    min_period: Optional[float] = eqx.field(static=True)
-    max_period: Optional[float] = eqx.field(static=True)
+    base: float | None = eqx.field(static=True)
+    min_period: float | None = eqx.field(static=True)
+    max_period: float | None = eqx.field(static=True)
     periods_dtype: jnp.dtype = eqx.field(static=True)
 
     def __init__(
@@ -742,13 +742,13 @@ class DinoRoPE(eqx.Module):
         dim: int,
         *,
         num_heads: int,
-        base: Optional[float] = 100.0,
-        min_period: Optional[float] = None,
-        max_period: Optional[float] = None,
+        base: float | None = 100.0,
+        min_period: float | None = None,
+        max_period: float | None = None,
         normalize_coords: Literal["min", "max", "separate"] = "separate",
-        shift_coords: Optional[float] = None,
-        jitter_coords: Optional[float] = None,
-        rescale_coords: Optional[float] = None,
+        shift_coords: float | None = None,
+        jitter_coords: float | None = None,
+        rescale_coords: float | None = None,
         periods_dtype: jnp.dtype = jnp.float32,
         dtype: jnp.dtype = jnp.float32,
     ):
@@ -911,41 +911,41 @@ class VisionRoPE(eqx.Module):
     strategy: Literal["period", "mode"] = eqx.field(static=True)
 
     # period-based fields (DinoRoPE)
-    D_head: Optional[int] = eqx.field(static=True, default=None)
-    normalize_coords: Optional[Literal["min", "max", "separate"]] = eqx.field(
+    D_head: int | None = eqx.field(static=True, default=None)
+    normalize_coords: Literal["min", "max", "separate"] | None = eqx.field(
         static=True, default=None
     )
-    shift_coords: Optional[float] = eqx.field(static=True, default=None)
-    jitter_coords: Optional[float] = eqx.field(static=True, default=None)
-    rescale_coords: Optional[float] = eqx.field(static=True, default=None)
-    base: Optional[float] = eqx.field(static=True, default=None)
-    min_period: Optional[float] = eqx.field(static=True, default=None)
-    max_period: Optional[float] = eqx.field(static=True, default=None)
-    periods_dtype: Optional[jnp.dtype] = eqx.field(static=True, default=None)
+    shift_coords: float | None = eqx.field(static=True, default=None)
+    jitter_coords: float | None = eqx.field(static=True, default=None)
+    rescale_coords: float | None = eqx.field(static=True, default=None)
+    base: float | None = eqx.field(static=True, default=None)
+    min_period: float | None = eqx.field(static=True, default=None)
+    max_period: float | None = eqx.field(static=True, default=None)
+    periods_dtype: jnp.dtype | None = eqx.field(static=True, default=None)
 
     # mode-based fields (VisionRotaryEmbedding)
-    pt_seq_len: Optional[int] = eqx.field(static=True, default=None)
-    rope_dim: Optional[int] = eqx.field(static=True, default=None)
-    freqs_for: Optional[str] = eqx.field(static=True, default=None)
-    theta: Optional[float] = eqx.field(static=True, default=None)
-    max_freq: Optional[float] = eqx.field(static=True, default=None)
-    num_freqs: Optional[int] = eqx.field(static=True, default=None)
-    custom_freqs: Optional[tuple[float, ...]] = eqx.field(static=True, default=None)
+    pt_seq_len: int | None = eqx.field(static=True, default=None)
+    rope_dim: int | None = eqx.field(static=True, default=None)
+    freqs_for: str | None = eqx.field(static=True, default=None)
+    theta: float | None = eqx.field(static=True, default=None)
+    max_freq: float | None = eqx.field(static=True, default=None)
+    num_freqs: int | None = eqx.field(static=True, default=None)
+    custom_freqs: tuple[float, ...] | None = eqx.field(static=True, default=None)
 
     def __init__(
         self,
         strategy: Literal["period", "mode"],
         *,
         # period-based params
-        dim: Optional[int] = None,
-        num_heads: Optional[int] = None,
-        base: Optional[float] = 100.0,
-        min_period: Optional[float] = None,
-        max_period: Optional[float] = None,
+        dim: int | None = None,
+        num_heads: int | None = None,
+        base: float | None = 100.0,
+        min_period: float | None = None,
+        max_period: float | None = None,
         normalize_coords: Literal["min", "max", "separate"] = "separate",
-        shift_coords: Optional[float] = None,
-        jitter_coords: Optional[float] = None,
-        rescale_coords: Optional[float] = None,
+        shift_coords: float | None = None,
+        jitter_coords: float | None = None,
+        rescale_coords: float | None = None,
         periods_dtype: jnp.dtype = jnp.float32,
         # mode-based params
         pt_seq_len: int = 14,
@@ -953,7 +953,7 @@ class VisionRoPE(eqx.Module):
         theta: float = 10000,
         max_freq: float = 10,
         num_freqs: int = 1,
-        custom_freqs: Optional[jax.Array] = None,
+        custom_freqs: jax.Array | None = None,
         # common
         dtype: jnp.dtype = jnp.float32,
     ):
@@ -1087,7 +1087,7 @@ class VisionRoPE(eqx.Module):
 
         return coords
 
-    def _coords_mode(self, H: int, W: int) -> Tuple[jax.Array, jax.Array]:
+    def _coords_mode(self, H: int, W: int) -> tuple[jax.Array, jax.Array]:
         """Position vectors rescaled by pt_seq_len, shapes (H,) and (W,)."""
         assert self.pt_seq_len is not None
         t_h = jnp.arange(H, dtype=jnp.float32) / H * self.pt_seq_len
@@ -1104,7 +1104,7 @@ class VisionRoPE(eqx.Module):
         H: int,
         W: int,
         num_prefix_tokens: int = 0,
-        key: Optional[PRNGKeyArray] = None,
+        key: PRNGKeyArray | None = None,
         inference: bool = True,
     ) -> RotaryFactors:
         """Compute factors with shape ``(num_prefix_tokens + H*W, D_out)``.
@@ -1179,7 +1179,7 @@ class VisionRoPE(eqx.Module):
         x: Float[Array, "..."],
         *,
         num_prefix_tokens: int = 0,
-        key: Optional[PRNGKeyArray] = None,
+        key: PRNGKeyArray | None = None,
         inference: bool = True,
     ) -> Float[Array, "..."]:
         """Apply rotary embedding. Expects ``x.shape[-3]`` to be
@@ -1234,19 +1234,19 @@ class CompositeVisionRoPE(eqx.Module):
     """
 
     patch_rope: VisionRoPE
-    reg_rope: Optional[VisionRoPE]
+    reg_rope: VisionRoPE | None
     num_prefix_tokens: int = eqx.field(static=True)
     num_registers: int = eqx.field(static=True)
-    reg_grid: Tuple[int, int] = eqx.field(static=True)
+    reg_grid: tuple[int, int] = eqx.field(static=True)
 
     def __init__(
         self,
         patch_rope: VisionRoPE,
         *,
-        reg_rope: Optional[VisionRoPE] = None,
+        reg_rope: VisionRoPE | None = None,
         num_prefix_tokens: int = 1,
         num_registers: int = 0,
-        reg_grid: Optional[Tuple[int, int]] = None,
+        reg_grid: tuple[int, int] | None = None,
     ):
         self.patch_rope = patch_rope
         self.reg_rope = reg_rope
@@ -1270,7 +1270,7 @@ class CompositeVisionRoPE(eqx.Module):
         *,
         H: int,
         W: int,
-        key: Optional[PRNGKeyArray] = None,
+        key: PRNGKeyArray | None = None,
         inference: bool = True,
     ) -> RotaryFactors:
         """Compute rotary factors for the full sequence.
@@ -1325,9 +1325,9 @@ class CompositeVisionRoPE(eqx.Module):
         self,
         x: Float[Array, "..."],
         *,
-        H: Optional[int] = None,
-        W: Optional[int] = None,
-        key: Optional[PRNGKeyArray] = None,
+        H: int | None = None,
+        W: int | None = None,
+        key: PRNGKeyArray | None = None,
         inference: bool = True,
     ) -> Float[Array, "..."]:
         """Apply composite RoPE to a full sequence.
@@ -1393,7 +1393,7 @@ class PosCNN(eqx.Module):
         x: Float[Array, "seqlen dim"],
     ) -> Float[Array, "seqlen dim"]:
         l, _ = x.shape
-        h = w = int(math.isqrt(l))
+        h = w = math.isqrt(l)
         if h * w != l:
             raise ValueError(
                 f"PosCNN requires a square sequence length, got {l} (not a perfect square)."
@@ -1463,7 +1463,7 @@ class PosCNN2D(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: bool = False,
+        inference: bool | None = False,
     ) -> Float[Array, "channels height width"]:
         x1 = self.proj(x, inference=inference, key=key)
 

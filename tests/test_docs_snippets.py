@@ -19,7 +19,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 EXCLUDED = (
     "docs/designs/",
@@ -128,17 +127,7 @@ def test_page_examples_run(page, tmp_path, monkeypatch):
 def test_fence_tags_control_blocks(tmp_path):
     page = tmp_path / "page.md"
     page.write_text(
-        "\n".join(
-            [
-                "```python docs-test:network docs-test:requires=optax,auxinax",
-                "x = 1",
-                "```",
-                "- item",
-                "  ```python",
-                "  y = 2",
-                "  ```",
-            ]
-        )
+        "```python docs-test:network docs-test:requires=optax,auxinax\nx = 1\n```\n- item\n  ```python\n  y = 2\n  ```"
     )
     blocks = _blocks(page)
     assert [(b.line, b.network, b.skip, b.requires) for b in blocks] == [

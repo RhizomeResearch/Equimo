@@ -1,8 +1,8 @@
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import equinox as eqx
 import jax
@@ -737,19 +737,19 @@ def test_learned_pos_embed_resampling_matches_family_reference(factory, expected
 
 
 def test_dynamic_vit_at_native_size_matches_fixed_size_vit():
-    config = dict(
-        img_size=32,
-        in_channels=3,
-        dim=16,
-        patch_size=8,
-        num_heads=[2],
-        depths=[1],
-        reg_tokens=1,
-        num_classes=0,
-        interpolate_antialias=True,
-        interpolate_offset=0.1,
-        key=KEY,
-    )
+    config = {
+        "img_size": 32,
+        "in_channels": 3,
+        "dim": 16,
+        "patch_size": 8,
+        "num_heads": [2],
+        "depths": [1],
+        "reg_tokens": 1,
+        "num_classes": 0,
+        "interpolate_antialias": True,
+        "interpolate_offset": 0.1,
+        "key": KEY,
+    }
     fixed = mxvm.VisionTransformer(**config)
     dynamic = mxvm.VisionTransformer(**config, dynamic_img_size=True)
     image = jr.normal(KEY, (3, 32, 32))

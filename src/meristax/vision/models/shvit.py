@@ -1,7 +1,7 @@
 __all__ = ["SHViT"]
 
 
-from typing import Callable, List, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 import equinox as eqx
 import jax
@@ -10,17 +10,17 @@ import numpy as np
 from einops import reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_linear
 from meristax.core._prng import split_for_mode
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
-from meristax.vision.layers.attention import SHSA
-from meristax.vision.layers.convolution import DoubleConvBlock, SingleConvBlock
 from meristax.core.layers.generic import BlockChunk, Residual
 from meristax.core.layers.norm import get_norm
 from meristax.registry import register_model
 from meristax.utils import nearest_power_of_2_divisor, to_list
 from meristax.vision.layers import get_layer
+from meristax.vision.layers.attention import SHSA
+from meristax.vision.layers.convolution import DoubleConvBlock, SingleConvBlock
 
 
 class BasicBlock(eqx.Module):
@@ -104,7 +104,7 @@ class BasicBlock(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         key: PRNGKeyArray,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen dim"]:
         key_conv, key_mixer, key_ffn = split_for_mode(key, 3, inference=inference)
         return self.ffn(
@@ -137,18 +137,18 @@ class SHViT(eqx.Module):
     """
 
     patch_embed: eqx.nn.Sequential
-    blocks: Tuple[eqx.Module, ...]
+    blocks: tuple[eqx.Module, ...]
     norm: eqx.Module
     head: eqx.Module
 
     def __init__(
         self,
         in_channels: int = 3,
-        dim: List[int] = [128, 256, 384],
-        pdim: List[int] = [32, 64, 96],
-        qk_dim: List[int] = [16, 16, 16],
-        depths: List[int] = [1, 2, 3],
-        block_type: List[str] = ["s", "s", "s"],
+        dim: Sequence[int] = (128, 256, 384),
+        pdim: Sequence[int] = (32, 64, 96),
+        qk_dim: Sequence[int] = (16, 16, 16),
+        depths: Sequence[int] = (1, 2, 3),
+        block_type: Sequence[str] = ("s", "s", "s"),
         *,
         key: PRNGKeyArray,
         act_layer: str | Callable = "relu",
@@ -265,7 +265,7 @@ class SHViT(eqx.Module):
         self,
         x: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "..."]:
         keys = split_for_mode(key, len(self.blocks), inference=inference)
 
@@ -279,7 +279,7 @@ class SHViT(eqx.Module):
         self,
         x: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
     ) -> tuple[Float[Array, "..."], ...]:
@@ -306,7 +306,7 @@ class SHViT(eqx.Module):
         self,
         x: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "..."]:
         """Process input image through the full SHViT network.
 

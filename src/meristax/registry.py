@@ -1,7 +1,8 @@
 import re
-from typing import Callable, Optional
 
 import equinox as eqx
+
+from meristax.core.layers._registry import ClassDecorator
 
 # Identifier must only contain alphanumerics, hyphens, and underscores.
 # This prevents path traversal when identifiers are embedded in local file paths.
@@ -14,14 +15,14 @@ def _normalise_modality(modality: str | None) -> str | None:
 
 
 def register_model(
-    name: Optional[str] = None,
+    name: str | None = None,
     force: bool = False,
     modality: str | None = None,
-) -> Callable[[type[eqx.Module]], type[eqx.Module]]:
+) -> ClassDecorator:
     """Decorator to register a model class under a serialisable string key."""
     registry_modality = _normalise_modality(modality)
 
-    def decorator(cls: type[eqx.Module]) -> type[eqx.Module]:
+    def decorator[C: type[eqx.Module]](cls: C) -> C:
         if not issubclass(cls, eqx.Module):
             raise TypeError(
                 f"Registered class must be a subclass of eqx.Module, got {type(cls)}"
@@ -88,12 +89,12 @@ def _format_modalities(entries: dict[str | None, type[eqx.Module]]) -> list[str]
 def _import_builtin_models(modality: str | None) -> None:
     registry_modality = _normalise_modality(modality)
     if registry_modality in (None, "vision"):
-        import meristax.vision.models  # noqa: F401
+        import meristax.vision.models
     if registry_modality in (None, "language"):
-        import meristax.language.models  # noqa: F401
+        import meristax.language.models
     if registry_modality in (None, "audio"):
-        import meristax.audio.models  # noqa: F401
+        import meristax.audio.models
     if registry_modality in (None, "tabular"):
-        import meristax.tabular.models  # noqa: F401
+        import meristax.tabular.models
     if registry_modality in (None, "timeseries"):
         import meristax.timeseries.models  # noqa: F401

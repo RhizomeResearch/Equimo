@@ -13,13 +13,13 @@ if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
     sys.path.pop(0)
 
 import argparse
-from dataclasses import asdict
 import hashlib
 import importlib.metadata
 import json
-from pathlib import Path
 import subprocess
 import traceback
+from dataclasses import asdict
+from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -29,7 +29,6 @@ import numpy as np
 import meristax.finetune as mxft
 from meristax.serialization import CheckpointLimits, load_weights
 from meristax.vision.models import dinov3_vits16_pretrain_lvd1689m
-
 
 DEFAULT_CASES = ("noise-256", "coordinates-thin-512x512", "coordinates-thin-320x512")
 ATOL = 1.5e-4
@@ -252,7 +251,7 @@ def main() -> int:
         try:
             print(json.dumps(export_probe(args), sort_keys=True))
             return 0
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - reported as JSON to the parent process
             print(
                 json.dumps(
                     {
@@ -323,7 +322,7 @@ def main() -> int:
             compare_case(pooled, spatial, args.reference_dir, name) for name in cases
         ]
         result["reference_status"] = "passed"
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - recorded as a failed reference check
         result["reference_status"] = "failed"
         result["reference_error"] = {
             "type": type(error).__name__,
@@ -347,7 +346,11 @@ def main() -> int:
         ]
         try:
             completed = subprocess.run(
-                command, capture_output=True, text=True, timeout=args.export_timeout
+                command,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=args.export_timeout,
             )
             try:
                 export_result = json.loads(completed.stdout.strip().splitlines()[-1])

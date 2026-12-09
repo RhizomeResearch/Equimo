@@ -7,7 +7,6 @@ import pytest
 import meristax.audio.models as am
 from meristax.registry import get_model_cls
 
-
 KEY = jr.PRNGKey(0)
 NUM_CLASSES = 10
 SPEC = jr.normal(KEY, (64, 32))

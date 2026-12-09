@@ -17,7 +17,6 @@ import numpy as np
 
 from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
 
-
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATA_DIR = ROOT / "tests" / "data"
 DEFAULT_MANIFEST = DEFAULT_DATA_DIR / "reference_provenance.json"

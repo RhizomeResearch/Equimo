@@ -11,8 +11,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from meristax.language.models import TextTransformerEncoder
 from meristax.conversion.utils import convert_torch_to_equinox
+from meristax.language.models import TextTransformerEncoder
 from meristax.serialization import save_model
 
 CHECKPOINT_FILENAMES = {
@@ -220,8 +220,7 @@ def main():
         )
 
         weights_text = dict(np.load(args.checkpoint_paths[name], allow_pickle=False))
-        for k in weights_text:
-            weights_text[k] = torch.tensor(weights_text[k])
+        weights_text = {k: torch.tensor(v) for k, v in weights_text.items()}
 
         with torch.no_grad():
             model_text = text_encoder.TextEncoder(

@@ -298,10 +298,14 @@ class TestBlockChunk:
 
         for loss_fn in (call_loss, inter_loss):
             val_ref, grad_ref = eqx.filter_jit(
-                eqx.filter_value_and_grad(lambda m, v: loss_fn(m, v, checkpoint=False))
+                eqx.filter_value_and_grad(
+                    lambda m, v, loss_fn=loss_fn: loss_fn(m, v, checkpoint=False)
+                )
             )(chunk, x)
             val_ckpt, grad_ckpt = eqx.filter_jit(
-                eqx.filter_value_and_grad(lambda m, v: loss_fn(m, v, checkpoint=True))
+                eqx.filter_value_and_grad(
+                    lambda m, v, loss_fn=loss_fn: loss_fn(m, v, checkpoint=True)
+                )
             )(chunk, x)
             assert jnp.allclose(val_ckpt, val_ref, rtol=1e-5, atol=1e-5)
             for g_ckpt, g_ref in zip(

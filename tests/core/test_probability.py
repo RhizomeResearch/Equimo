@@ -102,7 +102,7 @@ def test_singleton_tied_and_masked_distributions():
             np.testing.assert_allclose(
                 fn(x), getattr(jax.nn, fn.__name__)(x), atol=1e-7
             )
-            gradient = jax.jit(jax.grad(lambda z: fn(z)[0]))(x)
+            gradient = jax.jit(jax.grad(lambda z, fn=fn: fn(z)[0]))(x)
             assert jnp.all(jnp.isfinite(gradient))
             np.testing.assert_allclose(gradient.sum(), 0, atol=1e-7)
         loss, gradient = jax.jit(
@@ -111,7 +111,7 @@ def test_singleton_tied_and_masked_distributions():
         assert jnp.isfinite(loss) & jnp.all(jnp.isfinite(gradient))
     mask = jnp.zeros(3, dtype=bool)
     for fn in (softmax, log_softmax):
-        gradient = jax.grad(lambda z: fn(z, where=mask).sum())(jnp.ones(3))
+        gradient = jax.grad(lambda z, fn=fn: fn(z, where=mask).sum())(jnp.ones(3))
         np.testing.assert_array_equal(gradient, 0)
     np.testing.assert_array_equal(softmax(jnp.ones(3), where=mask), 0)
     np.testing.assert_array_equal(log_softmax(jnp.ones(3), where=mask), -jnp.inf)
@@ -263,7 +263,7 @@ def test_loss_batching_and_curvature():
         lambda z: softmax_cross_entropy_with_integer_labels(z, jnp.array(0)),
     )
     for loss in losses:
-        hvp = jax.jit(lambda z, v: jax.jvp(jax.grad(loss), (z,), (v,))[1])(
+        hvp = jax.jit(lambda z, v, loss=loss: jax.jvp(jax.grad(loss), (z,), (v,))[1])(
             teacher, direction
         )
         np.testing.assert_allclose(hvp, expected_hvp, rtol=2e-6, atol=1e-7)

@@ -1,6 +1,7 @@
 __all__ = ["PartialFormer"]
 
-from typing import Callable, List, Literal, Optional, Sequence, Tuple, overload
+from collections.abc import Callable, Sequence
+from typing import Literal, overload
 
 import equinox as eqx
 import jax
@@ -10,18 +11,18 @@ import numpy as np
 from einops import reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_layers, _apply_linear
 from meristax.core._prng import split_for_mode
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_layers, _apply_linear
 from meristax.core.layers.activation import get_act
-from meristax.vision.layers.attention import get_attn_block
-from meristax.vision.layers.convolution import Stem
 from meristax.core.layers.ffn import get_ffn
 from meristax.core.layers.norm import get_norm
-from meristax.vision.layers import get_layer
-from meristax.vision.layers.posemb import PosCNN
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule, to_list
+from meristax.vision.layers import get_layer
+from meristax.vision.layers.attention import get_attn_block
+from meristax.vision.layers.convolution import Stem
+from meristax.vision.layers.posemb import PosCNN
 
 
 class BlockChunk(eqx.Module):
@@ -45,7 +46,7 @@ class BlockChunk(eqx.Module):
     downsampler_contains_dropout: bool = eqx.field(static=True)
 
     posemb: eqx.Module
-    blocks: Tuple[eqx.Module, ...]
+    blocks: tuple[eqx.Module, ...]
     downsample: eqx.Module
     qa_proj: eqx.Module
     qa_drop: eqx.Module
@@ -62,20 +63,22 @@ class BlockChunk(eqx.Module):
         qa_drop: float = 0.0,
         downsampler: str | type[eqx.Module] = eqx.nn.Identity,
         downsampler_contains_dropout: bool = False,
-        downsampler_kwargs: dict = {},
+        downsampler_kwargs: dict | None = None,
         **kwargs,
     ):
+        downsampler_kwargs = {} if downsampler_kwargs is None else downsampler_kwargs
         key_ds, key_pos, key_qaproj, *block_subkeys = jr.split(key, depth + 3)
         block = get_layer(block)
         if isinstance(downsampler, str):
             downsampler = get_layer(downsampler)
         qa_act_layer = get_act(qa_act_layer)
         qa_norm_layer = get_norm(qa_norm_layer)
-        if not isinstance(downsampler, eqx.nn.Identity) or use_cpe:
-            if kwargs.get("dim") is None:
-                raise ValueError(
-                    "Using a downsampler or a CPE requires passing a `dim` argument."
-                )
+        if (not isinstance(downsampler, eqx.nn.Identity) or use_cpe) and kwargs.get(
+            "dim"
+        ) is None:
+            raise ValueError(
+                "Using a downsampler or a CPE requires passing a `dim` argument."
+            )
 
         self.reshape = True
         self.downsampler_contains_dropout = downsampler_contains_dropout
@@ -127,9 +130,9 @@ class BlockChunk(eqx.Module):
         qa: Float[Array, "1 dim"],
         *,
         key: PRNGKeyArray,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
-    ) -> Tuple[Float[Array, "..."], Float[Array, "..."]]:
+    ) -> tuple[Float[Array, "..."], Float[Array, "..."]]:
         """Process input features and query attention token.
 
         Args:
@@ -196,7 +199,7 @@ class PartialFormer(eqx.Module):
     qa_token: jnp.ndarray
     patch_embed: Stem
     pos_drop: eqx.nn.Dropout
-    blocks: Tuple[eqx.Module, ...]
+    blocks: tuple[eqx.Module, ...]
     norm: eqx.Module
     head: eqx.Module
 
@@ -205,9 +208,9 @@ class PartialFormer(eqx.Module):
         img_size: int,
         in_channels: int,
         dim: int,
-        num_heads: int | List[int],
-        depths: List[int],
-        foreground_ratios: Tuple[float, float] | float,
+        num_heads: int | list[int],
+        depths: list[int],
+        foreground_ratios: tuple[float, float] | float,
         *,
         key: PRNGKeyArray,
         patch_size: int = 7,
@@ -269,7 +272,7 @@ class PartialFormer(eqx.Module):
             BlockChunk(
                 block=block,
                 dim=int(dim * 2**i),
-                depth=depths[i],
+                depth=depth,
                 use_cpe=False,
                 downsampler="patchmerging" if (i < n_chunks - 1) else eqx.nn.Identity,
                 downsampler_contains_dropout=False,
@@ -307,7 +310,7 @@ class PartialFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = ...,
-        inference: Optional[bool] = ...,
+        inference: bool | None = ...,
         return_qa: Literal[False] = ...,
     ) -> Float[Array, "seqlen dim"]: ...
 
@@ -316,20 +319,20 @@ class PartialFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = ...,
-        inference: Optional[bool] = ...,
+        inference: bool | None = ...,
         *,
         return_qa: Literal[True],
-    ) -> Tuple[Float[Array, "seqlen dim"], Float[Array, "..."]]: ...
+    ) -> tuple[Float[Array, "seqlen dim"], Float[Array, "..."]]: ...
 
     def features(
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         return_qa: bool = False,
     ) -> (
         Float[Array, "seqlen dim"]
-        | Tuple[Float[Array, "seqlen dim"], Float[Array, "..."]]
+        | tuple[Float[Array, "seqlen dim"], Float[Array, "..."]]
     ):
         """Extract features from input image using partial attention.
 
@@ -366,7 +369,7 @@ class PartialFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
     ) -> tuple[Float[Array, "seqlen dim"], ...]:
@@ -403,7 +406,7 @@ class PartialFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "num_classes"]:  # noqa: F821
         """Process input image through the full network.
 

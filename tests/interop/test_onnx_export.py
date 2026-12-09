@@ -11,6 +11,7 @@ from jax2onnx import to_onnx
 from onnxruntime.capi.onnxruntime_pybind11_state import Fail as OrtFail
 
 import meristax.vision.models as mxvm
+from cases.model_cases import MODEL_CASES, extract_features
 from meristax.core.ops import softmax
 from meristax.vision.layers.posemb import (
     DinoRoPE,
@@ -19,8 +20,6 @@ from meristax.vision.layers.posemb import (
     RoPE,
     VisionRoPE,
 )
-
-from cases.model_cases import MODEL_CASES, extract_features
 
 # MODEL_CASES covers every registered built-in family; that completeness is
 # enforced by tests/finetune/test_feature_spec_model_coverage.py.
@@ -56,29 +55,33 @@ def test_softmax_exports_the_jax_softmax_graph(variant):
     np.testing.assert_allclose(actual, call(jax.nn.softmax)(x), rtol=1e-6, atol=0)
 
 
-_SWIN_V2 = dict(window_size=(4, 4), pretrained_window_size=(0, 0), num_heads=2)
+_SWIN_V2 = {"window_size": (4, 4), "pretrained_window_size": (0, 0), "num_heads": 2}
 
 
 @pytest.mark.parametrize(
     ("cls", "kwargs", "table"),
     [
-        (RoPE, dict(shape=(4, 3, 16)), "rotations"),
-        (DinoRoPE, dict(dim=64, num_heads=2), "periods"),
-        (VisionRoPE, dict(strategy="period", dim=64, num_heads=2), "freqs"),
+        (RoPE, {"shape": (4, 3, 16)}, "rotations"),
+        (DinoRoPE, {"dim": 64, "num_heads": 2}, "periods"),
+        (VisionRoPE, {"strategy": "period", "dim": 64, "num_heads": 2}, "freqs"),
         (
             VisionRoPE,
-            dict(
-                strategy="period",
-                dim=64,
-                num_heads=2,
-                base=None,
-                min_period=1.0,
-                max_period=50.0,
-            ),
+            {
+                "strategy": "period",
+                "dim": 64,
+                "num_heads": 2,
+                "base": None,
+                "min_period": 1.0,
+                "max_period": 50.0,
+            },
             "freqs",
         ),
-        (VisionRoPE, dict(strategy="mode", dim=64, num_heads=2), "freqs"),
-        (PosEmbMLPSwinv1D, dict(dim=8, rank=2, seq_len=16), "relative_coords_table"),
+        (VisionRoPE, {"strategy": "mode", "dim": 64, "num_heads": 2}, "freqs"),
+        (
+            PosEmbMLPSwinv1D,
+            {"dim": 8, "rank": 2, "seq_len": 16},
+            "relative_coords_table",
+        ),
         (PosEmbMLPSwinv2D, dict(_SWIN_V2, seq_len=16), "relative_coords_table"),
         (PosEmbMLPSwinv2D, dict(_SWIN_V2, seq_len=16), "relative_position_index"),
     ],

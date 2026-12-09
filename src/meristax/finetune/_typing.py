@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, TypeAlias
+from collections.abc import Callable
+from typing import Any, Literal
 
 from meristax.core.tags import Path
 
-PyTree: TypeAlias = Any
-FilterSpec: TypeAlias = Any
-LeafPredicate: TypeAlias = Callable[[Path, Any], bool]
+type PyTree = Any
+type FilterSpec = Any
+type LeafPredicate = Callable[[Path, Any], bool]
+# Lives here rather than in `heads` so PEFT modules can name it without importing `heads`.
+ActivationName = Literal["gelu", "relu", "silu", "tanh", "identity"]
 
 __all__ = ("FilterSpec", "LeafPredicate", "Path", "PyTree")

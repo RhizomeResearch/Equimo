@@ -27,7 +27,6 @@ from meristax.vision.models.eomt import (
 )
 from meristax.vision.segmentation import panoptic_predictions, semantic_scores
 
-
 REFERENCE = Path(__file__).parents[1] / "data" / "eomt_tiny_reference.npz"
 PROVENANCE = REFERENCE.with_suffix(".json")
 

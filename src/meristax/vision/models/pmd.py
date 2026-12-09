@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Mapping
+from typing import Any
 
 import equinox as eqx
 import jax
@@ -28,7 +29,6 @@ from meristax.vision.segmentation import (
     _anneal_mask_probabilities,
     _query_attention_mask,
 )
-
 
 _MISSING = object()
 NormOption = float | bool | str | tuple[str, ...]
@@ -555,8 +555,8 @@ class PlainMaskDecoder(eqx.Module):
 __all__ = [
     "PMTConfig",
     "PMTFeatures",
-    "PMTOutput",
     "PMTMaskState",
+    "PMTOutput",
     "PlainMaskDecoder",
     "ReferenceBatchNorm",
     "anneal_pmt_mask_state",

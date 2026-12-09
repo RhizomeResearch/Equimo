@@ -4,7 +4,6 @@ from pathlib import Path
 
 from packaging.specifiers import SpecifierSet
 
-
 PYTHON_CLASSIFIER_PREFIX = "Programming Language :: Python :: "
 SUPPORTED_PYTHON_VERSIONS = {"3.12", "3.13", "3.14"}
 

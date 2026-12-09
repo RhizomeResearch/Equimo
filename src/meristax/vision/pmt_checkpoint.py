@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
 import json
 import os
+from dataclasses import asdict
 from pathlib import Path
 from typing import cast
 
@@ -13,7 +13,6 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 
 from meristax._checkpoint_limits import CheckpointLimits, resolve_limits
-from meristax.vision._encoder_identity import encoder_array_digest
 from meristax.serialization import (
     DEFAULT_REPOSITORY_URL,
     _resolve_weights_dir,
@@ -21,9 +20,10 @@ from meristax.serialization import (
     load_weights,
     save_model,
 )
+from meristax.vision._encoder_identity import encoder_array_digest
 from meristax.vision.models.pmd import (
-    PMTMaskState,
     PlainMaskDecoder,
+    PMTMaskState,
     ReferenceBatchNorm,
 )
 from meristax.vision.models.pmt import PMT
@@ -241,8 +241,8 @@ def load_pmt_decoder(
 
 
 __all__ = [
-    "save_pmt_checkpoint",
     "load_pmt_checkpoint",
-    "save_pmt_decoder",
     "load_pmt_decoder",
+    "save_pmt_checkpoint",
+    "save_pmt_decoder",
 ]

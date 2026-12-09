@@ -9,7 +9,6 @@ from difflib import get_close_matches
 from importlib import import_module
 from typing import Any, Literal
 
-
 MetadataStatus = Literal["complete", "experimental", "unavailable"]
 ShapeDimension = int | str
 
@@ -154,7 +153,7 @@ def _load_catalog() -> tuple[ModelVariant, ...]:
     variants: list[ModelVariant] = []
     for module_name in _CATALOG_PROVIDERS:
         module = import_module(module_name)
-        provider = getattr(module, "_catalog_model_variants")
+        provider = module._catalog_model_variants
         variants.extend(provider())
     seen: dict[str, str] = {}
     for descriptor in variants:

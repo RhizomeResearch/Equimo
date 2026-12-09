@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tarfile
+import tempfile
+import warnings
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from importlib import metadata as package_metadata
 from pathlib import Path
-import tarfile
-import tempfile
-from typing import Any, BinaryIO, Callable, Mapping, cast, get_args
-import warnings
+from typing import Any, BinaryIO, cast, get_args
 
 import equinox as eqx
 import jax
@@ -38,12 +39,13 @@ from meristax._io import (
 )
 from meristax._legacy_layouts import is_legacy_stored_leaf
 
-from ._typing import Path as TreePath, PyTree
 from ._serialization_codecs import (
     DeltaCodec,
     build_codec_registry,
     supported_methods_text,
 )
+from ._typing import Path as TreePath
+from ._typing import PyTree
 from .config import (
     CalibrationArtifact,
     FeatureSpec,
@@ -56,6 +58,24 @@ from .config import (
 from .masks import NEVER_TRAINABLE_TAGS, resolve_trainable_paths
 from .paths import iter_param_leaves, key_path_to_path, path_to_str, str_to_path
 from .peft import PEFTConfig
+from .peft._common import (
+    segments_from_entries,
+    segments_to_entries,
+    target_spec_to_dict,
+)
+from .peft._compat import (
+    bundle_get_path as _bundle_get_path,
+)
+from .peft._compat import (
+    hash_inexact_pytree,
+    hash_json,
+)
+from .peft._compat import (
+    linear_from_state as _linear_from_state,
+)
+from .peft._compat import (
+    linear_state as _linear_state,
+)
 from .peft.adapters import (
     AdapterConfig,
     OrthogonalAdapterConfig,
@@ -63,24 +83,14 @@ from .peft.adapters import (
     load_adapter_delta,
     strip_adapters,
 )
-from .peft._compat import (
-    bundle_get_path as _bundle_get_path,
-    hash_inexact_pytree,
-    hash_json,
-    linear_from_state as _linear_from_state,
-    linear_state as _linear_state,
-)
-from .peft.base import get_path, iter_wrappers as _iter_wrappers
+from .peft.base import get_path
+from .peft.base import iter_wrappers as _iter_wrappers
 from .peft.dora import DoRAConfig, DoRALinear, DoRAMergedLinear
-from .peft._common import (
-    segments_from_entries,
-    segments_to_entries,
-    target_spec_to_dict,
-)
 from .peft.ia3 import IA3Config, IA3Linear, _ia3_dim
 from .peft.lora import (
     FourierFTConfig,
     LoRAConfig,
+    architecture_hash,
     extract_lora_delta,
     iter_adalora_modules,
     iter_fourierft_modules,
@@ -88,9 +98,10 @@ from .peft.lora import (
     iter_lora_modules,
     iter_randlora_modules,
     load_lora_delta,
+    matches_architecture_hash,
+    merge_lora,
     strip_lora,
 )
-from .peft.lora import architecture_hash, matches_architecture_hash, merge_lora
 from .peft.prefix import (
     PrefixConfig,
     PrefixProjection,
@@ -98,15 +109,19 @@ from .peft.prefix import (
     strip_prefixes,
 )
 from .peft.prompts import (
-    PTuningV2Config,
     PromptConfig,
     PromptedModel,
+    PTuningV2Config,
     SoftPromptConfig,
     VPTDeepConfig,
     VPTShallowConfig,
 )
-from .peft.scale_shift import ScaleShift, ScaleShiftWrapper, _infer_output_dim
-from .peft.scale_shift import ScaleShiftConfig
+from .peft.scale_shift import (
+    ScaleShift,
+    ScaleShiftConfig,
+    ScaleShiftWrapper,
+    _infer_output_dim,
+)
 from .peft.vera import VeRAConfig, VeRALinear, strip_vera
 from .tags import Tagger, iter_param_infos
 
@@ -373,11 +388,13 @@ def _write_archive(
         with manifest_path.open("w") as handle:
             json.dump(manifest, handle, sort_keys=True)
 
-        with atomic_file(path) as temporary:
-            with lz4.frame.open(temporary, "wb") as archive:
-                with tarfile.open(fileobj=archive, mode="w") as tar:
-                    tar.add(manifest_path, arcname="manifest.json")
-                    tar.add(arrays_path, arcname="arrays.eqx")
+        with (
+            atomic_file(path) as temporary,
+            lz4.frame.open(temporary, "wb") as archive,
+            tarfile.open(fileobj=archive, mode="w") as tar,
+        ):
+            tar.add(manifest_path, arcname="manifest.json")
+            tar.add(arrays_path, arcname="arrays.eqx")
 
 
 def _read_archive(
@@ -388,7 +405,8 @@ def _read_archive(
 ) -> tuple[dict[str, Any], BinaryIO]:
     if path.stat().st_size > limits.max_archive_bytes:
         raise FineTuneBundleError(f"{label} exceeds its compressed byte limit.")
-    arrays_data = tempfile.SpooledTemporaryFile(
+    # Returned open to the caller, which closes it.
+    arrays_data = tempfile.SpooledTemporaryFile(  # noqa: SIM115
         max_size=_SPOOL_MEMORY_BYTES, mode="w+b"
     )
     try:
@@ -1246,12 +1264,7 @@ def _enrich_bundle(
     recalibration_marker = (
         bool(recalibration_required)
         if recalibration_required is not None
-        else bool(
-            bundle.metadata.get(
-                "recalibration_required",
-                False if model_state_snapshot is not None else False,
-            )
-        )
+        else bool(bundle.metadata.get("recalibration_required", False))
     )
     stats.setdefault(
         "method_profile_id", bundle.metadata.get("method_profile_id", bundle.method)
@@ -2049,7 +2062,7 @@ __all__ = (
     "load_calibration_artifacts",
     "load_delta",
     "load_finetune_bundle",
-    "save_delta",
     "save_calibration_artifacts",
+    "save_delta",
     "save_finetune_bundle",
 )

@@ -5,16 +5,17 @@ them into a concrete ``eqx.Module`` leaves its PyTree structure, and therefore
 its saved-checkpoint signature, unchanged.
 """
 
-from typing import TYPE_CHECKING, Any, Collection, Optional, Sequence
+from collections.abc import Collection, Sequence
+from typing import TYPE_CHECKING, Any
 
 import jax
 import jax.numpy as jnp
 from einops import reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_linear
 from meristax.core._prng import split_for_mode
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 
 
 def _run_stages(
@@ -54,7 +55,7 @@ class DenseStageFeatures:
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         *,
         checkpoint: bool = False,
         **kwargs,
@@ -74,7 +75,7 @@ class DenseStageFeatures:
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
         *,
@@ -103,7 +104,7 @@ class DenseStageFeatures:
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         *,
         checkpoint: bool = False,
         **kwargs,
@@ -137,7 +138,7 @@ class TokenStemFeatures:
         self,
         x: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "..."]:
         key_pd, *keys = split_for_mode(key, 1 + len(self.blocks), inference=inference)
 
@@ -151,7 +152,7 @@ class TokenStemFeatures:
         self,
         x: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
     ) -> tuple[Float[Array, "..."], ...]:
@@ -174,7 +175,7 @@ class TokenStemFeatures:
         self,
         x: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "..."]:
         """Features, token-mean pooling, and classification head."""
 

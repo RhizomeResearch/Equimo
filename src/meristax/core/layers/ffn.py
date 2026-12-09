@@ -1,4 +1,4 @@
-from typing import Callable, Optional
+from collections.abc import Callable
 
 import equinox as eqx
 import jax
@@ -8,9 +8,9 @@ from jaxtyping import Array, Float, PRNGKeyArray
 
 from meristax.core._prng import split_for_mode
 from meristax.core.layers._apply import _apply_linear, _apply_module_last_dim
+from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.norm import get_norm
-from meristax.core.layers._registry import make_get, make_register
 
 _FFN_REGISTRY: dict[str, type[eqx.Module]] = {}
 
@@ -129,8 +129,8 @@ class DINOHead(eqx.Module):
     def __call__(
         self,
         x: Float[Array, "seqlen dim"],
-        key: Optional[PRNGKeyArray] = None,
-        inference: Optional[bool] = None,
+        key: PRNGKeyArray | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen out_features"]:
         """Process input through the DINOv2 projection head.
 
@@ -237,8 +237,8 @@ class Mlp(eqx.Module):
         self,
         x: Float[Array, "seqlen in_dim"],
         key: PRNGKeyArray | None = None,
-        mask: Optional[Float[Array, "seqlen 1"]] = None,
-        inference: Optional[bool] = None,
+        mask: Float[Array, "seqlen 1"] | None = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen out_dim"]:
         key_dr1, key_dr2 = split_for_mode(key, 2, inference=inference)
 
@@ -386,7 +386,7 @@ class SwiGlu(eqx.Module):
         self,
         x: Float[Array, "seqlen in_dim"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen out_dim"]:
         key_dr1, key_dr2 = split_for_mode(key, 2, inference=inference)
 
@@ -482,7 +482,7 @@ class SwiGluFused(eqx.Module):
         self,
         x: Float[Array, "seqlen in_dim"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen out_dim"]:
         key_dr1, key_dr2 = split_for_mode(key, 2, inference=inference)
 

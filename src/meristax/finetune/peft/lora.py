@@ -25,11 +25,20 @@ from ..config import (
 )
 from ..paths import path_to_str, str_to_path
 from ..tags import Tagger
+from . import _common
 from ._compat import (
     bundle_get_path as _bundle_get_path,
+)
+from ._compat import (
     hash_inexact_pytree,
+)
+from ._compat import (
     is_linear_like as _is_linear_like,
+)
+from ._compat import (
     linear_bias as _linear_bias,
+)
+from ._compat import (
     linear_weight as _linear_weight,
 )
 from .base import (
@@ -38,8 +47,6 @@ from .base import (
     map_wrappers,
     map_wrappers_innermost_first,
 )
-from . import _common
-
 
 ScalingMode = Literal["alpha_over_r", "alpha_over_sqrt_r"]
 
@@ -2330,7 +2337,8 @@ def _eva_lora_A(
     try:
         _, _, vh = jnp.linalg.svd(matrix, full_matrices=False)
         return vh[:rank].astype(dtype)
-    except Exception:
+    # Any SVD failure falls back to orthonormal rows, as peft/EGM.md documents.
+    except Exception:  # noqa: BLE001
         return _init_lora_fa_A(
             rank, int(matrix.shape[-1]), fallback_key, dtype, "orthonormal_rows"
         )
@@ -2391,12 +2399,6 @@ def lora_config_to_dict(config: LoRAConfig) -> dict[str, Any]:
 
 
 __all__ = (
-    "LoRAConfig",
-    "LoRALinear",
-    "LoRAMergedLinear",
-    "PiSSAConfig",
-    "StaticRankMaskedLoRAConfig",
-    "RsLoRAConfig",
     "AdaLoRAConfig",
     "AdaLoRAMetadata",
     "AdaLoRAModule",
@@ -2404,17 +2406,23 @@ __all__ = (
     "EVAInitializerConfig",
     "FourierFTConfig",
     "FourierFTLinear",
+    "LoRAConfig",
     "LoRAFAConfig",
     "LoRAFALinear",
+    "LoRALinear",
+    "LoRAMergedLinear",
+    "PiSSAConfig",
     "RandLoRAConfig",
     "RandLoRALinear",
+    "RsLoRAConfig",
+    "StaticRankMaskedLoRAConfig",
     "apply_adalora",
     "apply_eva_lora",
     "apply_fourierft",
+    "apply_lora",
     "apply_lora_fa",
     "apply_lora_rank_pattern",
     "apply_randlora",
-    "apply_lora",
     "architecture_hash",
     "extract_lora_delta",
     "iter_adalora_modules",

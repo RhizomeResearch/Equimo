@@ -1,6 +1,6 @@
 __all__ = ["Vssd"]
 
-from typing import Callable, List, Tuple
+from collections.abc import Callable, Sequence
 
 import equinox as eqx
 from jaxtyping import PRNGKeyArray
@@ -39,7 +39,7 @@ class Vssd(TokenStemFeatures, eqx.Module):
 
     patch_embed: eqx.Module
     pos_drop: eqx.Module
-    blocks: Tuple[eqx.Module, ...]
+    blocks: tuple[eqx.Module, ...]
     norm: eqx.Module
     head: eqx.Module
 
@@ -52,9 +52,9 @@ class Vssd(TokenStemFeatures, eqx.Module):
         dim: int = 64,
         expand: int = 2,
         patch_size: int = 4,
-        depths: List[int] = [2, 4, 12, 4],
-        num_heads: List[int] = [2, 4, 8, 16],
-        attentions_layers: Tuple[str | type[eqx.Module], ...]
+        depths: Sequence[int] = (2, 4, 12, 4),
+        num_heads: Sequence[int] = (2, 4, 8, 16),
+        attentions_layers: tuple[str | type[eqx.Module], ...]
         | str
         | type[eqx.Module] = (
             "mamba2mixer",

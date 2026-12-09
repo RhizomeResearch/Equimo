@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
 
 import jax
 
@@ -12,7 +13,6 @@ from .config import FineTunePlan, ParamInfo, TargetSpec, TrainableSpec
 from .peft.lora import LoRAConfig, apply_lora, lora_config_to_dict
 from .surgery import prepare_finetune
 from .tags import Tagger, iter_param_infos
-
 
 UnfreezePolicy = Literal["first", "last"]
 

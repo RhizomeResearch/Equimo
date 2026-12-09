@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from contextlib import contextmanager, suppress
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import tempfile
-from typing import Iterator, Protocol
 import warnings
-
+from collections.abc import Generator, Iterable, Mapping, Sequence
+from contextlib import contextmanager, suppress
+from pathlib import Path
+from typing import Protocol
 
 _COPY_CHUNK_SIZE = 1024 * 1024
 
@@ -294,7 +293,7 @@ def _content_length(headers: Mapping[str, str]) -> int | None:
 
 
 @contextmanager
-def atomic_file(path: Path) -> Iterator[Path]:
+def atomic_file(path: Path) -> Generator[Path]:
     """Yield a same-directory temporary path and atomically replace *path*."""
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -313,7 +312,7 @@ def atomic_file(path: Path) -> Iterator[Path]:
 
 
 @contextmanager
-def atomic_directory(path: Path) -> Iterator[Path]:
+def atomic_directory(path: Path) -> Generator[Path]:
     """Stage a directory and replace *path* only after a successful write."""
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -358,7 +357,7 @@ def copy_limited(
 
 
 @contextmanager
-def file_lock(path: Path) -> Iterator[None]:
+def file_lock(path: Path) -> Generator[None]:
     """Hold a portable exclusive process lock for *path*."""
 
     path.parent.mkdir(parents=True, exist_ok=True)

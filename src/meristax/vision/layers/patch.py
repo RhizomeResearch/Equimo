@@ -1,5 +1,5 @@
 import math
-from typing import Callable, Optional, Tuple
+from collections.abc import Callable
 
 import equinox as eqx
 import jax
@@ -8,12 +8,12 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core.layers.activation import get_act
-from meristax.vision.layers.convolution import SingleConvBlock
-from meristax.core.layers.norm import get_norm
-from meristax.vision.layers.squeeze_excite import SEModule
-from meristax.utils import make_2tuple, nearest_power_of_2_divisor
 from meristax.core.layers._registry import make_get, make_register
+from meristax.core.layers.activation import get_act
+from meristax.core.layers.norm import get_norm
+from meristax.utils import make_2tuple, nearest_power_of_2_divisor
+from meristax.vision.layers.convolution import SingleConvBlock
+from meristax.vision.layers.squeeze_excite import SEModule
 
 _PATCH_REGISTRY: dict[str, type[eqx.Module]] = {}
 
@@ -48,11 +48,11 @@ class PatchEmbedding(eqx.Module):
         norm: Normalization layer applied per patch token
     """
 
-    patch_size: Tuple[int, int] = eqx.field(static=True)
+    patch_size: tuple[int, int] = eqx.field(static=True)
 
-    img_size: Optional[Tuple[int, int]] = eqx.field(static=True)
-    grid_size: Optional[Tuple[int, int]] = eqx.field(static=True)
-    num_patches: Optional[int] = eqx.field(static=True)
+    img_size: tuple[int, int] | None = eqx.field(static=True)
+    grid_size: tuple[int, int] | None = eqx.field(static=True)
+    num_patches: int | None = eqx.field(static=True)
 
     flatten: bool = eqx.field(static=True)
     dynamic_img_size: bool = eqx.field(static=True)
@@ -65,14 +65,14 @@ class PatchEmbedding(eqx.Module):
         self,
         in_channels: int,
         embed_dim: int,
-        patch_size: int | Tuple[int, int],
+        patch_size: int | tuple[int, int],
         *,
         key: PRNGKeyArray,
-        img_size: Optional[int | Tuple[int, int]] = None,
+        img_size: int | tuple[int, int] | None = None,
         flatten: bool = True,
         dynamic_img_size: bool = False,
         dynamic_img_pad: bool = False,
-        norm_layer: Optional[str | type[eqx.Module]] = None,
+        norm_layer: str | type[eqx.Module] | None = None,
         eps: float = 1e-5,
         **kwargs,
     ):
@@ -128,7 +128,7 @@ class PatchEmbedding(eqx.Module):
             else eqx.nn.Identity()
         )
 
-    def dynamic_feat_size(self, img_size: Tuple[int, int]) -> Tuple[int, int]:
+    def dynamic_feat_size(self, img_size: tuple[int, int]) -> tuple[int, int]:
         if self.dynamic_img_pad:
             return math.ceil(img_size[0] / self.patch_size[0]), math.ceil(
                 img_size[1] / self.patch_size[1]
@@ -136,7 +136,7 @@ class PatchEmbedding(eqx.Module):
         return img_size[0] // self.patch_size[0], img_size[1] // self.patch_size[1]
 
     def __call__(self, x: Float[Array, "channels height width"]) -> Float[Array, "..."]:
-        C, H, W = x.shape
+        _, H, W = x.shape
         if H <= 0 or W <= 0:
             raise ValueError(
                 f"Input spatial dimensions must be positive, got ({H}, {W})."
@@ -168,7 +168,7 @@ class PatchEmbedding(eqx.Module):
             x = jnp.pad(x, pad_width=((0, 0), (0, pad_h), (0, pad_w)))
 
         x = self.proj(x)
-        C, H, W = x.shape
+        _C, H, W = x.shape
 
         x = rearrange(x, "c h w -> (h w) c")
         x = jax.vmap(self.norm)(x)
@@ -324,7 +324,7 @@ class PatchMerging(eqx.Module):
         in_dim: int,
         *,
         key: PRNGKeyArray,
-        out_dim: Optional[int] = None,
+        out_dim: int | None = None,
         ratio: float = 4.0,
         **kwargs,
     ):

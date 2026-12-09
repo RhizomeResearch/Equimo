@@ -2,8 +2,8 @@ __all__ = [
     "TabPFN",
     "tabpfn",
     "tabpfn_regressor",
-    "tabpfn_v3_classifier_default",
     "tabpfn_v3_classifier_binary",
+    "tabpfn_v3_classifier_default",
     "tabpfn_v3_classifier_multiclass",
     "tabpfn_v3_classifier_ood",
     "tabpfn_v3_regressor_default",
@@ -13,7 +13,6 @@ __all__ = [
 ]
 
 from collections.abc import Callable, Sequence
-from typing import Optional, Tuple
 
 import equinox as eqx
 import jax
@@ -22,8 +21,9 @@ import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from meristax.core._prng import site_key, split_for_mode
-from meristax.core.layers._apply import _apply_linear
+from meristax.core.factory import build_model_variant
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.generic import BlockChunk, count_chunk_blocks
 from meristax.core.layers.norm import get_norm
@@ -38,7 +38,6 @@ from meristax.tabular.layers import (
     regression_borders,
 )
 from meristax.utils import make_drop_path_schedule, to_list
-from meristax.core.factory import build_model_variant
 
 
 def _impute_train_targets(y_train: Array, task_type: str) -> Array:
@@ -81,7 +80,7 @@ class TabPFN(eqx.Module):
     context_label_embedding: eqx.Module
     feature_encoder: FeatureDistributionEncoder
     column_aggregator: ColumnAggregator
-    blocks: Tuple[BlockChunk, ...]
+    blocks: tuple[BlockChunk, ...]
     norm: eqx.Module
     head: eqx.Module
 
@@ -90,8 +89,8 @@ class TabPFN(eqx.Module):
     task_type: str = eqx.field(static=True)
     dim: int = eqx.field(static=True)
     context_dim: int = eqx.field(static=True)
-    depths: Tuple[int, ...] = eqx.field(static=True)
-    num_heads: Tuple[int, ...] = eqx.field(static=True)
+    depths: tuple[int, ...] = eqx.field(static=True)
+    num_heads: tuple[int, ...] = eqx.field(static=True)
     feature_group_size: int = eqx.field(static=True)
     num_cls_tokens: int = eqx.field(static=True)
     use_nan_indicators: bool = eqx.field(static=True)
@@ -266,7 +265,7 @@ class TabPFN(eqx.Module):
         n_train: int,
         *,
         key: PRNGKeyArray | None,
-        inference: Optional[bool],
+        inference: bool | None,
     ) -> tuple[Float[Array, "rows dim"], list]:
         """Return the context blocks' input tokens and one key per block chunk."""
         key_feature, key_column, *block_keys = split_for_mode(
@@ -308,7 +307,7 @@ class TabPFN(eqx.Module):
         y: Array,
         n_train: int,
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "rows dim"]:
         x_context, block_keys = self._context_tokens(
@@ -329,7 +328,7 @@ class TabPFN(eqx.Module):
         y: Array,
         n_train: int,
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
         **kwargs,
@@ -378,7 +377,7 @@ class TabPFN(eqx.Module):
         y: Array,
         n_train: int,
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> dict:
         x = self.features(x, y, n_train, key=key, inference=inference, **kwargs)
@@ -395,7 +394,7 @@ class TabPFN(eqx.Module):
         y: Array,
         n_train: int,
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "test classes"]:
         x = self.features(x, y, n_train, key=key, inference=inference, **kwargs)

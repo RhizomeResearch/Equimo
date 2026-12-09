@@ -1,12 +1,11 @@
 """Check that published pretrained families have bundled license materials."""
 
-from pathlib import Path
 import re
 import tomllib
+from pathlib import Path
 
 from cases.pretrained_cases import PRETRAINED_FAMILY_PREFIXES
 from meristax._pretrained import PRETRAINED_ARCHIVE_SHA256
-
 
 ROOT = Path(__file__).parents[1]
 INDEX = ROOT / "LICENSES" / "pretrained" / "README.md"

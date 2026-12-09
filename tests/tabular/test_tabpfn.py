@@ -19,42 +19,42 @@ KEY = jr.PRNGKey(0)
 
 
 def _tiny(*, key=KEY, **overrides):
-    cfg = dict(
-        num_classes=4,
-        dim=16,
-        depths=(1, 2, 2),
-        num_heads=(2, 2, 2),
-        num_inducing_points=4,
-        feature_group_size=3,
-        num_cls_tokens=2,
-        num_kv_heads_test=1,
-        decoder_head_dim=8,
-        decoder_num_heads=2,
-        mlp_ratio=2.0,
-    )
+    cfg = {
+        "num_classes": 4,
+        "dim": 16,
+        "depths": (1, 2, 2),
+        "num_heads": (2, 2, 2),
+        "num_inducing_points": 4,
+        "feature_group_size": 3,
+        "num_cls_tokens": 2,
+        "num_kv_heads_test": 1,
+        "decoder_head_dim": 8,
+        "decoder_num_heads": 2,
+        "mlp_ratio": 2.0,
+    }
     cfg.update(overrides)
     return TabPFN(**cfg, key=key)
 
 
 def _tiny_regressor(*, key=KEY, **overrides):
-    cfg = dict(
-        task_type="regression",
-        num_classes=0,
-        num_buckets=16,
-        dim=16,
-        depths=(1, 2, 2),
-        num_heads=(2, 2, 2),
-        num_inducing_points=4,
-        feature_group_size=3,
-        num_cls_tokens=2,
-        num_kv_heads_test=1,
-        decoder_head_dim=8,
-        decoder_num_heads=2,
-        decoder_use_softmax_scaling=False,
-        mlp_ratio=2.0,
-        label_embedding_layer="linearlabelembedding",
-        decoder_layer="regressiondecoder",
-    )
+    cfg = {
+        "task_type": "regression",
+        "num_classes": 0,
+        "num_buckets": 16,
+        "dim": 16,
+        "depths": (1, 2, 2),
+        "num_heads": (2, 2, 2),
+        "num_inducing_points": 4,
+        "feature_group_size": 3,
+        "num_cls_tokens": 2,
+        "num_kv_heads_test": 1,
+        "decoder_head_dim": 8,
+        "decoder_num_heads": 2,
+        "decoder_use_softmax_scaling": False,
+        "mlp_ratio": 2.0,
+        "label_embedding_layer": "linearlabelembedding",
+        "decoder_layer": "regressiondecoder",
+    }
     cfg.update(overrides)
     return TabPFN(**cfg, key=key)
 

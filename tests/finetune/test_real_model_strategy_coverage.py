@@ -17,8 +17,8 @@ from cases.finetune_cases import (
     shared_model_invocation,
 )
 from cases.model_cases import MODEL_CASES, extract_features
-from meristax.finetune.peft.base import get_path
 from meristax.finetune.config import TrainableMode
+from meristax.finetune.peft.base import get_path
 from meristax.vision.models import FasterViT, lingbot_vits16
 from meristax.vision.models.sam3 import (
     CommitPlan,
@@ -366,7 +366,7 @@ def _perturb_qkv_wrappers(model, key):
     keys = jr.split(key, len(blocks))
     for index, block_key in enumerate(keys):
         model = eqx.tree_at(
-            lambda tree: _vit_blocks(tree)[index].attn.qkv,
+            lambda tree, index=index: _vit_blocks(tree)[index].attn.qkv,
             model,
             perturb(blocks[index].attn.qkv, block_key),
         )

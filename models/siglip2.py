@@ -15,7 +15,6 @@ import meristax.vision.models as mxvm
 from meristax.conversion.utils import convert_torch_to_equinox
 from meristax.serialization import load_weights, save_model
 
-
 VARIANT = "siglip2_vitgiantopt16_384"
 TIMM_MODEL = "vit_giantopt_patch16_siglip_gap_384.v2_webli"
 

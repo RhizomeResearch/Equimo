@@ -1,8 +1,6 @@
 """Vision fine-tuning probes and dense-feature utilities."""
 
 from . import dense
-from .eomt import eomt_full_finetune
-from .pmt import pmt_head_finetune
 from .dense import (
     DenseProbe,
     DenseVisionConfig,
@@ -10,6 +8,8 @@ from .dense import (
     dense_feature_adapter,
     make_dense_probe,
 )
+from .eomt import eomt_full_finetune
+from .pmt import pmt_head_finetune
 
 __all__ = (
     "DenseProbe",
@@ -17,7 +17,7 @@ __all__ = (
     "dense",
     "dense_distillation_config",
     "dense_feature_adapter",
-    "make_dense_probe",
     "eomt_full_finetune",
+    "make_dense_probe",
     "pmt_head_finetune",
 )

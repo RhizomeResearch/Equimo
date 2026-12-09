@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 
 import equinox as eqx
 import jax
@@ -24,12 +24,11 @@ from meristax.vision.models import (
     lingbot_vits16,
 )
 from meristax.vision.models.pmd import (
+    PlainMaskDecoder,
     PMTConfig,
     PMTFeatures,
-    PlainMaskDecoder,
     ReferenceBatchNorm,
 )
-
 
 DATA = Path(__file__).parents[1] / "data"
 REFERENCE = DATA / "pmt_tiny_reference.npz"

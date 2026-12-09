@@ -14,12 +14,11 @@ import jax.tree_util as jtu
 import pytest
 
 import meristax.finetune as mxft
+from cases.finetune_cases import build_model_invocation
+from finetune.fixtures import FLAT_GRAPH_BUFFERS, flat_graph_tagger
 from meristax.core.layers._apply import _apply_linear
 from meristax.core.parameters import buffer_mask
 from meristax.finetune.peft.base import get_path
-
-from cases.finetune_cases import build_model_invocation
-from finetune.fixtures import FLAT_GRAPH_BUFFERS, flat_graph_tagger
 
 
 @pytest.mark.parametrize(

@@ -10,6 +10,8 @@ def get_layer(name_or_cls: str | type[eqx.Module]) -> type[eqx.Module]:
 
     from meristax.core.layers.attention import (
         _ATTN_BLOCK_REGISTRY as _CORE_ATTN_BLOCK_REGISTRY,
+    )
+    from meristax.core.layers.attention import (
         _ATTN_REGISTRY as _CORE_ATTN_REGISTRY,
     )
     from meristax.core.layers.dropout import _DROPOUT_REGISTRY
@@ -18,6 +20,8 @@ def get_layer(name_or_cls: str | type[eqx.Module]) -> type[eqx.Module]:
     from meristax.core.layers.norm import _NORM_REGISTRY
     from meristax.vision.layers.attention import (
         _ATTN_BLOCK_REGISTRY as _VISION_ATTN_BLOCK_REGISTRY,
+    )
+    from meristax.vision.layers.attention import (
         _ATTN_REGISTRY as _VISION_ATTN_REGISTRY,
     )
     from meristax.vision.layers.convolution import _CONV_REGISTRY

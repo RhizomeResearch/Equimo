@@ -47,16 +47,16 @@ KEY = jr.PRNGKey(0)
 
 
 def _vit(**overrides):
-    cfg = dict(
-        img_size=64,
-        in_channels=3,
-        dim=32,
-        patch_size=8,
-        num_heads=[2],
-        depths=[2],
-        num_classes=10,
-        key=KEY,
-    )
+    cfg = {
+        "img_size": 64,
+        "in_channels": 3,
+        "dim": 32,
+        "patch_size": 8,
+        "num_heads": [2],
+        "depths": [2],
+        "num_classes": 10,
+        "key": KEY,
+    }
     cfg.update(overrides)
     return mxvm.VisionTransformer(**cfg)
 

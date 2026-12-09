@@ -1,3 +1,5 @@
+import itertools
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -62,7 +64,7 @@ def test_make_drop_path_schedule_linear():
     assert schedule[0] == pytest.approx(0.0)
     assert schedule[-1] == pytest.approx(0.1)
     # Monotonically increasing
-    assert all(a <= b for a, b in zip(schedule, schedule[1:]))
+    assert all(a <= b for a, b in itertools.pairwise(schedule))
 
 
 def test_make_drop_path_schedule_zero_rate():

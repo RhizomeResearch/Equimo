@@ -11,14 +11,13 @@ import argparse
 import ast
 import hashlib
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
     sys.path.pop(0)
 
 import numpy as np
-
 
 SOURCES = {
     "criterion.py": {
@@ -53,7 +52,7 @@ def _functions(directory: Path, filename: str, names: tuple[str, ...], namespace
     ]
     if {node.name for node in selected} != set(names):
         raise ValueError(f"Missing reference functions in {filename}")
-    exec(
+    exec(  # noqa: S102 - runs function definitions parsed from the pinned upstream source
         compile(ast.Module(body=selected, type_ignores=[]), filename, "exec"), namespace
     )
 
@@ -62,9 +61,9 @@ def generate(reference_dir: Path, output: Path):
     import jax
     import jax.numpy as jnp
     import scipy
-    from scipy.optimize import linear_sum_assignment
     import torch
-    import torch.nn.functional as functional
+    from scipy.optimize import linear_sum_assignment
+    from torch.nn import functional
 
     torch.set_num_threads(1)
     namespace = {

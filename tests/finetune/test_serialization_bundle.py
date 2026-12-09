@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import hashlib
 import io
 import json
 import pickle
 import tarfile
+from dataclasses import replace
 
 import jax
-import jax.random as jr
 import jax.numpy as jnp
+import jax.random as jr
 import lz4.frame
 import pytest
 
 import meristax.finetune as mxft
-import meristax.finetune.serialization as serialization
+from meristax.finetune import serialization
 from meristax.serialization import CheckpointLimits
 
 LORA_PROJ = mxft.LoRAConfig(
@@ -31,21 +31,24 @@ def _lora_model(base):
 
 
 def _read_archive(path):
-    with lz4.frame.open(path, "rb") as archive:
-        with tarfile.open(fileobj=archive, mode="r") as tar:
-            return {
-                member.name: tar.extractfile(member).read()
-                for member in tar.getmembers()
-            }
+    with (
+        lz4.frame.open(path, "rb") as archive,
+        tarfile.open(fileobj=archive, mode="r") as tar,
+    ):
+        return {
+            member.name: tar.extractfile(member).read() for member in tar.getmembers()
+        }
 
 
 def _write_archive(path, members):
-    with lz4.frame.open(path, "wb") as archive:
-        with tarfile.open(fileobj=archive, mode="w") as tar:
-            for name, payload in members.items():
-                info = tarfile.TarInfo(name)
-                info.size = len(payload)
-                tar.addfile(info, io.BytesIO(payload))
+    with (
+        lz4.frame.open(path, "wb") as archive,
+        tarfile.open(fileobj=archive, mode="w") as tar,
+    ):
+        for name, payload in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
 
 
 def test_finetune_bundle_has_required_lora_metadata(tmp_path, tiny_vision_transformer):
@@ -283,22 +286,23 @@ def test_delta_file_is_pickle_free_archive(tmp_path, tiny_vision_transformer):
 
     mxft.save_delta(model, path)
 
-    with lz4.frame.open(path, "rb") as archive:
-        with tarfile.open(fileobj=archive, mode="r") as tar:
-            assert set(tar.getnames()) == {"manifest.json", "arrays.eqx"}
-            manifest_file = tar.extractfile("manifest.json")
-            arrays_file = tar.extractfile("arrays.eqx")
-            assert manifest_file is not None
-            assert arrays_file is not None
-            manifest = json.loads(manifest_file.read().decode())
-            arrays = arrays_file.read()
+    with (
+        lz4.frame.open(path, "rb") as archive,
+        tarfile.open(fileobj=archive, mode="r") as tar,
+    ):
+        assert set(tar.getnames()) == {"manifest.json", "arrays.eqx"}
+        manifest_file = tar.extractfile("manifest.json")
+        arrays_file = tar.extractfile("arrays.eqx")
+        assert manifest_file is not None
+        assert arrays_file is not None
+        manifest = json.loads(manifest_file.read().decode())
+        arrays = arrays_file.read()
 
     assert manifest["format"] == "meristax.finetune.bundle"
     assert manifest["bundle"]["method"] == "lora"
     assert manifest["arrays_sha256"] == hashlib.sha256(arrays).hexdigest()
-    with path.open("rb") as handle:
-        with pytest.raises(pickle.UnpicklingError):
-            pickle.load(handle)
+    with path.open("rb") as handle, pytest.raises(pickle.UnpicklingError):
+        pickle.load(handle)
 
 
 def test_bundle_rejects_corrupted_arrays(tmp_path):

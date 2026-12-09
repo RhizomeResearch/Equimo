@@ -1,8 +1,8 @@
 """Completeness contracts for pretrained families and conversion paths."""
 
 import inspect
-from pathlib import Path
 import runpy
+from pathlib import Path
 
 import pytest
 

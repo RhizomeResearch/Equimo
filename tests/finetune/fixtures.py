@@ -475,9 +475,7 @@ def _format_key_path(key_path: tuple[Any, ...]) -> str:
             parts.append(key.name)
         elif isinstance(key, jtu.SequenceKey):
             parts.append(str(key.idx))
-        elif isinstance(key, jtu.DictKey):
-            parts.append(str(key.key))
-        elif isinstance(key, jtu.FlattenedIndexKey):
+        elif isinstance(key, (jtu.DictKey, jtu.FlattenedIndexKey)):
             parts.append(str(key.key))
         else:
             parts.append(str(key))
@@ -551,9 +549,9 @@ def assert_only_trainable_tags(tree: Any, tags: Iterable[str]) -> None:
 
 
 __all__ = (
-    "DeclaredFlatGraphModel",
     "EXPECTED_PARAM_COUNTS",
     "FLAT_GRAPH_BUFFERS",
+    "DeclaredFlatGraphModel",
     "FlatGraphModel",
     "TinyASTLikeEncoder",
     "TinyConvNeXtLike",

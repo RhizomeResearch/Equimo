@@ -1,4 +1,4 @@
-from typing import Callable, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 import equinox as eqx
 import jax
@@ -6,10 +6,10 @@ import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import Array, Bool, Float, Int, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_linear
 from meristax.core._prng import split_for_mode
 from meristax.core.factory import build_model_variant
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.attention import AttentionBlock
 from meristax.registry import register_model
@@ -48,7 +48,7 @@ def global_avg_pooling(
 class TransformerEncoderStack(eqx.Module):
     """Stack of modality-neutral transformer blocks for token sequences."""
 
-    blocks: Tuple[AttentionBlock, ...]
+    blocks: tuple[AttentionBlock, ...]
 
     def __init__(
         self,
@@ -77,11 +77,11 @@ class TransformerEncoderStack(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
-        mask: Optional[Float[Array, ""]] = None,
+        inference: bool | None = None,
+        mask: Float[Array, ""] | None = None,
         *,
-        attn_mask: Optional[Float[Array, ""]] = None,
-        ffn_mask: Optional[Float[Array, ""]] = None,
+        attn_mask: Float[Array, ""] | None = None,
+        ffn_mask: Float[Array, ""] | None = None,
     ) -> Float[Array, "seqlen dim"]:
         keys = split_for_mode(key, len(self.blocks), inference=inference)
         for block, block_key in zip(self.blocks, keys):
@@ -99,14 +99,14 @@ class TransformerEncoderStack(eqx.Module):
         self,
         x: Float[Array, "seqlen dim"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
-        mask: Optional[Float[Array, ""]] = None,
+        inference: bool | None = None,
+        mask: Float[Array, ""] | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
         *,
-        attn_mask: Optional[Float[Array, ""]] = None,
-        ffn_mask: Optional[Float[Array, ""]] = None,
-    ) -> Tuple[Float[Array, "seqlen dim"], ...]:
+        attn_mask: Float[Array, ""] | None = None,
+        ffn_mask: Float[Array, ""] | None = None,
+    ) -> tuple[Float[Array, "seqlen dim"], ...]:
         """Return selected native transformer block outputs."""
 
         wanted = intermediate_indices(
@@ -178,8 +178,8 @@ class TextTransformerEncoder(eqx.Module):
         self,
         min_timescale: int = 1,
         max_timescale: int = 10000,
-        seq_len: Optional[int] = None,
-        position: Optional[jnp.ndarray] = None,
+        seq_len: int | None = None,
+        position: jnp.ndarray | None = None,
     ) -> jnp.ndarray:
         if position is None:
             if seq_len is None:
@@ -218,7 +218,7 @@ class TextTransformerEncoder(eqx.Module):
         ids: Int[Array, "seqlen"],  # noqa: F821
         padding_mask: Float[Array, "seqlen"],  # noqa: F821
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen dim"]:
         x, valid_mask = self._prepare_tokens(ids, padding_mask)
         x = self.transformer(
@@ -235,10 +235,10 @@ class TextTransformerEncoder(eqx.Module):
         ids: Int[Array, "seqlen"],  # noqa: F821
         padding_mask: Float[Array, "seqlen"],  # noqa: F821
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
-    ) -> Tuple[Float[Array, "seqlen dim"], ...]:
+    ) -> tuple[Float[Array, "seqlen dim"], ...]:
         """Return selected native transformer block outputs."""
 
         x, valid_mask = self._prepare_tokens(ids, padding_mask)
@@ -257,7 +257,7 @@ class TextTransformerEncoder(eqx.Module):
         ids: Int[Array, "seqlen"],  # noqa: F821
         padding_mask: Float[Array, "seqlen"],  # noqa: F821
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "dim"]:
         x = self.features(ids, padding_mask, key=key, inference=inference)
         return global_avg_pooling(

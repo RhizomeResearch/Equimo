@@ -8,7 +8,6 @@ import equinox as eqx
 import jax.numpy as jnp
 
 import meristax.finetune as mxft
-
 from finetune.fixtures import (
     EXPECTED_PARAM_COUNTS,
     TinyASTLikeEncoder,

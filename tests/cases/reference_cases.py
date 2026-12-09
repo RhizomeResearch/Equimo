@@ -10,17 +10,17 @@ import numpy as np
 from einops import rearrange
 
 import meristax.audio.models as audio_models
+import meristax.finetune as mxft
 import meristax.tabular.models as tabular_models
 import meristax.vision.models as vision_models
-import meristax.finetune as mxft
 from meristax.language import sam31_text
 from meristax.timeseries.models import t0_alpha
+from meristax.vision.layers.posemb import sine_position_encoding
 from meristax.vision.models.sam3 import (
     ConceptPrompt,
     InteractivePrompt,
     sam31_multiplex,
 )
-from meristax.vision.layers.posemb import sine_position_encoding
 from meristax.vision.models.sam3.detector import joint_logit
 
 

@@ -18,7 +18,6 @@ from meristax.language.models import (
 )
 from meristax.registry import get_model_cls
 
-
 KEY = jr.PRNGKey(0)
 GPU = pytest.mark.skipif(
     jax.default_backend() != "gpu", reason="cuDNN attention requires a CUDA GPU"
@@ -123,17 +122,17 @@ def test_text_transformer_encoder_preserves_bfloat16_dtype(encoder):
 
 
 def _causal_text_transformer(**overrides):
-    cfg = dict(
-        dim=16,
-        mlp_ratio=2.0,
-        depth=2,
-        num_heads=2,
-        vocab_size=64,
-        context_length=6,
-        out_dim=8,
-        act_layer="exactgelu",
-        key=KEY,
-    )
+    cfg = {
+        "dim": 16,
+        "mlp_ratio": 2.0,
+        "depth": 2,
+        "num_heads": 2,
+        "vocab_size": 64,
+        "context_length": 6,
+        "out_dim": 8,
+        "act_layer": "exactgelu",
+        "key": KEY,
+    }
     cfg.update(overrides)
     return CausalTextTransformer(**cfg)
 

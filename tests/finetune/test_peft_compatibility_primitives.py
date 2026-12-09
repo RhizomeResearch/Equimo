@@ -9,13 +9,10 @@ import jax.random as jr
 import pytest
 
 import meristax.finetune as mxft
-import meristax.finetune.merging as merging
-import meristax.finetune.serialization as serialization
-from meristax.finetune import FineTuneBundleError
+from finetune.fixtures import TinyVisionTransformer
+from meristax.finetune import FineTuneBundleError, merging, serialization
 from meristax.finetune.peft import adapters, lora
 from meristax.vision.layers.posemb import DinoRoPE
-
-from finetune.fixtures import TinyVisionTransformer
 
 
 def test_compatibility_hashes_are_stable():

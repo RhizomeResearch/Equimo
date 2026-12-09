@@ -3,6 +3,7 @@ import jax
 import jax.numpy as jnp
 from jax import lax
 from jaxtyping import Array, Float
+
 from meristax.core.layers._apply import _apply_module_last_dim
 from meristax.core.layers._registry import make_get, make_register
 from meristax.core.parameters import tagged

@@ -11,24 +11,25 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+
 import meristax.finetune as mxft
 from meristax.audio.models import AudioSpectrogramTransformer
 from meristax.language.models import CausalTextTransformer, TextTransformerEncoder
 from meristax.tabular.models import TabPFN
 from meristax.timeseries.models import T0
 from meristax.vision.models import (
+    DEQ,
+    PMT,
     AttNet,
     ConvNeXt,
-    DEQ,
     EoMT,
-    PMT,
-    PMTConfig,
     FasterViT,
     IFormer,
     LowFormer,
     Mlla,
     MobileNetv3,
     PartialFormer,
+    PMTConfig,
     ReduceFormer,
     Sam3,
     SHViT,

@@ -71,7 +71,7 @@ def main():
         )
         gradient = jax.jit(
             jax.grad(
-                lambda x: jnp.sum(
+                lambda x, valid=valid: jnp.sum(
                     mapped(x, jnp.array(valid), initial)[0] * jnp.array(weights)
                 )
             )

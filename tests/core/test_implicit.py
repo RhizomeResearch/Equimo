@@ -49,7 +49,6 @@ from meristax.core.implicit.strategies import (
 )
 from support.jaxpr import assert_prng_free_jaxpr
 
-
 KEY = jr.PRNGKey(0)
 DIM = 8
 H = W = 8

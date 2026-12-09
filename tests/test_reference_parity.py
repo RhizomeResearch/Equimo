@@ -10,7 +10,6 @@ import pytest
 from cases.pretrained_cases import PRETRAINED_PATH_CASES
 from cases.reference_cases import REFERENCE_CASES
 
-
 DATA_DIR = Path(__file__).parent / "data"
 PROVENANCE = json.loads(
     (DATA_DIR / "reference_provenance.json").read_text(encoding="utf-8")

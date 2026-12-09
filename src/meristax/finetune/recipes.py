@@ -13,9 +13,9 @@ from ._typing import Path, PyTree
 from .config import FineTunePlan, LLRDConfig, ParamInfo, TargetSpec, TrainableSpec
 from .paths import is_path_prefix
 from .peft.adapters import (
-    AdaptFormerConfig,
     AdapterConfig,
     AdapterPlacement,
+    AdaptFormerConfig,
     add_adapter,
     apply_adapters,
     apply_adaptformer,
@@ -616,8 +616,8 @@ def _span_count(depth_count: int, fraction: float, min_blocks: int) -> int:
 
 __all__ = (
     "FineTuneStage",
-    "LPFTRecipe",
     "HeadPlusNormConfig",
+    "LPFTRecipe",
     "PartialUnfreezeConfig",
     "StagePolicy",
     "adapter_transformer",

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
 import equinox as eqx
 import jax
@@ -905,7 +906,9 @@ def _mergeable(
 
 
 def _resolve_weights(count: int, weights: Sequence[float] | str) -> tuple[float, ...]:
-    if weights == "equal":
+    if isinstance(weights, str):
+        if weights != "equal":
+            raise ValueError(f"weights must be 'equal' or a sequence, got {weights!r}.")
         return (1.0 / count,) * count
     if len(weights) != count:
         raise ValueError("weights length must match model count.")
@@ -1307,17 +1310,17 @@ def _base_hash_metadata(model: PyTree) -> str | None:
 
 
 __all__ = (
-    "TaskVector",
-    "TaskVectorConfig",
-    "KnOTSConfig",
-    "TIESConfig",
-    "UniformSoupConfig",
-    "WiSEFTConfig",
     "BreadcrumbsConfig",
     "DARETransform",
     "FisherMergeConfig",
     "GreedySoupConfig",
+    "KnOTSConfig",
     "RegMeanConfig",
+    "TIESConfig",
+    "TaskVector",
+    "TaskVectorConfig",
+    "UniformSoupConfig",
+    "WiSEFTConfig",
     "apply_task_vector",
     "breadcrumbs_task_vector",
     "dare_task_vector",
@@ -1326,8 +1329,8 @@ __all__ = (
     "interpolate_models",
     "knots_task_vector",
     "regmean_merge",
-    "task_vector_bundle",
     "task_vector",
+    "task_vector_bundle",
     "ties_merge",
     "uniform_soup",
 )

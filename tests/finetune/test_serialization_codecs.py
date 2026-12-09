@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 import json
 import tarfile
+from dataclasses import replace
 from typing import get_args
 
 import jax
@@ -13,13 +13,12 @@ import jax.random as jr
 import lz4.frame
 import pytest
 
-from support.pathlike import FsPath
 import meristax.finetune as mxft
+from meristax.finetune import serialization
 from meristax.finetune._serialization_codecs import build_codec_registry
 from meristax.finetune.peft import PEFTConfig
 from meristax.finetune.peft.lora import architecture_hash
-import meristax.finetune.serialization as serialization
-
+from support.pathlike import FsPath
 
 METHODS = (
     "lora",
@@ -177,12 +176,14 @@ def test_codec_schema1_roundtrip_behavior_matrix(
         atol=1e-6,
     )
 
-    with lz4.frame.open(path, "rb") as archive:
-        with tarfile.open(fileobj=archive, mode="r") as tar:
-            assert set(tar.getnames()) == {"manifest.json", "arrays.eqx"}
-            manifest_file = tar.extractfile("manifest.json")
-            assert manifest_file is not None
-            manifest = json.loads(manifest_file.read().decode())
+    with (
+        lz4.frame.open(path, "rb") as archive,
+        tarfile.open(fileobj=archive, mode="r") as tar,
+    ):
+        assert set(tar.getnames()) == {"manifest.json", "arrays.eqx"}
+        manifest_file = tar.extractfile("manifest.json")
+        assert manifest_file is not None
+        manifest = json.loads(manifest_file.read().decode())
     assert manifest["format"] == "meristax.finetune.bundle"
     assert manifest["format_version"] == 1
     assert manifest["bundle"]["method"] == method

@@ -1,5 +1,5 @@
+from collections.abc import Callable
 from functools import partial
-from typing import Callable, Optional
 
 import jax
 
@@ -9,7 +9,7 @@ _ACT_REGISTRY: dict[str, Callable] = {}
 
 
 def register_act(
-    name: Optional[str] = None,
+    name: str | None = None,
     force: bool = False,
 ) -> Callable[[Callable], Callable]:
     """Decorator to dynamically register new activation functions.

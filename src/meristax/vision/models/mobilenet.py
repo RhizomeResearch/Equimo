@@ -1,7 +1,7 @@
-__all__ = ["MobileNetv3", "mobilenetv3_small", "mobilenetv3_large"]
+__all__ = ["MobileNetv3", "mobilenetv3_large", "mobilenetv3_small"]
 
 
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 import equinox as eqx
 import jax.random as jr
@@ -9,12 +9,12 @@ from einops import reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from meristax.core._prng import fold_in_for_mode, split_for_mode
-from meristax.core.layers._apply import _apply_linear
-from meristax.core.intermediates import intermediate_indices
-from meristax.core.layers.activation import get_act
-from meristax.vision.layers.convolution import MBConv, SingleConvBlock
-from meristax.registry import register_model
 from meristax.core.factory import build_model_variant
+from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
+from meristax.core.layers.activation import get_act
+from meristax.registry import register_model
+from meristax.vision.layers.convolution import MBConv, SingleConvBlock
 
 MNLayerConfig = tuple[int, int, int, int, bool, str]
 
@@ -39,7 +39,7 @@ class MobileNetv3(eqx.Module):
         key: PRNGKeyArray,
         **kwargs,
     ):
-        key_conv1, key_layers, key_clf = jr.split(key, 3)
+        key_conv1, _key_layers, key_clf = jr.split(key, 3)
 
         self.conv1 = SingleConvBlock(
             in_channels,
@@ -77,7 +77,7 @@ class MobileNetv3(eqx.Module):
         self,
         x: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "..."]:
         key_conv1, key_layers = split_for_mode(key, 2, inference=inference)
 
@@ -95,7 +95,7 @@ class MobileNetv3(eqx.Module):
         self,
         x: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
     ) -> tuple[Float[Array, "..."], ...]:
@@ -126,7 +126,7 @@ class MobileNetv3(eqx.Module):
         self,
         x: Float[Array, "..."],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "..."]:
         key_f, key_d = split_for_mode(key, 2, inference=inference)
 

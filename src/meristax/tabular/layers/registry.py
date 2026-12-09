@@ -1,6 +1,6 @@
-from typing import Callable
-
 import equinox as eqx
+
+from meristax.core.layers._registry import ClassDecorator
 
 _LAYER_REGISTRY: dict[str, type[eqx.Module]] = {}
 
@@ -9,14 +9,14 @@ def _registry_name(cls: type[eqx.Module], name: str | None) -> str:
     return name.lower() if name else cls.__name__.lower()
 
 
-def _register_module(
+def _register_module[C: type[eqx.Module]](
     registry: dict[str, type[eqx.Module]],
-    cls: type[eqx.Module],
+    cls: C,
     registry_name: str,
     force: bool,
     *,
     add_to_layer_registry: bool = False,
-) -> type[eqx.Module]:
+) -> C:
     if not issubclass(cls, eqx.Module):
         raise TypeError(
             f"Registered class must be a subclass of eqx.Module, got {type(cls)}"
@@ -44,10 +44,10 @@ def _register_family(
     registry: dict[str, type[eqx.Module]],
     name: str | None,
     force: bool,
-) -> Callable[[type[eqx.Module]], type[eqx.Module]]:
+) -> ClassDecorator:
     """Register a class in its family and the shared tabular layer lookup."""
 
-    def decorator(cls: type[eqx.Module]) -> type[eqx.Module]:
+    def decorator[C: type[eqx.Module]](cls: C) -> C:
         return _register_module(
             registry,
             cls,
@@ -80,10 +80,10 @@ def _resolve_from_registry(
 def register_layer(
     name: str | None = None,
     force: bool = False,
-) -> Callable[[type[eqx.Module]], type[eqx.Module]]:
+) -> ClassDecorator:
     """Register a tabular layer class."""
 
-    def decorator(cls: type[eqx.Module]) -> type[eqx.Module]:
+    def decorator[C: type[eqx.Module]](cls: C) -> C:
         registry_name = _registry_name(cls, name)
         return _register_module(
             _LAYER_REGISTRY,

@@ -139,7 +139,7 @@ class TestInverseHaarLinear:
     )
     def test_perfect_reconstruction_odd(self, shape):
         """Forward → inverse with orig dims must recover the signal (odd dims)."""
-        C, H, W = shape
+        _C, H, W = shape
         x = jr.normal(KEY, shape)
         bands = haar_dwt_split(x)
         x_rec = inverse_haar_dwt_split(*bands, orig_h=H, orig_w=W, dtype=x.dtype)

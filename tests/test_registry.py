@@ -3,9 +3,9 @@
 import equinox as eqx
 import pytest
 
-import meristax.registry as registry
-from meristax.registry import get_model_cls, register_model
 from cases.layer_cases import LAYER_REGISTRY_CASES
+from meristax import registry
+from meristax.registry import get_model_cls, register_model
 
 
 @pytest.fixture

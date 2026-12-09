@@ -12,9 +12,8 @@ import jax.tree_util as jtu
 import pytest
 
 import meristax.finetune as mxft
-from meristax.vision.models import VisionTransformer
-
 from finetune.fixtures import TinyVisionTransformer
+from meristax.vision.models import VisionTransformer
 
 
 def _trained_like_lora(model):

@@ -20,7 +20,6 @@ import numpy as np
 
 from cases.model_cases import MODEL_CASES, extract_features
 
-
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / "tests" / "data" / "model_output_references.json"
 

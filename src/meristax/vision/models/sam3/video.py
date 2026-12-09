@@ -67,8 +67,6 @@ from meristax.vision.models.sam3.detector import ConceptPrompt, DetectorOutput
 from meristax.vision.models.sam3.encoder import ImageFeatures
 from meristax.vision.models.sam3.interactive import InteractivePrompt
 from meristax.vision.models.sam3.model import Sam3
-from meristax.vision.ops import resize_bilinear
-from meristax.vision.segmentation import boxes_from_masks, non_greedy_iom_nms
 from meristax.vision.models.sam3.tracker import (
     _MASK_SCALE,
     _NEW_OBJECT_PROBABILITY,
@@ -84,6 +82,8 @@ from meristax.vision.models.sam3.tracker import (
     pad_tracker_buckets,
     remove_tracker_slot,
 )
+from meristax.vision.ops import resize_bilinear
+from meristax.vision.segmentation import boxes_from_masks, non_greedy_iom_nms
 
 _HOT_START_FRAMES = 15
 _HOT_START_UNMATCHED_FRAMES = 8
@@ -426,9 +426,9 @@ class AssociationPolicy:
                 if iou < _OCCLUSION_IOU:
                     continue
                 first_time, second_time = last_occluded(first), last_occluded(second)
-                if first_time > second_time and second_time > -1:
+                if first_time > second_time > -1:
                     suppressed.add(first.object_id)
-                elif second_time > first_time and first_time > -1:
+                elif second_time > first_time > -1:
                     suppressed.add(second.object_id)
 
         frame = observation.frame_index
@@ -897,6 +897,8 @@ class Sam3VideoTracker:
 
         steps = self._steps
         frame_index = self._next_frame
+        # Set together with `_prompt`, which is checked above.
+        assert self._later_frames_prompt is not None
         prompt = self._prompt if frame_index == 0 else self._later_frames_prompt
         features, detections = steps.encode_and_detect(self.model, frame, prompt)
         index = jnp.asarray(frame_index, jnp.int32)

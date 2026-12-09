@@ -3,11 +3,11 @@ import hashlib
 import html
 import importlib.resources
 import io
+import itertools
 import math
 import os
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Optional
 from urllib.parse import urlparse
 
 import numpy as np
@@ -48,9 +48,9 @@ _CLIP_TOKEN_PATTERN = (
 )
 
 
-def _fetch_tokenizer(url: str, expected_sha256: Optional[str]) -> tuple[Path, bytes]:
+def _fetch_tokenizer(url: str, expected_sha256: str | None) -> tuple[Path, bytes]:
     """Return the cached path of the tokenizer at *url* and the bytes verified there."""
-    if not (url.startswith("http://") or url.startswith("https://")):
+    if not (url.startswith(("http://", "https://"))):
         raise ValueError("Tokenizer URL must start with http:// or https://.")
     if expected_sha256 is not None:
         expected_sha256 = validate_sha256(expected_sha256, label="expected_sha256")
@@ -130,11 +130,11 @@ class SentencePieceTokenizer:
 
     def __init__(
         self,
-        identifier: Optional[str] = None,
-        url: Optional[str] = None,
-        path: Optional[str | os.PathLike[str]] = None,
+        identifier: str | None = None,
+        url: str | None = None,
+        path: str | os.PathLike[str] | None = None,
         repository: str = DEFAULT_TOKENIZER_REPOSITORY,
-        expected_sha256: Optional[str] = None,
+        expected_sha256: str | None = None,
     ):
         """Load a tokenizer from a Meristax identifier, a URL, or a local path.
 
@@ -175,7 +175,7 @@ class SentencePieceTokenizer:
             model=model, add_eos=False, add_bos=False
         )
 
-    def download(self, url: str, expected_sha256: Optional[str] = None) -> Path:
+    def download(self, url: str, expected_sha256: str | None = None) -> Path:
         """Download and cache the tokenizer file at *url*.
 
         The file must match ``expected_sha256`` or, without it, the SHA-256 the
@@ -233,7 +233,7 @@ def _clip_byte_encoder() -> dict[int, str]:
 
 
 def _clip_symbol_pairs(word: tuple[str, ...]) -> set[tuple[str, str]]:
-    return set(zip(word, word[1:], strict=False))
+    return set(itertools.pairwise(word))
 
 
 def _clip_merge_pair(word: tuple[str, ...], pair: tuple[str, str]) -> tuple[str, ...]:
@@ -258,7 +258,7 @@ class ClipBpeTokenizer:
     """
 
     def __init__(
-        self, context_length: int = 32, path: Optional[str | os.PathLike[str]] = None
+        self, context_length: int = 32, path: str | os.PathLike[str] | None = None
     ):
         _, regex = _require_clip()
         vocabulary = (

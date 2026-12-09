@@ -204,8 +204,7 @@ def main():
         )
 
         weights_image = dict(np.load(args.checkpoint_paths[name], allow_pickle=False))
-        for k in weights_image:
-            weights_image[k] = torch.tensor(weights_image[k])
+        weights_image = {k: torch.tensor(v) for k, v in weights_image.items()}
 
         with torch.no_grad():
             # Load the vision encoder.

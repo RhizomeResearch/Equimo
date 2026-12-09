@@ -9,10 +9,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import re
 import sys
 import zipfile
+from pathlib import Path
 
 if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
     sys.path.pop(0)
@@ -22,11 +22,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+import meristax.vision.models as vision_models
 from meristax._io import atomic_file
 from meristax.serialization import save_model
 from meristax.vision.models.vit import _VIT_REGISTRY
-import meristax.vision.models as vision_models
-
 
 SOURCE_REVISION = "151e46321bae4399f8568829f190c7bdec216b49"
 CONVERSION_VERSION = 1

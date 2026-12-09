@@ -1,7 +1,6 @@
 """Optimizer-independent, JAX-native query-segmentation training utilities."""
 
 from ._assignment import QueryAssignment, match_queries
-from ._sampling import PointSamples, sample_mask_points, sample_query_points
 from ._loss import (
     LossTerm,
     MatchingCosts,
@@ -17,6 +16,7 @@ from ._loss import (
     query_segmentation_loss,
     reduce_query_losses,
 )
+from ._sampling import PointSamples, sample_mask_points, sample_query_points
 
 __all__ = [
     "LossTerm",

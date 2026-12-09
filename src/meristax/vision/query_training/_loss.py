@@ -8,16 +8,17 @@ extensions; these utilities do not claim identical random streams to PyTorch.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-from meristax.vision.segmentation import QueryMaskPrediction, QuerySegmentationOutput
 from meristax.core.ops import softmax, softmax_cross_entropy_with_integer_labels
+from meristax.vision.segmentation import QueryMaskPrediction, QuerySegmentationOutput
+
 from ._assignment import QueryAssignment, match_queries
 from ._sampling import PointSamples, sample_mask_points, sample_query_points
 

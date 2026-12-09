@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
 import hashlib
+from dataclasses import asdict
 
 import equinox as eqx
 import jax
@@ -12,9 +12,8 @@ import jax.random as jr
 import pytest
 
 import meristax.finetune as mxft
-from meristax.serialization import inspect_checkpoint, load_weights, save_model
-
 from finetune.fixtures import TinyVisionTransformer
+from meristax.serialization import inspect_checkpoint, load_weights, save_model
 
 
 class SpatialTinyVisionTransformer(TinyVisionTransformer):

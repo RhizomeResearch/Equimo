@@ -13,9 +13,8 @@ import numpy as np
 import pytest
 
 import meristax.finetune as mxft
-from meristax.finetune.merging import _solve_regmean_system
-
 from finetune.fixtures import assert_tree_allclose, flat_graph_tagger
+from meristax.finetune.merging import _solve_regmean_system
 
 
 def _shift_head(model, value: float):

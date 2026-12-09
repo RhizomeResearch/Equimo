@@ -680,7 +680,7 @@ def cleanup_timm_cache(timm_tag: str) -> int:
     repo_id = f"timm/{timm_tag}"
     try:
         cache_info = scan_cache_dir()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - cleanup is best-effort
         print(f"  (cache scan failed, skipping cleanup: {exc!r})")
         return 0
 
@@ -735,10 +735,10 @@ def convert_one(identifier: str, entry: dict, output_dir: Path, seed: int) -> fl
             "`torch`, `timm`, Equinox, JAX, and NumPy are required"
         ) from exc
 
-    import meristax.vision.models as mxvm
-    from meristax.conversion.utils import convert_torch_to_equinox
     from huggingface_hub import HfApi
 
+    import meristax.vision.models as mxvm
+    from meristax.conversion.utils import convert_torch_to_equinox
     from meristax.serialization import load_weights, save_model
     from meristax.vision.models.convnext import _CONVNEXT_REGISTRY
 

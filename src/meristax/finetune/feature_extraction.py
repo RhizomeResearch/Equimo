@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Mapping
 from dataclasses import dataclass
-import inspect
 from typing import Any, Literal, NamedTuple, cast
 
 import equinox as eqx

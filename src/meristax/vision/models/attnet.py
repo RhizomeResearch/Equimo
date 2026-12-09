@@ -1,30 +1,30 @@
 __all__ = [
     "AttNet",
-    "attnet_xxs",
-    "attnet_xs",
     "attnet_s",
     "attnet_t1",
     "attnet_t2",
     "attnet_t3",
     "attnet_t4",
+    "attnet_xs",
+    "attnet_xxs",
 ]
 
-from typing import Callable, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
 
 import equinox as eqx
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_linear
 from meristax.core._prng import split_for_mode
+from meristax.core.factory import build_model_variant
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.generic import BlockChunk
 from meristax.core.layers.norm import get_norm
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule
 from meristax.vision.layers import get_layer
-from meristax.core.factory import build_model_variant
 
 from ._features import _run_stages
 
@@ -33,7 +33,7 @@ from ._features import _run_stages
 class AttNet(eqx.Module):
     """Attentive-convolution image classifier built from ATConv stages."""
 
-    blocks: Tuple[BlockChunk, ...]
+    blocks: tuple[BlockChunk, ...]
     norm: eqx.Module
     head: eqx.nn.Linear | eqx.nn.Identity
 
@@ -41,14 +41,14 @@ class AttNet(eqx.Module):
         self,
         in_channels: int,
         *,
-        dims: list[int] = [64, 128, 256, 512],
-        depths: list[int] = [2, 2, 6, 2],
-        exp_rates: list[int] = [4, 4, 4, 4],
-        kernel_sizes: list[int] = [5, 5, 5, 5],
+        dims: Sequence[int] = (64, 128, 256, 512),
+        depths: Sequence[int] = (2, 2, 6, 2),
+        exp_rates: Sequence[int] = (4, 4, 4, 4),
+        kernel_sizes: Sequence[int] = (5, 5, 5, 5),
         conv_bias: bool = True,
         use_layer_scale: bool = True,
-        glu_dwconv: list[bool] = [True, True, True, True],
-        glu_norm: list[bool] = [True, True, True, True],
+        glu_dwconv: Sequence[bool] = (True, True, True, True),
+        glu_norm: Sequence[bool] = (True, True, True, True),
         drop_path_rate: float = 0.0,
         dropout: float = 0.0,
         drop_path_uniform: bool = False,
@@ -110,7 +110,7 @@ class AttNet(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "num_classes"]:  # noqa: F821
         key_blocks = split_for_mode(key, len(self.blocks), inference=inference)
@@ -121,7 +121,7 @@ class AttNet(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
         **kwargs,
@@ -143,7 +143,7 @@ class AttNet(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "num_classes"]:  # noqa: F821
         x = self.features(x, inference=inference, key=key)

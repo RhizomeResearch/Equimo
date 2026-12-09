@@ -7,8 +7,8 @@ import meristax.audio.models as audio_models
 import meristax.tabular.models as tabular_models
 import meristax.vision.models as vision_models
 from meristax.language import sam31_text
-from meristax.vision.models.sam3 import sam31_multiplex
 from meristax.timeseries.models import t0_alpha
+from meristax.vision.models.sam3 import sam31_multiplex
 
 
 @dataclass(frozen=True)

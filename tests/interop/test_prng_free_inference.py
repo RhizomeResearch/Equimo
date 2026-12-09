@@ -9,6 +9,7 @@ import jax.random as jr
 import pytest
 
 import meristax.finetune as mxft
+from cases.model_cases import MODEL_CASES, extract_features
 from meristax.core._prng import fold_in_for_mode, site_key, split_for_mode
 from meristax.vision.models import (
     dinov3_convnext_tiny_pretrain_lvd1689m,
@@ -16,7 +17,6 @@ from meristax.vision.models import (
     mobilenetv3_small,
 )
 from support.jaxpr import assert_prng_free_jaxpr, prng_primitive_names
-from cases.model_cases import MODEL_CASES, extract_features
 
 
 def _legacy_mobilenet_call(model, image, *, key, inference):

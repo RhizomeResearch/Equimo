@@ -8,7 +8,7 @@ import jax.random as jr
 import numpy as np
 from jaxtyping import Array, Float
 
-_ArrayLike = t.Union[np.ndarray, jnp.ndarray]
+_ArrayLike = np.ndarray | jnp.ndarray
 
 
 def normalize(x, order: int = 2):
@@ -27,7 +27,7 @@ def normalize(x, order: int = 2):
 def make_divisible(
     value: float,
     divisor: int,
-    min_value: t.Optional[float] = None,
+    min_value: float | None = None,
     round_down_protect: bool = True,
 ) -> int:
     """Ensure that all layers have channels that are divisible by 8.
@@ -121,7 +121,7 @@ def plot_image_and_feature_map(
         feature_map.max() - feature_map.min()
     )
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 5))
+    _fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10, 5))
     ax1.imshow(image)
     ax1.set_title(image_title, fontsize=fontsize)
     ax1.axis("off")
@@ -157,7 +157,7 @@ def make_2tuple(x):
 
 def make_drop_path_schedule(
     drop_path_rate: float,
-    depths: list,
+    depths: t.Sequence[int],
     uniform: bool = False,
 ) -> list:
     """Build a per-block stochastic depth schedule for hierarchical models.

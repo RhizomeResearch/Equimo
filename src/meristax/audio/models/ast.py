@@ -1,14 +1,15 @@
 __all__ = [
     "AudioSpectrogramTransformer",
-    "ast_tiny_patch16_224",
-    "ast_small_patch16_224",
     "ast_base_patch16_224",
     "ast_base_patch16_384",
     "ast_base_patch16_audioset_10_10_0_4593",
     "ast_base_patch16_speechcommands_v2_10_10_0_9812",
+    "ast_small_patch16_224",
+    "ast_tiny_patch16_224",
 ]
 
-from typing import Callable, Literal, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
+from typing import Literal
 
 import equinox as eqx
 import jax
@@ -16,10 +17,11 @@ import jax.numpy as jnp
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_linear
-from meristax.core._prng import split_for_mode
 from meristax.audio.layers.patch import SpectrogramPatchEmbedding
+from meristax.core._prng import split_for_mode
+from meristax.core.factory import build_model_variant
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.attention import get_attn, get_attn_block
 from meristax.core.layers.ffn import get_ffn
@@ -31,7 +33,6 @@ from meristax.core.layers.generic import (
 from meristax.core.layers.norm import get_norm
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule, pool_sd, to_list
-from meristax.core.factory import build_model_variant
 
 
 @register_model("ast", modality="audio")
@@ -47,7 +48,7 @@ class AudioSpectrogramTransformer(eqx.Module):
     pos_embed: jax.Array
     cls_token: jax.Array
     dist_token: jax.Array
-    blocks: Tuple[BlockChunk, ...]
+    blocks: tuple[BlockChunk, ...]
     pos_drop: eqx.nn.Dropout
     norm: eqx.Module
     head_norm: eqx.Module
@@ -56,10 +57,10 @@ class AudioSpectrogramTransformer(eqx.Module):
     dim: int = eqx.field(static=True)
     input_fdim: int = eqx.field(static=True)
     input_tdim: int = eqx.field(static=True)
-    patch_size: Tuple[int, int] = eqx.field(static=True)
+    patch_size: tuple[int, int] = eqx.field(static=True)
     fstride: int = eqx.field(static=True)
     tstride: int = eqx.field(static=True)
-    grid_size: Tuple[int, int] = eqx.field(static=True)
+    grid_size: tuple[int, int] = eqx.field(static=True)
     num_patches: int = eqx.field(static=True)
     num_prefix_tokens: int = eqx.field(static=True)
     global_pool: str = eqx.field(static=True)
@@ -69,7 +70,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         input_fdim: int,
         input_tdim: int,
         dim: int,
-        patch_size: int | Tuple[int, int],
+        patch_size: int | tuple[int, int],
         fstride: int,
         tstride: int,
         num_heads: int | list[int],
@@ -90,7 +91,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         attn_layer: str | type[eqx.Module] = "attention",
         ffn_layer: str | type[eqx.Module] = "mlp",
         ffn_bias: bool = True,
-        ffn_kwargs: dict = {},
+        ffn_kwargs: dict | None = None,
         norm_layer: str | type[eqx.Module] = "layernorm",
         head_norm_layer: str | type[eqx.Module] | None = None,
         head_norm_eps: float | None = None,
@@ -102,6 +103,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         eps: float = 1e-5,
         **kwargs,
     ):
+        ffn_kwargs = {} if ffn_kwargs is None else ffn_kwargs
         depth = sum(depths)
         key_patch, key_pos, key_cls, key_dist, key_head, *block_subkeys = jr.split(
             key, 5 + len(depths)
@@ -195,7 +197,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         self,
         x: Float[Array, "time frequency"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "seqlen dim"]:
         key_pos, *block_subkeys = split_for_mode(
@@ -212,7 +214,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         self,
         x: Float[Array, "time frequency"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
         **kwargs,
@@ -256,7 +258,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         x: Float[Array, "time frequency"],
         *,
         key: PRNGKeyArray | None,
-        inference: Optional[bool],
+        inference: bool | None,
     ) -> Float[Array, "seqlen dim"]:
         x = self.patch_embed(x)
         prefix = [
@@ -271,7 +273,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         self,
         x: Float[Array, "time frequency"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> dict:
         x = self.features(x, inference=inference, key=key, **kwargs)
@@ -288,7 +290,7 @@ class AudioSpectrogramTransformer(eqx.Module):
         self,
         x: Float[Array, "time frequency"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "num_classes"]:  # noqa: F821
         x = self.features(x, inference=inference, key=key, **kwargs)

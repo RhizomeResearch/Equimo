@@ -7,9 +7,8 @@ from email.parser import BytesParser
 from email.policy import default
 from pathlib import Path
 
-from packaging.specifiers import SpecifierSet
 import pytest
-
+from packaging.specifiers import SpecifierSet
 
 ROOT = Path(__file__).parents[1]
 DIST_DIR = ROOT / "dist"

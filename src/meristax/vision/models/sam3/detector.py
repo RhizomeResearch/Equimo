@@ -27,7 +27,7 @@ _SCORE_CLAMP = 12.0
 _BOX_BIAS_SCALE = 8.0
 
 
-def _pad_to(x: jax.Array, length: int, fill: float | bool | int) -> jax.Array:
+def _pad_to(x: jax.Array, length: int, fill: float | bool) -> jax.Array:
     """Pad the first axis of ``x`` to ``length`` with ``fill``."""
     missing = length - x.shape[0]
     if missing < 0:

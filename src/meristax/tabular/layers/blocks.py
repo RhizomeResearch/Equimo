@@ -7,7 +7,8 @@ import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from meristax.core._prng import fold_in_for_mode, split_for_mode, split_optional_key
-from meristax.core.layers.dropout import DropPathAdd
+from meristax.core.layers._registry import ClassDecorator
+from meristax.core.layers.dropout import DropPathAdd, split_drop_path
 from meristax.core.layers.generic import BlockChunk
 from meristax.core.layers.norm import get_norm
 
@@ -18,8 +19,6 @@ from .attention import (
     SoftmaxScaling,
 )
 from .mlp import Mlp, _call_mlp
-from meristax.core.layers.dropout import split_drop_path
-
 from .registry import (
     _register_family,
     _resolve_from_registry,
@@ -32,7 +31,7 @@ _ATTN_BLOCK_REGISTRY: dict[str, type[eqx.Module]] = {}
 def register_attn_block(
     name: str | None = None,
     force: bool = False,
-) -> Callable[[type[eqx.Module]], type[eqx.Module]]:
+) -> ClassDecorator:
     """Register a tabular attention block class."""
 
     return _register_family(_ATTN_BLOCK_REGISTRY, name, force)

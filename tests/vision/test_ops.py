@@ -9,7 +9,6 @@ import pytest
 
 from meristax.vision.ops import grid_sample, resize_bilinear, roi_align
 
-
 KEY = jr.PRNGKey(0)
 
 

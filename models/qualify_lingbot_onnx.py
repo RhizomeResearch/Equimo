@@ -6,8 +6,8 @@ import argparse
 import gc
 import hashlib
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
 if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
     sys.path.pop(0)
@@ -106,7 +106,7 @@ def main() -> None:
                 "max_absolute_error": float(error.max(initial=0)),
                 "violations": violations,
             }
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - recorded as a blocked case in the report
             results[name] = {
                 "status": "blocked",
                 "error_type": type(error).__name__,

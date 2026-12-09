@@ -8,7 +8,6 @@ import jax.numpy as jnp
 import pytest
 
 import meristax.finetune as mxft
-
 from finetune.fixtures import (
     FLAT_GRAPH_BUFFERS,
     assert_no_trainable_with_tag,

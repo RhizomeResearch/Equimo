@@ -5,24 +5,25 @@ __all__ = [
     "reduceformer_backbone_b3",
 ]
 
-from typing import Callable, Literal, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
+from typing import Literal
 
 import equinox as eqx
 import jax.random as jr
 from einops import reduce
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_linear
 from meristax.core._prng import split_for_mode
+from meristax.core.factory import build_model_variant
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
-from meristax.vision.layers.attention import RFAttentionBlock
-from meristax.vision.layers.convolution import DSConv, MBConv, SingleConvBlock
 from meristax.core.layers.generic import BlockChunk
 from meristax.core.layers.norm import get_norm
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule
-from meristax.core.factory import build_model_variant
+from meristax.vision.layers.attention import RFAttentionBlock
+from meristax.vision.layers.convolution import DSConv, MBConv, SingleConvBlock
 
 from ._features import _run_stages
 
@@ -46,7 +47,7 @@ def _make_reduceformer_chunk(
     # attention-only params
     head_dim: int = 32,
     heads_ratio: float = 1.0,
-    scales: Tuple[int, ...] = (5,),
+    scales: tuple[int, ...] = (5,),
 ) -> BlockChunk:
     is_ds = expand_ratio == 1.0
     if block_type == "conv":
@@ -120,7 +121,7 @@ class ReduceFormer(eqx.Module):
 
     conv_stem: SingleConvBlock
     block_stem: eqx.Module
-    blocks: Tuple[eqx.Module, ...]
+    blocks: tuple[eqx.Module, ...]
     head: eqx.nn.Linear | eqx.nn.Identity
 
     def __init__(
@@ -229,7 +230,7 @@ class ReduceFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ):
         key_stem, *key_blocks, key_block_stem = split_for_mode(
@@ -252,7 +253,7 @@ class ReduceFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
         **kwargs,
@@ -271,7 +272,7 @@ class ReduceFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "seqlen dim"]:
         """Extract features from input image.
@@ -300,7 +301,7 @@ class ReduceFormer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "num_classes"]:  # noqa: F821
         """Process input image through the full network.

@@ -1,6 +1,5 @@
 """Tests for checkpoint saving, loading, inspection and download."""
 
-from dataclasses import FrozenInstanceError, replace
 import hashlib
 import io
 import json
@@ -9,6 +8,7 @@ import os
 import queue
 import tarfile
 import time
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -20,9 +20,9 @@ import lz4.frame
 import pytest
 
 from meristax.serialization import (
-    CheckpointLimits,
-    CheckpointInfo,
     DEFAULT_REPOSITORY_URL,
+    CheckpointInfo,
+    CheckpointLimits,
     _decompress_archive,
     _validate_identifier,
     inspect_checkpoint,
@@ -39,47 +39,52 @@ def _decompress_archive_worker(archive_path, start_barrier, result_queue):
     try:
         start_barrier.wait(timeout=10)
         decompressed = _decompress_archive(Path(archive_path))
-    except BaseException as exc:
+    except BaseException as exc:  # noqa: BLE001 - forwarded to the parent process
         result_queue.put(("error", f"{type(exc).__name__}: {exc}"))
     else:
         result_queue.put(("ok", str(decompressed)))
 
 
 def _read_lz4_tar(path):
-    with lz4.frame.open(path, "rb") as archive:
-        with tarfile.open(fileobj=archive, mode="r") as tar:
-            return {
-                member.name: tar.extractfile(member).read()
-                for member in tar.getmembers()
-            }
+    with (
+        lz4.frame.open(path, "rb") as archive,
+        tarfile.open(fileobj=archive, mode="r") as tar,
+    ):
+        return {
+            member.name: tar.extractfile(member).read() for member in tar.getmembers()
+        }
 
 
 def _write_lz4_tar(path, members):
-    with lz4.frame.open(path, "wb") as archive:
-        with tarfile.open(fileobj=archive, mode="w") as tar:
-            items = members.items() if hasattr(members, "items") else members
-            for name, payload in items:
-                info = tarfile.TarInfo(name)
-                info.size = len(payload)
-                tar.addfile(info, io.BytesIO(payload))
+    with (
+        lz4.frame.open(path, "wb") as archive,
+        tarfile.open(fileobj=archive, mode="w") as tar,
+    ):
+        items = members.items() if hasattr(members, "items") else members
+        for name, payload in items:
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
 
 
 def _read_lz4_tar_info(path):
-    with lz4.frame.open(path, "rb") as archive:
-        with tarfile.open(fileobj=archive, mode="r") as tar:
-            return [
-                (
-                    member.name,
-                    member.mtime,
-                    member.mode,
-                    member.uid,
-                    member.gid,
-                    member.uname,
-                    member.gname,
-                    dict(member.pax_headers),
-                )
-                for member in tar.getmembers()
-            ]
+    with (
+        lz4.frame.open(path, "rb") as archive,
+        tarfile.open(fileobj=archive, mode="r") as tar,
+    ):
+        return [
+            (
+                member.name,
+                member.mtime,
+                member.mode,
+                member.uid,
+                member.gid,
+                member.uname,
+                member.gname,
+                dict(member.pax_headers),
+            )
+            for member in tar.getmembers()
+        ]
 
 
 # _validate_identifier
@@ -378,11 +383,9 @@ class TestSaveLoadRoundTrip:
         assert (
             info.weights_sha256
             == hashlib.sha256(
-                (
-                    _read_lz4_tar(path)["weights.eqx"]
-                    if compression
-                    else (path / "weights.eqx").read_bytes()
-                )
+                _read_lz4_tar(path)["weights.eqx"]
+                if compression
+                else (path / "weights.eqx").read_bytes()
             ).hexdigest()
         )
         assert info.model_class == f"{_TinyModel.__module__}.{_TinyModel.__qualname__}"
@@ -1130,16 +1133,18 @@ class TestDownload:
         from meristax.serialization import download
 
         identifier = "vit_test_expected_checksum"
-        with patch(
-            "meristax.serialization.requests.get",
-            return_value=_archive_response(b"downloaded"),
+        with (
+            patch(
+                "meristax.serialization.requests.get",
+                return_value=_archive_response(b"downloaded"),
+            ),
+            pytest.raises(ValueError, match="checksum mismatch"),
         ):
-            with pytest.raises(ValueError, match="checksum mismatch"):
-                download(
-                    identifier,
-                    repository=DEFAULT_REPOSITORY_URL,
-                    expected_sha256="0" * 64,
-                )
+            download(
+                identifier,
+                repository=DEFAULT_REPOSITORY_URL,
+                expected_sha256="0" * 64,
+            )
         assert not _default_cache_path(identifier).exists()
 
     def test_rejected_download_keeps_the_cached_archive(self):
@@ -1168,9 +1173,11 @@ class TestDownload:
 
         identifier = "vit_test_untrusted"
         response = _archive_response(b"downloaded", headers={"ETag": '"not-a-sha256"'})
-        with patch("meristax.serialization.requests.get", return_value=response):
-            with pytest.raises(ValueError, match="expected_sha256"):
-                download(identifier, repository=DEFAULT_REPOSITORY_URL)
+        with (
+            patch("meristax.serialization.requests.get", return_value=response),
+            pytest.raises(ValueError, match="expected_sha256"),
+        ):
+            download(identifier, repository=DEFAULT_REPOSITORY_URL)
         response.iter_content.assert_not_called()
         assert not _default_cache_path(identifier).exists()
 
@@ -1211,17 +1218,21 @@ class TestDownload:
         )
         monkeypatch.setattr(serialization, "_MAX_DOWNLOAD_BYTES", 4)
 
-        with patch("meristax.serialization.requests.get", return_value=response):
-            with pytest.raises(ValueError, match="size limit"):
-                serialization.download(identifier, repository=DEFAULT_REPOSITORY_URL)
+        with (
+            patch("meristax.serialization.requests.get", return_value=response),
+            pytest.raises(ValueError, match="size limit"),
+        ):
+            serialization.download(identifier, repository=DEFAULT_REPOSITORY_URL)
         assert not _default_cache_path(identifier).exists()
 
     def test_default_repository_uses_embedded_archive_digest(self):
         from meristax.serialization import download
 
-        with patch(
-            "meristax.serialization.requests.get",
-            return_value=_archive_response(b"not the pinned archive"),
+        with (
+            patch(
+                "meristax.serialization.requests.get",
+                return_value=_archive_response(b"not the pinned archive"),
+            ),
+            pytest.raises(ValueError, match="checksum mismatch"),
         ):
-            with pytest.raises(ValueError, match="checksum mismatch"):
-                download("dinov2_vits14_reg", repository=DEFAULT_REPOSITORY_URL)
+            download("dinov2_vits14_reg", repository=DEFAULT_REPOSITORY_URL)

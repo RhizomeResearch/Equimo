@@ -2,38 +2,38 @@
 
 import math
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
 import pytest
-import equinox as eqx
 
 from meristax.vision.layers.convolution import (
-    SingleConvBlock,
-    DoubleConvBlock,
-    Stem,
-    ConvBottleneck,
-    C2f,
-    C3k,
     C3,
-    C3k2,
-    MBConv,
-    DSConv,
     UIB,
-    IFormerStem,
-    IFormerBlock,
-    GenericGhostModule,
-    GhostBottleneck,
-    PartialConv2d,
-    FasterNetBlock,
-    GLUConv,
     ATConv,
     ATConvBlock,
-    S2Mixer,
-    ShiftNeck,
-    ShiftFFN,
+    C2f,
+    C3k,
+    C3k2,
+    ConvBottleneck,
+    DoubleConvBlock,
+    DSConv,
+    FasterNetBlock,
     FreeNetBlock,
+    GenericGhostModule,
+    GhostBottleneck,
+    GLUConv,
+    IFormerBlock,
+    IFormerStem,
+    MBConv,
+    PartialConv2d,
+    S2Mixer,
+    ShiftFFN,
+    ShiftNeck,
+    SingleConvBlock,
+    Stem,
     _adaptive_avg_pool1d,
     get_conv,
 )
@@ -192,8 +192,8 @@ class TestConvolutionLayers:
 
     def test_ghostnet_fusion(self):
         from meristax.vision.layers.convolution import (
-            update_ghostnet,
             finalize_ghostnet,
+            update_ghostnet,
         )
 
         model = GhostBottleneck(IN_CHANNELS, IN_CHANNELS * 2, OUT_CHANNELS, key=KEY)

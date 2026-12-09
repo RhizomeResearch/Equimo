@@ -1,7 +1,7 @@
 """Query-training mathematics, transformations, and updates through native models."""
 
-from itertools import permutations
 import json
+from itertools import permutations
 from pathlib import Path
 
 import equinox as eqx
@@ -15,7 +15,7 @@ from scipy.optimize import linear_sum_assignment
 
 from meristax.finetune.vision import eomt_full_finetune, pmt_head_finetune
 from meristax.serialization import load_weights, save_model
-from meristax.vision.models import EoMT, PMT, PMTConfig, VisionTransformer
+from meristax.vision.models import PMT, EoMT, PMTConfig, VisionTransformer
 from meristax.vision.models.eomt import EoMTOutput, MaskPrediction, anneal_mask_state
 from meristax.vision.models.pmd import anneal_pmt_mask_state
 from meristax.vision.pmt_checkpoint import load_pmt_checkpoint, save_pmt_checkpoint
@@ -222,7 +222,7 @@ def test_validity_normalized_interpolation_and_gradient():
 @pytest.mark.parametrize("uncertainty", [False, True])
 def test_sampling_sparse_empty_and_replay(uncertainty):
     valid = jnp.zeros((3, 4), bool).at[1, 2].set(True)
-    kwargs = dict(key=jr.key(9), num_points=20)
+    kwargs = {"key": jr.key(9), "num_points": 20}
     if uncertainty:
         kwargs["mask_logits"] = jnp.zeros((2, 2, 2))
     points = jax.jit(lambda v: sample_query_points(v, **kwargs))(valid)

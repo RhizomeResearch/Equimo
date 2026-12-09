@@ -23,12 +23,12 @@ from .config import (
     TargetSpec,
     TrainableSpec,
 )
+from .heads import AttentionPoolingClassifierHead, DenseFeatureAdapter, MLPHead
 from .inspection import make_trainable_report
 from .labels import make_labeled_param_info_tree
 from .masks import make_trainable_filter, resolve_trainable_paths
 from .paths import is_path_prefix
 from .peft import _common
-from .heads import AttentionPoolingClassifierHead, DenseFeatureAdapter, MLPHead
 from .peft.adapters import AdapterFusion, BottleneckAdapter
 from .peft.base import get_path, iter_wrappers
 from .peft.dora import DoRALinear

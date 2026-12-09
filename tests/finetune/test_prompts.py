@@ -9,11 +9,9 @@ import jax.random as jr
 import pytest
 
 import meristax.finetune as mxft
+from finetune.fixtures import TinyVisionTransformer
 from meristax.vision.models.vit import VisionTransformer
 from support.jaxpr import assert_prng_free_jaxpr
-
-from finetune.fixtures import TinyVisionTransformer
-
 
 DROPOUT_PROMPT_CONFIGS = pytest.mark.parametrize(
     "config",

@@ -59,7 +59,7 @@ class FeatureDistillationConfig:
         *,
         layers: tuple[str, ...] = ("25%", "50%", "75%", "100%"),
         normalize_features: bool = True,
-    ) -> "FeatureDistillationConfig":
+    ) -> FeatureDistillationConfig:
         """Return a dense-task feature distillation preset."""
 
         return cls(layers=layers, normalize_features=normalize_features)
@@ -569,7 +569,7 @@ def _delta_spatial_axes(features_channel_last: jax.Array) -> tuple[int, ...]:
         return ()
     if features_channel_last.ndim >= 4:
         return tuple(range(1, features_channel_last.ndim - 1))
-    return tuple(range(0, features_channel_last.ndim - 1))
+    return tuple(range(features_channel_last.ndim - 1))
 
 
 def _matched_l2_entries(

@@ -1,13 +1,13 @@
-from typing import Callable
+from collections.abc import Callable
 
 import equinox as eqx
 import jax
 import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
+from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.activation import get_act
 from meristax.utils import make_divisible, nearest_power_of_2_divisor
-from meristax.core.layers._registry import make_get, make_register
 
 _SE_REGISTRY: dict[str, type[eqx.Module]] = {}
 

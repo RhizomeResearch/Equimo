@@ -6,7 +6,6 @@ import jax.random as jr
 import jax.tree_util as jtu
 
 import meristax.finetune as mxft
-
 from finetune.fixtures import TinyVisionTransformer
 
 

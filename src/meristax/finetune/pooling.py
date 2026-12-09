@@ -10,9 +10,8 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
-from meristax.utils import pool_sd
 from meristax.core.ops import softmax
-
+from meristax.utils import pool_sd
 
 PoolName = Literal[
     "auto",

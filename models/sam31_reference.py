@@ -30,17 +30,17 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any
 
 if __name__ == "__main__" and sys.path and sys.path[0].endswith("/models"):
     sys.path.pop(0)
 
 import numpy as np
-
 
 REFERENCE_REPOSITORY = "https://github.com/facebookresearch/sam3"
 REFERENCE_REVISION = "f1647e8d0c1d280991f4d1b7d974c2704537fe66"
@@ -397,9 +397,9 @@ def build_tiny_tracker(device: str) -> Any:
         SimpleMaskDownSampler,
         SimpleMaskEncoder,
     )
+    from sam3.model.model_misc import TransformerWrapper
     from sam3.model.multiplex_utils import MultiplexController
     from sam3.model.position_encoding import PositionEmbeddingSine
-    from sam3.model.model_misc import TransformerWrapper
     from sam3.model.video_tracking_multiplex_demo import Sam3VideoTrackingMultiplexDemo
     from sam3.model.vl_combiner import TriHeadVisionOnly
 
@@ -602,8 +602,6 @@ def build_tiny_neck() -> Any:
 
 def build_tiny_detector(vocabulary: Path) -> Any:
     """Assemble the 3.1 detector at the tiny sizes, with the builder's options."""
-    from torch import nn
-
     from sam3.model.decoder import TransformerDecoder, TransformerDecoderLayer
     from sam3.model.encoder import TransformerEncoderFusion, TransformerEncoderLayer
     from sam3.model.geometry_encoders import SequenceGeometryEncoder
@@ -612,8 +610,8 @@ def build_tiny_detector(vocabulary: Path) -> Any:
         UniversalSegmentationHead,
     )
     from sam3.model.model_misc import (
-        DotProductScoring,
         MLP,
+        DotProductScoring,
         MultiheadAttention,
         TransformerWrapper,
     )
@@ -622,6 +620,7 @@ def build_tiny_detector(vocabulary: Path) -> Any:
     from sam3.model.text_encoder_ve import VETextEncoder
     from sam3.model.tokenizer_ve import SimpleTokenizer
     from sam3.model.vl_combiner import SAM3VLBackboneTri
+    from torch import nn
 
     config = TINY_CONFIG
     dim = config["dim"]

@@ -18,16 +18,16 @@ Available strategies:
   :class:`PerBlockInjection` with ``indices=range(len(blocks))``.
 """
 
-from typing import Callable, Optional, Sequence
+from collections.abc import Callable, Sequence
 
 import equinox as eqx
 import jax
 from jaxtyping import PRNGKeyArray
 
 from meristax.core._prng import split_for_mode
+from meristax.core.layers._registry import make_get, make_register
 
 from ._base import AbstractInjector, AbstractStackStrategy, InputContext
-from meristax.core.layers._registry import make_get, make_register
 
 _STRATEGY_REGISTRY: dict[str, type[AbstractStackStrategy]] = {}
 
@@ -36,7 +36,7 @@ _typed_register_strategy = make_register(_STRATEGY_REGISTRY)
 
 
 def register_strategy(
-    name: Optional[str] = None,
+    name: str | None = None,
     force: bool = False,
 ) -> Callable[[type[AbstractStackStrategy]], type[AbstractStackStrategy]]:
     """Decorator to register a new strategy class under ``name``."""
@@ -165,7 +165,7 @@ class ScheduledInjection(AbstractStackStrategy):
         key: PRNGKeyArray | None = None,
         **kwargs,
     ):
-        self.indices = tuple(sorted(set(int(i) for i in indices)))
+        self.indices = tuple(sorted({int(i) for i in indices}))
         if not self.indices:
             raise ValueError("`indices` must contain at least one injection point.")
 

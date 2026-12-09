@@ -126,7 +126,7 @@ def test_maps_pretrained_identifier_and_allows_overrides_by_default(monkeypatch)
 def test_convnext_pretrained_factories_preserve_exact_gelu(
     monkeypatch, factory_name, identifier
 ):
-    import meristax.vision.models as models
+    from meristax.vision import models
 
     loaded = {}
 
@@ -173,7 +173,7 @@ def test_convnext_pretrained_factories_preserve_exact_gelu(
 def test_unpublished_factories_reject_pretrained_without_download(
     monkeypatch, factory_name, label
 ):
-    import meristax.vision.models as models
+    from meristax.vision import models
 
     def load_weights(model, **kwargs):
         pytest.fail(f"unexpected download of {kwargs.get('identifier')!r}")
@@ -215,7 +215,7 @@ def test_mapped_published_identifier_loads_with_default_guard(monkeypatch):
 def test_convnext_tagged_factories_select_checkpoint_heads(
     monkeypatch, identifier, num_classes
 ):
-    import meristax.vision.models as models
+    from meristax.vision import models
 
     def load_weights(model, **kwargs):
         assert kwargs["identifier"] == identifier
@@ -258,7 +258,7 @@ def test_convnext_tagged_factories_select_checkpoint_heads(
 def test_dinov3_convnext_factories_build_headless_exactgelu_backbones(
     monkeypatch, identifier, expected_depths, expected_dims
 ):
-    import meristax.vision.models as models
+    from meristax.vision import models
 
     factory = getattr(models, identifier)
     abstract = eqx.filter_eval_shape(factory, pretrained=False)

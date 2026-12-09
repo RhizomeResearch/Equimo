@@ -1,4 +1,4 @@
-from typing import Callable
+from collections.abc import Callable
 
 import equinox as eqx
 import jax
@@ -7,6 +7,7 @@ import jax.random as jr
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from meristax.core.layers._apply import _apply_linear
+from meristax.core.layers._registry import ClassDecorator
 from meristax.core.layers.attention import (
     AttentionImplementation,
     _check_implementation,
@@ -36,7 +37,7 @@ def _apply_rope(rope: eqx.Module, x: jax.Array) -> jax.Array:
 def register_attn(
     name: str | None = None,
     force: bool = False,
-) -> Callable[[type[eqx.Module]], type[eqx.Module]]:
+) -> ClassDecorator:
     """Register a tabular attention layer class."""
 
     return _register_family(_ATTN_REGISTRY, name, force)

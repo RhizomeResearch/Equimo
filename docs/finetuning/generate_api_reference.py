@@ -9,7 +9,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, TypeAliasType
 
 import meristax.finetune as ft
 import mdformat
@@ -145,6 +145,8 @@ def _normalize(text: str) -> str:
 
 
 def _alias_expression(obj: Any) -> str:
+    if isinstance(obj, TypeAliasType):
+        obj = obj.__value__
     return _normalize(inspect.formatannotation(obj))
 
 

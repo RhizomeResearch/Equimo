@@ -1,13 +1,14 @@
-from typing import Callable, Literal, Optional, Tuple
+from collections.abc import Callable
+from typing import Literal
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 from jaxtyping import Array, PRNGKeyArray
 
+from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.activation import get_act
 from meristax.utils import nearest_power_of_2_divisor
-from meristax.core.layers._registry import make_get, make_register
 
 _WAVELET_REGISTRY: dict[str, type[eqx.Module]] = {}
 
@@ -18,14 +19,14 @@ register_wavelet = make_register(_WAVELET_REGISTRY)
 get_wavelet = make_get(_WAVELET_REGISTRY)
 
 
-def _haar_1d(dtype=jnp.float32) -> Tuple[Array, Array]:
+def _haar_1d(dtype=jnp.float32) -> tuple[Array, Array]:
     s2 = jnp.sqrt(jnp.array(2.0, dtype=dtype))
     h0 = jnp.array([1.0, 1.0], dtype=dtype) / s2
     h1 = jnp.array([-1.0, 1.0], dtype=dtype) / s2
     return h0, h1
 
 
-def _haar_2d_kernels(dtype=jnp.float32) -> Tuple[Array, Array, Array, Array]:
+def _haar_2d_kernels(dtype=jnp.float32) -> tuple[Array, Array, Array, Array]:
     h0, h1 = _haar_1d(dtype)
 
     kLL = jnp.outer(h0, h0)  # low-low
@@ -60,7 +61,7 @@ def _depthwise_conv2d_stride2(x_chw: Array, k2x2: Array) -> Array:
 
 def haar_dwt_split_conv(
     x_chw: Array, dtype=jnp.float32
-) -> Tuple[Array, Array, Array, Array]:
+) -> tuple[Array, Array, Array, Array]:
     """
     Return (LL, HL, LH, HH), each (C, H/2, W/2)
     Naive implementation using strided convolutions.
@@ -75,7 +76,7 @@ def haar_dwt_split_conv(
 
 def haar_dwt_split(
     x_chw: Array, dtype=jnp.float32
-) -> Tuple[Array, Array, Array, Array]:
+) -> tuple[Array, Array, Array, Array]:
     """Haar DWT via polyphase slicing; drop-in replacement for haar_dwt_split_conv.
 
     Replaces 4 depthwise conv dispatches with strided indexing + fused
@@ -114,8 +115,8 @@ def inverse_haar_dwt_split(
     LH: Array,
     HH: Array,
     *,
-    orig_h: Optional[int] = None,
-    orig_w: Optional[int] = None,
+    orig_h: int | None = None,
+    orig_w: int | None = None,
     dtype=jnp.float32,
 ) -> Array:
     """Inverse Haar DWT via polyphase interleaving; exact inverse of

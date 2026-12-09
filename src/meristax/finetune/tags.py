@@ -19,10 +19,10 @@ from meristax.core.tags import (
     resolve_tagger,
 )
 
+from ._blocks import model_block_depth, vision_block_depths
 from ._typing import Path, PyTree
 from .config import ParamInfo
 from .paths import iter_param_leaves, key_path_to_path, path_to_str
-from ._blocks import model_block_depth, vision_block_depths
 
 
 def make_tag_tree(

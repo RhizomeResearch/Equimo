@@ -1,49 +1,40 @@
 __all__ = [
     "VisionTransformer",
-    # Standard ViT presets
-    "vit_tiny_patch16_224",
-    "vit_tiny_patch32_224",
-    "vit_small_patch16_224",
-    "vit_small_patch32_224",
-    "vit_base_patch16_224",
-    "vit_base_patch32_224",
-    "vit_large_patch16_224",
-    "vit_large_patch32_224",
-    "vit_huge_patch14_224",
-    "vit_huge_patch16_224",
+    "dinov2_vitb14",
+    "dinov2_vitb14_reg",
+    "dinov2_vitg14",
+    "dinov2_vitg14_reg",
+    "dinov2_vitl14",
+    "dinov2_vitl14_reg",
     # DINOv2
     "dinov2_vits14",
     "dinov2_vits14_reg",
-    "dinov2_vitb14",
-    "dinov2_vitb14_reg",
-    "dinov2_vitl14",
-    "dinov2_vitl14_reg",
-    "dinov2_vitg14",
-    "dinov2_vitg14_reg",
+    "dinov3_vit7b16_pretrain_lvd1689m",
+    "dinov3_vit7b16_pretrain_sat493m",
+    "dinov3_vitb16_pretrain_lvd1689m",
+    "dinov3_vith16plus_pretrain_lvd1689m",
+    "dinov3_vitl16_pretrain_lvd1689m",
+    "dinov3_vitl16_pretrain_sat493m",
     # DINOv3
     "dinov3_vits16_pretrain_lvd1689m",
     "dinov3_vits16plus_pretrain_lvd1689m",
-    "dinov3_vitb16_pretrain_lvd1689m",
-    "dinov3_vitl16_pretrain_lvd1689m",
-    "dinov3_vith16plus_pretrain_lvd1689m",
-    "dinov3_vit7b16_pretrain_lvd1689m",
-    "dinov3_vitl16_pretrain_sat493m",
-    "dinov3_vit7b16_pretrain_sat493m",
-    # LingBot-Vision
-    "lingbot_vits16",
-    "lingbot_vitb16",
-    "lingbot_vitl16",
-    "lingbot_vitg16",
+    "eupe_vitb16",
+    "eupe_vits16",
     # EUPE
     "eupe_vitt16",
-    "eupe_vits16",
-    "eupe_vitb16",
+    "lingbot_vitb16",
+    "lingbot_vitg16",
+    "lingbot_vitl16",
+    # LingBot-Vision
+    "lingbot_vits16",
     # SigLIP2
     "siglip2_vitb16_224",
     "siglip2_vitb16_256",
     "siglip2_vitb16_384",
     "siglip2_vitb16_512",
     "siglip2_vitb32_256",
+    "siglip2_vitgiantopt16_256",
+    "siglip2_vitgiantopt16_384",
     "siglip2_vitl16_256",
     "siglip2_vitl16_384",
     "siglip2_vitl16_512",
@@ -52,23 +43,33 @@ __all__ = [
     "siglip2_vitso400m16_256",
     "siglip2_vitso400m16_384",
     "siglip2_vitso400m16_512",
-    "siglip2_vitgiantopt16_256",
-    "siglip2_vitgiantopt16_384",
+    "tips_vitb14_hr",
+    "tips_vitg14_hr",
+    "tips_vitg14_lr",
+    "tips_vitl14_hr",
     # TIPS
     "tips_vits14_hr",
-    "tips_vitb14_hr",
-    "tips_vitl14_hr",
     "tips_vitso400m14_hr",
-    "tips_vitg14_lr",
-    "tips_vitg14_hr",
-    # ViT-5
-    "vit5_small",
     "vit5_base",
     "vit5_large",
+    # ViT-5
+    "vit5_small",
     "vit5_xlarge",
+    "vit_base_patch16_224",
+    "vit_base_patch32_224",
+    "vit_huge_patch14_224",
+    "vit_huge_patch16_224",
+    "vit_large_patch16_224",
+    "vit_large_patch32_224",
+    "vit_small_patch16_224",
+    "vit_small_patch32_224",
+    # Standard ViT presets
+    "vit_tiny_patch16_224",
+    "vit_tiny_patch32_224",
 ]
 
-from typing import Callable, Literal, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
+from typing import Literal
 
 import equinox as eqx
 import jax
@@ -77,14 +78,11 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Float, Int, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_linear
 from meristax.core._prng import split_for_mode
+from meristax.core.factory import build_model_variant
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
-from meristax.vision.layers.attention import (
-    get_attn,
-    get_attn_block,
-)
 from meristax.core.layers.ffn import get_ffn
 from meristax.core.layers.generic import (
     BlockChunk,
@@ -93,12 +91,15 @@ from meristax.core.layers.generic import (
 )
 from meristax.core.layers.norm import get_norm
 from meristax.core.layers.rotary import RotaryFactors
-from meristax.vision.layers.patch import PatchEmbedding
-from meristax.vision.models._embedding import build_local_rope, build_token_embeddings
-from meristax.vision.layers.posemb import LearnedPosEmbed, CompositeVisionRoPE
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule, pool_sd, to_list
-from meristax.core.factory import build_model_variant
+from meristax.vision.layers.attention import (
+    get_attn,
+    get_attn_block,
+)
+from meristax.vision.layers.patch import PatchEmbedding
+from meristax.vision.layers.posemb import CompositeVisionRoPE, LearnedPosEmbed
+from meristax.vision.models._embedding import build_local_rope, build_token_embeddings
 
 
 @register_model("vit", modality="vision")
@@ -139,7 +140,7 @@ class VisionTransformer(eqx.Module):
     cls_token: jax.Array | None
     reg_tokens: jax.Array | None
     mask_token: jax.Array | None
-    blocks: Tuple[BlockChunk, ...]
+    blocks: tuple[BlockChunk, ...]
     pos_drop: eqx.nn.Dropout
     norm: eqx.Module
     local_cls_norm: eqx.Module | None
@@ -179,18 +180,8 @@ class VisionTransformer(eqx.Module):
         reg_tokens: int = 4,
         use_global_pos_embed: bool = True,
         use_local_pos_embed: bool = False,
-        local_pos_embed_config_patch: dict = {
-            "strategy": "period",
-            "base": 100.0,
-            "normalize_coords": "separate",
-            "dtype": jnp.float32,
-        },
-        local_pos_embed_config_reg: dict = {
-            "strategy": "period",
-            "base": 100.0,
-            "normalize_coords": "separate",
-            "dtype": jnp.float32,
-        },
+        local_pos_embed_config_patch: dict | None = None,
+        local_pos_embed_config_reg: dict | None = None,
         pos_drop_rate: float = 0.0,
         drop_path_rate: float = 0.0,
         drop_path_uniform: bool = False,
@@ -205,7 +196,7 @@ class VisionTransformer(eqx.Module):
         attn_layer: str | type[eqx.Module] = "attention",
         ffn_layer: str | type[eqx.Module] = "mlp",
         ffn_bias: bool = True,
-        ffn_kwargs: dict = {},
+        ffn_kwargs: dict | None = None,
         norm_layer: str | type[eqx.Module] = "layernorm",
         untie_global_and_local_cls_norm: bool = False,
         init_values: float | None = None,
@@ -218,6 +209,27 @@ class VisionTransformer(eqx.Module):
         interpolate_offset: float = 0.0,
         eps: float = 1e-5,
     ):
+        local_pos_embed_config_patch = (
+            {
+                "strategy": "period",
+                "base": 100.0,
+                "normalize_coords": "separate",
+                "dtype": jnp.float32,
+            }
+            if local_pos_embed_config_patch is None
+            else local_pos_embed_config_patch
+        )
+        local_pos_embed_config_reg = (
+            {
+                "strategy": "period",
+                "base": 100.0,
+                "normalize_coords": "separate",
+                "dtype": jnp.float32,
+            }
+            if local_pos_embed_config_reg is None
+            else local_pos_embed_config_reg
+        )
+        ffn_kwargs = {} if ffn_kwargs is None else ffn_kwargs
         depth = sum(depths)
         key_patchemb, key_posemb, key_cls, key_reg, key_head, *block_subkeys = jr.split(
             key, 5 + len(depths)
@@ -344,8 +356,8 @@ class VisionTransformer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        mask: Optional[Int[Array, "embed_h embed_w"]] = None,
-        inference: Optional[bool] = None,
+        mask: Int[Array, "embed_h embed_w"] | None = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "seqlen dim"]:
         """Extract features from input image.
@@ -378,8 +390,8 @@ class VisionTransformer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        mask: Optional[Int[Array, "embed_h embed_w"]] = None,
-        inference: Optional[bool] = None,
+        mask: Int[Array, "embed_h embed_w"] | None = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
         apply_norm: bool = False,
@@ -549,8 +561,8 @@ class VisionTransformer(eqx.Module):
         x: Float[Array, "channels height width"],
         *,
         key: PRNGKeyArray | None,
-        mask: Optional[Int[Array, "embed_h embed_w"]],
-        inference: Optional[bool],
+        mask: Int[Array, "embed_h embed_w"] | None,
+        inference: bool | None,
     ):
         x = self.patch_embed(x)
 
@@ -633,7 +645,7 @@ class VisionTransformer(eqx.Module):
         prepared,
         *,
         key: PRNGKeyArray | None,
-        inference: Optional[bool],
+        inference: bool | None,
         token_transform: Callable | None = None,
         token_transform_key: PRNGKeyArray | None = None,
         **kwargs,
@@ -730,7 +742,7 @@ class VisionTransformer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> dict:
         """Process features and return intermediate representations.
@@ -765,7 +777,7 @@ class VisionTransformer(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         **kwargs,
     ) -> Float[Array, "num_classes"]:  # noqa: F821
         """Process input image through the full network.

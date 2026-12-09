@@ -23,8 +23,7 @@ import numpy as np
 
 from meristax.conversion.utils import stringify_name
 from meristax.serialization import save_model
-from meristax.timeseries.models.t0 import T0, _T0_REGISTRY
-
+from meristax.timeseries.models.t0 import _T0_REGISTRY, T0
 
 IDENTIFIER = "t0_alpha"
 MODEL_ID = "theforecastingcompany/t0-alpha"
@@ -195,7 +194,6 @@ def _assert_close(name: str, jax_value, torch_value) -> None:
 
 def validate_stages(model: T0, torch_model, series, arrays: dict, *, seed: int):
     import torch
-
     from t0.mask import compute_patch_attention_mask
 
     key = jax.random.PRNGKey(seed)

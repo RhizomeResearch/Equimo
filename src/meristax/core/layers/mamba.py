@@ -1,5 +1,4 @@
 import math
-from typing import List, Tuple
 
 import equinox as eqx
 import jax
@@ -9,10 +8,10 @@ from einops import rearrange
 from jaxtyping import Array, Float, PRNGKeyArray
 
 from meristax.core.layers._apply import _apply_linear
-from meristax.core.layers.norm import RMSNormGated, get_norm
-from meristax.core.parameters import tagged
-from meristax.core.ops.scan import non_causal_linear_attn
 from meristax.core.layers._registry import make_get, make_register
+from meristax.core.layers.norm import RMSNormGated, get_norm
+from meristax.core.ops.scan import non_causal_linear_attn
+from meristax.core.parameters import tagged
 
 _MIXER_REGISTRY: dict[str, type[eqx.Module]] = {}
 
@@ -78,7 +77,7 @@ class Mamba2Mixer(eqx.Module):
     n_heads: int = eqx.field(static=True)
     head_dim: int = eqx.field(static=True)
     n_groups: int = eqx.field(static=True)
-    indices_xBC: List[int] = eqx.field(static=True)
+    indices_xBC: list[int] = eqx.field(static=True)
 
     in_proj: eqx.nn.Linear
     conv: eqx.nn.Conv
@@ -101,7 +100,7 @@ class Mamba2Mixer(eqx.Module):
         dt_min: float = 0.001,
         dt_max: float = 0.1,
         dt_init_floor: float = 1e-4,
-        A_init_range: Tuple[int, int] = (1, 16),
+        A_init_range: tuple[int, int] = (1, 16),
         use_bias: bool = False,
         conv_bias: bool = True,
         norm_layer: str | type[eqx.Module] = "layernorm",

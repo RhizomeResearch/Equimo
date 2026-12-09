@@ -15,8 +15,8 @@ from .._typing import Path, PyTree
 from ..config import TargetSpec
 from ..paths import path_to_str
 from ..tags import Tagger
-from .base import get_path, iter_wrappers, map_wrappers
 from . import _common
+from .base import get_path, iter_wrappers, map_wrappers
 
 
 @dataclass(frozen=True)

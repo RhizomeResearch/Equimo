@@ -1,6 +1,7 @@
 __all__ = ["FasterViT"]
 
-from typing import Callable, List, Literal, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
+from typing import Literal
 
 import equinox as eqx
 import jax
@@ -8,18 +9,18 @@ import jax.random as jr
 from einops import rearrange
 from jaxtyping import Array, Float, PRNGKeyArray
 
-from meristax.core.layers._apply import _apply_linear
 from meristax.core._prng import split_for_mode
 from meristax.core.intermediates import intermediate_indices
+from meristax.core.layers._apply import _apply_linear
 from meristax.core.layers.activation import get_act
-from meristax.vision.layers.attention import HATBlock
-from meristax.vision.layers.convolution import DoubleConvBlock
 from meristax.core.layers.ffn import get_ffn
 from meristax.core.layers.norm import get_norm
-from meristax.vision.layers import get_layer
-from meristax.vision.layers.patch import ConvPatchEmbed
 from meristax.registry import register_model
 from meristax.utils import make_drop_path_schedule, pool_sd, to_list
+from meristax.vision.layers import get_layer
+from meristax.vision.layers.attention import HATBlock
+from meristax.vision.layers.convolution import DoubleConvBlock
+from meristax.vision.layers.patch import ConvPatchEmbed
 
 _DOUBLE_CONV_CONFIG_KEYS = frozenset(
     (
@@ -107,7 +108,7 @@ class BlockChunk(eqx.Module):
     window_size: int = eqx.field(static=True)
     do_gt: bool = eqx.field(static=True)
 
-    blocks: Tuple[eqx.Module, ...]
+    blocks: tuple[eqx.Module, ...]
     downsample: eqx.Module
     global_tokenizer: TokenInitializer | eqx.nn.Identity
 
@@ -129,11 +130,8 @@ class BlockChunk(eqx.Module):
         block = get_layer(block)
         downsampler = get_layer(downsampler)
         key_ds, key_gt, *block_subkeys = jr.split(key, depth + 2)
-        if not issubclass(downsampler, eqx.nn.Identity):
-            if kwargs.get("dim") is None:
-                raise ValueError(
-                    "Using a downsampler requires passing a `dim` argument."
-                )
+        if not issubclass(downsampler, eqx.nn.Identity) and kwargs.get("dim") is None:
+            raise ValueError("Using a downsampler requires passing a `dim` argument.")
 
         self.reshape = True
         self.downsampler_contains_dropout = downsampler_contains_dropout
@@ -244,11 +242,11 @@ class BlockChunk(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "..."]:
         keys = split_for_mode(key, len(self.blocks), inference=inference)
         ct = self.global_tokenizer(x) if self.do_gt else None
-        c, h, w = x.shape
+        _c, h, w = x.shape
 
         if self.is_hat:
             x = self.window_partition(x, self.window_size)
@@ -287,7 +285,7 @@ class FasterViT(eqx.Module):
     """
 
     patch_embed: ConvPatchEmbed
-    blocks: Tuple[eqx.Module, ...]
+    blocks: tuple[eqx.Module, ...]
     norm: eqx.Module
     head: eqx.Module
 
@@ -300,10 +298,10 @@ class FasterViT(eqx.Module):
         in_channels: int,
         dim: int,
         in_dim: int,
-        num_heads: int | List[int],
-        hat: bool | List[bool],
-        depths: List[int],
-        window_size: int | List[int],
+        num_heads: int | list[int],
+        hat: bool | list[bool],
+        depths: list[int],
+        window_size: int | list[int],
         ct_size: int,
         *,
         key: PRNGKeyArray,
@@ -332,8 +330,8 @@ class FasterViT(eqx.Module):
         norm_layer = get_norm(norm_layer)
 
         depth = sum(depths)
-        key_patchemb, key_posemb, key_cls, key_reg, key_head, *block_subkeys = jr.split(
-            key, 5 + len(depths)
+        key_patchemb, _key_posemb, _key_cls, _key_reg, key_head, *block_subkeys = (
+            jr.split(key, 5 + len(depths))
         )
         self.dim = dim
         self.global_pool = global_pool
@@ -358,7 +356,7 @@ class FasterViT(eqx.Module):
             BlockChunk(
                 block="doubleconvblock" if i < 2 else "hatblock",
                 dim=int(dim * 2**i),
-                depth=depths[i],
+                depth=depth,
                 input_resolution=int(2 ** (-2 - i) * img_size),
                 window_size=window_size[i],
                 ct_size=ct_size,
@@ -398,7 +396,7 @@ class FasterViT(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "seqlen dim"]:
         """Extract features from input image.
 
@@ -411,7 +409,7 @@ class FasterViT(eqx.Module):
         Returns:
             Processed feature tensor
         """
-        key_posdrop, *block_subkeys = split_for_mode(
+        _key_posdrop, *block_subkeys = split_for_mode(
             key, len(self.blocks) + 1, inference=inference
         )
         x = self.patch_embed(x)
@@ -427,7 +425,7 @@ class FasterViT(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
         indices: Sequence[int] | None = None,
         n_last_blocks: int | None = None,
     ) -> tuple[Float[Array, "..."], ...]:
@@ -456,7 +454,7 @@ class FasterViT(eqx.Module):
         self,
         x: Float[Array, "channels height width"],
         key: PRNGKeyArray | None = None,
-        inference: Optional[bool] = None,
+        inference: bool | None = None,
     ) -> Float[Array, "num_classes"]:  # noqa: F821
         """Process input image through the full network.
 

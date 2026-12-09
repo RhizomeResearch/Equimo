@@ -9,11 +9,11 @@ from meristax.registry import register_model
 from meristax.vision._encoder_identity import encoder_array_digest
 from meristax.vision.models.pmd import (
     _MISSING,
+    PlainMaskDecoder,
     PMTConfig,
     PMTFeatures,
     PMTMaskState,
     PMTOutput,
-    PlainMaskDecoder,
 )
 from meristax.vision.models.vit import VisionTransformer
 
