@@ -28,7 +28,8 @@ model(x, y, n_train, key=None, inference=None)
 
 Pass raw feature values. The model standardizes each column with statistics from the training rows, clips to
 `[-100, 100]`, imputes `NaN` and `±inf` with the training-row column mean, and adds indicator features that record which
-cells were `NaN`, `+inf`, or `-inf`.
+cells were `NaN`, `+inf`, or `-inf`. Imputation and standardization use at least float32 precision before normalized
+features are rounded to the input's float dtype.
 
 Float training targets may also contain `NaN` or `±inf`: before the label embeddings, the model replaces them with the
 mean of the finite training targets (`0` if none is finite; classifiers round it up), as the TabPFN-3 forward does. In

@@ -28,7 +28,7 @@ from .inspection import make_trainable_report
 from .labels import make_labeled_param_info_tree
 from .masks import (
     NEVER_TRAINABLE_TAGS,
-    make_trainable_filter,
+    _filter_from_paths,
     resolve_trainable_paths,
 )
 from .paths import is_path_prefix
@@ -61,7 +61,7 @@ def prepare_finetune(
     model = _run_fully_trained_prompt_bases_in_call_mode(
         model, trainable_paths, tagger=tagger
     )
-    trainable_mask = make_trainable_filter(model, trainable, tagger=tagger)
+    trainable_mask = _filter_from_paths(model, trainable_paths)
     trainable_tree, frozen_tree = eqx.partition(model, trainable_mask)
     param_info, group_specs = make_labeled_param_info_tree(
         model,

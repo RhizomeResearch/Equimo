@@ -419,6 +419,39 @@ class TestAttentionLayers:
             out, biased_model(x, key=None, inference=True), atol=1e-3
         )
 
+    def test_linear_attention_normalizes_large_state_before_fp16_rounding(self):
+        # A single token has unit attention weight for every positive q and k.
+        layer = LinearAttention((1, 1), 4, 1, key=KEY)
+        layer = eqx.tree_at(
+            lambda m: (m.qk, m.lepe),
+            layer,
+            (
+                Projection(lambda x: jnp.full((8,), 127, x.dtype)),
+                Projection(jnp.zeros_like),
+            ),
+        )
+        x = jnp.full((1, 4), 1024.0, dtype=jnp.float16)
+        apply = jax.jit(lambda x: layer(x, inference=True))
+        np.testing.assert_array_equal(apply(x), x)
+        np.testing.assert_allclose(
+            jax.grad(lambda x: apply(x).sum())(x), 1.0, atol=1e-3
+        )
+
+    def test_angular_attention_has_finite_gradient_at_zero(self):
+        layer = LinearAngularAttention(4, 1, key=KEY)
+        layer = eqx.tree_at(
+            lambda m: (m.qkv, m.dconv, m.proj),
+            layer,
+            (
+                Projection(lambda x: jnp.tile(x, 3)),
+                Projection(jnp.zeros_like),
+                IDENTITY,
+            ),
+        )
+        x = jnp.zeros((2, 4))
+        grad = jax.jit(jax.grad(lambda x: layer(x, inference=True).sum()))(x)
+        np.testing.assert_allclose(grad, 0.5 / 1e-6, rtol=2e-6)
+
     def test_linear_attention_supports_configured_rectangular_grid(self):
         model = LinearAttention((2, 3), DIM, NUM_HEADS, key=KEY)
         x = jr.normal(KEY, (6, DIM))

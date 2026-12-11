@@ -52,7 +52,12 @@ def selective_scan(
     Official Implementation:
         selective_scan_ref(), https://github.com/state-spaces/mamba/blob/main/mamba_ssm/ops/selective_scan_interface.py#L86
     """
-    d_in, l = u.shape
+    d_in, _ = u.shape
+    delta_dtype = (
+        delta.dtype if delta_bias is None else jnp.result_type(delta, delta_bias)
+    )
+    state_dtype = jnp.result_type(u, delta_dtype, A, B, C, D, jnp.float32)
+    delta = delta.astype(state_dtype)
 
     if delta_bias is not None:
         delta = delta + jnp.expand_dims(delta_bias, axis=-1)
@@ -60,24 +65,21 @@ def selective_scan(
         delta = jax.nn.softplus(delta)
 
     # Discretize continuous parameters (A, B) — promote to float32 for exp stability
-    deltaA = jnp.exp(
-        einsum(delta.astype(jnp.float32), A.astype(jnp.float32), "d l, d n -> l d n")
+    deltaA = jnp.exp(einsum(delta, A.astype(state_dtype), "d l, d n -> l d n"))
+    deltaB_u = einsum(
+        delta, B.astype(state_dtype), u.astype(state_dtype), "d l, n l, d l -> l d n"
     )
-    deltaB_u = einsum(delta, B, u, "d l, n l, d l -> l d n")
 
-    # Define the scan function
-    def scan_fn(carry, t):
-        x_prev, _ = carry
-        x_next = deltaA[t] * x_prev + deltaB_u[t]
-        y = einsum(x_next, C[:, t], "d n, n -> d")
-        return (x_next, None), y
+    def scan_fn(state, token):
+        decay, drive, readout = token
+        state = decay * state + drive
+        return state, state @ readout
 
-    x_init = jnp.zeros((d_in, A.shape[1]))
-    carry_init = (x_init, None)
-    _, ys = lax.scan(scan_fn, carry_init, jnp.arange(l))
-    ys = rearrange(ys, "l d -> d l")
+    initial = jnp.zeros((d_in, A.shape[1]), dtype=state_dtype)
+    _, ys = lax.scan(scan_fn, initial, (deltaA, deltaB_u, C.T))
+    ys = ys.T
 
-    y = ys + u * jnp.expand_dims(D, axis=-1)
+    y = ys + u.astype(state_dtype) * jnp.expand_dims(D, axis=-1)
 
     return y.astype(u.dtype)
 
@@ -221,18 +223,14 @@ def non_causal_linear_attn(
     VSSD (YuHengsss/VSSD c10de2f, classification/models/mamba2.py L417-473), the
     groups then form one wider shared state, not one state per head group.
     """
-    l = x.shape[0]
-    d_state = B.shape[1]
-    V = rearrange(x, "l h d -> h l d")
-    dt = rearrange(dt, "l h -> h l")
-    dA = dt[..., None] * jnp.broadcast_to(A[:, None, None], (A.shape[0], l, 1))
-
-    V_scaled = V * dA
-    K = jnp.reshape(B, (1, l, d_state))
-
-    # get kv via transpose K and V
-    KV = jnp.matmul(jnp.swapaxes(K, -2, -1), V_scaled)
-    Q = jnp.reshape(C, (1, l, d_state))
-    x = jnp.matmul(Q, KV)
-    x = x + V * jnp.broadcast_to(D[:, None, None], (D.shape[0], l, 1))
-    return rearrange(x, "h l d -> l h d")
+    dtype = jnp.result_type(x, dt, A, B, C, D)
+    state_dtype = jnp.result_type(dtype, jnp.float32)
+    weighted = x * (dt.astype(state_dtype) * A)[..., None]
+    # The shared state sums every token and can exceed the output dtype's range.
+    state = jnp.matmul(
+        B.T[None], weighted.swapaxes(0, 1), preferred_element_type=state_dtype
+    )
+    output = jnp.matmul(C[None], state, preferred_element_type=state_dtype).swapaxes(
+        0, 1
+    )
+    return (output + x * D.astype(state_dtype)[:, None]).astype(dtype)

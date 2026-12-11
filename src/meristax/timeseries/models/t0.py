@@ -4,7 +4,8 @@
 __all__ = ["T0", "Forecast", "t0", "t0_alpha"]
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from math import prod
 from typing import cast
 
 import equinox as eqx
@@ -34,12 +35,13 @@ _TARGET = 0
 _FUTURE = 2
 
 
+@jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class Forecast:
     """Quantile forecast returned by :meth:`T0.predict`."""
 
     quantiles: Float[Array, "*batch horizon quantiles"]
-    quantile_levels: tuple[float, ...]
+    quantile_levels: tuple[float, ...] = field(metadata={"static": True})
 
     @property
     def median(self) -> Float[Array, "*batch horizon"]:
@@ -303,15 +305,16 @@ def _expand_prediction_paths(values, mask, groups, types, n_paths):
     )
 
 
-def _update_prediction_buffer(values, mask, groups, types, prediction, at):
-    target_rows = types[:, -1] == _TARGET
+def _update_prediction_buffer(paths, prediction, at):
+    values, mask, groups, types = paths
     horizon = prediction.shape[1]
     path_values = jnp.transpose(prediction, (0, 2, 1)).reshape(-1, horizon)
-    values = values.at[target_rows, at : at + horizon].set(path_values)
-    mask = mask.at[target_rows, at : at + horizon].set(_VALID)
+    values = values.at[: path_values.shape[0], at : at + horizon].set(path_values)
+    mask = mask.at[: path_values.shape[0], at : at + horizon].set(_VALID)
     return values, mask, groups, types
 
 
+@eqx.filter_jit
 def _predict_step(model, values, mask, groups, types, horizon, key):
     scaled, loc, scale = _scale_input(values, mask, groups, types)
     predictions = model(
@@ -523,10 +526,10 @@ class T0(eqx.Module):
         )
         x = self.decoder(x, key=key_decoder, inference=inference)
         x = x.reshape(*x.shape[:-1], self.patch_size, len(self.quantile_levels))
-        first = x[..., :1]
-        return jnp.concatenate(
-            (first, first + jnp.cumsum(jax.nn.softplus(x[..., 1:]), axis=-1)), axis=-1
-        )
+        working = x.astype(jnp.result_type(x, jnp.float32))
+        first = working[..., :1]
+        increments = jnp.cumsum(jax.nn.softplus(working[..., 1:]), axis=-1)
+        return jnp.concatenate((first, first + increments), axis=-1).astype(x.dtype)
 
     def predict(
         self,
@@ -571,14 +574,12 @@ class T0(eqx.Module):
         context_width = _round_up(context_length, self.patch_size)
         decoded_horizon = min(_round_up(horizon, self.patch_size), DEFAULT_MAX_HORIZON)
         key = jr.PRNGKey(42)
-        target_rows = types[:, 0] == _TARGET
+        # _prepare_input places all target rows before the future covariates.
+        target_count = prod(batch_shape)
         initial_window = tuple(x[:, : context_width + decoded_horizon] for x in buffer)
         block = _predict_step(
             self,
-            initial_window[0],
-            initial_window[1],
-            initial_window[2],
-            initial_window[3],
+            *initial_window,
             horizon=decoded_horizon,
             key=key,
         )
@@ -587,13 +588,11 @@ class T0(eqx.Module):
             query,
             jnp.asarray(self.quantile_levels, dtype=jnp.float32),
             block,
-        )[target_rows]
+        )[:target_count]
 
         if horizon > decoded_horizon:
-            paths = _expand_prediction_paths(
-                buffer[0], buffer[1], buffer[2], buffer[3], n_paths=len(query_quantiles)
-            )
-            path_target_rows = paths[3][:, -1] == _TARGET
+            paths = _expand_prediction_paths(*buffer, n_paths=len(query_quantiles))
+            path_target_count = target_count * len(query_quantiles)
             predicted_masses = _probability_masses(
                 jnp.asarray(self.quantile_levels, dtype=jnp.float32)
             )
@@ -605,10 +604,7 @@ class T0(eqx.Module):
             while remaining > 0:
                 previous_width = predictions[-1].shape[1]
                 paths = _update_prediction_buffer(
-                    paths[0],
-                    paths[1],
-                    paths[2],
-                    paths[3],
+                    paths,
                     predictions[-1],
                     at=context_width + decoded - previous_width,
                 )
@@ -621,14 +617,10 @@ class T0(eqx.Module):
                 )
                 block = _predict_step(
                     self,
-                    window[0],
-                    window[1],
-                    window[2],
-                    window[3],
+                    *window,
                     horizon=step_horizon,
                     key=key,
-                )[path_target_rows]
-                target_count = prediction.shape[0]
+                )[:path_target_count]
                 block = block.reshape(
                     target_count,
                     len(query_quantiles),

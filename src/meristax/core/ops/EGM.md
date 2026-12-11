@@ -15,7 +15,10 @@ All of the following are re-exported by `meristax.core.ops` ([`__init__.py`](./_
 
 - `[scan.py:selective_scan]`:
   `selective_scan(u (d, l), delta (d, l), A (d, n), B (n, l), C (n, l), D (d,), delta_bias=None, delta_softplus=False) -> (d, l)`
-  in `u.dtype`. Runs a `lax.scan` over the sequence and adds the skip term `u * D`.
+  in `u.dtype`. Scans the decay, drive and readout in sequence order. The recurrence and skip addition use at least
+  float32.
+- `[_norm.py:l2_norm]` computes Euclidean norms in at least float32 and uses zero as the derivative at an exactly zero
+  vector.
 - `[scan.py:segsum]`: `segsum(x (..., T)) -> (..., T, T)`, a stable segment-sum matrix. Entries above the diagonal are
   `-inf`.
 - `[scan.py:ssd]`:
@@ -77,7 +80,8 @@ All of the following are re-exported by `meristax.core.ops` ([`__init__.py`](./_
   - the inputs do not have the documented ranks or matching leading shapes, or `B.shape != C.shape`;
   - the sequence length is not divisible by `chunk_size`;
   - `initial_states` is neither `(h, p, n)` nor `(1, h, p, n)`.
-- `[scan.py:non_causal_linear_attn]`: raises nothing of its own; this function does no dtype casting.
+- `[scan.py:non_causal_linear_attn]`: retains the shared state and readout contraction in at least float32 and returns
+  the common input dtype.
 
 ## Side Effects
 
@@ -87,4 +91,4 @@ All of the following are re-exported by `meristax.core.ops` ([`__init__.py`](./_
 
 - Run:
   `devenv shell -- uv run pytest tests/core/test_probability.py tests/core/test_scan.py tests/core/test_activation.py tests/core/test_mamba.py -q`
-- `tests/core/test_mamba.py` exercises `non_causal_linear_attn` only through `Mamba2Mixer`.
+- `tests/core/test_mamba.py` exercises `non_causal_linear_attn` through `Mamba2Mixer`.

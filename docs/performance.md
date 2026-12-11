@@ -2,7 +2,7 @@
 
 This audit targets redundant computation and host-side traversal while preserving Meristax's numerical tolerances,
 shapes, dtypes, PRNG behavior, public signatures, PyTree structure, and checkpoint formats. The audit's measurements are
-CPU results, not accelerator performance claims; the softmax and fused-attention sections report GPU measurements.
+CPU results. The H100 training, SAM, softmax and fused-attention sections report GPU measurements.
 
 ## Changes
 
@@ -132,7 +132,101 @@ unmodified distribution test module's artifact-directory constant was pointed at
 preserving the existing `dist/` artifacts. Running pytest against those older artifacts will continue to report the
 metadata mismatch until they are rebuilt.
 
-Accelerator timing and physical multi-device performance remain unmeasured.
+Accelerator timings and physical multi-device scaling are reported in the H100 results below.
+
+<a id="mixed-precision-training"></a>
+
+## Training on H100 GPUs
+
+The [Auxinax AdamW measurements](finetuning/adamw_performance.md) include CPU input processing, held-out evaluation,
+optimizer-state placement, per-device allocator and driver readings, and checkpoint replay. The
+[GPU workload profiles](gpu-workloads.md) cover VSSD, TabPFN preprocessing, PMT and EoMT segmentation, T0-alpha
+forecasting, and gradient accumulation.
+
+The training runs used JAX 0.11.2, Equinox 0.13.6 and up to eight NVLink-connected H100 SXM 80 GB GPUs in one host.
+Baseline source was `1acb52f6`. The [training benchmark](../benchmarks/training.py) runs SGD on synthetic regression
+targets, with independent per-example keys, replicated float32 trainable weights, and a batch partitioned across
+devices. Full training, a frozen backbone with a trainable readout, and LoRA each completed 21 finite updates in both
+float32 and bfloat16 on ViT, AST, the text encoder, TabPFN and T0. These measurements cover the training step after
+device placement. Input loading and compilation are excluded.
+
+The table gives the number of trainable scalars for each workload. The frozen-backbone column counts only the added
+linear readout. The LoRA column includes rank-8 adapters and trainable heads. Every run ended with a lower loss than its
+first update on the same synthetic batch.
+
+| Model        |       Full | Frozen backbone |    LoRA |
+| ------------ | ---------: | --------------: | ------: |
+| ViT          | 11,032,769 |              33 | 310,593 |
+| AST          |  3,251,009 |              33 | 141,633 |
+| Text encoder |  4,208,385 |             257 | 131,329 |
+| TabPFN       |    208,389 |               5 |  67,557 |
+| T0           |  1,123,238 |               6 |  92,166 |
+
+### Adapter projection, plan construction and distributed normalization
+
+On a six-block ViT (width 384, 224 × 224 images, batch 8), alternating the compiled implementations on the same GPU gave
+the following bfloat16 median step times. The loss, gradient and optimizer update were compiled together.
+
+| Adapter                     | Dense update | Factored update | Compiled temporary memory, dense → factored |
+| --------------------------- | -----------: | --------------: | ------------------------------------------: |
+| AdaLoRA, rank 8             |      3.80 ms |         3.65 ms |                           279.5 → 281.2 MiB |
+| RandLoRA, four rank-8 bases |      3.17 ms |         2.75 ms |                           281.0 → 288.5 MiB |
+
+Memory depends on the token count and projection width. With 128 vectors of width 2,048, fan-in/fan-out LoRA, AdaLoRA
+and RandLoRA each reduced bfloat16 projection temporary memory from about 16.5 to 8.5 MiB. The comparison included input
+and factor gradients with nonzero adapter weights. Maximum relative L2 error against the dense calculation across the
+checked outputs, updates and gradients was 0.52% in bfloat16 and below 0.0001% in float32.
+
+Resolving trainable paths once reduced median CPU plan construction time on a 12-block, width-64 ViT from 49.4 to 39.5
+ms for full training, 47.1 to 36.8 ms for head-only, and 86.3 to 73.2 ms for LoRA. Trainable parameter counts matched
+for each pair.
+
+For PMT BatchNorm, two H100s with eight examples per device, 128 channels and 64 tokens per example took 1.17 ms per
+forward/backward call with the original implementation and 0.99 ms with a statically valid batch. With per-example
+validity masks both took about 0.85 ms. Outputs, running statistics, counters and input gradients were checked against
+NumPy, including a replica with zero valid examples. Explicitly packing query-loss statistics by dtype produced the same
+three compiled collectives as the existing reducer and provided no speedup in this workload.
+
+### Batch size and scaling
+
+The ViT benchmark below uses bfloat16 activations. Each cell reports total images per second. Fixed-batch scaling
+divides the same eight images among devices. The larger global batch keeps eight images on each device.
+
+| Plan            | 1 GPU, batch 8 | 8 GPUs, batch 8 | 8 GPUs, batch 64 | Speedup at 8 images/GPU |
+| --------------- | -------------: | --------------: | ---------------: | ----------------------: |
+| Full            |          2,417 |           1,320 |            8,596 |                   3.56× |
+| Frozen backbone |          5,923 |           3,708 |           32,511 |                   5.49× |
+| LoRA            |          2,350 |           1,542 |           11,107 |                   4.73× |
+
+With a fixed global batch of eight, one device was faster in every mode. A separate float32 text-encoder check compared
+every parameter update for the same global batch on one and two H100s. Relative L2 errors of the update were 6.5e-6 for
+full, 5.0e-7 for frozen-backbone and 2.8e-7 for LoRA training.
+
+With a global batch of 64, moving immutable frozen weights to the compute dtype before replication and donating the
+trainable buffers lowered the device-zero allocator peak in all three modes. Float32 master weights were retained for
+trainable parameters. Both columns use 60 timed steps per process.
+
+| Plan            | Examples/s, original → optimized step | GPU 0 peak memory, original → optimized |
+| --------------- | ------------------------------------: | --------------------------------------: |
+| Full            |                        8,784 → 11,310 |                       347.7 → 301.9 MiB |
+| Frozen backbone |                       33,689 → 35,317 |                       175.1 → 162.2 MiB |
+| LoRA            |                       11,299 → 13,324 |                       305.4 → 291.4 MiB |
+
+Peak memory here covers allocations tracked by JAX during the process. The compiler temporary-memory estimate covers
+buffers in one executable and can increase even when donation lowers the allocator peak.
+
+### Reproduction
+
+Run each configuration in a fresh CUDA-enabled process. The JSON reports median throughput after warm-up, compilation
+and setup time, JAX allocator peak bytes on device zero, compiler temporary bytes and the loss trajectory. Use the same
+source, device count and batch when comparing memory. The benchmark casts frozen arrays to the compute dtype before
+device placement and casts trainable arrays inside the differentiated forward. Add `--donate` to let the compiled step
+reuse the trainable buffers for its output.
+
+```bash
+PYTHONPATH=src XLA_PYTHON_CLIENT_PREALLOCATE=false JAX_DEFAULT_MATMUL_PRECISION=highest \
+  python benchmarks/training.py --model vision --mode lora --dtype bfloat16 --devices 8 --batch 64 --steps 60
+```
 
 ## SAM 3.1 image inference and fine-tuning
 

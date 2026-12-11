@@ -40,8 +40,9 @@ Repository-specific reference for `Meristax` (`meristax`, Python 3.12–3.14 mul
 - **Low-precision (`bfloat16`) numerics:** Compute numerically sensitive ops (attention logits, softmax, norms, scan
   exponents, pooling accumulators) in at least `float32` and cast back to the input dtype; for a matmul such as
   attention logits, pass `preferred_element_type=jnp.float32` so a bfloat16 product is accumulated in float32, not
-  rounded and then cast. Pass masks to softmax via `where` (not `-inf` fills) so fully masked rows return zeros; token
-  attention uses `jax.nn.softmax`, while other softmaxes and classification losses use `meristax.core.ops`
+  rounded and then cast. For normalized features, test gradients at an exactly zero vector as well as finite forward
+  values. Pass masks to softmax via `where` (not `-inf` fills) so fully masked rows return zeros; token attention uses
+  `jax.nn.softmax`, while other softmaxes and classification losses use `meristax.core.ops`
   ([src/meristax/core/ops/EGM.md](src/meristax/core/ops/EGM.md)). Switch opt-in cuDNN attention via
   `meristax.core.layers.with_attention_implementation`
   ([src/meristax/core/layers/EGM.md](src/meristax/core/layers/EGM.md)).
@@ -91,6 +92,10 @@ devenv shell -- uv run pytest -q                                                
   `devenv shell -- bash -c 'export LD_LIBRARY_PATH=/run/opengl-driver/lib:$LD_LIBRARY_PATH; uv run --with "jax[cuda12]==0.11.2" pytest ...'`,
   and set `JAX_DEFAULT_MATMUL_PRECISION=highest` on GPU when checking `float32` parity (avoiding TF32). On CPU, never
   assert bit-identity between eager and `jit`/`vmap` outputs (XLA transpose and FMA rewrites vary across CPU families).
+- **Physical multi-GPU BatchNorm parity:**
+  `tests/vision/test_pmt.py::test_reference_batchnorm_synchronizes_across_devices` forces two CPU devices. To check the
+  same outputs, gradients and running state on hardware, run
+  `CUDA_VISIBLE_DEVICES=0,1 python tests/cases/pmt_batchnorm_distributed.py` in the CUDA-enabled environment.
 - **Distribution tests (`tests/test_distribution.py`):** Compares any existing `dist/` archives against current source
   and `pyproject.toml` version; rebuild with `uv build --clear --no-sources` (or into a staging dir) when stale archives
   fail.
@@ -99,7 +104,9 @@ devenv shell -- uv run pytest -q                                                
   modules `docs-test:requires=<module>`, and never let an untagged block depend on a tagged one. Examples use
   `mx`-prefixed aliases (`mxvm`, `mxam`, `mxtm`, `mxtsm`, `mxft` for `meristax.finetune`), never Equimo-era names such
   as `eqft` or `em`. Verify the Auxinax guide with `PYTHONPATH=<auxinax checkout>/src`, since Auxinax is not a
-  dependency.
+  dependency. To run Auxinax's cross-process integration tests, install both checkouts editable in the same isolated
+  environment. The fingerprint worker replaces `PYTHONPATH` when it restarts. Count committed Auxinax updates with
+  `update_with_status(...)` and `status.update_applied`; a finite forward loss can have a nonfinite gradient.
 - **Pretrained weights & publishing:** `src/meristax/_hub_manifest.json` pins every published checkpoint (repository,
   subfolder, 40-character commit, per-file SHA-256); `pretrained=True` accepts exactly the variants it lists, and
   `models/hub_publish.py` is its only writer. Publish staged `save_model` directories (one per variant under

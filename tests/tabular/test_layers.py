@@ -133,6 +133,34 @@ def test_attention_takes_bfloat16_logits_in_float32(readout):
     assert jnp.allclose(out.astype(jnp.float32), expected, rtol=0, atol=1e-2)
 
 
+@pytest.mark.parametrize("heads", [1, 6])
+def test_decoder_accumulates_rare_class_probability_before_rounding(heads):
+    layer = decoder.AttentionDecoder(
+        2,
+        heads,
+        head_dim=1,
+        num_heads=heads,
+        use_softmax_scaling=False,
+        key=jr.PRNGKey(0),
+    )
+    layer = eqx.tree_at(lambda m: (m.q_proj, m.k_proj), layer, (IDENTITY, IDENTITY))
+    # Each head gives every rare token less than the smallest FP16 subnormal.
+    logits = -18.0 - np.arange(heads) % 2
+    train = jnp.asarray(
+        np.vstack((np.zeros((1, heads)), np.tile(logits, (2048, 1)))), jnp.float16
+    )
+    labels = jnp.arange(train.shape[0]) > 0
+    log_probs = jax.jit(
+        lambda x: layer(
+            train, x, labels.astype(jnp.int32), train.shape[0], inference=True
+        )
+    )(jnp.ones((1, heads), jnp.float16))
+    mass = 2048 * np.exp(logits)
+    expected = np.log(np.mean(mass / (1 + mass)) + 3e-5)
+    assert log_probs.dtype == jnp.float16
+    np.testing.assert_allclose(log_probs[0, 1], expected, atol=0.005)
+
+
 @pytest.fixture
 def isolated_layer_registries():
     """Undo test registrations in the tabular and shared FFN registries."""
@@ -419,6 +447,17 @@ def test_preprocessor_singleton_forward_and_gradients_are_finite():
 
     assert bool(jnp.all(jnp.isfinite(out)))
     assert bool(jnp.all(jnp.isfinite(gradients)))
+
+
+@pytest.mark.parametrize("dtype", [jnp.bfloat16, jnp.float16])
+def test_preprocessor_standardizes_small_variance_before_rounding(dtype):
+    x = jnp.array([[-0.001], [0.001], [jnp.nan], [0.001]], dtype=dtype)
+    values = layers.Preprocessor(feature_group_size=1, use_nan_indicators=False)(x, 3)
+    # The missing row is imputed to zero. Sample standard deviation is the nonzero magnitude.
+    assert values.dtype == dtype
+    np.testing.assert_allclose(
+        values[:, 0, 0].astype(jnp.float32), [-1, 1, 0, 1], atol=0.001
+    )
 
 
 def test_preprocessor_multirow_uses_sample_standard_deviation():

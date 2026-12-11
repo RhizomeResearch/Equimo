@@ -59,6 +59,8 @@ class Preprocessor(eqx.Module):
                 + jnp.isneginf(x) * _NEGINF_INDICATOR
             )
 
+        input_dtype = jnp.result_type(x, 0.0)
+        x = x.astype(jnp.result_type(x, jnp.float32))
         x_train = jnp.where(finite[:n_train], x[:n_train], jnp.nan)
         means = jnp.nan_to_num(jnp.nanmean(x_train, axis=0), nan=0.0)
         x = jnp.where(finite, x, means[None, :])
@@ -72,6 +74,7 @@ class Preprocessor(eqx.Module):
             std = jnp.where(std == 0, jnp.ones_like(std), std)
         x = jnp.clip((x - mean) / (std + jnp.finfo(std.dtype).eps), min=-100, max=100)
 
+        x = x.astype(input_dtype)
         group_size = self.feature_group_size
         groups = [jnp.roll(x, -(2**i), axis=1) for i in range(group_size)]
         out = jnp.stack(groups, axis=-1)

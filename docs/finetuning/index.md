@@ -55,6 +55,10 @@ optimizer group, and `plan.group_specs` carries each group's learning-rate multi
 
 ## Optimizers
 
+- [AdamW on real minibatches](adamw_performance.md) reports held-out loss, batch capacity, memory through checkpoint
+  restore, and one-, two- and eight-GPU throughput with Auxinax.
+- [Multi-GPU and mixed-precision training](../performance.md#mixed-precision-training) covers batch sharding, float32
+  master weights, buffer donation and measured costs for full, frozen-backbone and adapter training.
 - [Optax integration](with_optax.md): per-group transforms from a plan with `optax.partition`.
 - [Auxinax integration](with_auxinax.md): compiling a plan into grouped AdamW, 8-bit, Muon, SAM, schedule-free, and
   AdaLoRA optimizers.

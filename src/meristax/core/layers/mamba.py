@@ -169,8 +169,6 @@ class Mamba2Mixer(eqx.Module):
         key: PRNGKeyArray | None = None,
         inference: bool = False,
     ) -> Float[Array, "seqlen dim"]:
-        dtype = x.dtype
-
         # VSSD's ssd_positve_dA negates dt * A with A = -exp(A_log), so each
         # token's contribution to the shared state is scaled by +dt * exp(A_log).
         # Promote to float32 for numerical stability in exp/softplus.
@@ -205,14 +203,14 @@ class Mamba2Mixer(eqx.Module):
 
         y = non_causal_linear_attn(
             x_inner,
-            dt=dt.astype(dtype),
-            A=A.astype(dtype),
+            dt=dt,
+            A=A,
             B=B,
             C=C,
             D=self.D,
         )
 
-        y = rearrange(y, "l h p -> l (h p)")
+        y = rearrange(y.astype(jnp.result_type(x, x_inner, self.D)), "l h p -> l (h p)")
 
         if isinstance(self.norm, RMSNormGated):
             y = self.norm(y, jax.nn.silu(z))

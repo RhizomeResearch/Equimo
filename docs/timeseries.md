@@ -27,9 +27,8 @@ access to the backbone, its token features, or a custom preprocessing pipeline.
 | `quantile_levels` | Tuple of the requested levels, ordered like the last axis of `quantiles`                                                                      |
 | `median`          | `quantiles` at level `0.5`, interpolated when `0.5` was not requested; shape `quantiles.shape[:-1]`                                           |
 
-`predict` always runs with `inference=True` and a fixed internal key, so repeated calls give identical results. It uses
-host-side Python control flow for the rollout and replaces non-finite forecast values with `0`. It requires a
-`patch_size` that divides 1024.
+`predict` always runs with `inference=True` and a fixed internal key, so repeated calls give identical results. It
+replaces nonfinite forecast values with `0` and requires a `patch_size` that divides 1024.
 
 The example below uses a small randomly initialized `T0`, so its forecasts are meaningless but have the real shapes:
 
@@ -144,7 +143,9 @@ Callers using the raw backbone directly must reproduce these steps around `model
 
 `T0.predict()` performs those operations for raw context arrays and returns finite forecasts in the original value
 domain. Direct `model(...)` calls still consume values as-is and return quantiles in the supplied domain. The native
-quantile levels are available as `model.quantile_levels`.
+quantile levels are available as `model.quantile_levels`. Each forecast window is compiled. For repeated calls at a
+fixed horizon and quantile grid, use `eqx.filter_jit(T0.predict)` and pass the model as the first argument. This
+compiles the entire rollout and returns a `Forecast` with static quantile levels.
 
 ## Padding, Outputs, and Features
 

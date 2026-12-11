@@ -252,14 +252,24 @@ class ReferenceBatchNorm(eqx.nn.StatefulLayer):
             mean = state.get(self.mean_index)
             variance = state.get(self.variance_index)
         else:
-            if example_valid is True and x.shape[1] * lax.axis_size(self.axis_name) < 2:
-                raise ValueError("BatchNorm requires at least two observations.")
-            count = lax.psum(valid.astype(jnp.float32) * x.shape[1], self.axis_name)
-            count = eqx.error_if(
-                count, count == 1, "BatchNorm requires at least two valid observations."
-            )
+            local_sum = jnp.sum(value, axis=1)
+            if example_valid is True:
+                observations = x.shape[1] * lax.axis_size(self.axis_name)
+                if observations < 2:
+                    raise ValueError("BatchNorm requires at least two observations.")
+                count = jnp.asarray(observations, dtype=jnp.float32)
+                total = lax.psum(local_sum, self.axis_name)
+            else:
+                count, total = lax.psum(
+                    (valid.astype(jnp.float32) * x.shape[1], local_sum), self.axis_name
+                )
+                count = eqx.error_if(
+                    count,
+                    count == 1,
+                    "BatchNorm requires at least two valid observations.",
+                )
             denominator = jnp.maximum(count, 1)
-            mean = lax.psum(jnp.sum(value, axis=1), self.axis_name) / denominator
+            mean = total / denominator
             centered = jnp.where(valid, value - mean[:, None], 0)
             variance = (
                 lax.psum(jnp.sum(jnp.square(centered), axis=1), self.axis_name)

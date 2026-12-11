@@ -10,6 +10,8 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 
+from meristax.core.ops._norm import l2_norm, sqrt_nonnegative
+
 from .._typing import Path, PyTree
 from ..config import TargetSpec
 from ..paths import path_to_str
@@ -104,10 +106,25 @@ class DoRALinear(eqx.Module):
         return _scaling(self.scaling_mode, self.alpha, self.rank)
 
     def weight(self) -> jax.Array:
-        direction = self.base.weight + self._delta_weight()
-        direction_norm = self._direction_norm()[:, None]
-        direction = direction / jnp.maximum(direction_norm, self.eps)
-        return direction * self.magnitude[:, None]
+        dtype = jnp.result_type(self.base.weight, self.lora_A, self.lora_B)
+        delta = jnp.matmul(
+            self.lora_B,
+            self.lora_A,
+            preferred_element_type=jnp.result_type(dtype, jnp.float32),
+        )
+        direction = self.base.weight + self.scaling * delta
+        return (direction * self._magnitude_scale()[:, None]).astype(
+            jnp.result_type(dtype, self.magnitude)
+        )
+
+    def _magnitude_scale(self) -> jax.Array:
+        # Round the norm like the stored initial magnitude so a zero adapter
+        # reproduces the base projection. Form their ratio in working precision.
+        dtype = jnp.result_type(self.magnitude, jnp.float32)
+        norm = self._direction_norm()
+        rounded = norm.astype(self.magnitude.dtype).astype(dtype)
+        norm = jnp.where(jnp.isfinite(rounded), rounded, norm)
+        return self.magnitude.astype(dtype) / jnp.maximum(norm, self.eps)
 
     @property
     def _needs_key(self) -> bool:
@@ -121,54 +138,43 @@ class DoRALinear(eqx.Module):
         key: jax.Array | None = None,
         inference: bool | None = None,
     ) -> jax.Array:
-        if self.dropout > 0.0 and not inference:
-            y = self._dropout_weight_projection(x, key)
-        else:
-            direction_norm = self._direction_norm()
-            projected = self.base.weight @ x + self._lora_projection(x)
-            y = projected * self.magnitude / jnp.maximum(direction_norm, self.eps)
+        low_rank_input = (
+            _common.wrapper_dropout(x, self.dropout, key)
+            if self.dropout > 0.0 and not inference
+            else x
+        )
+        dtype = jnp.result_type(
+            x, self.base.weight, self.lora_A, self.lora_B, jnp.float32
+        )
+        base = jnp.matmul(self.base.weight, x, preferred_element_type=dtype)
+        hidden = jnp.matmul(self.lora_A, low_rank_input, preferred_element_type=dtype)
+        delta = (self.lora_B @ hidden) * self.scaling
+        scale = self._magnitude_scale()
+        y = scale * (base + delta)
         if self.base.bias is not None:
             y = y + self.base.bias
+        if jnp.result_type(self.base.weight, x) != dtype:
+            # At identity, match the native low-precision dot and fused bias.
+            # Only correct rounding in the forward pass: the adapter and its
+            # magnitude must still receive their first gradient.
+            native = self.base(x)
+            identity = (scale == 1) & (delta == 0) & jnp.isfinite(native)
+            y = y + jax.lax.stop_gradient(jnp.where(identity, native - y, 0))
         return _common.as_activation(y, x)
 
-    def _delta_weight(self) -> jax.Array:
-        return (self.lora_B @ self.lora_A) * self.scaling
-
-    def _lora_projection(self, x: jax.Array) -> jax.Array:
-        return (self.lora_B @ (self.lora_A @ x)) * self.scaling
-
     def _direction_norm(self) -> jax.Array:
-        """Row norms of the adapted weight, in the dtype of ``magnitude``.
-
-        Sums of squares overflow float16 and lose bits in bfloat16, so they are
-        computed in at least float32; at initialization the result then equals
-        ``magnitude`` exactly (see ``_init_magnitude``).
-        """
-
+        """Row norms of the adapted weight in at least FP32."""
         dtype = jnp.promote_types(self.base.weight.dtype, jnp.float32)
         weight = self.base.weight.astype(dtype)
         lora_A = self.lora_A.astype(dtype)
         lora_B = self.lora_B.astype(dtype)
         if self.norm_impl == "dense":
-            direction_norm = jnp.linalg.norm(
-                weight + (lora_B @ lora_A) * self.scaling, axis=1
-            )
+            direction_norm = l2_norm(weight + (lora_B @ lora_A) * self.scaling, axis=1)
         else:
             direction_norm = _factored_norm(weight, lora_A, lora_B, self.scaling)
-        direction_norm = direction_norm.astype(self.magnitude.dtype)
         if self.norm_gradient == "detached":
             direction_norm = jax.lax.stop_gradient(direction_norm)
         return direction_norm
-
-    def _dropout_weight_projection(
-        self, x: jax.Array, key: jax.Array | None
-    ) -> jax.Array:
-        direction_norm = self._direction_norm()
-        x_drop = _common.wrapper_dropout(x, self.dropout, key)
-        projected = (
-            self.base.weight @ x + (self.lora_B @ (self.lora_A @ x_drop)) * self.scaling
-        )
-        return projected * self.magnitude / jnp.maximum(direction_norm, self.eps)
 
 
 class DoRAMergedLinear(DoRALinear):
@@ -259,14 +265,12 @@ def _factored_norm(
     gram = lora_A @ lora_A.T
     cross = 2.0 * scaling * jnp.sum(lora_B * base_cross, axis=1)
     delta_sq = (scaling**2) * jnp.einsum("or,rs,os->o", lora_B, gram, lora_B)
-    return jnp.sqrt(jnp.maximum(base_sq + cross + delta_sq, 0.0))
+    return sqrt_nonnegative(jnp.maximum(base_sq + cross + delta_sq, 0.0))
 
 
 def _init_magnitude(base: eqx.nn.Linear, magnitude_init: str) -> jax.Array:
     if magnitude_init == "base_weight_norm":
-        dtype = jnp.promote_types(base.weight.dtype, jnp.float32)
-        norm = jnp.linalg.norm(base.weight.astype(dtype), axis=1)
-        return norm.astype(base.weight.dtype)
+        return l2_norm(base.weight, axis=1).astype(base.weight.dtype)
     raise ValueError(
         "Unsupported DoRA magnitude_init "
         f"{magnitude_init!r}; expected 'base_weight_norm'."

@@ -14,6 +14,7 @@ import jax.random as jr
 from meristax.core._prng import split_optional_key
 from meristax.core.ops import softmax
 
+from ._reductions import l2_normalize
 from ._typing import ActivationName
 from .peft import _common
 
@@ -429,8 +430,7 @@ class ContrastiveProjectionHead(eqx.Module):
         x = self.projection(x, key=key, inference=inference)
         if not self.l2_normalize:
             return x
-        norm = jnp.linalg.norm(x, axis=-1, keepdims=True)
-        return x / jnp.maximum(norm, self.eps)
+        return l2_normalize(x, self.eps)
 
 
 class CTCHead(eqx.Module):

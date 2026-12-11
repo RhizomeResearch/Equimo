@@ -467,3 +467,26 @@ def test_regularizers_use_the_tagger_a_model_declares_and_skip_its_buffers():
     # 2 * 1**2 for the backbone plus 3**2 + 4**2 for the head; the buffer, which
     # would add 7**2, is left out.
     assert jnp.allclose(ewc, jnp.asarray(27.0))
+
+
+@pytest.mark.parametrize("dtype", [jnp.float16, jnp.bfloat16, jnp.float32])
+def test_cosine_distillation_handles_large_features(dtype):
+    teacher = jnp.array([256, 0], dtype)
+    value, grad = jax.jit(
+        jax.value_and_grad(
+            lambda x: mxft.feature_distillation_loss(x, teacher, metric="cosine")
+        )
+    )(jnp.full_like(teacher, 256))
+    assert jnp.allclose(value, 1 - 2**-0.5, atol=0.005)
+    expected = 2**-0.5 / 512 * jnp.array([-1, 1])
+    assert jnp.allclose(grad.astype(jnp.float32), expected, rtol=0.02)
+
+
+def test_cosine_distillation_has_defined_gradient_at_zero():
+    teacher = jnp.array([1.0, 0.0])
+    _, grad = jax.value_and_grad(
+        lambda x: mxft.feature_distillation_loss(
+            x, teacher, metric="cosine", normalize_features=False
+        )
+    )(jnp.zeros_like(teacher))
+    assert jnp.allclose(grad, -teacher / 1e-12)

@@ -1,10 +1,12 @@
 """Tests for state-space scan operations."""
 
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
+import pytest
 
-from meristax.core.ops import selective_scan, ssd
+from meristax.core.ops import non_causal_linear_attn, selective_scan, ssd
 
 
 def _ssd_reference(x, a, b, c, initial_state):
@@ -72,6 +74,19 @@ def test_selective_scan_matches_recurrent_reference():
     )
 
 
+def test_selective_scan_retains_large_state_and_cancelling_skip():
+    u = jnp.array([[512.0]], dtype=jnp.float16)
+    one = jnp.ones_like(u)
+
+    # Both terms are above FP16 range, but the readout minus the skip is finite.
+    def scan(value):
+        return selective_scan(value, 16 * one, 0 * one, 16 * one, one, -255 * one[0])
+
+    out = jax.jit(scan)(u)
+    np.testing.assert_array_equal(out, u)
+    np.testing.assert_array_equal(jax.jit(jax.grad(lambda x: scan(x).sum()))(u), one)
+
+
 def test_scans_preserve_low_precision_dtype():
     x = jnp.ones((4, 1, 2), dtype=jnp.bfloat16)
     a = jnp.full((4, 1), -0.1, dtype=jnp.bfloat16)
@@ -96,3 +111,29 @@ def test_scans_preserve_low_precision_dtype():
 
     assert output.dtype == jnp.bfloat16
     assert jnp.all(jnp.isfinite(output))
+
+
+@pytest.mark.parametrize(
+    ("length", "value", "dt", "a", "b", "c", "expected", "grad_expected"),
+    [
+        (4096, 4, 1, 1, 8, 1 / 16, 8192, 0.5),
+        (16, 512, 64, 4, 1 / 256, 1 / 16, 512, 1 / 16),
+    ],
+    ids=("large_state", "large_weighted_input"),
+)
+def test_non_causal_attention_preserves_large_intermediates(
+    length, value, dt, a, b, c, expected, grad_expected
+):
+    inputs = jnp.full((length, 1, 1), value, dtype=jnp.float16)
+    ones = jnp.ones((length, 1), dtype=inputs.dtype)
+
+    def compute(x):
+        return non_causal_linear_attn(
+            x, dt * ones, a * ones[0], b * ones, c * ones, 0 * ones[0]
+        )
+
+    output = jax.jit(compute)(inputs)
+    grad = jax.grad(lambda x: compute(x)[0, 0, 0])(inputs)
+    assert output.dtype == inputs.dtype
+    np.testing.assert_array_equal(output, expected)
+    np.testing.assert_array_equal(grad, grad_expected)

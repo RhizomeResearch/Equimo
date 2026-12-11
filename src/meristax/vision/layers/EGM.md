@@ -209,8 +209,9 @@ shared core layers (activation, dropout, FFN, generic, Mamba mixer, norm) so mod
   `[posemb.py:CompositeVisionRoPE]`, `[posemb.py:DinoRoPE]`
 - Attention logits accumulate in float32 (`preferred_element_type`, so bfloat16 q·k is never rounded first) before
   softmax or sigmoid, and probabilities are cast back to the input dtype; `LinearAttention` computes its normaliser
-  `1 / (q · mean(k) + 1e-6)` from a float32 key mean and a float32 dot; `LinearAngularAttention` accumulates `k^T v` and
-  norms in float32 with `1e-6` guards; `RFAttention` sums in float32 with denominator `max(sum_q * sum_k, eps)`.
+  `1 / (q · mean(k) + 1e-6)` from a float32 key mean and a float32 dot, and keeps both shared-state contractions wide
+  through normalization; `LinearAngularAttention` accumulates `k^T v` and norms in float32 with `1e-6` guards and finite
+  derivatives for zero vectors; `RFAttention` sums in float32 with denominator `max(sum_q * sum_k, eps)`.
   `[attention.py:WindowedAttention]`, `[attention.py:SHSA]`, `[attention.py:SHMA]`, `[attention.py:MMSA]`,
   `[attention.py:SQA]`, `[attention.py:ConvAttention]`, `[attention.py:LinearAttention]`,
   `[attention.py:LinearAngularAttention]`, `[attention.py:RFAttention]`

@@ -1,6 +1,7 @@
 """Tests for meristax.core.layers.mamba."""
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.random as jr
 import numpy as np
@@ -64,6 +65,29 @@ def test_low_precision_input_finite(mixer, dtype):
     # Eager, so every op rounds to the low-precision dtype; jit fusion could keep
     # intermediates in float32 and hide an overflow.
     assert jnp.all(jnp.isfinite(mixer(x, key=KEY)))
+
+
+def test_float16_mixer_combines_large_decay_with_small_time_steps(mixer):
+    # exp(12) exceeds float16 range, while softplus(-12) * exp(12) is near one.
+    m = eqx.tree_at(
+        lambda m: (m.A_log, m.dt_bias),
+        mixer,
+        (jnp.full_like(mixer.A_log, 12), jnp.full_like(mixer.dt_bias, -12)),
+    )
+    half = jax.tree.map(
+        lambda t: t.astype(jnp.float16) if eqx.is_inexact_array(t) else t, m
+    )
+    x = jr.normal(KEY, (SEQLEN, DIM)).astype(jnp.float16)
+    y = _forward(half, x, inference=True)
+    reference = _forward(
+        jax.tree.map(
+            lambda t: t.astype(jnp.float32) if eqx.is_inexact_array(t) else t, half
+        ),
+        x.astype(jnp.float32),
+        inference=True,
+    )
+    assert y.dtype == jnp.float16
+    np.testing.assert_allclose(y.astype(jnp.float32), reference, atol=0.005, rtol=0.01)
 
 
 def test_bfloat16_params_finite(mixer):

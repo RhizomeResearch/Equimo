@@ -29,6 +29,10 @@ def make_trainable_filter(
 
     trainable_paths = resolve_trainable_paths(model, spec, tagger=tagger)
 
+    return _filter_from_paths(model, trainable_paths)
+
+
+def _filter_from_paths(model: PyTree, trainable_paths: frozenset[Path]) -> PyTree:
     def is_trainable(key_path: tuple[Any, ...], leaf: Any) -> bool:
         if not eqx.is_inexact_array(leaf):
             return False

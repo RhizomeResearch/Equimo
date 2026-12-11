@@ -14,6 +14,7 @@ import jax.tree_util as jtu
 
 from meristax.core._prng import split_for_mode
 
+from ._reductions import l2_normalize
 from ._typing import Path, PyTree
 from .config import AuxLossSpec
 from .paths import iter_param_leaves, path_to_str
@@ -360,14 +361,14 @@ def feature_distillation_loss(
     if stop_gradient_teacher:
         teacher_features = jax.lax.stop_gradient(teacher_features)
     if normalize_features:
-        student_features = _normalize(student_features)
-        teacher_features = _normalize(teacher_features)
+        student_features = l2_normalize(student_features, 1e-12)
+        teacher_features = l2_normalize(teacher_features, 1e-12)
 
     if metric == "mse":
         values = (student_features - teacher_features) ** 2
     elif metric == "cosine":
-        student = _normalize(student_features)
-        teacher = _normalize(teacher_features)
+        student = l2_normalize(student_features, 1e-12)
+        teacher = l2_normalize(teacher_features, 1e-12)
         values = 1.0 - jnp.sum(student * teacher, axis=-1)
     else:
         raise ValueError(f"Unsupported feature distillation metric {metric!r}.")
@@ -688,11 +689,6 @@ def _reduce_values(
     if reduction == "sum":
         return jnp.sum(values)
     raise ValueError(f"Unsupported reduction {reduction!r}.")
-
-
-def _normalize(x: jax.Array) -> jax.Array:
-    norm = jnp.linalg.norm(x, axis=-1, keepdims=True)
-    return x / jnp.maximum(norm, 1e-12)
 
 
 def _select_mapping_taps(

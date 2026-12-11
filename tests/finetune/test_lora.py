@@ -160,15 +160,30 @@ def test_lora_fused_qkv_shape(tiny_vision_transformer):
     )
 
 
-def test_lora_fused_qv_projection_segments_mask_key_rows(tiny_vision_transformer):
+@pytest.mark.parametrize("transposed", [False, True])
+def test_lora_fused_qv_projection_segments_mask_key_rows(
+    tiny_vision_transformer, transposed
+):
+    if transposed:
+        original = tiny_vision_transformer.blocks[0].attn.qkv
+        projection = eqx.tree_at(
+            lambda m: (m.weight, m.bias),
+            TinyFanInFanOutLinear(),
+            (original.weight.T, original.bias),
+        )
+        tiny_vision_transformer = eqx.tree_at(
+            lambda m: m.blocks[0].attn.qkv, tiny_vision_transformer, projection
+        )
     lora = mxft.apply_lora(
         tiny_vision_transformer,
         mxft.LoRAConfig(
             rank=2,
             alpha=4.0,
+            fan_in_fan_out=transposed,
             target=mxft.TargetSpec(
                 tags_any=("attention.q", "attention.v"),
                 target_kind="projection_segment",
+                max_depth=0,
             ),
         ),
         key=jr.PRNGKey(0),
@@ -185,7 +200,10 @@ def test_lora_fused_qv_projection_segments_mask_key_rows(tiny_vision_transformer
     live_output = module(x)
     live_delta = live_output - module.base(x)
     delta = module.delta_weight()
+    if transposed:
+        delta = delta.T
     width = delta.shape[0] // 3
+    assert isinstance(lora.blocks[1].attn.qkv, eqx.nn.Linear)
 
     assert isinstance(lora.blocks[0].attn.qkv, mxft.LoRAMergedLinear)
     assert tuple(segment.name for segment in module.projection_segments) == ("q", "v")
@@ -200,6 +218,23 @@ def test_lora_fused_qv_projection_segments_mask_key_rows(tiny_vision_transformer
     merged = module.merge()
     assert jnp.allclose(merged(x), live_output, atol=1e-6)
     assert jnp.allclose(merged.unmerge()(x), live_output, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("apply", "config"),
+    [(mxft.apply_lora, mxft.LoRAConfig), (mxft.apply_randlora, mxft.RandLoRAConfig)],
+)
+def test_separate_query_projection_trains_its_full_width(apply, config):
+    key = jr.key(9)
+    model = {
+        "attn": {"q": eqx.nn.Linear(8, 8, key=key), "k": eqx.nn.Linear(8, 8, key=key)}
+    }
+    target = mxft.TargetSpec(
+        tags_any=("attention.q",), target_kind="projection_segment"
+    )
+    adapted = apply(model, config(target=target), key=key)
+    assert adapted["attn"]["q"].projection_segments == ()
+    assert eqx.tree_equal(adapted["attn"]["k"], model["attn"]["k"])
 
 
 def test_lora_accepts_external_linear_like_targets():
@@ -249,6 +284,9 @@ def test_lora_fan_in_fan_out_external_linear_merges_in_base_layout():
 
     assert jnp.allclose(trained(x), merged(x), atol=1e-6)
     assert merged.qlinear.base.weight.shape == model.qlinear.weight.shape
+
+    batched = jnp.stack([x, -2 * x]).reshape(1, 2, 3)
+    assert jnp.allclose(trained.qlinear(batched), merged.qlinear(batched), atol=1e-6)
 
 
 def test_lora_config_to_dict_keeps_every_target_field():
@@ -345,6 +383,26 @@ def test_additive_lifecycle_preserves_output_dtype_and_errors(family, dtype):
     with pytest.raises(ValueError) as error:
         merged.merge()
     assert str(error.value) == f"{family[0]} module is already merged."
+
+
+@pytest.mark.parametrize(
+    "family",
+    [family for family in FAMILIES if family[0] in {"AdaLoRA", "RandLoRA"}],
+    ids=lambda family: family[0],
+)
+def test_factored_adapter_gradients_match_dense_projection(family):
+    wrapper = _adapt_linear(eqx.nn.Linear(5, 3, key=jr.key(5)), family)
+    x = jr.normal(jr.key(6), (7, 5))
+    weights = jr.normal(jr.key(7), (7, 3))
+
+    def loss(w, x, *, dense):
+        y = (jax.vmap(w.base)(x) + x @ w.delta_weight().T) if dense else jax.vmap(w)(x)
+        return jnp.sum(y * weights)
+
+    grad = jax.jit(jax.grad(loss, (0, 1)), static_argnames="dense")
+    expected = grad(wrapper, x, dense=True)
+    actual = grad(wrapper, x, dense=False)
+    assert eqx.tree_equal(actual, expected, rtol=2e-5, atol=1e-6)
 
 
 def test_unmergeable_policy_is_checked_before_merged_state():

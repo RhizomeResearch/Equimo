@@ -329,7 +329,8 @@ auto-imports every module and merges each module's `__all__` into the package na
   running variance. In training it raises when exactly one valid observation remains across `axis_name` (`error_if` at
   run time), or, with a literal `example_valid=True`, when the batch statically has fewer than two tokens; a batch with
   no valid observation returns zeros and leaves the state unchanged. With `norm_layer="batchnorm"`, `PlainMaskDecoder`
-  requires an `eqx.nn.State` and returns `(output, state)` whenever a state is passed. `[pmd.py:ReferenceBatchNorm]`,
+  requires an `eqx.nn.State` and returns `(output, state)` whenever a state is passed. A literal `example_valid=True`
+  derives the observation count from the token count and mapped axis sizes. `[pmd.py:ReferenceBatchNorm]`,
   `[pmd.py:PlainMaskDecoder]`
 - Mask states hold float32 per-block probabilities whose length must equal the decoder or query-block count. EoMT and
   PMT treat `mask_state=None` as all-ones probabilities, which keeps every mask while masked attention is on.

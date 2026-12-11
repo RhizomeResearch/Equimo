@@ -13,6 +13,8 @@ import jax.random as jr
 from meristax.core.ops import softmax
 from meristax.utils import pool_sd
 
+from ._reductions import generalized_mean, weighted_mean
+
 PoolName = Literal[
     "auto",
     "none",
@@ -55,11 +57,10 @@ class MeanTokenPool(eqx.Module):
         if mask is None:
             return jnp.mean(x, axis=self.axis)
 
-        weights = mask.astype(x.dtype)
+        weights = mask
         while weights.ndim < x.ndim:
             weights = jnp.expand_dims(weights, axis=-1)
-        total = jnp.sum(weights, axis=self.axis)
-        return jnp.sum(x * weights, axis=self.axis) / jnp.maximum(total, self.eps)
+        return weighted_mean(x, weights, self.axis, self.eps)
 
 
 class MeanPatchPool(eqx.Module):
@@ -226,8 +227,7 @@ class GeMPool(eqx.Module):
 
     def __call__(self, x: jax.Array, **kwargs) -> jax.Array:
         del kwargs
-        x = jnp.clip(x, min=self.eps)
-        return jnp.mean(x**self.p, axis=self.axis) ** (1.0 / self.p)
+        return generalized_mean(x, self.axis, self.p, self.eps)
 
 
 class LastTokenPool(eqx.Module):

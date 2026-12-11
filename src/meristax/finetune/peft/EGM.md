@@ -135,6 +135,9 @@ VPT, P-Tuning v2), and BitFit.
   `eqx.tree_at`; `apply_prompts` instead wraps the whole model in `PromptedModel`, and `apply_prefixes` swaps attentions
   and then wraps the result in `PrefixTunedModel` [lora.py:apply_lora] [base.py:map_wrappers] [prompts.py:apply_prompts]
   [prefix.py:apply_prefixes]
+- Fan-in/fan-out LoRA, AdaLoRA and RandLoRA apply low-rank factors directly during training. Their `delta_weight()`
+  methods reconstruct the dense update in the base weight layout for merging [lora.py:LoRALinear]
+  [lora.py:AdaLoRAModule] [lora.py:RandLoRALinear].
 - Delta starts at zero: LoRA `lora_B`, DoRA `lora_B`, RandLoRA `basis_scales`, FourierFT coefficients, AdaLoRA
   `singular`, VeRA `vera_output_scale` (`trainable_output_scale_init=0.0`), bottleneck adapter up projections and
   biases, and OFT skew parameters are zero-initialized; AdapterFusion starts with zero query/key and identity value
@@ -195,13 +198,15 @@ VPT, P-Tuning v2), and BitFit.
   [adapters.py:add_adapter] [adapters.py:\_add_output_adapter_at_path]
 - In `apply_lora` and `apply_dora`, a path containing `qkv` or a module whose leaves are tagged `attention.qkv` selects
   `LoRAMergedLinear` / `DoRAMergedLinear` [\_common.py:ModuleTargets]; `apply_eva_lora` always builds `LoRALinear`. QKV
-  projection segments require the output dim to be divisible by 3 and axis 0. `LoRALinear` and `RandLoRALinear` zero
-  delta rows outside the selected q/k/v segments, only with `target_kind="projection_segment"`. IA3 ignores
-  `target_kind`: it builds segments whenever the target names q, k, or v, and leaves the other rows at scale 1. LoRA-FA,
-  AdaLoRA, FourierFT, EVA, DoRA, VeRA, and OFT build no segments and change every row [lora.py:apply_lora]
-  [lora.py:apply_eva_lora] [lora.py:LoRALinear] [lora.py:RandLoRALinear] [lora.py:\_projection_segments_for_target]
-  [lora.py:\_mask_projection_segments] [\_common.py:qkv_projection_segments] [ia3.py:IA3Linear] [dora.py:apply_dora]
-  [vera.py:apply_vera] [adapters.py:apply_orthogonal_adapters]
+  segment targeting respects the target's depth and exclusions. Segment widths use the logical output dimension,
+  including for transposed base weights. Fused output width must be divisible by three. Separate Q, K and V modules
+  train their full selected projections. `LoRALinear` and `RandLoRALinear` zero delta rows outside the selected q/k/v
+  segments, only with `target_kind="projection_segment"`. IA3 ignores `target_kind`: it builds segments whenever the
+  target names q, k, or v, and leaves the other rows at scale 1. LoRA-FA, AdaLoRA, FourierFT, EVA, DoRA, VeRA, and OFT
+  build no segments and change every row [lora.py:apply_lora] [lora.py:apply_eva_lora] [lora.py:LoRALinear]
+  [lora.py:RandLoRALinear] [lora.py:\_projection_segments_for_target] [lora.py:\_mask_projection_segments]
+  [\_common.py:qkv_projection_segments] [ia3.py:IA3Linear] [dora.py:apply_dora] [vera.py:apply_vera]
+  [adapters.py:apply_orthogonal_adapters]
 - Merge contract: `merge` raises `ValueError` if the wrapper is not mergeable or already merged, adds the delta cast to
   the base weight dtype, and sets `merged=True`; `unmerge` of an unmerged wrapper returns it unchanged; a merged wrapper
   returns `base(x)` [lora.py:AdaLoRAModule] [lora.py:\_merge_additive_lora] [adapters.py:OrthogonalLinear]
@@ -279,12 +284,15 @@ VPT, P-Tuning v2), and BitFit.
   [lora.py:AdaLoRAModule] [adapters.py:OrthogonalLinear]. The LoRA-FA custom-VJP update casts A, B, `x`, the scaling,
   and the correction matrix to at least float32 (the hand-written cotangents need one dtype, and the corrected gradient
   divides by `scaling**2`), DoRA row norms and the initial magnitude are computed in at least float32 and returned in
-  the magnitude dtype (so a wrapper is its base at initialization in bfloat16), and the OFT Cayley solve runs in at
-  least float32 and is cast back to the skew dtype. `RandLoRALinear.delta_weight` and `FourierFTLinear.delta_weight`
-  (whose inverse DFT runs in at least complex64, cast back to the coefficient dtype) keep the adapter's dtype, and
-  `OrthogonalLinear.effective_weight` multiplies the base weight by the rotation without a cast, so it returns their
-  promoted dtype (float32 for a bfloat16 skew over a float32 base); merges cast to the base weight dtype
-  [lora.py:LoRAFALinear] [dora.py:DoRALinear] [dora.py:\_init_magnitude] [adapters.py:\_cayley]
+  the magnitude dtype (so a wrapper is its base at initialization in bfloat16). DoRA divides magnitude by guarded norm
+  in wide precision before scaling projected activations or merged weights. Unchanged rows reproduce the native
+  low-precision dot and bias rounding while retaining adapter and magnitude gradients. Base-norm initialization stores
+  the magnitude in the base dtype, so initial row norms must fit that dtype. Zero rows have a finite norm derivative.
+  The OFT Cayley solve runs in at least float32 and is cast back to the skew dtype. `RandLoRALinear.delta_weight` and
+  `FourierFTLinear.delta_weight` (whose inverse DFT runs in at least complex64, cast back to the coefficient dtype) keep
+  the adapter's dtype, and `OrthogonalLinear.effective_weight` multiplies the base weight by the rotation without a
+  cast, so it returns their promoted dtype (float32 for a bfloat16 skew over a float32 base); merges cast to the base
+  weight dtype [lora.py:LoRAFALinear] [dora.py:DoRALinear] [dora.py:\_init_magnitude] [adapters.py:\_cayley]
   [lora.py:RandLoRALinear.delta_weight] [lora.py:FourierFTLinear.delta_weight]
   [adapters.py:OrthogonalLinear.effective_weight]
 - When the base attention has `implementation == "cudnn"`, `PrefixAttention` calls `_fused_attention` instead of the

@@ -12,6 +12,7 @@ from meristax.core.layers._registry import make_get, make_register
 from meristax.core.layers.activation import get_act
 from meristax.core.layers.norm import get_norm
 from meristax.core.layers.weight_init import WeightInit, make_linear
+from meristax.core.ops._norm import l2_norm
 
 _FFN_REGISTRY: dict[str, type[eqx.Module]] = {}
 
@@ -59,9 +60,10 @@ class WeightNormLinear(eqx.Module):
         Returns:
             Transformed tensor of shape (seqlen, out_features)
         """
-        v_f32 = self.weight_v.astype(jnp.float32)
-        v_norm = jnp.linalg.norm(v_f32, ord=2, axis=1, keepdims=True)
-        normalized_v = (v_f32 / v_norm).astype(self.weight_v.dtype)
+        v_norm = l2_norm(self.weight_v, axis=1, keepdims=True)
+        normalized_v = (self.weight_v / jnp.where(v_norm == 0, 1, v_norm)).astype(
+            self.weight_v.dtype
+        )
         weight = self.weight_g * normalized_v
 
         out = x @ weight.T
@@ -153,9 +155,7 @@ class DINOHead(eqx.Module):
         x = _apply_linear(self.fc3, x, key=key, inference=inference, site=2)
 
         x_f32 = x.astype(jnp.float32)
-        x = (
-            x_f32 / (jnp.linalg.norm(x_f32, ord=2, axis=-1, keepdims=True) + 1e-12)
-        ).astype(x.dtype)
+        x = (x_f32 / (l2_norm(x_f32, axis=-1, keepdims=True) + 1e-12)).astype(x.dtype)
 
         x = self.last(x)
 

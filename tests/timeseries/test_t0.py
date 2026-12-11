@@ -57,6 +57,24 @@ def test_forward_shape_finite_and_monotonic(model):
     assert bool(jnp.all(jnp.diff(output, axis=-1) >= 0))
 
 
+def test_fp16_quantiles_add_base_before_rounding_the_cumulative_increments(model):
+    bias = jnp.tile(
+        jnp.array([-60_000, 30_000, 30_000, 30_000, 30_000], jnp.float16),
+        model.patch_size,
+    )
+
+    # A constant decoder isolates the monotone readout from the transformer.
+    def decode(x, *, key, inference):
+        return jnp.broadcast_to(bias, (*x.shape[:-1], bias.size))
+
+    model = eqx.tree_at(lambda m: m.decoder, model, decode)
+    output = eqx.filter_jit(model)(*_inputs(), inference=True)
+    assert output.dtype == bias.dtype
+    np.testing.assert_array_equal(
+        output[0, 0, 0], [-60_000, -30_000, 0, 30_000, 60_000]
+    )
+
+
 def test_features_flatten_variates_and_patches(model):
     features = model.features(*_inputs(), key=KEY, inference=True)
     assert features.shape == (4, 16)
@@ -158,16 +176,22 @@ def test_predict_validates_public_inputs(model):
         )
 
 
-def test_predict_rolls_out_beyond_native_horizon():
+@pytest.mark.parametrize("levels", [(0.5,), (0.25, 0.75)])
+def test_predict_rolls_out_beyond_native_horizon(levels):
     model = _tiny(patch_size=512)
 
-    forecast = model.predict(
-        jnp.linspace(-1.0, 1.0, 16, dtype=jnp.float32),
-        horizon=1025,
-        quantiles=(0.5,),
+    context = jnp.linspace(-1.0, 1.0, 16, dtype=jnp.float32)
+    future = None if len(levels) == 1 else jnp.ones((1, 1, 1041), dtype=jnp.float32)
+    forecast = eqx.filter_jit(lambda m, x, f: m.predict(x, 1025, levels, f))(
+        model, context, future
+    )
+    eager = model.predict(context, 1025, levels, future)
+    np.testing.assert_allclose(
+        forecast.quantiles, eager.quantiles, atol=1e-5, rtol=1e-5
     )
 
-    assert forecast.quantiles.shape == (1, 1025, 1)
+    assert forecast.quantiles.shape == (1, 1025, len(levels))
+    assert forecast.quantile_levels == levels
     assert bool(jnp.all(jnp.isfinite(forecast.quantiles)))
 
 

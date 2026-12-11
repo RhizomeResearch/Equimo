@@ -98,8 +98,9 @@ tabular layer registry.
   (`preferred_element_type=promote_types(result_type(q, k), float32)`, so float64 stays float64) before
   `jax.nn.softmax`, and probabilities are cast back to the value dtype; fewer KV heads than query heads are repeated
   [attention.py:\_scaled_dot_product_attention].
-- `AttentionDecoder` uses `meristax.core.ops.softmax` on scores accumulated in at least float32, averages over heads,
-  and returns `log(clip(probs, 1e-5) + 3e-5)` [decoder.py:AttentionDecoder.\_\_call\_\_].
+- `AttentionDecoder` uses `meristax.core.ops.softmax` on scores accumulated in at least float32, averages probabilities
+  over heads and sums their mass per class in that precision, and casts the final log probabilities to the query dtype.
+  It computes `log(clip(probs, 1e-5) + 3e-5)` [decoder.py:AttentionDecoder.\_\_call\_\_].
 - `regression_borders` ports upstream `_spline_based_regression_borders`: float64 `np.interp` over the v2.5 reference
   points (x scaled by `num_buckets / 5000`, antisymmetric around index `num_buckets / 2`, ends at ±128), cast to
   float32, so it bit-matches the upstream buffer; `num_buckets < 1` raises `ValueError` [decoder.py:regression_borders].
@@ -115,11 +116,12 @@ tabular layer registry.
   with `num_kv_heads_test` set, test rows attend through only the first `num_kv_heads_test` KV heads
   [attention.py:InContextAttention.\_\_call\_\_]. `InducedAttentionBlock` summarizes only training rows into inducing
   vectors [blocks.py:InducedAttentionBlock.\_\_call\_\_].
-- `Preprocessor` computes imputation means and standardization statistics from training rows only (sample std, `ddof=1`,
-  std of 1 for a single training row or zero-variance columns), clips to `[-100, 100]`, and stacks `feature_group_size`
-  column copies, copy `i` rolled with `jnp.roll(x, -(2**i), axis=1)` for `i` in `range(feature_group_size)` (shifts 1,
-  2, 4, ..., so no unshifted copy is kept); NaN/+inf/-inf indicators use values `-2`, `2`, `4` and are rolled and
-  appended the same way [preprocessing.py:Preprocessor.\_\_call\_\_].
+- `Preprocessor` computes imputation means, standardization statistics and the denominator epsilon in at least float32
+  using training rows only (sample std, `ddof=1`, std of 1 for a single training row or zero-variance columns), clips to
+  `[-100, 100]`, rounds normalized values to the input's float dtype, and stacks `feature_group_size` column copies,
+  copy `i` rolled with `jnp.roll(x, -(2**i), axis=1)` for `i` in `range(feature_group_size)` (shifts 1, 2, 4, ..., so no
+  unshifted copy is kept); NaN/+inf/-inf indicators use values `-2`, `2`, `4` and are rolled and appended the same way
+  [preprocessing.py:Preprocessor.\_\_call\_\_].
 - `SoftmaxScaling` always runs its MLPs with `inference=True` [attention.py:SoftmaxScaling.\_\_call\_\_].
 - The attention blocks accept `key=None` by returning `None` subkeys; otherwise keys are split with `split_for_mode`
   [src/meristax/core/\_prng.py:split_optional_key]. With a `None` key outside inference, a `drop_path` rate strictly

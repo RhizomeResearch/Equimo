@@ -16,6 +16,7 @@ from meristax.core._prng import site_key, split_optional_key
 from meristax.core.ops import softmax
 
 from ._blocks import prefix_token_count
+from ._reductions import generalized_mean, l2_normalize, weighted_mean
 from ._typing import PyTree
 from .config import FeatureSpec
 from .heads import AttentionPoolingClassifierHead, IdentityHead, LinearHead, _call_head
@@ -998,8 +999,7 @@ def _pool_declared_features(
             feature_axis, sequence_axes
         )
     if pooling == "gem":
-        clipped = jnp.clip(features, min=1e-6)
-        result = jnp.mean(clipped**3.0, axis=sequence_axes) ** (1.0 / 3.0)
+        result = generalized_mean(features, sequence_axes, 3.0, 1e-6)
         return result, _axis_after_reduction(feature_axis, sequence_axes)
     if pooling == "last_token":
         if len(sequence_axes) != 1:
@@ -1091,10 +1091,9 @@ def _masked_mean(
     feature_axis: int,
 ) -> jax.Array:
     valid = jnp.logical_not(padding_mask.astype(bool))
-    weights = jnp.expand_dims(valid.astype(features.dtype), axis=feature_axis)
-    total = jnp.sum(weights, axis=sequence_axis)
-    summed = jnp.sum(features * weights, axis=sequence_axis)
-    return jnp.where(total > 0, summed / jnp.maximum(total, 1), 0)
+    weights = jnp.expand_dims(valid, axis=feature_axis)
+    pooled = weighted_mean(features, weights, sequence_axis, 1)
+    return jnp.where(jnp.any(weights, axis=sequence_axis), pooled, 0)
 
 
 def _last_valid_token(
@@ -1136,16 +1135,13 @@ def _normalize_features(
 ) -> jax.Array:
     if normalization == "none":
         return features
-    dtype = features.dtype
-    working = features.astype(jnp.float32)
     if normalization == "l2":
-        scale = jnp.linalg.norm(working, axis=feature_axis, keepdims=True)
-        normalized = working / jnp.maximum(scale, 1e-12)
-    else:
-        mean = jnp.mean(working, axis=feature_axis, keepdims=True)
-        variance = jnp.mean((working - mean) ** 2, axis=feature_axis, keepdims=True)
-        normalized = (working - mean) / jnp.sqrt(variance + 1e-6)
-    return normalized.astype(dtype)
+        return l2_normalize(features, 1e-12, feature_axis)
+    working = features.astype(jnp.float32)
+    mean = jnp.mean(working, axis=feature_axis, keepdims=True)
+    variance = jnp.mean((working - mean) ** 2, axis=feature_axis, keepdims=True)
+    normalized = (working - mean) / jnp.sqrt(variance + 1e-6)
+    return normalized.astype(features.dtype)
 
 
 class _TokenLayout(NamedTuple):
@@ -1635,8 +1631,7 @@ def _apply_norm_to_tokens(norm: eqx.Module | None, tokens: jax.Array) -> jax.Arr
 def _maybe_l2_normalize(x: jax.Array, enabled: bool, eps: float) -> jax.Array:
     if not enabled:
         return x
-    norm = jnp.linalg.norm(x, axis=-1, keepdims=True)
-    return x / jnp.maximum(norm, eps)
+    return l2_normalize(x, eps)
 
 
 def _has_cls_token(model: PyTree) -> bool:

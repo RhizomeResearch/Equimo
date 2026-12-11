@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import equinox as eqx
+import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import pytest
 
 import meristax.finetune as mxft
@@ -225,3 +227,22 @@ def test_attention_pool_takes_bfloat16_scores_in_float32():
     assert jnp.allclose(
         pooled[1].astype(jnp.float32), 1 / (1 + jnp.exp(-1.0)), atol=1e-2
     )
+
+
+@pytest.mark.parametrize("dtype", [jnp.float16, jnp.bfloat16])
+def test_low_precision_pooling_preserves_constant_features_and_gradients(dtype):
+    x = jnp.full((257, 2), 50, dtype)
+    pooled = mxft.GeMPool()(x)
+    assert pooled.dtype == dtype
+    np.testing.assert_array_equal(pooled, 50)
+    for count in (0, 257):
+        mask = jnp.arange(len(x)) < count
+        value, gradient = jax.jit(
+            jax.value_and_grad(
+                lambda features, mask: mxft.MeanTokenPool()(features, mask=mask).sum()
+            )
+        )(x, mask)
+        assert value == (100 if count else 0)
+        np.testing.assert_allclose(
+            gradient.astype(jnp.float32), 1 / count if count else 0, rtol=0.005
+        )

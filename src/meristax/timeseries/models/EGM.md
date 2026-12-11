@@ -45,16 +45,18 @@ exposed both as a raw backbone over flattened variates and through a `predict` r
   Time attention is restricted to the same group, is causal except that future-covariate query patches attend in both
   directions, and excludes key patches whose cells all have mask `1`; group attention is restricted to the same group
   [t0.py:T0.\_masks].
-- Decoded quantiles are monotone non-decreasing along the quantile axis (first value plus cumulative softplus)
-  [t0.py:T0.\_\_call\_\_].
+- Decoded quantiles are monotone non-decreasing along the quantile axis (first value plus cumulative softplus, both
+  combined in at least float32 before casting to the decoder dtype) [t0.py:T0.\_\_call\_\_].
 - `predict` requires `horizon >= 1`, query quantiles strictly ascending, unique, and in `(0, 1)`, and a `patch_size`
   that divides `DEFAULT_MAX_HORIZON` (1024), all checked with `ValueError`; a model with another `patch_size` builds but
   cannot `predict` [t0.py:T0.predict]. It scales inputs with causal or global `arcsinh` normalization, rescales outputs
   with `sinh`, decodes at most `DEFAULT_MAX_HORIZON` (1024) steps per window, rolls out longer horizons with
   probability-weighted quantile paths, and replaces NaN and infinities in the result with 0 \[t0.py:T0.predict,
   t0.py:\_scale_input, t0.py:\_rescale_predictions, t0.py:\_weighted_quantile\].
-- `predict` always runs with `inference=True` and a fixed internal key `jr.PRNGKey(42)`, and uses host-side Python
-  control flow for the rollout loop [t0.py:T0.predict, t0.py:\_predict_step].
+- `predict` runs with `inference=True` and a fixed key `jr.PRNGKey(42)`. Each forecast window is compiled. The full
+  rollout can be compiled with static horizon and query levels; the prepared target rows are contiguous before the
+  covariates, so row selection has static shape. `Forecast` carries the quantile array as data and its levels as static
+  PyTree metadata [t0.py:T0.predict, t0.py:\_predict_step].
 - Pretrained builds accept no config overrides (`allow_pretrained_overrides=False`); `t0` loads the `t0_alpha`
   checkpoint through `_T0_PRETRAINED_IDENTIFIERS = {"t0": "t0_alpha"}`; both accept `pretrained=True` once `t0_alpha` is
   published [t0.py:\_build_t0, t0.py:\_T0_PRETRAINED_IDENTIFIERS].

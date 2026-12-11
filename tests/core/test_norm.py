@@ -58,6 +58,14 @@ def test_rms_norm_gated_matches_reference_formula():
     assert jnp.allclose(layer(x, z=jnp.zeros(DIM)), 0.0, atol=1e-6)
 
 
+def test_rms_norm_gated_preserves_large_finite_gate_products():
+    x = jnp.array([512, -256], jnp.float16)
+    z = jnp.array([256, 512], jnp.float16)
+    out = jax.jit(lambda x, z: RMSNormGated(2)(x, z))(x, z)
+    assert out.dtype == x.dtype
+    np.testing.assert_array_equal(out, [1, -1])
+
+
 @pytest.mark.parametrize("affine", (True, False), ids=("affine", "plain"))
 @pytest.mark.parametrize("cls", (RMSNorm2d, LayerNorm2d))
 def test_2d_norms_normalize_channels_at_each_pixel(cls, affine):

@@ -17,12 +17,12 @@ pip install auxinax
 
 ## Compatibility
 
-This page was checked against Auxinax 2.0.0. Meristax never imports Auxinax, and Auxinax does not import Meristax:
-`auxinax.finetune` reads a plan structurally, through its `trainable`, `frozen`, `labels`, `group_specs`, and
-`identities` fields, plus `combine(trainable)` for the update-step helpers. Auxinax's development dependency group and
-documentation still name Meristax by its former name, Equimo, and the Equimo 2.x range (`equimo>=2.4,<3`;
-`auxinax.integrations.equimo` holds thin wrappers around the functions below). The Meristax 3.0 plan exposes the same
-fields, so the plan contract holds; record the exact Meristax and Auxinax versions of each run.
+The examples on this page run with Meristax 3.0 and Auxinax 3.0. `auxinax.finetune` reads a plan through its
+`trainable`, `frozen`, `labels`, `group_specs`, and `identities` fields. The update-step helpers use
+`combine(trainable)` to rebuild the model. Auxinax also provides `auxinax.integrations.meristax` for operations that use
+Meristax directly. The two packages were tested together for mixed-precision updates, replicated optimizer state,
+sharded batches, and checkpoint replay. [AdamW measurements](adamw_performance.md),
+[reproducible benchmark](../../benchmarks/adamw_training.py)
 
 Auxinax was previously published as Rollfast (1.x). Auxinax 2.0 has the same algorithms, defaults, and state structure
 under the `auxinax` import name, but it cannot restore optimizer-state checkpoints written by Rollfast: finish those
@@ -299,9 +299,9 @@ kron = axft.hybrid_kron_adam_from_plan(plan, total_steps=20)
 print(axft.estimate_optimizer_state_memory(plan, kron, preconditioner_dtype=jnp.bfloat16).preconditioner_bytes)
 ```
 
-The static estimate excludes counters, finite guards, RNG keys, and accumulation buffers, which the measured summary
-includes. `optim.report.estimated_state_bytes` is a first-order Adam estimate and can differ materially for 8-bit and
-Kron state.
+Single-step AdamW and AdamW8 static estimates count the moments. The measured summary includes counters, guards and RNG
+keys. Recent Auxinax versions trace the complete initialized optimizer state for multi-step accumulation, including its
+buffers.
 
 ## Schedule-Free Adam
 
@@ -659,6 +659,10 @@ dtypes, labels, logical IDs, and groups; `axft.plan_fingerprint(trainable, label
 computes it, and optimizer checkpoints record it. They are not interchangeable.
 
 ## Multi-device training
+
+For a fully replicated optimizer, initialize with `jax.jit(optim.init, out_shardings=replicated)(trainable)`, where
+`replicated` is a `NamedSharding` with an empty `PartitionSpec()`. An automatic mesh can otherwise place the entire
+initial state on one GPU until the first update. Use per-leaf layouts for partitioned state.
 
 How clipping sees multiple devices depends on how gradients are laid out:
 

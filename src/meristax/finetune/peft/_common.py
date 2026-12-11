@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import equinox as eqx
@@ -231,7 +231,7 @@ class ModuleTargets:
 
     paths: tuple[Path, ...]
     fused_qkv: tuple[Path, ...]
-    """Wrappable modules tagged ``attention.qkv``, selected by the target or not."""
+    """Wrappable fused QKV modules within the target depth and exclusions."""
 
     def is_fused_qkv(self, path: Path) -> bool:
         """Return whether the module at *path* projects queries, keys and values at once.
@@ -293,10 +293,16 @@ def resolve_module_targets(
             "TargetSpec selected no module to wrap: none of its matched leaves "
             f"is a module's {'/'.join(owners)}."
         )
+    fused_target = replace(
+        FUSED_QKV_TARGET,
+        exclude=target.exclude,
+        min_depth=target.min_depth,
+        max_depth=target.max_depth,
+    )
     fused_qkv = {
         path
         for path in owning_modules(
-            _select_target(model, infos, FUSED_QKV_TARGET, allow_empty=True)
+            _select_target(model, infos, fused_target, allow_empty=True)
         )
         if writable(path) and _wrapper_reading_base(model, path, own) is None
     }

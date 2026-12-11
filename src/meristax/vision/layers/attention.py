@@ -17,6 +17,7 @@ from meristax.core.layers.dropout import DropPathAdd, split_drop_path
 from meristax.core.layers.ffn import get_ffn
 from meristax.core.layers.mamba import Mamba2Mixer
 from meristax.core.layers.norm import LayerScale, get_norm, maybe_layer_scale
+from meristax.core.ops._norm import l2_norm
 from meristax.utils import nearest_power_of_2_divisor
 from meristax.vision.layers.convolution import (
     DoubleConvBlock,
@@ -1045,8 +1046,17 @@ class LinearAttention(eqx.Module):
             jnp.einsum("hnd,hd->hn", q, k_mean, preferred_element_type=jnp.float32)
             + 1e-6
         )
-        kv = jnp.einsum("hnd,hne->hde", k_rope * (n**-0.5), v * (n**-0.5))
-        x = jnp.einsum("hnd,hde->hne", q_rope, kv) * z[..., None].astype(x.dtype)
+        state_dtype = jnp.result_type(q_rope, v, jnp.float32)
+        kv = jnp.einsum(
+            "hnd,hne->hde",
+            k_rope * (n**-0.5),
+            v * (n**-0.5),
+            preferred_element_type=state_dtype,
+        )
+        output = jnp.einsum(
+            "hnd,hde->hne", q_rope, kv, preferred_element_type=state_dtype
+        )
+        x = (output * z[..., None]).astype(x.dtype)
 
         # Reshape output
         x = rearrange(x, "h n d -> n (h d)")
@@ -1813,8 +1823,8 @@ class LinearAngularAttention(eqx.Module):
             sparse = jnp.where(attn > self.sparsity_threshold, attn, 0)
 
         q, k = q.astype(jnp.float32), k.astype(jnp.float32)
-        q = q / (jnp.linalg.norm(q, axis=-1, keepdims=True) + 1e-6)
-        k = k / (jnp.linalg.norm(k, axis=-1, keepdims=True) + 1e-6)
+        q = q / (l2_norm(q, axis=-1, keepdims=True) + 1e-6)
+        k = k / (l2_norm(k, axis=-1, keepdims=True) + 1e-6)
         q, k = q.astype(x.dtype), k.astype(x.dtype)
         dconv_v = self.dconv(v)
 
@@ -1832,7 +1842,7 @@ class LinearAngularAttention(eqx.Module):
         else:
             x_out = 0.5 * v + (1.0 / jnp.pi) * (q.astype(jnp.float32) @ attn_kv)
 
-        x = x_out / (jnp.linalg.norm(x_out, axis=-1, keepdims=True) + 1e-6)
+        x = x_out / (l2_norm(x_out, axis=-1, keepdims=True) + 1e-6)
         x = x.astype(v.dtype)
         x += dconv_v
 

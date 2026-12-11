@@ -168,6 +168,8 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   only its end2end baseline, which has no prompts, trains the encoder in train mode (vit_models.py:33-38,173-174), so
   switching a fully trained prompted base is Meristax's counterpart of end2end. An explicit `base_mode` is kept
   [surgery.py:\_run_fully_trained_prompt_bases_in_call_mode]
+- `prepare_finetune` uses the resolved trainable paths for the partition, optimizer labels and parameter report
+  [surgery.py:prepare_finetune].
 - Trainable paths are resolved from the mode, then `train_head`/`train_norm`/`train_bias`, then wrapper bases with
   `train_base=True` in `peft` mode, minus `freeze` targets and leaves tagged `peft.metadata` or `buffer` (fields
   declared with `meristax.core.parameters.buffer`, such as VeRA bases or a fixed AdaptFormer `scale`), in every mode. A
@@ -288,6 +290,10 @@ optimizer or training loop: plans expose labels and masks for the caller's optim
   return features, and `ContrastiveProjectionHead` returns features that are L2-normalized by default
   [heads.py:LinearHead] [heads.py:LayerNormReadoutHead] [heads.py:IdentityHead] [heads.py:ProjectionHead]
   [heads.py:DenseFeatureAdapter] [heads.py:ContrastiveProjectionHead]
+- Masked means and generalized means accumulate in at least float32 and return the feature dtype. A fully masked finite
+  sequence gives zero with zero input gradient. Contrastive heads, feature distillation and L2-normalized readouts clamp
+  the denominator with a defined derivative at zero [\_reductions.py:weighted_mean] [\_reductions.py:generalized_mean]
+  [\_reductions.py:l2_normalize].
 - Attention pooling softmaxes go through `meristax.core.ops.softmax` with `where=mask` and logits of at least float32.
   `AttentionPoolingClassifierHead` and `FeatureSpec(pooling="attention")` cast the probabilities back to the value
   dtype, and `AttentionPool` (float32 query) returns the pooled features in the feature dtype

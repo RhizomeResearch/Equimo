@@ -201,6 +201,18 @@ def test_weight_norm_linear_normalizes_rows_before_scaling():
     assert jnp.allclose(layer(x), expected, atol=1e-6)
 
 
+def test_zero_weight_row_can_receive_a_gradient():
+    layer = WeightNormLinear(2, 1, key=KEY)
+    x = jnp.array([[2.0, -3.0]], dtype=jnp.float16)
+
+    def loss(v):
+        return eqx.tree_at(lambda m: m.weight_v, layer, v)(x).sum()
+
+    output, grad = jax.jit(jax.value_and_grad(loss))(jnp.zeros_like(x))
+    np.testing.assert_array_equal(output, 0)
+    np.testing.assert_array_equal(grad, x)
+
+
 def test_dino_head_bottleneck_is_linear_before_l2_norm():
     """The final MLP projection is linear before L2 normalization."""
     head = DINOHead(DIM, 32, hidden_features=96, bottleneck_features=24, key=KEY)
@@ -217,6 +229,25 @@ def test_dino_head_bottleneck_is_linear_before_l2_norm():
     np.testing.assert_allclose(head(x), expected, rtol=1e-4, atol=1e-5)
     # key and inference only reach projections that need them.
     assert jnp.array_equal(head(x, key=jr.PRNGKey(1), inference=False), head(x))
+
+
+def test_dino_head_zero_bottleneck_has_finite_gradients():
+    head = DINOHead(4, 4, hidden_features=4, bottleneck_features=4, key=KEY)
+    head = eqx.tree_at(
+        lambda h: (h.fc3.weight, h.fc3.bias),
+        head,
+        (jnp.zeros_like(head.fc3.weight), jnp.zeros_like(head.fc3.bias)),
+    )
+
+    def loss(bias):
+        return eqx.tree_at(lambda h: h.fc3.bias, head, bias)(jnp.zeros((1, 4))).sum()
+
+    grad = jax.jit(jax.grad(loss))(head.fc3.bias)
+    weights = np.asarray(head.last.weight_v)
+    expected = (weights / np.linalg.norm(weights, axis=1, keepdims=True)).sum(
+        axis=0
+    ) / 1e-12
+    np.testing.assert_allclose(grad, expected, rtol=1e-5)
 
 
 def test_dino_head_defaults_follow_dinov2():

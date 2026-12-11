@@ -297,13 +297,14 @@ class LoRALinear(eqx.Module):
             if self.dropout > 0.0 and not inference
             else x
         )
-        if self.fan_in_fan_out:
-            return _common.as_activation(y + x_drop @ self.delta_weight(), x)
         lora_B = self.lora_B
         if self.rank_mask is not None:
             lora_B = lora_B * self.rank_mask[None, :]
         lora_B = _mask_projection_segments(lora_B, self.projection_segments)
-        update = lora_B @ (self.lora_A @ x_drop)
+        if self.fan_in_fan_out:
+            update = (x_drop @ self.lora_A.T) @ lora_B.T
+        else:
+            update = lora_B @ (self.lora_A @ x_drop)
         return _common.as_activation(y + update * self.scaling, x)
 
     def delta_weight(self) -> jax.Array:
@@ -579,9 +580,14 @@ class RandLoRALinear(eqx.Module):
         y = _common.call_base(self.base, x, key=key, inference=inference)
         if self.merged:
             return _common.as_activation(y, x)
-        if x.ndim == 1:
-            return _common.as_activation(y + self.delta_weight() @ x, x)
-        return _common.as_activation(y + x @ self.delta_weight().T, x)
+        hidden = jnp.einsum("bri,...i->...br", jax.lax.stop_gradient(self.random_A), x)
+        update = jnp.einsum(
+            "bor,...br->o...",
+            jax.lax.stop_gradient(self.random_B),
+            hidden * self.basis_scales[:, None],
+        )
+        update = _mask_projection_segments(update, self.projection_segments)
+        return _common.as_activation(y + jnp.moveaxis(update, 0, -1) * self.scaling, x)
 
     def delta_weight(self) -> jax.Array:
         """Return the dense update composed from all random bases."""
@@ -793,14 +799,17 @@ class AdaLoRAModule(eqx.Module):
     ) -> jax.Array:
         y = _common.call_base(self.base, x, key=key, inference=inference)
         if not self.merged:
-            y = y + self.delta_weight() @ x
+            y = y + (self._scaled_left_factor() @ (self.Q @ x)) * self.scaling
         return _common.as_activation(y, x)
 
-    def delta_weight(self) -> jax.Array:
+    def _scaled_left_factor(self) -> jax.Array:
         singular = self.singular
         if self.final_mask is not None:
             singular = singular * self.final_mask.astype(singular.dtype)
-        return (self.P * singular[None, :]) @ self.Q * self.scaling
+        return self.P * singular[None, :]
+
+    def delta_weight(self) -> jax.Array:
+        return self._scaled_left_factor() @ self.Q * self.scaling
 
     def orthogonality_loss(self) -> jax.Array:
         p = self.P.astype(jnp.float32)
@@ -856,9 +865,8 @@ def apply_lora(
                 f"{type(module).__name__}, expected a linear-like module."
             )
         linear_module = cast(_LinearLike, module)
-        wrapper_type = (
-            LoRAMergedLinear if targets.is_fused_qkv(module_path) else LoRALinear
-        )
+        fused = targets.is_fused_qkv(module_path)
+        wrapper_type = LoRAMergedLinear if fused else LoRALinear
         lora_A = lora_B = None
         base_weight_delta = None
         metadata: tuple[tuple[str, str], ...] = ()
@@ -888,7 +896,11 @@ def apply_lora(
             lora_B=lora_B,
             rank_mask=rank_mask,
             base_weight_delta=base_weight_delta,
-            projection_segments=_projection_segments_for_target(module, config.target),
+            projection_segments=_projection_segments_for_target(
+                linear_module.weight.shape[1 if config.fan_in_fan_out else 0],
+                config.target,
+                fused=fused,
+            ),
             metadata=metadata,
         )
         updated = eqx.tree_at(
@@ -999,10 +1011,10 @@ def apply_randlora(
     """Apply RandLoRA wrappers with frozen random low-rank bases."""
 
     config = RandLoRAConfig() if config is None else config
-    module_paths = _target_linear_module_paths(model, config.target, tagger=tagger)
-    keys = jr.split(key, len(module_paths))
+    targets = _lora_targets(model, config.target, tagger=tagger)
+    keys = jr.split(key, len(targets.paths))
     updated = model
-    for module_path, subkey in zip(module_paths, keys, strict=True):
+    for module_path, subkey in zip(targets.paths, keys, strict=True):
         module = get_path(updated, module_path)
         if _common.inside_wrapper(updated, module_path, RandLoRALinear):
             continue
@@ -1030,7 +1042,9 @@ def apply_randlora(
                 key=subkey,
                 seed=config.seed,
                 projection_segments=_projection_segments_for_target(
-                    module, config.target
+                    _linear_weight(module).shape[0],
+                    config.target,
+                    fused=targets.is_fused_qkv(module_path),
                 ),
                 metadata=(
                     ("method", "randlora"),
@@ -1776,12 +1790,14 @@ def _metadata_pairs(metadata: Any) -> tuple[tuple[str, str], ...]:
 
 
 def _projection_segments_for_target(
-    module: eqx.Module,
+    out_features: int,
     target: TargetSpec,
+    *,
+    fused: bool,
 ) -> tuple[ProjectionSegment, ...]:
-    if target.target_kind != "projection_segment":
+    if not fused or target.target_kind != "projection_segment":
         return ()
-    return _common.qkv_projection_segments(_linear_weight(module).shape[0], target)
+    return _common.qkv_projection_segments(out_features, target)
 
 
 def _mask_projection_segments(
@@ -1797,7 +1813,7 @@ def _mask_projection_segments(
                 "LoRA projection segments currently use logical output axis 0."
             )
         mask = mask.at[segment.start : segment.stop].set(1)
-    return delta * mask[:, None]
+    return delta * jax.lax.broadcast_in_dim(mask, delta.shape, (0,))
 
 
 def _init_lora(

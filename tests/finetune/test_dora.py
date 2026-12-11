@@ -6,9 +6,103 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.random as jr
+import numpy as np
 import pytest
 
 import meristax.finetune as mxft
+
+
+@pytest.mark.parametrize("norm_impl", ["dense", "factored"])
+def test_dora_preserves_zero_rows_and_large_finite_projections(norm_impl):
+    base = eqx.nn.Linear(2, 2, use_bias=False, key=jr.PRNGKey(0))
+    base = eqx.tree_at(
+        lambda m: m.weight, base, jnp.array([[0, 0], [512, 0]], dtype=jnp.float16)
+    )
+    layer = mxft.DoRALinear(
+        base,
+        rank=1,
+        alpha=1.0,
+        scaling="alpha_over_r",
+        dropout=0.0,
+        eps=1e-6,
+        train_base=True,
+        mergeable=True,
+        norm_impl=norm_impl,
+        key=jr.PRNGKey(1),
+    )
+    value = jnp.array([2.0, 1.0], jnp.float16)
+    out = eqx.filter_jit(layer)(value, inference=True)
+    assert jnp.array_equal(out, base(value))
+    assert jnp.array_equal(layer.weight(), base.weight)
+    grad = eqx.filter_grad(
+        lambda m: m(value, inference=True).astype(jnp.float32).sum()
+    )(layer)
+    assert all(jnp.all(jnp.isfinite(x)) for x in jax.tree.leaves(grad))
+
+    small_magnitude = eqx.tree_at(
+        lambda m: m.magnitude, layer, jnp.array([0, 1], jnp.float16)
+    )
+    large_input = jnp.array([256, 1], jnp.float16)
+    np.testing.assert_array_equal(
+        eqx.filter_jit(small_magnitude)(large_input, inference=True), [0, 256]
+    )
+
+    # The adapted direction and its projection exceed FP16 range, although
+    # scaling to the learned magnitude makes the merged weight and output finite.
+    grown = eqx.tree_at(
+        lambda m: (m.lora_A, m.lora_B),
+        layer,
+        (jnp.array([[512, 0]], jnp.float16), jnp.array([[0], [256]], jnp.float16)),
+    )
+    np.testing.assert_array_equal(grown.weight(), base.weight)
+    np.testing.assert_array_equal(
+        eqx.filter_jit(grown)(value, inference=True), base(value)
+    )
+
+
+@pytest.mark.parametrize("dtype", [jnp.bfloat16, jnp.float16])
+def test_zero_adapter_retains_base_projection_rounding_before_bias(dtype):
+    base = eqx.nn.Linear(32, 64, key=jr.key(42), dtype=dtype)
+    x = jr.normal(jr.key(43), (32,), dtype=dtype)
+    layer = mxft.DoRALinear(
+        base,
+        rank=2,
+        alpha=1,
+        scaling="alpha_over_r",
+        dropout=0,
+        eps=1e-6,
+        train_base=False,
+        mergeable=True,
+        key=jr.key(0),
+    )
+    out, reference = jax.jit(lambda x: (layer(x, inference=True), base(x)))(x)
+    np.testing.assert_array_equal(out, reference)
+
+    biased = eqx.tree_at(
+        lambda m: (m.base.weight, m.base.bias, m.magnitude),
+        layer,
+        (
+            jnp.zeros_like(base.weight),
+            jnp.full_like(base.bias, 60000),
+            jnp.ones_like(layer.magnitude),
+        ),
+    )
+    np.testing.assert_array_equal(
+        eqx.filter_jit(biased)(x, inference=True), biased.base.bias
+    )
+
+    amplified = eqx.tree_at(
+        lambda m: (m.base.weight, m.magnitude),
+        biased,
+        (jnp.eye(64, 32, dtype=dtype), jnp.full_like(layer.magnitude, 1024)),
+    )
+    unit = jnp.ones_like(x)
+    expected = (
+        biased.base.bias.astype(jnp.float32) + 1024 * (jnp.arange(64) < 32)
+    ).astype(dtype)
+    np.testing.assert_array_equal(
+        eqx.filter_jit(amplified)(unit, inference=True), expected
+    )
 
 
 def test_dora_zero_update_preserves_base_outputs(tiny_vision_transformer):

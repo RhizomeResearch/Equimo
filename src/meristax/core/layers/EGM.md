@@ -174,7 +174,8 @@ Not re-exported from `meristax.core.layers.__all__`; import from `meristax.core.
   token and head, weighted by `dt * exp(A_log)` (`n_groups` only widens B and C to `n_groups * d_state`, as in VSSD),
   followed by `norm(y) * z` (`RMSNormGated` applies `SiLU(z)` before normalizing). It uses
   `meristax.core.ops.non_causal_linear_attn` ([../ops/EGM.md](../ops/EGM.md)). `dt_bias`, `A_log` and `D` are tagged
-  `ssm`, which keeps them out of weight decay by default.
+  `ssm`, which keeps them out of weight decay by default. The softplus time steps and exponential decay factors stay in
+  float32 through their product; the mixer restores the activation dtype before normalization.
 - `[generic.py:Residual]`: computes `drop_path(x, ls(module(x)))`. The wrapped module receives `key` and `inference`
   only when `pass_args=True`.
 - `[generic.py:WindowedSequence]`: pads a `(C, H, W)` input to a multiple of `window_size`, runs the blocks on each
@@ -284,12 +285,13 @@ Not re-exported from `meristax.core.layers.__all__`; import from `meristax.core.
   `[norm.py:GRN]`, `[norm.py:LayerNorm2d]`: compute in at least float32 (`LayerNorm2d` uses
   `promote_types(x.dtype, float32)` and casts affine parameters to that dtype) and return the input dtype. `eps` is a
   static field on all of them except `DyT`, which accepts and ignores `eps` so it can be built as
-  `norm_layer(dim, eps=eps)`. `RMSNormGated` multiplies `x * z` before the float32 cast, so that product uses the
-  promoted dtype of `x` and `z`.
+  `norm_layer(dim, eps=eps)`. `RMSNormGated` promotes `x` before multiplying by `z` so large FP16 gate products remain
+  finite.
 - `[norm.py:LayerScale.__call__]`: raises `ValueError` on a channel mismatch, and casts `gamma` to `x.dtype`.
 - `[norm.py:GRN.__call__]`: guards the `sqrt` gradient at 0 with `jnp.where`.
 - `[ffn.py:DINOHead.__call__]`: L2-normalizes in float32 with `+1e-12` in the denominator, then casts back.
-  `[ffn.py:WeightNormLinear.__call__]` computes the row norm in float32 with no epsilon.
+  `[ffn.py:WeightNormLinear.__call__]` uses the same finite norm derivative at zero. A zero weight row uses a unit
+  divisor so it can receive a gradient.
 
 ### Rotary
 
