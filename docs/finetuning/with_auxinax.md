@@ -12,7 +12,7 @@ alternative.
 Install it next to Meristax:
 
 ```bash
-pip install auxinax
+pip install "auxinax>=3.0"
 ```
 
 ## Compatibility
@@ -24,16 +24,18 @@ Meristax directly. The two packages were tested together for mixed-precision upd
 sharded batches, and checkpoint replay. [AdamW measurements](adamw_performance.md),
 [reproducible benchmark](../../benchmarks/adamw_training.py)
 
-Auxinax was previously published as Rollfast (1.x). Auxinax 2.0 has the same algorithms, defaults, and state structure
-under the `auxinax` import name, but it cannot restore optimizer-state checkpoints written by Rollfast: finish those
-runs with Rollfast 1.x or start the optimizer state afresh. Model weights and deltas saved by Meristax are unaffected.
-See the [Auxinax repository](https://github.com/RhizomeResearch/auxinax) for its changelog and migration guide.
+Auxinax cannot restore optimizer-state checkpoints written by releases before 2.0: finish those runs with the release
+that wrote them or start the optimizer state afresh. Auxinax 3.0 changed the updates of several methods, so only some
+2.x optimizer states resume
+([resuming a 2.x run](https://github.com/RhizomeResearch/auxinax/blob/main/docs/finetuning/compatibility.md#resuming-a-2x-run)).
+Model weights and deltas saved by Meristax are unaffected. See the
+[Auxinax repository](https://github.com/RhizomeResearch/auxinax) for its changelog and migration guide.
 
 Two names exist in both libraries with different meanings:
 
 | Name            | `meristax.finetune` (`mxft`)                                                                                                                       | `auxinax.finetune` (`axft`)                                                                                                                                      |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `StatePolicy`   | Frozen dataclass describing model-state semantics (`training`, `sam_second_pass`, `averaging`), stored on the plan as `plan.state_policy`          | `Literal` naming how optimizer state migrates between stages (`"reset_all"`, `"preserve_shared"`, `"preserve_by_path_and_shape"`, `"preserve_exact_group"`)      |
+| `StatePolicy`   | Frozen dataclass describing model-state semantics (`training`, `sam_second_pass`, `averaging`), stored on the plan as `plan.state_policy`          | `Literal` naming how optimizer state migrates between stages (`"reset_all"`, `"preserve_shared"`, `"preserve_exact_group"`)                                      |
 | `validate_plan` | `validate_plan(plan, *, expected_fingerprint=None) -> None`: recomputes the report from `plan.combine()` and checks the `sha256:` plan fingerprint | `validate_plan(plan, *, allow_empty_groups=False) -> NormalizedPlan`: checks the structural contract and returns normalized groups and Auxinax's own fingerprint |
 
 Keep the `mxft.` and `axft.` prefixes to tell them apart.
@@ -98,7 +100,7 @@ nonfinite-update guard, and accumulation. Its main options:
 | `weight_decay`                                          | `0.05`                 | Decoupled weight decay for groups the plan decays; `*_no_decay` groups always get 0                                    |
 | `b1`, `b2`, `eps`                                       | `0.9`, `0.999`, `1e-6` | AdamW moments; `eps` is not Optax's `1e-8`                                                                             |
 | `clip_global_norm`                                      | `1.0`                  | Global-norm clipping over all trainable leaves; `None` disables it                                                     |
-| `accumulation_steps`                                    | `1`                    | Microbatches per applied update                                                                                        |
+| `accumulation_steps`, `accumulation`                    | `1`, `None`            | Microbatches per applied update, or an `axft.AccumulationConfig` (for example Flora sketches)                          |
 | `moment_dtype`                                          | `None` (float32)       | Storage dtype of the AdamW moments                                                                                     |
 | `lora_b_lr_ratio`                                       | `None`                 | LoRA+ learning-rate ratio for `lora_B` groups (see [LoRA+](#lora))                                                     |
 | `group_rules`                                           | `()`                   | `axft.GroupRule` overrides (see [Group rules](#group-rules))                                                           |
@@ -166,8 +168,8 @@ finetuned = plan.combine(trainable)
 
 With `has_aux=True`, the loss returns `(loss, aux)` and the step returns that pair in place of `loss`. The step applies
 updates with round-to-nearest; for master parameters, loss scaling, or stochastic rounding, Auxinax provides
-`make_finetune_update_step` with a `FineTuneStepState` (see the precision guide in the
-[Auxinax repository](https://github.com/RhizomeResearch/auxinax)).
+`make_finetune_update_step` with a `FineTuneStepState` (see the Auxinax
+[precision guide](https://github.com/RhizomeResearch/auxinax/blob/main/docs/finetuning/precision.md)).
 
 ## Group rules
 
@@ -259,10 +261,14 @@ The same plan compiles to other optimizer families. Each builder takes the share
 | `muon_adam_from_plan(..., muon=axft.MuonConfig())`                | Muon (Newton-Schulz orthogonalized momentum) for matrices, AdamW for the rest                                       |
 | `schedule_free_adam_from_plan(..., total_steps=...)`              | Schedule-Free Adam (see [below](#schedule-free-adam))                                                               |
 
-Auxinax marks the Aurora, PRISM, Kron, and Muon builders experimental, and their `optim.report.warnings` say so.
-`adamw8_from_plan` always enables quantization; `StateQuantizationConfig` sets `block_size`, `min_size` (leaves with
-fewer elements keep float32 moments), and `keep_fp32_tags`. The report's `state_policy` column shows which groups were
-quantized:
+`axft.compile_optimizer(plan, recipe=..., method=...)` also selects Auxinax's other families with a typed config, such
+as `axft.SOAPConfig()`, `axft.ShampooConfig()`, `axft.AdafactorConfig()`, `axft.DionConfig()`, or
+`axft.NorMuonConfig()`, and keeps the recipe's learning rate, schedule, and rules.
+`auxinax.integrations.meristax.adapter_method_from_plan(plan, "lora_pro")` returns the paired LoRA-Pro method for a LoRA
+plan, and `"lora_fa"` the LoRA-FA method for an `mxft.apply_lora_fa` plan. Auxinax marks the Aurora, PRISM, Kron, and
+Muon builders experimental, and their `optim.report.warnings` say so. `adamw8_from_plan` always enables quantization;
+`StateQuantizationConfig` sets `block_size`, `min_size` (leaves with fewer elements keep float32 moments), and
+`keep_fp32_tags`. The report's `state_policy` column shows which groups were quantized:
 
 ```python docs-test:requires=auxinax,optax
 optim8 = axft.adamw8_from_plan(
@@ -299,9 +305,10 @@ kron = axft.hybrid_kron_adam_from_plan(plan, total_steps=20)
 print(axft.estimate_optimizer_state_memory(plan, kron, preconditioner_dtype=jnp.bfloat16).preconditioner_bytes)
 ```
 
-Single-step AdamW and AdamW8 static estimates count the moments. The measured summary includes counters, guards and RNG
-keys. Recent Auxinax versions trace the complete initialized optimizer state for multi-step accumulation, including its
-buffers.
+For single-step AdamW, AdamW8, and Kron, the estimate is a per-leaf model of moments and preconditioner factors, and its
+`warnings` say what it leaves out; the measured summary also includes counters, guards and RNG keys. For other optimizer
+families and for multi-step accumulation, the estimate traces the bundle's initializer, so it counts every state leaf,
+including accumulation buffers.
 
 ## Schedule-Free Adam
 
@@ -379,8 +386,7 @@ print(axft.sam_cost_report(plan, axft.SAMConfig(rho=0.05)))
 
 For ASAM (adaptive, scale-invariant perturbations), pass `config=axft.ASAMConfig(rho=0.5, eta=0.01)` and sweep both
 values for the task. By default SAM perturbs every trainable leaf and ASAM skips bias and norm leaves (`perturb_bias`,
-`perturb_norm`). The `enabled` field of `SAMConfig` and `ASAMConfig` is recorded in reports; the step builders run SAM
-whatever its value.
+`perturb_norm`).
 
 ### Stateful models
 
@@ -462,14 +468,15 @@ the masks. The loop:
 
 1. `mxft.lora_rank_groups(model)` maps each adapter's canonical path (`"blocks.0.blocks.1.attn.qkv"`) to its maximum
    rank. `axft.make_adalora_controller(rank_groups, total_steps=..., config=axft.AdaLoRAControllerConfig(...))` builds
-   the controller; `controller.init()` returns its state, a PyTree of fixed-shape arrays.
-1. After each update, score every rank slot with
-   `axft.adalora_triplet_importance(P, singular, Q, grad_P, grad_singular, grad_Q)`, stack the scores in
-   `controller.group_names` order into a `(group_count, max_rank)` array, and call
-   `controller.update(state, scores, applied=...)`, with `applied` false for a skipped or rejected update.
-1. Apply `controller.rank_pattern(state)`, a mapping from path to boolean mask, with `mxft.apply_lora_rank_pattern`.
-   During training this zeroes pruned singular values and keeps their gradients; at the end, `final=True` installs a
-   persistent mask.
+   the controller. `controller.init(factors)`, given each adapter's `axft.AdaLoRATriplet(P, singular, Q)` keyed by path,
+   returns its state: a PyTree of fixed-shape arrays holding a sensitivity and an uncertainty average for every factor
+   weight.
+1. After each update, call `controller.update(state, factors, grads, applied=...)` with the updated triplets and the
+   gradients that produced the update. Pass `applied` from `optim.update_with_status`, so that skipped or rejected
+   updates do not count.
+1. When `state.mask_due` is true, apply `controller.rank_pattern(state)`, a mapping from path to boolean mask, with
+   `mxft.apply_lora_rank_pattern`. During training this zeroes pruned singular values and keeps their gradients; at the
+   end, `final=True` installs a persistent mask.
 
 Rank masks keep every shape fixed, so the step stays compiled and the optimizer state stays valid:
 
@@ -481,13 +488,9 @@ ada_plan = mxft.prepare_finetune(ada_model, trainable=mxft.TrainableSpec(mode="p
 controller = axft.make_adalora_controller(
     mxft.lora_rank_groups(ada_model),
     total_steps=total_steps,
-    config=axft.AdaLoRAControllerConfig(
-        initial_budget=16, target_budget=8, t_init=2, t_final=4, allocation_interval=2
-    ),
+    config=axft.AdaLoRAControllerConfig(target_budget=8, t_init=2, t_final=4, allocation_interval=2),
 )
-ada_state = controller.init()
 ada_optim = axft.adamw_from_plan(ada_plan, total_steps=total_steps, base_lr=1e-2, weight_decay=0.0)
-ada_opt_state = ada_optim.init(ada_plan.trainable)
 
 
 def adalora_loss(trainable, images, labels):
@@ -496,36 +499,32 @@ def adalora_loss(trainable, images, labels):
     return loss_fn(model, images, labels) + controller.config.orthogonal_reg_weight * orthogonality
 
 
-def adalora_modules(tree):
-    return {mxft.path_to_str(path): module for path, module in mxft.iter_adalora_modules(tree)}
-
-
-def rank_importance(trainable, grads):
-    modules = adalora_modules(ada_plan.combine(trainable))
-    # combine() puts the gradients into the model structure, so the same paths find them.
-    module_grads = adalora_modules(ada_plan.combine(grads))
-    scores = []
-    for name in controller.group_names:
-        m, g = modules[name], module_grads[name]
-        scores.append(axft.adalora_triplet_importance(m.P, m.singular, m.Q, g.P, g.singular, g.Q))
-    return jnp.stack(scores)
+def triplets(tree):
+    # combine() puts gradients into the model structure too, so the same paths find them.
+    return {
+        mxft.path_to_str(path): axft.AdaLoRATriplet(m.P, m.singular, m.Q)
+        for path, m in mxft.iter_adalora_modules(ada_plan.combine(tree))
+    }
 
 
 @eqx.filter_jit
 def adalora_step(trainable, opt_state, ada_state, images, labels):
     loss, grads = eqx.filter_value_and_grad(adalora_loss)(trainable, images, labels)
-    updates, opt_state = ada_optim.update(grads, opt_state, trainable)
+    updates, opt_state, status = ada_optim.update_with_status(grads, opt_state, trainable)
     trainable = eqx.apply_updates(trainable, updates)
-    ada_state = controller.update(ada_state, rank_importance(trainable, grads), applied=True)
-    masked = mxft.apply_lora_rank_pattern(ada_plan.combine(trainable), controller.rank_pattern(ada_state))
-    return eqx.filter(masked, ada_plan.trainable_mask), opt_state, ada_state, loss
+    ada_state = controller.update(ada_state, triplets(trainable), triplets(grads), applied=status.update_applied)
+    return trainable, opt_state, ada_state, loss
 
 
-ada_trainable = ada_plan.trainable
+ada_trainable, ada_opt_state = ada_plan.trainable, ada_optim.init(ada_plan.trainable)
+ada_state = controller.init(triplets(ada_trainable))
 for _ in range(total_steps):
     ada_trainable, ada_opt_state, ada_state, loss = adalora_step(
         ada_trainable, ada_opt_state, ada_state, images, labels
     )
+    if ada_state.mask_due:  # host side: zero the pruned singular values, keep every shape
+        masked = mxft.apply_lora_rank_pattern(ada_plan.combine(ada_trainable), controller.rank_pattern(ada_state))
+        ada_trainable = eqx.filter(masked, ada_plan.trainable_mask)
 print(controller.rank_report(ada_state))
 
 final_model = mxft.apply_lora_rank_pattern(
@@ -536,7 +535,12 @@ deployed = mxft.merge_peft(final_model)
 
 `eqx.filter(masked, ada_plan.trainable_mask)` takes the trainable leaves back out of the masked model. The loss adds the
 orthogonality penalty at the controller's `orthogonal_reg_weight`, which Auxinax records but does not apply.
-`controller.report()` and `controller.rank_report(state)` summarize the schedule and the current ranks.
+`controller.report()` and `controller.rank_report(state)` summarize the schedule and the current ranks. Initializing
+from factors requires `initial_budget=None` (or the full rank), `min_rank=0`, and `t_init + t_final < total_steps`. For
+a custom importance rule, call `controller.init()` without factors and pass
+`controller.update(state, scores, applied=...)` a `(group_count, max_rank)` array in `controller.group_names` order;
+`axft.adalora_triplet_importance(P, singular, Q, grad_P, grad_singular, grad_Q)` computes the paper's instantaneous
+per-rank score for one adapter.
 
 ## Stage transitions (LP-FT)
 
@@ -544,9 +548,9 @@ LP-FT trains a head on a frozen backbone, then fine-tunes the whole model (see [
 plan and optimizer. `axft.reconfigure_optimizer` builds the stage-2 optimizer state from the stage-1 state:
 
 - `state_policy` (Auxinax's `StatePolicy`): `"preserve_shared"` (default) keeps the moments, and Kron preconditioner and
-  Lipschitz leaves, of parameters trained in both stages when their shapes match, and initializes the rest;
-  `"preserve_by_path_and_shape"` behaves the same in Auxinax 2.0.0. `"preserve_exact_group"` keeps only state leaves
-  whose optimizer-state path is unchanged (same group), and `"reset_all"` starts fresh.
+  Lipschitz leaves, of parameters trained in both stages when their shapes match, and initializes the rest.
+  `"preserve_exact_group"` keeps only state leaves whose optimizer-state path is unchanged (same group), and
+  `"reset_all"` starts fresh.
 - `counter_policy`: `"restart_schedule"` (default) resets every clock, so the stage-2 schedule starts at zero;
   `"continue_global_step"` keeps all compatible clocks; `"continue_optimizer_step_with_new_schedule"` keeps the
   optimizer and schedule clock and resets the nonfinite-guard, accumulation, and averaging clocks.
@@ -639,7 +643,7 @@ or logical-ID table. Optional arguments add `base_model_value_hash` and `applied
 `save_array_state_checkpoint` / `load_array_state_checkpoint` use a non-executable sharded array format. Save the model
 itself with Meristax (`mxft.save_delta`, or `meristax.serialization.save_model` for a full model). The checkpoint
 formats are tagged `auxinax.finetune.optimizer_state` and `auxinax.finetune.array_state`; checkpoints written by
-Rollfast 1.x raise `OptimizerStateRestoreError` instead of loading.
+releases before Auxinax 2.0 raise `OptimizerStateRestoreError` instead of loading.
 
 ## Validate plans and fingerprints
 

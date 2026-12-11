@@ -481,8 +481,8 @@ version 2.0.0 onward.
 - The documentation is reorganized: `README.md` is a compact landing page, and `docs/index.md` links one guide per
   modality (vision, segmentation, SAM 3.1, language, audio, tabular, time series), per infrastructure topic (pretrained
   models, checkpoints, customization, mixed precision, ONNX export), and per fine-tuning topic, including a tutorial,
-  PEFT methods, heads, regularization, recipes, and Optax and Auxinax (formerly Rollfast) integration. `docs/usage.md`
-  is replaced by these guides. Every Python example in `README.md` and `docs/` runs in `tests/test_docs_snippets.py`.
+  PEFT methods, heads, regularization, recipes, and Optax and Auxinax integration. `docs/usage.md` is replaced by these
+  guides. Every Python example in `README.md` and `docs/` runs in `tests/test_docs_snippets.py`.
 
 - Constructors no longer share mutable default arguments. Per-stage sequences (`dims`, `depths`, `num_heads`, `modules`,
   ...) default to tuples and accept any sequence, and keyword-argument dicts (`ffn_kwargs`, `norm_kwargs`,
