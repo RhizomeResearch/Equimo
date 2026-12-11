@@ -3,26 +3,26 @@
     "ast_base_patch16_audioset_10_10_0_4593": {
       "family": "ast",
       "files": {
-        "config.json": "2485f10c306b0bdb97199e47631927db348cdf07c077b4e9ba77d763d81ef6dc",
-        "model.safetensors": "c3d9fe3ea55ca8d897db806ebfd5854db94e204ca6ab6de68165d887f55e3ae3"
+        "config.json": "f5704bbd444b84eff75738ca3abeeab04421bf79fb9c903cd69194778ac0e283",
+        "model.safetensors": "718dd3ab222d2ae810175780628a4cbd2ee6e3bfebfcbbd5f316f42625c0ad20"
       },
       "license": "bsd-3-clause",
       "modality": "audio",
       "repo_id": "RhizomeResearch/ast-base-patch16-audioset-10-10-0-4593",
-      "revision": "29d1fc4542dfa0655343368ceed20a22c06612ea",
+      "revision": "864155f29f8810c349c83269b565a0e358a5573b",
       "subfolder": null,
       "total_weight_bytes": 346392180
     },
     "ast_base_patch16_speechcommands_v2_10_10_0_9812": {
       "family": "ast",
       "files": {
-        "config.json": "e1865fdd6d7f697a6c97873f1e666ca2fbc7fbdb6c2893c12605d6143e6d9bab",
-        "model.safetensors": "1eb2e5a8d270f14e4a7b8917870cd8216791e408ecaf849c96f301e4a36f4d2b"
+        "config.json": "680e5ea5e4be0fab86fed956f962e56034ec02e5f2ca71668d6909b34ba14a45",
+        "model.safetensors": "5a88788835b6fb22451bff8e87ab047dc9d6ec185d305c5ca7f28a6b5e6ae6f7"
       },
       "license": "bsd-3-clause",
       "modality": "audio",
       "repo_id": "RhizomeResearch/ast-base-patch16-speechcommands-v2-10-10-0-9812",
-      "revision": "42bb476d0b1074b4d1bc8da01ba2ac980e8f3452",
+      "revision": "0ffd873bcc681c217280c6f2eda126c8e4029802",
       "subfolder": null,
       "total_weight_bytes": 341597892
     },
