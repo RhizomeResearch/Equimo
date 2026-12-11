@@ -639,15 +639,38 @@ class TestFromPretrained:
         with pytest.raises(ValueError, match="config.json checksum mismatch"):
             from_pretrained("alice/classifier")
 
-    def test_invalid_dtype_is_rejected_before_any_download(
-        self, tmp_path, fake_hub, classifier
+    @pytest.mark.parametrize(
+        ("load", "error", "message"),
+        [
+            (
+                lambda model: from_pretrained("alice/classifier", dtype=jnp.int8),
+                ValueError,
+                "floating dtype",
+            ),
+            (
+                lambda model: load_weights(
+                    model, "alice/classifier", expected_model_config={"act": print}
+                ),
+                ValueError,
+                "expected_model_config must hold only JSON values",
+            ),
+            (
+                lambda model: load_weights(model, "alice/classifier", state={}),
+                TypeError,
+                "state= must be an eqx.nn.State",
+            ),
+        ],
+        ids=["dtype", "expected_model_config", "state"],
+    )
+    def test_invalid_options_are_rejected_before_any_download(
+        self, tmp_path, fake_hub, classifier, load, error, message
     ):
         fake_hub.publish(
             "alice/classifier", save_model(tmp_path / "model", classifier, _config())
         )
 
-        with pytest.raises(ValueError, match="floating dtype"):
-            from_pretrained("alice/classifier", dtype=jnp.int8)
+        with pytest.raises(error, match=message):
+            load(classifier)
         assert fake_hub.downloads == []
 
     def test_corrupted_download_is_downloaded_again_then_rejected(

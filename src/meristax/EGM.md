@@ -55,13 +55,14 @@ local path) and reads the files `[_hub.py:fetch_checkpoint]` puts in the Hugging
   `load_weights(model, source=None, *, path=None, subfolder=None, revision=None, state=None, inference_mode=True, dtype=None, device=None, strict=True, ignore_mismatched_head=False, ignore_state=False, verify=None, expected_sha256=None, expected_model_config=None, limits=None)`
   fills a model template (concrete or `eqx.filter_eval_shape`-traced) from a published variant, a Hub `org/name`
   repository or a local directory (`path=` forces a local one). It returns the model, or `(model, state)` when `state=`
-  is given (typed by overloads), after `eqx.nn.inference_mode(model, inference_mode)`. The source, `verify`, `limits`,
-  `dtype` (floating only) and `device` are checked before any fetch (`[serialization.py:_LoadOptions]`); the model,
-  `state=` and `expected_model_config` are matched against the fetched documents and headers before any tensor is read.
-  `expected_model_config` mismatches name the differing top-level keys (`[serialization.py:_require_model_config]`).
-  Tensors are read one at a time into host buffers the read alone owns, placed with
-  `jax.device_put(..., may_alias=True)`, cast to `dtype` only when floating, and each file is awaited before the next,
-  so pending transfers stay within one shard (`[serialization.py:_Placement]`).
+  is given (typed by overloads), after `eqx.nn.inference_mode(model, inference_mode)`. Every option is checked before
+  any fetch: the source, `verify`, `limits`, `dtype` (floating only) and `device` (`[serialization.py:_LoadOptions]`),
+  `expected_model_config` (JSON only, `[serialization.py:_canonical_model_config]`) and `state=`
+  (`[core/paths.py:require_state]`); the model, state and `expected_model_config` are then matched against the fetched
+  documents and headers before any tensor is read. `expected_model_config` mismatches name the differing top-level keys
+  (`[serialization.py:_require_model_config]`). Tensors are read one at a time into host buffers the read alone owns,
+  placed with `jax.device_put(..., may_alias=True)`, cast to `dtype` only when floating, and each file is awaited before
+  the next, so pending transfers stay within one shard (`[serialization.py:_Placement]`).
 - `[serialization.py:from_pretrained]` and `[serialization.py:from_pretrained_with_state]`: build the registered
   `architecture` from `config.json`'s `model_config` (plus `**config_overrides`) under `eqx.filter_eval_shape`, then
   load into it with the same options as `load_weights`; the second returns `(model, state)` for stateful checkpoints.
@@ -127,10 +128,10 @@ local path) and reads the files `[_hub.py:fetch_checkpoint]` puts in the Hugging
     `has_state` is true exactly when `state.safetensors` exists and the model has `StateIndex` leaves;
   - each weight file's `safetensors` metadata holds `format`, `format_version`, `model_signature` (`sha256:` over the
     sorted tensor names and shapes, not dtypes, so a bfloat16 copy keeps its signature; `[serialization.py:_signature]`
-    over `[core/paths.py:named_arrays]`), `config_sha256` (binding it to its `config.json`) and `architecture`, which
-    loading checks (`[serialization.py:_check_weight_headers]`, `[serialization.py:_check_file_metadata]`), plus
-    `shard_index` and `shard_count` for shards, which it does not, since the index places every tensor;
-    `state.safetensors` holds `state_signature` and `config_sha256`;
+    over `[core/paths.py:named_arrays]`), `config_sha256` (binding it to its `config.json`) and `architecture`, plus
+    `shard_index` (from 1) and `shard_count` for shards (`[serialization.py:_shard_numbering]`); loading checks every
+    one of them (`[serialization.py:_check_weight_headers]`, `[serialization.py:_check_file_metadata]`), so a shard
+    renamed out of order is refused; `state.safetensors` holds `state_signature` and `config_sha256`;
   - shards are `model-0000i-of-0000N.safetensors`, and the index lists exactly the tensors each holds;
   - writes are byte-identical for the same model and metadata: tensors are laid out widest item size first, then by
     name, so each is aligned to its item size, after an 8-byte-aligned header (`[_safetensors.py:write_safetensors]`),

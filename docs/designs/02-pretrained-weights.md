@@ -344,9 +344,9 @@ hold exactly these fields with their JSON types (a newer `format_version` asks t
   and SHA-256), the comparison with upstream outputs, and, for checkpoints the migration re-exported, the Equimo
   archive. The publisher renders it into the model card.
 - Each weight `.safetensors` file also embeds `__metadata__` naming the format, the architecture, a model signature (the
-  SHA-256 of the sorted tensor names and shapes, independent of dtype), and the SHA-256 of its `config.json`, keeping
-  standalone `.safetensors` files self-identifying; loading checks them, so files saved with another `config.json` are
-  rejected.
+  SHA-256 of the sorted tensor names and shapes, independent of dtype), the SHA-256 of its `config.json`, and for
+  sharded files `shard_index`/`shard_count`, keeping standalone `.safetensors` files self-identifying; loading checks
+  them all, so files saved with another `config.json` or shards renamed out of order are rejected.
 
 #### Tensor Names and Stored Leaves
 
@@ -399,7 +399,9 @@ The public entry points are `meristax.serialization.save_model`, `load_weights` 
 architecture from `config.json`), `inspect_checkpoint` (documents and headers only, without tensors), and `push_to_hub`,
 plus `meristax.finetune.push_bundle_to_hub`. Every pretrained factory takes `pretrained=True` with the loading options
 `dtype`, `device`, `ignore_mismatched_head`, `verify`, `revision`, and `limits`, and passing any of them without
-`pretrained=True` is an error.
+`pretrained=True` is an error. Every load checks all of its options, including `expected_model_config` and the type of
+`state=`, before anything is fetched, so a bad argument never costs a download; the model and state are then matched
+against the headers before any tensor is read.
 
 - **Zero-allocation construction:** With `pretrained=True`, a factory traces its model with `eqx.filter_eval_shape`
   instead of initializing random arrays, then loads the variant's pinned files (never a local path). Leaves the

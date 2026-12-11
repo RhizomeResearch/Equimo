@@ -362,6 +362,23 @@ class TestHeaders:
         ):
             inspect_checkpoint(path)
 
+    def test_shards_keep_the_numbers_they_were_saved_with(self, tmp_path):
+        path = save_model(tmp_path / "model", _model(), {}, max_shard_bytes=64)
+        index_path = path / "model.safetensors.index.json"
+        index = json.loads(index_path.read_text())
+        first, second = sorted(set(index["weight_map"].values()))[:2]
+        os.replace(path / first, path / "renamed")
+        os.replace(path / second, path / first)
+        os.replace(path / "renamed", path / second)
+        renamed = {first: second, second: first}
+        index["weight_map"] = {
+            name: renamed.get(file, file) for name, file in index["weight_map"].items()
+        }
+        index_path.write_text(json.dumps(index))
+
+        with pytest.raises(ValueError, match="records shard_index '2', expected '1'"):
+            inspect_checkpoint(path)
+
     @pytest.mark.parametrize("shard", ("../model.safetensors", "weights.bin"))
     def test_index_names_only_numbered_shards(self, tmp_path, shard):
         path = save_model(tmp_path / "model", _model(), {}, max_shard_bytes=64)

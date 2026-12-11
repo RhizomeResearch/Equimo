@@ -153,15 +153,25 @@ def bind_state(
     return eqx.nn.State.tree_unflatten(markers, restored)
 
 
-def _state_entries(state: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
-    """Return the values of *state* and their markers."""
+def require_state(state: Any) -> eqx.nn.State:
+    """Return *state*, checked to be an ``eqx.nn.State``.
+
+    Raises:
+        TypeError: If it is not.
+    """
 
     if not isinstance(state, eqx.nn.State):
         raise TypeError(
             f"state= must be an eqx.nn.State, as eqx.nn.make_with_state returns, "
             f"not {type(state).__name__}."
         )
-    return state.tree_flatten()
+    return state
+
+
+def _state_entries(state: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+    """Return the values of *state* and their markers."""
+
+    return require_state(state).tree_flatten()
 
 
 def is_state_index(node: Any) -> bool:

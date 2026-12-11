@@ -64,6 +64,7 @@ from meristax.core.paths import (
     bind_state,
     is_state_index,
     named_arrays,
+    require_state,
     state_arrays,
     state_index_paths,
     str_to_path,
@@ -224,12 +225,8 @@ def save_model(
 
     with atomic_directory(path) as staging:
         (staging / _CONFIG).write_bytes(config_bytes)
-        for index, (name, shard) in enumerate(zip(names, shards, strict=True)):
-            numbering = (
-                {"shard_index": str(index + 1), "shard_count": str(len(shards))}
-                if sharded
-                else {}
-            )
+        for number, (name, shard) in enumerate(zip(names, shards, strict=True), 1):
+            numbering = _shard_numbering(number, len(shards)) if sharded else {}
             write_safetensors(staging / name, shard, metadata | numbering)
         if sharded:
             index_payload = {
@@ -370,6 +367,8 @@ def load_weights[M: eqx.Module](
         ValueError: If an option is invalid (checked before anything is
             downloaded), or the checkpoint is malformed, exceeds *limits*,
             fails a digest, or does not match *model* or *state*.
+        TypeError: If *state* is not an ``eqx.nn.State`` (checked before
+            anything is downloaded).
         FileNotFoundError: If a local checkpoint does not exist.
     """
 
@@ -382,12 +381,15 @@ def load_weights[M: eqx.Module](
         ignore_mismatched_head=ignore_mismatched_head,
         inference_mode=inference_mode,
     )
+    expected_config = _canonical_model_config(expected_model_config)
+    if state is not None:
+        require_state(state)
     checkpoint = _open_source(
         _resolve(source, path=path, subfolder=subfolder, revision=revision),
         options,
         expected_sha256=expected_sha256,
     )
-    _require_model_config(checkpoint, expected_model_config)
+    _require_model_config(checkpoint, expected_config)
     loaded, loaded_state = _restore(
         checkpoint,
         model,
@@ -525,14 +527,18 @@ def inspect_checkpoint(
 
     Raises:
         ValueError: If the checkpoint is malformed or does not match.
+        TypeError: If *state* is not an ``eqx.nn.State``.
         FileNotFoundError: If *path* does not exist.
     """
 
+    expected_config = _canonical_model_config(expected_model_config)
+    if state is not None:
+        if model is None:
+            raise ValueError("Pass the model that state= belongs to as model=.")
+        require_state(state)
     directory = _hub.local_source(Path(path))
     checkpoint = _open(directory, str(directory), {}, resolve_limits(limits))
-    _require_model_config(checkpoint, expected_model_config)
-    if state is not None and model is None:
-        raise ValueError("Pass the model that state= belongs to as model=.")
+    _require_model_config(checkpoint, expected_config)
     if model is not None:
         _check_architecture(checkpoint, model)
         _match(
@@ -954,8 +960,11 @@ def _check_weight_headers(
                 raise ValueError(f"{label}: {file} does not hold what {_INDEX} lists.")
     require_within_limits(tensors.values(), limits, label=label)
     expected = _weights_metadata(tensors, config_sha256, config["architecture"])
-    for file, header in headers.items():
-        _check_file_metadata(header, expected, label=f"{label}: {file}")
+    for number, (file, header) in enumerate(headers.items(), 1):
+        numbering = (
+            _shard_numbering(number, len(headers)) if weight_map is not None else {}
+        )
+        _check_file_metadata(header, expected | numbering, label=f"{label}: {file}")
     return tensors
 
 
@@ -970,6 +979,12 @@ def _weights_metadata(
         "model_signature": _signature(tensors),
         "config_sha256": config_sha256,
     } | ({"architecture": architecture} if architecture else {})
+
+
+def _shard_numbering(number: int, count: int) -> dict[str, str]:
+    """The ``__metadata__`` naming a file shard *number* (from 1) of *count*."""
+
+    return {"shard_index": str(number), "shard_count": str(count)}
 
 
 def _state_metadata(tensors: Mapping[str, Any], config_sha256: str) -> dict[str, str]:
@@ -1306,16 +1321,27 @@ def _check_architecture(checkpoint: _Checkpoint, model: Any) -> None:
         raise ValueError(f"{checkpoint.label} holds {holds}, not {actual}.")
 
 
+def _canonical_model_config(expected: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return *expected* as JSON records it, so tuples compare equal to lists.
+
+    Raises:
+        ValueError: If *expected* is not a JSON object.
+    """
+
+    if expected is None:
+        return None
+    return json.loads(canonical_json(expected, label="expected_model_config"))
+
+
 def _require_model_config(
     checkpoint: _Checkpoint, expected: dict[str, Any] | None
 ) -> None:
-    """Raise naming the top-level keys where the recorded config differs."""
+    """Raise naming the top-level keys where the recorded config differs from
+    *expected*, a :func:`_canonical_model_config`."""
 
     if expected is None:
         return
     recorded = checkpoint.config["model_config"]
-    # A canonical round trip compares tuples to the lists JSON records.
-    expected = json.loads(canonical_json(expected, label="expected_model_config"))
     differing = sorted(
         key
         for key in recorded.keys() | expected.keys()

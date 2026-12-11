@@ -69,7 +69,8 @@ its submodule.
 - `[paths.py]`: `path_to_str`/`str_to_path` (the dotted path strings of selectors and bundles), `is_path_prefix`,
   `tensor_name` (a checkpoint tensor name from a JAX key path), `named_arrays(tree, prefix=())` (every array leaf by
   tensor name), `state_index_paths(model)`, `state_arrays(paths, state)` and `bind_state(paths, state, arrays)` (an
-  `eqx.nn.State` stored as `{tensor_name(StateIndex path + subpath): array}` and bound back), `is_state_index`, and
+  `eqx.nn.State` stored as `{tensor_name(StateIndex path + subpath): array}` and bound back), `require_state` (the
+  `TypeError` check the others share, which `serialization.py` runs before fetching), `is_state_index`, and
   `computed_value_settings(model)`, which lists the static fields of modules declaring `_has_computed_tables` for
   identity hashes. `meristax.finetune.paths` re-exports the path helpers. `serialization.py`,
   `finetune/serialization.py`, `finetune/peft/_compat.py` and `vision/_encoder_identity.py` use it.
@@ -139,8 +140,8 @@ Subdirectories:
   reloads into a standalone module. `named_arrays` names only array leaves (and `eqx.filter_eval_shape` placeholders)
   and raises `ValueError` when two leaves share a name. State binding is one-to-one: `state_index_paths` raises
   `ValueError` for a `StateIndex` reached at two paths, `state_arrays` for a `StateIndex` missing from the state or
-  state entries outside the model (pointing to `state.substate(model)`), and `TypeError` for a `state` that is not an
-  `eqx.nn.State`; `bind_state` returns a new state and leaves the template's untouched.
+  state entries outside the model (pointing to `state.substate(model)`), and `require_state` raises `TypeError` for a
+  `state` that is not an `eqx.nn.State`; `bind_state` returns a new state and leaves the template's untouched.
 - `[intermediates.py:intermediate_indices]`: it raises `ValueError` in these cases:
   - both `indices` and `n_last_blocks` are given;
   - `total < 0`;
