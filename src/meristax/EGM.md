@@ -55,9 +55,13 @@ local path) and reads the files `[_hub.py:fetch_checkpoint]` puts in the Hugging
   `load_weights(model, source=None, *, path=None, subfolder=None, revision=None, state=None, inference_mode=True, dtype=None, device=None, strict=True, ignore_mismatched_head=False, ignore_state=False, verify=None, expected_sha256=None, expected_model_config=None, limits=None)`
   fills a model template (concrete or `eqx.filter_eval_shape`-traced) from a published variant, a Hub `org/name`
   repository or a local directory (`path=` forces a local one). It returns the model, or `(model, state)` when `state=`
-  is given (typed by overloads), after `eqx.nn.inference_mode(model, inference_mode)`. Options are checked before any
-  fetch, and the model and state are matched against the headers before any tensor is read. `expected_model_config`
-  mismatches name the differing top-level keys (`[serialization.py:_require_model_config]`).
+  is given (typed by overloads), after `eqx.nn.inference_mode(model, inference_mode)`. The source, `verify`, `limits`,
+  `dtype` (floating only) and `device` are checked before any fetch (`[serialization.py:_LoadOptions]`); the model,
+  `state=` and `expected_model_config` are matched against the fetched documents and headers before any tensor is read.
+  `expected_model_config` mismatches name the differing top-level keys (`[serialization.py:_require_model_config]`).
+  Tensors are read one at a time into host buffers the read alone owns, placed with
+  `jax.device_put(..., may_alias=True)`, cast to `dtype` only when floating, and each file is awaited before the next,
+  so pending transfers stay within one shard (`[serialization.py:_Placement]`).
 - `[serialization.py:from_pretrained]` and `[serialization.py:from_pretrained_with_state]`: build the registered
   `architecture` from `config.json`'s `model_config` (plus `**config_overrides`) under `eqx.filter_eval_shape`, then
   load into it with the same options as `load_weights`; the second returns `(model, state)` for stateful checkpoints.
@@ -91,7 +95,7 @@ local path) and reads the files `[_hub.py:fetch_checkpoint]` puts in the Hugging
     (`sha256_record_path`, `read_sha256_record`, `write_sha256_record`, `verify_cached_file`, which returns
     `"recorded"`, `"hashed"` or `None` for a stale file), `response_sha256` and `copy_response` for tokenizer `url=`
     downloads, `atomic_file`, `atomic_directory`, `canonical_json`, `unique_json_object`, `parse_json_object`,
-    `parse_document`, `require_fields`, `preview`, `require_replaceable`, `read_limited` and `copy_limited`.
+    `parse_document`, `require_fields`, `preview` and `require_replaceable`.
   - `[_hub.py]`: the checkpoint file names (`CHECKPOINT_CONFIG`, `CHECKPOINT_TENSORS`, `CHECKPOINT_INDEX`,
     `CHECKPOINT_STATE`, which `serialization.py` uses), `CHECKPOINT_PATTERNS` (the glob patterns of the only files
     fetched, overwritten by `save_model` or deleted by a push) and `CHECKPOINT_FILE`; `tensor_file_patterns`,
@@ -123,12 +127,14 @@ local path) and reads the files `[_hub.py:fetch_checkpoint]` puts in the Hugging
     `has_state` is true exactly when `state.safetensors` exists and the model has `StateIndex` leaves;
   - each weight file's `safetensors` metadata holds `format`, `format_version`, `model_signature` (`sha256:` over the
     sorted tensor names and shapes, not dtypes, so a bfloat16 copy keeps its signature; `[serialization.py:_signature]`
-    over `[core/paths.py:named_arrays]`), `config_sha256` (binding it to its `config.json`) and `architecture`, plus
-    `shard_index` and `shard_count` for shards; `state.safetensors` holds `state_signature` and `config_sha256`
-    (`[serialization.py:_check_weight_headers]`, `[serialization.py:_check_file_metadata]`);
+    over `[core/paths.py:named_arrays]`), `config_sha256` (binding it to its `config.json`) and `architecture`, which
+    loading checks (`[serialization.py:_check_weight_headers]`, `[serialization.py:_check_file_metadata]`), plus
+    `shard_index` and `shard_count` for shards, which it does not, since the index places every tensor;
+    `state.safetensors` holds `state_signature` and `config_sha256`;
   - shards are `model-0000i-of-0000N.safetensors`, and the index lists exactly the tensors each holds;
-  - writes are byte-identical for the same model and metadata, with the data section 8-byte aligned
-    (`[_safetensors.py:write_safetensors]`);
+  - writes are byte-identical for the same model and metadata: tensors are laid out widest item size first, then by
+    name, so each is aligned to its item size, after an 8-byte-aligned header (`[_safetensors.py:write_safetensors]`),
+    and shards are filled in name order (`[_safetensors.py:plan_shards]`);
   - a file path raises `FileNotFoundError` saying `.tar.lz4` archives of earlier versions are no longer read, and a
     directory without `config.json` raises `FileNotFoundError` (`[serialization.py:_open]`);
   - limits are checked against file sizes and headers before any tensor is read, and for repositories the manifest does
@@ -158,11 +164,18 @@ local path) and reads the files `[_hub.py:fetch_checkpoint]` puts in the Hugging
 - `[_checkpoint_limits.py:CheckpointLimits]` fields must be positive `int`s. `[_safetensors.py:read_safetensors_header]`
   enforces metadata byte, tensor count, rank, dimension and per-tensor byte limits, accepts only the dtypes in
   `SAFETENSORS_DTYPES`, rejects duplicate JSON keys, and requires the tensor offsets to tile the data section exactly.
-- `[_io.py:validate_sha256]` requires exactly 64 hex characters. `[_io.py:read_limited]` and `[_io.py:copy_limited]`
-  raise `ValueError` past `max_bytes`.
+- `[_io.py:validate_sha256]` requires exactly 64 hex characters. `[_io.py:read_verified]` raises `ValueError` past
+  `max_bytes`, so a `config.json` or weight index over `max_metadata_bytes` is refused.
 - `[serialization.py:save_model]` refuses a path that exists and is not a directory, or a directory holding files other
   than checkpoint files (`[_io.py:require_replaceable]`); it refuses `state=` for a model without `StateIndex` leaves
-  and requires it for one with them.
+  and requires it for one with them. Every stored array must be concrete (an `eqx.filter_eval_shape` leaf raises
+  `ValueError`), held by one leaf only (`ValueError`), and of a dtype `safetensors` stores: complex dtypes and typed
+  PRNG keys raise `TypeError`, the latter pointing to `jax.random.key_data` (`[serialization.py:_require_storable]`,
+  `[_safetensors.py:require_storable_dtype]`).
+- `[serialization.py:push_to_hub]` and `finetune.push_bundle_to_hub` write a root card whose front matter sets
+  `library_name: meristax` and the tags `jax`, `equinox`, `meristax`, the modality (or the bundle's method), then
+  `card_metadata`'s, without repeats (`[_hub.py:render_card]`); card arguments with `subfolder` raise `ValueError`
+  (`[_hub.py:require_root_card]`).
 - `[utils.py:pool_sd]` raises `ValueError` for an unknown `pool_type`, and for `cls_patch_mean` without prefix tokens.
   `[utils.py:PCAVisualizer]` and `[utils.py:plot_image_and_feature_map]` raise `ImportError` without the `extras` extra.
 

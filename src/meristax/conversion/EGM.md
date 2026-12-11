@@ -20,6 +20,27 @@ time and rejects unused tensors. `save_converted` stages `<output-dir>/.<variant
 equal the outputs the caller already computed, then moves it into place; it consumes the model. `models/hub_publish.py`
 then publishes the staged directories.
 
+`models/hub_publish.py` is the only writer of `src/meristax/_hub_manifest.json`. Repositories, families, licenses,
+citations, collections and tokenizer files are data in `models/huggingface/repositories.toml` (`load_catalog` checks its
+schema). A run takes `--staging` (one `save_model` directory per variant, one directory per dataset repository),
+`--collections`, or both, and `--dry-run` hashes, checks and renders everything without a token or network. Without
+`--dry-run`:
+
+- the token comes only from the variable `--token-env` names (`MERISTAX_PUBLISH_HF_TOKEN`), never a saved login or
+  `HF_TOKEN`, and `whoami` must show `--expected-user`, a token that is not read-only, the `write` or `admin` role in
+  `--org` (unless it is the account's own namespace), and for a fine-grained token `repo.write` (and `collection.write`
+  with `--collections`) scoped to `--org`, before any write;
+- each repository gets a card rendered from `models/huggingface/README.md`, the family's license snapshot from
+  `LICENSES/pretrained/` as `LICENSE`, and `NOTICE`, in one `create_commit` that deletes every other file but
+  `.gitattributes` (HTTP API only, never `git`); a repository whose staged files match the manifest is skipped unless
+  `--force`, while a dataset repository, which the manifest does not pin, is committed on every run;
+- the commit SHA and file SHA-256s are written into the manifest atomically, with sorted keys, after each commit;
+- HTTP `429` responses are retried with exponential back-off, at least as long as the Hub asks, up to 6 attempts, but a
+  run stops at once when the Hub asks for more than 15 minutes (`MAX_RATE_LIMIT_WAIT_S`), such as the daily limit of 100
+  collection creations;
+- `--collections` adds the selected repositories that are staged or already pinned to their family's collection,
+  creating it when missing; the Hub API cannot pin collections, so pinning them on the organization page is manual.
+
 ## Interface
 
 - `convert_torch_to_equinox(jax_model, replace_cfg={}, expand_cfg={}, squeeze_cfg={}, torch_whitelist=[], jax_whitelist=[], strict=True, source="torchhub", torch_hub_cfg=None, torch_model=None, timm_cfg=None, return_torch=False)`

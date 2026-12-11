@@ -135,6 +135,12 @@ Subdirectories:
     deep copy for models that mutate nested config.
   - `key=None` becomes `jax.random.PRNGKey(DEFAULT_SEED)` (42); with `pretrained=True` it only initializes the head
     leaves `ignore_mismatched_head` keeps.
+- `[paths.py]`: tensor names follow PyTree paths, never Equinox's `StateIndex.marker`, so a substate (a PMT head's)
+  reloads into a standalone module. `named_arrays` names only array leaves (and `eqx.filter_eval_shape` placeholders)
+  and raises `ValueError` when two leaves share a name. State binding is one-to-one: `state_index_paths` raises
+  `ValueError` for a `StateIndex` reached at two paths, `state_arrays` for a `StateIndex` missing from the state or
+  state entries outside the model (pointing to `state.substate(model)`), and `TypeError` for a `state` that is not an
+  `eqx.nn.State`; `bind_state` returns a new state and leaves the template's untouched.
 - `[intermediates.py:intermediate_indices]`: it raises `ValueError` in these cases:
   - both `indices` and `n_last_blocks` are given;
   - `total < 0`;
